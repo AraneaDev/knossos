@@ -91,6 +91,7 @@ final class PhpHealthyIdiomsTest extends KnossosTestCase
             'ARITY_MISMATCH/enum_case/definite@tests/RouteTest.php:45',
             // Genuine (G3-19): Leg has no Rail, beside the stubbed case, the enum's own constant and a class constant.
             'ARITY_MISMATCH/enum_case/definite@tests/RouteTest.php:73',
+            'ARITY_MISMATCH/enum_case/definite@tests/RouteTest.php:80',
             // Genuine, though only a warning: stdClass is no DateTimeInterface, a relation outside the project (G3-10).
             'RETURN_DRIFT/return_type/warning@tests/ClockTest.php:21',
             // Ruling R18: a self pin on void breaks nothing at run time.

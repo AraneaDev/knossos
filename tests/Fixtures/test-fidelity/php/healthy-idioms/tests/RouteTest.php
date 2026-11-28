@@ -50,14 +50,14 @@ final class RouteTest extends TestCase
     {
         $router = $this->createMock(Router::class);
         $router->method('last')->willReturn(Leg::Sea);
-        $this->assertSame(Leg::Sea, $router->last());
+        $this->assertSame(Leg::Sea, (new Dispatch($router))->last());
     }
 
     public function testAStubbedEnumConstant(): void
     {
         $router = $this->createMock(Router::class);
         $router->method('last')->willReturn(Leg::Home);
-        $this->assertSame(Leg::Air, $router->last());
+        $this->assertSame(Leg::Air, (new Dispatch($router))->last());
     }
 
     public function testAStubbedClassConstant(): void
@@ -71,6 +71,13 @@ final class RouteTest extends TestCase
     {
         $router = $this->createMock(Router::class);
         $router->method('last')->willReturn(Leg::Rail);
+        $this->assertNotNull((new Dispatch($router))->last());
+    }
+
+    public function testAConsecutiveRemovedCase(): void
+    {
+        $router = $this->createMock(Router::class);
+        $router->method('last')->willReturnOnConsecutiveCalls(Leg::Sea, Leg::Gone);
         $this->assertNotNull((new Dispatch($router))->last());
     }
 }

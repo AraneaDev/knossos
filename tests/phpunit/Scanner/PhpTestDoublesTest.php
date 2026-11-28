@@ -314,7 +314,7 @@ final class PhpTestDoublesTest extends KnossosTestCase
             }
         }
 
-        assertSame(['App\Leg::Sea', 'App\Leg::Home', 'App\Router::LIMIT', 'App\Leg::Rail'], array_values(array_filter($constants)));
+        assertSame(['App\Leg::Sea', 'App\Leg::Home', 'App\Router::LIMIT', 'App\Leg::Rail', 'App\Leg::Sea', 'App\Leg::Gone'], array_values(array_filter($constants)));
         assertSame(true, in_array(null, $constants, true), 'A literal pin carries no constant.');
     }
 

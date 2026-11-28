@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Tests\Phpunit\TestFidelity\Rules;
 
+use Knossos\TestFidelity\Facts\PinnedValue;
 use Knossos\TestFidelity\Rules\ArityMismatchRule;
 use Knossos\TestFidelity\TestFinding;
 use Knossos\Tests\Phpunit\KnossosTestCase;
@@ -152,10 +153,10 @@ final class EnumCaseCheckTest extends KnossosTestCase
      * @param list<\Knossos\Scanner\Protocol\EdgeFact> $extraEdges
      * @return list<string>
      */
-    private static function judgePin(?array $enum, string $name = 'Random', string $kind = 'enum', array $extraEdges = [], string $class = 'App\\Order'): array
+    private static function judgePin(?array $enum, string $name = 'Random', string $kind = 'enum', array $extraEdges = [], string $class = 'App\\Order', string $api = 'willReturn'): array
     {
         $member = ['name' => 'direction', 'line' => 14, 'api' => 'method', 'called_with' => [], 'returns' => [[
-            'api' => 'willReturn', 'line' => 17, 'once' => false, 'assignable' => 'unknown', 'typed' => false, 'type' => 'unknown', 'constant' => ['class' => $class, 'name' => $name],
+            'api' => $api, 'line' => 17, 'once' => false, 'assignable' => 'unknown', 'typed' => false, 'type' => 'unknown', 'constant' => ['class' => $class, 'name' => $name],
         ]]];
         $graph = DriftFixtures::phpGraph([['direction', ['signature' => ['params' => [], 'returns' => 'App\\Order']]]], [$member], extra: $enum === null ? [] : [DriftFixtures::phpType($kind, 'App\\Order', $enum, 'src/Order.php')], extraEdges: $extraEdges);
 
@@ -190,5 +191,33 @@ final class EnumCaseCheckTest extends KnossosTestCase
         assertSame([], self::judgePin(['backing' => 'none']), 'A missing list.');
         assertSame([], self::judgePin($order, extraEdges: [DriftFixtures::edge('implements', DriftFixtures::phpType('enum', 'App\\Order'), 'php:interface:App\\HasRandom')]), 'A constant may come from an interface.');
         assertSame([], self::judgePin($order, class: 'App\\Other'));
+    }
+
+    /** A malformed `constants` list leaves it unknown whether the name is a constant: silent, never definite. */
+    public function testMalformedConstantsAreSilent(): void
+    {
+        $order = ['cases' => [['name' => 'Asc']], 'backing' => 'none'];
+
+        assertSame([], self::judgePin($order + ['constants' => 'Random']));
+        assertSame([], self::judgePin($order + ['constants' => ['Away' => 1]]));
+        assertSame([], self::judgePin($order + ['constants' => ['Away', 7]]));
+        assertSame(['definite ARITY_MISMATCH/enum_case@17 direction returns Order::Random, and Order has no such case (willReturn)'], self::judgePin($order + ['constants' => ['Away']]));
+    }
+
+    /** A malformed pin `constant` is no constant fetch at all. */
+    public function testAMalformedPinConstantIsSilent(): void
+    {
+        foreach ([['class' => 'App\\Order'], ['class' => '', 'name' => 'Random'], 'App\\Order::Random'] as $constant) {
+            $pin = PinnedValue::fromArray(['api' => 'willReturn', 'line' => 17, 'once' => false, 'assignable' => 'unknown', 'typed' => false, 'constant' => $constant]);
+            assertSame(null, $pin?->constant);
+        }
+    }
+
+    /** `willReturnOnConsecutiveCalls(...)` pins each value through the same path as `willReturn`. */
+    public function testAConsecutiveStubbedCaseIsJudgedToo(): void
+    {
+        $order = ['cases' => [['name' => 'Asc']], 'backing' => 'none'];
+
+        assertSame(['definite ARITY_MISMATCH/enum_case@17 direction returns Order::Random, and Order has no such case (willReturnOnConsecutiveCalls)'], self::judgePin($order, api: 'willReturnOnConsecutiveCalls'));
     }
 }

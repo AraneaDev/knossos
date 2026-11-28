@@ -94,7 +94,7 @@ final class EnumCaseCheck
                 continue;
             }
             $constants = $node->attributes['constants'] ?? [];
-            if (is_array($constants) && in_array($pin->constant['name'], $constants, true)) {
+            if (!is_array($constants) || !array_is_list($constants) || array_filter($constants, static fn(mixed $name): bool => !is_string($name)) !== [] || in_array($pin->constant['name'], $constants, true)) {
                 continue;
             }
             $enum = DriftText::clean($node->displayName);
