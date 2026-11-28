@@ -11,6 +11,11 @@
 import ts from "typescript";
 import { relativeInside, belowNodeModules } from "./project-paths.js";
 import { fits, inferredReturnFits } from "./test-double-returns.js";
+import {
+    PROMISE_APIS,
+    SELF_API,
+    shapeVerdict,
+} from "./test-double-settling.js";
 import { functionArgument, stripCast } from "./test-double-syntax.js";
 import { unwrapExpression } from "./typescript-fact-utils.js";
 
@@ -119,18 +124,29 @@ const UNKNOWN = { assignable: "unknown", typed: false };
 
 function assignability(checker, pin, owner, member) {
     const argument = pin.call.arguments[0];
-    if (owner === null || member === undefined || argument === undefined)
-        return UNKNOWN;
-    // A rejection reason is held to no declared type.
+    const shaped = PROMISE_APIS.has(pin.api) || pin.api === SELF_API;
+    const valued =
+        RETURN_APIS.has(pin.api) ||
+        RESOLVE_APIS.has(pin.api) ||
+        IMPLEMENTATION_APIS.has(pin.api);
+    // A rejection reason is held to no declared type; only its promise is.
     if (
-        !RETURN_APIS.has(pin.api) &&
-        !RESOLVE_APIS.has(pin.api) &&
-        !IMPLEMENTATION_APIS.has(pin.api)
+        owner === null ||
+        member === undefined ||
+        (!shaped && !valued) ||
+        (argument === undefined && !shaped)
     )
         return UNKNOWN;
     try {
         const declared = declaredReturn(checker, owner.type, member);
         if (declared === null) return UNKNOWN;
+        const shape = shaped
+            ? shapeVerdict(checker, pin.api, declared, owner, (type) =>
+                  containsTypeParameter(checker, type),
+              )
+            : null;
+        if (shape !== null) return shape;
+        if (!valued || argument === undefined) return UNKNOWN;
         const expected = RESOLVE_APIS.has(pin.api)
             ? (checker.getAwaitedType(declared.type) ?? declared.type)
             : declared.type;

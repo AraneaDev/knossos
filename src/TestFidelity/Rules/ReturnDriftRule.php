@@ -34,6 +34,12 @@ use Knossos\TestFidelity\TestFinding;
  * trait declares the method. The double itself pinned on a `void` method
  * (`willReturnSelf()`) breaks nothing at run time, so it is a warning.
  *
+ * A TypeScript pin may hand back the wrong shape whatever it settles to: a
+ * promise from `mockResolvedValue` or `mockRejectedValue` on a member whose
+ * return holds none, or the object itself from `mockReturnThis()` on one
+ * that does not return it (GS-15 (5), (6)). The worker judges both and the
+ * message says which; on a `void` member either is a warning, as above.
+ *
  * The Python worker leaves every pin `"unknown"` too, and `PythonTypeFit`
  * judges it against the annotation. Python never enforces an annotation and a
  * mock returns what it is given, so nothing breaks for certain: a refused
@@ -53,6 +59,9 @@ final readonly class ReturnDriftRule extends DriftRule
 
     /** The PHP apis that pin the double itself as a member's return. */
     private const SELF_APIS = ['willReturnSelf', 'andReturnSelf'];
+
+    /** The TypeScript api that pins the object a member is called on as its return. */
+    private const TS_SELF_API = 'mockReturnThis';
 
     /** The Python api that pins the replacement itself, not what it returns. */
     private const PYTHON_REPLACEMENT = 'new';
@@ -76,10 +85,20 @@ final readonly class ReturnDriftRule extends DriftRule
             $typed ? FindingConfidence::Definite : FindingConfidence::Warning,
             self::ID,
             'return_type',
-            sprintf('%s returns %s; the double pins a value it does not admit (%s)', DriftText::clean($pair->stub->name), DriftText::clean($declared), DriftText::clean($pinned->api)),
+            sprintf('%s returns %s; the double %s it does not admit (%s)', DriftText::clean($pair->stub->name), DriftText::clean($declared), self::handsBack($pinned), DriftText::clean($pinned->api)),
             ['declared' => DriftText::clean($declared), 'api' => DriftText::clean($pinned->api)],
             $pinned->line,
         );
+    }
+
+    /** What the refused pin hands back, as the message names it. */
+    private static function handsBack(PinnedValue $pinned): string
+    {
+        return match (true) {
+            $pinned->promiseOnSync => 'hands back a promise, which',
+            $pinned->api === self::TS_SELF_API => 'hands back the object itself, which',
+            default => 'pins a value',
+        };
     }
 
     /**

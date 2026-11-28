@@ -258,6 +258,55 @@ final class TypeScriptAcceptanceTest extends KnossosTestCase
         ]), self::findings($pdo));
     }
 
+    /**
+     * GS-15 (5), (6): Nemesis's `experiments/typescript/awaited`, copied as
+     * it is. `mockResolvedValue` and `mockRejectedValue` hand back a promise
+     * from `latest(): string` and `retry(): boolean`, which return none, and
+     * `mockReturnThis()` hands back the feed from `next(): string`: each is
+     * RETURN_DRIFT, definite, as Nemesis says. Nemesis's fourth, at `:9`, is
+     * `Channel.Sms`, a case the enum lost; TypeScript refuses it (TS2339), and
+     * the worker holds a value of an unresolved type to none.
+     */
+    public function testAPinThatSettlesUnlikeTheMemberIsReturnDrift(): void
+    {
+        [$pdo] = $this->scanned(['nemesis-experiments/awaited' => '']);
+
+        assertSame(self::sorted([
+            'RETURN_DRIFT/return_type/definite@tests/Feed.test.ts:7',
+            'RETURN_DRIFT/return_type/definite@tests/Feed.test.ts:11',
+            'RETURN_DRIFT/return_type/definite@tests/Feed.test.ts:13',
+        ]), self::findings($pdo));
+    }
+
+    /**
+     * GS-15 (8): Nemesis's `experiments/typescript/manual-mock`, copied as it
+     * is. `src/__mocks__/registry.ts` stands in for `src/registry.ts`, and
+     * still exports `resolve`, which the module renamed to `lookup`: a ghost
+     * export, at the export's own line where Nemesis names line 1.
+     */
+    public function testAManualMockExportingANameTheModuleLacksIsAGhost(): void
+    {
+        [$pdo] = $this->scanned(['nemesis-experiments/manual-mock' => '']);
+
+        assertSame(['GHOST_MEMBER/missing_export/definite@src/__mocks__/registry.ts:7'], self::findings($pdo));
+    }
+
+    /** The manual mock's ghost follows the module: gone when it exports `resolve` again, and back when it stops, the mock unedited. */
+    public function testAManualMockGhostFollowsTheModuleInBothDirections(): void
+    {
+        [$pdo, $service, $root] = $this->scanned(['nemesis-experiments/manual-mock' => '']);
+        $module = $root . '/src/registry.ts';
+        $original = (string) file_get_contents($module);
+
+        file_put_contents($module, $original . "\nexport function resolve(key: string): string {\n  return key;\n}\n");
+        $service->scan($root);
+        assertSame([], self::findings($pdo));
+
+        file_put_contents($module, $original);
+        $service->scan($root);
+        assertSame(['GHOST_MEMBER/missing_export/definite@src/__mocks__/registry.ts:7'], self::findings($pdo));
+    }
+
     public function testFindingsAreDeterministic(): void
     {
         $ids = static fn(PDO $pdo): array => $pdo->query('SELECT id FROM test_findings ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);

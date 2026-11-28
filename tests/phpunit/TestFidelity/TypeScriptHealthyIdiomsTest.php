@@ -47,7 +47,15 @@ use PHPUnit\Framework\Attributes\Group;
  *   existence, in a test that runs no production code, is `mock_only`
  *   (GS-15 (3)), though the same check in a test that runs production, a
  *   real object checked for existence and a call record on a module mock are
- *   silent.
+ *   silent;
+ * - a promise pinned on a member that may return one (a promise, a union
+ *   with one, a custom thenable, `any`, `unknown`, a type parameter) and the
+ *   object itself pinned on a fluent member (returning `this` or its own
+ *   class, or typed `any`) are silent, though a promise for `number` and the
+ *   object for `string` are drift (GS-15 (5), (6));
+ * - a manual mock whose exports the module all has, and one of a module that
+ *   re-exports a package nothing resolves, are silent, though an export the
+ *   module lacks is a ghost (GS-15 (8)).
  */
 #[Group('test-fidelity')]
 #[Group('typescript-scanner')]
@@ -88,6 +96,11 @@ final class TypeScriptHealthyIdiomsTest extends KnossosTestCase
             // Genuine: the awaited read and `.resolves` echo the pin; the un-awaited read of line 8 is a promise, no echo.
             "TAUTOLOGY/mock_echo/definite@tests/svc.test.ts:15 the assertion compares the stubbed value 'x' with itself; it cannot fail",
             "TAUTOLOGY/mock_echo/definite@tests/svc.test.ts:22 the assertion compares the stubbed value 'x' with itself; it cannot fail",
+            // Genuine (GS-15 (5), (6)): a promise for a number member, the object itself for a string member.
+            'RETURN_DRIFT/return_type/definite@tests/shapes.test.ts:29 count returns number; the double hands back a promise, which it does not admit (mockResolvedValue)',
+            'RETURN_DRIFT/return_type/definite@tests/shapes.test.ts:30 label returns string; the double hands back the object itself, which it does not admit (mockReturnThis)',
+            // Genuine (GS-15 (8)): the manual mock exports a name the module lacks, beside the silent mailer and vendor mocks.
+            'GHOST_MEMBER/missing_export/definite@src/__mocks__/notify.ts:5 manual-mock ../notify stubs remind, which notify.ts no longer has',
             // Genuine (G1-27): a real ECMAScript private member.
             'VISIBILITY_BREACH/visibility/definite@tests/odd.test.ts:14 #hidden is private; a double cannot replace it',
         ]), self::sorted($findings));

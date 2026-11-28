@@ -346,6 +346,26 @@ settles to: `expect(await svc.load())` or `.resolves` for a resolved value,
 `.rejects` for a rejected one. `expect(svc.load()).toBe('x')` without either
 compares the promise itself and fails every run, so it is no echo.
 
+A pin can also hand back the wrong shape, whatever it settles to, and that is
+`RETURN_DRIFT` too: `mockResolvedValue` or `mockRejectedValue` on a member whose
+declared return holds no promise (`latest(): string`), and `mockReturnThis()` on
+one that does not return the object it is called on (`next(): string`). Only a
+return type that surely refuses the shape is judged. A promise, a union with
+one, any type with a `then` (a custom thenable among them), `object`, `{}`, a
+weak type, `any`, `unknown` and a type parameter are never held to it, and
+neither is a fluent method typed `this` or its own class. On a `void` member
+either pin breaks nothing at run time, so it is a warning, as PHP's
+`willReturnSelf()` on `void` is.
+
+A manual mock, a file under `__mocks__/`, is a double of the project module at
+the same path beside that directory (`src/__mocks__/registry.ts` for
+`src/registry.ts`), each name it exports a member. An export the module lacks
+is `GHOST_MEMBER/missing_export`. A mock with no such module beside it (a
+package's mock, a helper) stands for nothing, and neither does one whose module
+re-exports (`export *`), directly or through another project module, a module
+outside the project or one nothing resolves, since that module's names are not
+all known.
+
 A test that only checks a double exists and runs no production code is
 `TAUTOLOGY/mock_only`, a warning, as PHP's `assertNotNull($double)` is:
 `expect(x).toBeDefined()`, `.toBeTruthy()`, `.not.toBeNull()`,

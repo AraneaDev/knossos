@@ -14,6 +14,7 @@ final readonly class PinnedValue
      * @param string|null $type the pinned value's own type as the worker names it, null when it states none
      * @param array{class: string, name: string}|null $constant for a pinned `Foo::BAR` fetch, the class and the constant name, as the PHP worker sends it
      * @param list<string> $typeAncestors for a class built into the language, the classes and interfaces it extends or implements, as the worker reflected them
+     * @param bool $promiseOnSync whether the pin hands back a promise from a member whose declared return holds none (`mockResolvedValue` on `latest(): string`), as the TypeScript worker sends it
      */
     public function __construct(
         public string $api,
@@ -24,6 +25,7 @@ final readonly class PinnedValue
         public ?string $type = null,
         public array $typeAncestors = [],
         public ?array $constant = null,
+        public bool $promiseOnSync = false,
     ) {}
 
     /**
@@ -48,7 +50,7 @@ final readonly class PinnedValue
 
         $type = $raw['type'] ?? null;
 
-        return new self($api, $line, $once, $assignable, $typed, is_string($type) && $type !== '' ? $type : null, self::names($raw['type_ancestors'] ?? null), self::constant($raw['constant'] ?? null));
+        return new self($api, $line, $once, $assignable, $typed, is_string($type) && $type !== '' ? $type : null, self::names($raw['type_ancestors'] ?? null), self::constant($raw['constant'] ?? null), ($raw['promise_on_sync'] ?? false) === true);
     }
 
     /**

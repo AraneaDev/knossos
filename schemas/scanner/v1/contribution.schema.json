@@ -368,6 +368,10 @@
           "description": "For a pinned class built into the language, every class and interface it extends or implements, fully qualified, as the worker's runtime reflects them (the PHP worker's Reflection on PHP's own classes).",
           "type": "array",
           "items": { "type": "string", "minLength": 1 }
+        },
+        "promise_on_sync": {
+          "description": "The pin hands back a promise from a member whose declared return holds none (`mockResolvedValue` on `latest(): string`), as the TypeScript worker judges it; `assignable` is then false.",
+          "type": "boolean"
         }
       }
     },

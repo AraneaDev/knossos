@@ -1880,6 +1880,7 @@ js	workers/typescript/src/__tests__/input-hashes-requested-files.test.js
 js	workers/typescript/src/__tests__/input-hashes-unread-program.test.js
 js	workers/typescript/src/__tests__/launches.test.js
 js	workers/typescript/src/__tests__/location-keys.test.js
+js	workers/typescript/src/__tests__/manual-mocks.test.js
 js	workers/typescript/src/__tests__/member-visibility.test.js
 js	workers/typescript/src/__tests__/mock-facts.test.js
 js	workers/typescript/src/__tests__/module-mock-options.test.js
@@ -1898,6 +1899,7 @@ js	workers/typescript/src/__tests__/react-hooks.test.js
 js	workers/typescript/src/__tests__/read-attribution.test.js
 js	workers/typescript/src/__tests__/read-table.test.js
 js	workers/typescript/src/__tests__/scanner.test.js
+js	workers/typescript/src/__tests__/shape-pins.test.js
 js	workers/typescript/src/__tests__/shebang-and-rejection.test.js
 js	workers/typescript/src/__tests__/signatures.test.js
 js	workers/typescript/src/__tests__/supertype-members.test.js
@@ -1961,8 +1963,10 @@ js	workers/typescript/src/test-call-matchers.js
 js	workers/typescript/src/test-case-flow.js
 js	workers/typescript/src/test-case-production.js
 js	workers/typescript/src/test-cases.js
+js	workers/typescript/src/test-double-manual-mock.js
 js	workers/typescript/src/test-double-reach.js
 js	workers/typescript/src/test-double-returns.js
+js	workers/typescript/src/test-double-settling.js
 js	workers/typescript/src/test-double-syntax.js
 js	workers/typescript/src/test-double-types.js
 js	workers/typescript/src/test-doubles.js
