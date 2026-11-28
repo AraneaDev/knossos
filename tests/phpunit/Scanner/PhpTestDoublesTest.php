@@ -301,6 +301,23 @@ final class PhpTestDoublesTest extends KnossosTestCase
         assertSame([['class:App\Invoice', []], ['class:App\Billing\Foo', []]], array_values(array_filter($ancestors($this->doubles($pins)), static fn(array $pin): bool => str_starts_with((string) $pin[0], 'class:'))));
     }
 
+    /** A pinned `Foo::BAR` says its class and name; `Foo::class`, a literal and a stubbed enum's own constant read as other pins (G3-19). */
+    public function testAPinnedClassConstantNamesItsClassAndName(): void
+    {
+        [$route] = $this->scan('healthy-idioms', ['tests/RouteTest.php']);
+        $constants = [];
+        foreach ($this->doubles($route) as $double) {
+            foreach ($double->members as $member) {
+                foreach ($member->returns as $pin) {
+                    $constants[] = $pin->constant === null ? null : $pin->constant['class'] . '::' . $pin->constant['name'];
+                }
+            }
+        }
+
+        assertSame(['App\Leg::Sea', 'App\Leg::Home', 'App\Router::LIMIT', 'App\Leg::Rail'], array_values(array_filter($constants)));
+        assertSame(true, in_array(null, $constants, true), 'A literal pin carries no constant.');
+    }
+
     /** PHPUnit 9's `setMethods()` adds a method the class lacks, as `addMethods()` does, so its names go under that api; `onlyMethods()` keeps `partial` (G3-37). */
     public function testSetMethodsNamesAreAddedMethods(): void
     {
@@ -425,7 +442,7 @@ final class PhpTestDoublesTest extends KnossosTestCase
                 'api' => $member->api,
                 'params' => $member->params,
                 'called_with' => $member->calledWith === [] ? null : array_map(static fn(CallMatcher $matcher): array => ['api' => $matcher->api, 'line' => $matcher->line, 'count' => $matcher->count, 'spread' => $matcher->spread, ...($matcher->literals === [] ? [] : ['literals' => $matcher->literals])], $member->calledWith),
-                'returns' => array_map(static fn(PinnedValue $pin): array => array_filter(['api' => $pin->api, 'line' => $pin->line, 'once' => $pin->once, 'assignable' => $pin->assignable, 'typed' => $pin->typed, 'type' => $pin->type, 'type_ancestors' => $pin->typeAncestors === [] ? null : $pin->typeAncestors], $present), $member->returns),
+                'returns' => array_map(static fn(PinnedValue $pin): array => array_filter(['api' => $pin->api, 'line' => $pin->line, 'once' => $pin->once, 'assignable' => $pin->assignable, 'typed' => $pin->typed, 'type' => $pin->type, 'type_ancestors' => $pin->typeAncestors === [] ? null : $pin->typeAncestors, 'constant' => $pin->constant], $present), $member->returns),
             ], $present), $double->members),
         ], $present);
     }

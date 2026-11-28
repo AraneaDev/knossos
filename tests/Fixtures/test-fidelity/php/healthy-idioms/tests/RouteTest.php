@@ -45,4 +45,32 @@ final class RouteTest extends TestCase
         $router->method('reroute')->with('rail')->willReturn(true);
         $this->assertTrue((new Dispatch($router))->send(Leg::Air));
     }
+
+    public function testAStubbedCase(): void
+    {
+        $router = $this->createMock(Router::class);
+        $router->method('last')->willReturn(Leg::Sea);
+        $this->assertSame(Leg::Sea, $router->last());
+    }
+
+    public function testAStubbedEnumConstant(): void
+    {
+        $router = $this->createMock(Router::class);
+        $router->method('last')->willReturn(Leg::Home);
+        $this->assertSame(Leg::Air, $router->last());
+    }
+
+    public function testAStubbedClassConstant(): void
+    {
+        $router = $this->createMock(Router::class);
+        $router->method('last')->willReturn(Router::LIMIT);
+        $this->assertNotNull((new Dispatch($router))->last());
+    }
+
+    public function testAStubbedRemovedCase(): void
+    {
+        $router = $this->createMock(Router::class);
+        $router->method('last')->willReturn(Leg::Rail);
+        $this->assertNotNull((new Dispatch($router))->last());
+    }
 }

@@ -12,6 +12,7 @@ final readonly class PinnedValue
     /**
      * @param bool|string $assignable true, false or "unknown": whether the pinned value fits the member's declared return type
      * @param string|null $type the pinned value's own type as the worker names it, null when it states none
+     * @param array{class: string, name: string}|null $constant for a pinned `Foo::BAR` fetch, the class and the constant name, as the PHP worker sends it
      * @param list<string> $typeAncestors for a class built into the language, the classes and interfaces it extends or implements, as the worker reflected them
      */
     public function __construct(
@@ -22,6 +23,7 @@ final readonly class PinnedValue
         public bool $typed,
         public ?string $type = null,
         public array $typeAncestors = [],
+        public ?array $constant = null,
     ) {}
 
     /**
@@ -46,7 +48,20 @@ final readonly class PinnedValue
 
         $type = $raw['type'] ?? null;
 
-        return new self($api, $line, $once, $assignable, $typed, is_string($type) && $type !== '' ? $type : null, self::names($raw['type_ancestors'] ?? null));
+        return new self($api, $line, $once, $assignable, $typed, is_string($type) && $type !== '' ? $type : null, self::names($raw['type_ancestors'] ?? null), self::constant($raw['constant'] ?? null));
+    }
+
+    /**
+     * A `{class, name}` pair of non-empty strings; null when it is anything else.
+     *
+     * @return array{class: string, name: string}|null
+     */
+    private static function constant(mixed $raw): ?array
+    {
+        $class = is_array($raw) ? $raw['class'] ?? null : null;
+        $name = is_array($raw) ? $raw['name'] ?? null : null;
+
+        return is_string($class) && $class !== '' && is_string($name) && $name !== '' ? ['class' => $class, 'name' => $name] : null;
     }
 
     /**

@@ -57,6 +57,8 @@ use Knossos\TestFidelity\TestFinding;
  * finding (`EnumCaseCheck`, G3-19): definite when the literal's type is the
  * enum's backing type (or a string naming no case of a pure enum), a warning
  * when the types differ, silent wherever the list or the literal is unknown.
+ * A stubbed return value `Enum::Case` naming none of a closed enum's cases is
+ * the same finding (`EnumCaseCheck::pinned()`), definite.
  */
 final readonly class ArityMismatchRule extends DriftRule
 {
@@ -81,7 +83,7 @@ final readonly class ArityMismatchRule extends DriftRule
         // G4-10: production calls the method through its class, which hands the receiver over as an argument.
         $unbound = ($pair->member?->attributes['called_unbound'] ?? false) === true;
 
-        $finding = $this->signature($pair, $declared, $takesMore, $unbound) ?? $this->calls($pair, $declared, $takesMore, $unbound) ?? EnumCaseCheck::finding($pair, $declared, $graph, self::ID);
+        $finding = $this->signature($pair, $declared, $takesMore, $unbound) ?? $this->calls($pair, $declared, $takesMore, $unbound) ?? EnumCaseCheck::finding($pair, $declared, $graph, self::ID) ?? EnumCaseCheck::pinned($pair, $graph, self::ID);
 
         return TestFidelityGraph::isPython($pair->target) ? PythonResiduals::downgraded($finding, self::residual($pair, $graph)) : $finding;
     }

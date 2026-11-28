@@ -144,4 +144,51 @@ final class EnumCaseCheckTest extends KnossosTestCase
 
         assertSame([], [...(new ArityMismatchRule())->findings($graph)]);
     }
+
+    /**
+     * What the arity rule finds on a member that returns `<$class>::<$name>`.
+     *
+     * @param array<string, mixed>|null $enum the enum node's attributes; null for a scan holding no such type
+     * @param list<\Knossos\Scanner\Protocol\EdgeFact> $extraEdges
+     * @return list<string>
+     */
+    private static function judgePin(?array $enum, string $name = 'Random', string $kind = 'enum', array $extraEdges = [], string $class = 'App\\Order'): array
+    {
+        $member = ['name' => 'direction', 'line' => 14, 'api' => 'method', 'called_with' => [], 'returns' => [[
+            'api' => 'willReturn', 'line' => 17, 'once' => false, 'assignable' => 'unknown', 'typed' => false, 'type' => 'unknown', 'constant' => ['class' => $class, 'name' => $name],
+        ]]];
+        $graph = DriftFixtures::phpGraph([['direction', ['signature' => ['params' => [], 'returns' => 'App\\Order']]]], [$member], extra: $enum === null ? [] : [DriftFixtures::phpType($kind, 'App\\Order', $enum, 'src/Order.php')], extraEdges: $extraEdges);
+
+        return array_map(
+            static fn(TestFinding $finding): string => sprintf('%s %s/%s@%d %s', $finding->confidence->value, $finding->category->value, $finding->subRule, $finding->evidence->startLine, $finding->message),
+            [...(new ArityMismatchRule())->findings($graph)],
+        );
+    }
+
+    /** Nemesis's `experiments/php/fluent` `QueryTest.php:17`: `willReturn(Order::Random)`, and `Order` lost `Random`. */
+    public function testAStubbedCaseTheEnumLacksIsDefinite(): void
+    {
+        $order = ['cases' => [['name' => 'Asc'], ['name' => 'Desc']], 'backing' => 'none'];
+
+        assertSame(['definite ARITY_MISMATCH/enum_case@17 direction returns Order::Random, and Order has no such case (willReturn)'], self::judgePin($order));
+        assertSame(['definite ARITY_MISMATCH/enum_case@17 direction returns Order::Random, and Order has no such case (willReturn)'], self::judgePin(['cases' => [['name' => 'Asc', 'value' => 'a']], 'backing' => 'string']));
+    }
+
+    public function testAStubbedCaseTheEnumHasIsSilent(): void
+    {
+        assertSame([], self::judgePin(['cases' => [['name' => 'Random'], ['name' => 'Asc']], 'backing' => 'none']));
+        assertSame([], self::judgePin(['cases' => [['name' => 'Asc']], 'backing' => 'none', 'constants' => ['Random']]), 'An enum constant is no missing case.');
+    }
+
+    public function testAStubbedConstantOnWhatIsNoClosedEnumIsSilent(): void
+    {
+        $order = ['cases' => [['name' => 'Asc']], 'backing' => 'none'];
+
+        assertSame([], self::judgePin($order, kind: 'class'), 'A constant on a class.');
+        assertSame([], self::judgePin(null), 'An enum outside the scan.');
+        assertSame([], self::judgePin($order + ['cases_truncated' => true]), 'A truncated list is open.');
+        assertSame([], self::judgePin(['backing' => 'none']), 'A missing list.');
+        assertSame([], self::judgePin($order, extraEdges: [DriftFixtures::edge('implements', DriftFixtures::phpType('enum', 'App\\Order'), 'php:interface:App\\HasRandom')]), 'A constant may come from an interface.');
+        assertSame([], self::judgePin($order, class: 'App\\Other'));
+    }
 }

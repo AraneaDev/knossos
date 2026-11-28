@@ -354,7 +354,9 @@ sorted by name, where `value` is the backing literal as text, sent for every
 case or for none. A node carrying `cases` is an enum, whatever its kind. A PHP
 enum also carries `backing`: `string` or `int`, or `none` for a pure enum, so
 a backed enum with a computed case, which sends no values, is never taken for
-a pure one; a reader that finds no `backing` leaves it unknown.
+a pure one; a reader that finds no `backing` leaves it unknown. A PHP enum
+that declares class constants also lists their names in `constants`, since
+`Enum::NAME` may name one instead of a case.
 
 A list holds at most 64 entries. Past that it is cut and carries
 `fields_truncated: true` or `cases_truncated: true`, and a reader never judges
@@ -534,7 +536,10 @@ know. The attributes are `testDoubleAttributes` and `testCaseAttributes` in
   unknown. For a class built into the language a `returns` entry may carry
   `type_ancestors`, every class and interface it extends or implements as
   the worker's runtime reflects them (the PHP worker runs Reflection on PHP's
-  own classes only, never on a project's). A `test_double` may carry
+  own classes only, never on a project's). A PHP `returns` entry may also
+  carry `constant`, `{class, name}`, when the value is a class-constant fetch
+  `Foo::BAR` (the class fully qualified), which may name an enum case. A
+  `test_double` may carry
   `allows_protected` (`true` when the framework lets the double stub protected
   members, as Mockery's `shouldAllowMockingProtectedMethods()` does),
   `compile_checked` (`true` on a Rust double: a reader must not judge drift on
@@ -542,7 +547,7 @@ know. The attributes are `testDoubleAttributes` and `testCaseAttributes` in
   `also_implements`, the further classes and interfaces the double is made to
   be, fully qualified (Mockery's `mock(A::class, B::class)`), or
   `also_implements_open: true` when the worker could not name them all. A
-  reader drops a malformed `called_with` entry, `type`, `type_ancestors`,
+  reader drops a malformed `called_with` entry, `type`, `type_ancestors`, `constant`,
   `allows_protected` or `compile_checked` (read as false) and keeps the
   double; a malformed `also_implements` leaves what the double implements
   unknown.
