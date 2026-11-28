@@ -102,9 +102,10 @@ use PHPUnit\Framework\Attributes\Group;
  *    definite drift instead, `willReturn(null)` for `build(): self`, which
  *    PHPUnit 12.5 refuses ("may not return value of type null"). Momus's
  *    zero-reach at `:16` is expected.
- * 15. A gap: `nemesis-experiments/fluent` `QueryTest.php:17`: Nemesis reports
- *    `Order::Random`, a case the enum lacks. Knossos reads no enum cases yet,
- *    so the pin's type is unknown: silent.
+ * 15. `nemesis-experiments/fluent` `QueryTest.php:17`: Nemesis reports
+ *    `Order::Random`, a case the enum lacks (RETURN_DRIFT). Knossos reports it
+ *    as `ARITY_MISMATCH/enum_case`, definite (G3-19): the pin's type is
+ *    unknown, but `Order`'s case list is closed and lacks the name.
  * 16. Momus's MOCK-001 (over-mocking, `pest` `FeatureFlagTest.php:1`) is the
  *    on-request OVER_MOCKING, which `OnRequestAcceptanceTest` compares; it is
  *    silent for PHP, whose worker sends no imports (its departure 4, G6-02).
@@ -393,6 +394,7 @@ final class PhpAcceptanceTest extends KnossosTestCase
                 'TAUTOLOGY/zero_reach/warning@tests/SealedTest.php:16',
             ]],
             'fluent' => ['fluent', [
+                'ARITY_MISMATCH/enum_case/definite@tests/QueryTest.php:17',
                 'RETURN_DRIFT/return_type/warning@tests/QueryTest.php:15',
                 'TAUTOLOGY/mock_only/warning@tests/QueryTest.php:19',
             ]],

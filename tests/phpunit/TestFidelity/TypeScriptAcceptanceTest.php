@@ -235,6 +235,110 @@ final class TypeScriptAcceptanceTest extends KnossosTestCase
         ]), self::findings($pdo));
     }
 
+    /**
+     * GS-15 (3): Nemesis's `experiments/typescript/module-mock`, copied as it
+     * is, checks a module-mocked import only for existence, and the
+     * side-by-side probe `ts-exist` an object-literal fake and a
+     * `vi.mocked()` instance; no test runs production code. Each is TAUT-004
+     * (`mock_only`, a warning), as PHP's `assertNotNull($double)` is. The
+     * `vi.mocked()` line was reported before GS-15 (3), as a double the
+     * worker names.
+     */
+    public function testAnExistenceCheckOnADoubleAloneIsMockOnly(): void
+    {
+        [$pdo] = $this->scanned(['nemesis-experiments/module-mock' => 'module-mock', 'probes/ts-exist' => 'ts-exist']);
+
+        assertSame(self::sorted([
+            // The experiment's own planted drift: the factory keeps `sendSms`, which the module no longer exports.
+            'GHOST_MEMBER/missing_export/definite@module-mock/tests/notifications.test.ts:8',
+            'TAUTOLOGY/mock_only/warning@module-mock/tests/notifications.test.ts:12',
+            'TAUTOLOGY/mock_only/warning@ts-exist/tests/notifications.test.ts:10',
+            'TAUTOLOGY/mock_only/warning@ts-exist/tests/notifications.test.ts:16',
+            'TAUTOLOGY/mock_only/warning@ts-exist/tests/notifications.test.ts:17',
+        ]), self::findings($pdo));
+    }
+
+    /**
+     * GS-15 (5), (6): Nemesis's `experiments/typescript/awaited`, copied as
+     * it is. `mockResolvedValue` and `mockRejectedValue` hand back a promise
+     * from `latest(): string` and `retry(): boolean`, which return none, and
+     * `mockReturnThis()` hands back the feed from `next(): string`: each is
+     * RETURN_DRIFT, definite, as Nemesis says. Nemesis's fourth, at `:9`, is
+     * `Channel.Sms`, a case the enum lost; TypeScript refuses it (TS2339), and
+     * the worker holds a value of an unresolved type to none.
+     */
+    public function testAPinThatSettlesUnlikeTheMemberIsReturnDrift(): void
+    {
+        [$pdo] = $this->scanned(['nemesis-experiments/awaited' => '']);
+
+        assertSame(self::sorted([
+            'RETURN_DRIFT/return_type/definite@tests/Feed.test.ts:7',
+            'RETURN_DRIFT/return_type/definite@tests/Feed.test.ts:11',
+            'RETURN_DRIFT/return_type/definite@tests/Feed.test.ts:13',
+        ]), self::findings($pdo));
+    }
+
+    /**
+     * GS-15 (8): Nemesis's `experiments/typescript/manual-mock`, copied as it
+     * is. `src/__mocks__/registry.ts` stands in for `src/registry.ts`, and
+     * still exports `resolve`, which the module renamed to `lookup`: a ghost
+     * export, at the export's own line where Nemesis names line 1.
+     */
+    public function testAManualMockExportingANameTheModuleLacksIsAGhost(): void
+    {
+        [$pdo] = $this->scanned(['nemesis-experiments/manual-mock' => '']);
+
+        assertSame(['GHOST_MEMBER/missing_export/definite@src/__mocks__/registry.ts:7'], self::findings($pdo));
+    }
+
+    /**
+     * GS-15 (7): Nemesis's `experiments/typescript/arg-types`, copied as it
+     * is. `toHaveBeenCalledWith('eur', 10)` lists as many arguments as
+     * `post(amount: number, currency: string)` takes, the wrong way round:
+     * ARITY_MISMATCH, definite, at the spy's line as Nemesis says. Nemesis
+     * reports it once per argument; Knossos once per matcher.
+     */
+    public function testALiteralTheParameterTypeRefusesIsAnArgumentTypeMismatch(): void
+    {
+        [$pdo] = $this->scanned(['nemesis-experiments/arg-types' => '']);
+
+        assertSame(['ARITY_MISMATCH/argument_type/definite@tests/Ledger.test.ts:6'], self::findings($pdo));
+    }
+
+    /**
+     * GS-15 (9): Nemesis's `fixtures/dogfood-repo`, copied as it is.
+     * `mockReturnValue('A-1' as any)` for `findBySku(): CatalogItem` hands a
+     * string to callers that read an object; the cast hides it from the
+     * checker, not from them. RETURN_DRIFT, definite, beside the ghost and
+     * the call count the repo also plants, as Nemesis's three.
+     */
+    public function testAScalarCastAwayForAnObjectReturnIsReturnDrift(): void
+    {
+        [$pdo] = $this->scanned(['nemesis-experiments/dogfood-repo' => '']);
+
+        assertSame(self::sorted([
+            'ARITY_MISMATCH/call_arity/definite@test/catalog.test.ts:13',
+            'GHOST_MEMBER/missing_member/definite@test/catalog.test.ts:7',
+            'RETURN_DRIFT/return_type/definite@test/catalog.test.ts:20',
+        ]), self::findings($pdo));
+    }
+
+    /** The manual mock's ghost follows the module: gone when it exports `resolve` again, and back when it stops, the mock unedited. */
+    public function testAManualMockGhostFollowsTheModuleInBothDirections(): void
+    {
+        [$pdo, $service, $root] = $this->scanned(['nemesis-experiments/manual-mock' => '']);
+        $module = $root . '/src/registry.ts';
+        $original = (string) file_get_contents($module);
+
+        file_put_contents($module, $original . "\nexport function resolve(key: string): string {\n  return key;\n}\n");
+        $service->scan($root);
+        assertSame([], self::findings($pdo));
+
+        file_put_contents($module, $original);
+        $service->scan($root);
+        assertSame(['GHOST_MEMBER/missing_export/definite@src/__mocks__/registry.ts:7'], self::findings($pdo));
+    }
+
     public function testFindingsAreDeterministic(): void
     {
         $ids = static fn(PDO $pdo): array => $pdo->query('SELECT id FROM test_findings ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);

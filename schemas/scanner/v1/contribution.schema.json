@@ -108,6 +108,11 @@
               "description": "A PHP enum node: its backing type, string or int, or none for a pure enum. A backed enum with a computed case sends no case values, so only this tells it from a pure one; a reader that finds none leaves the backing unknown.",
               "enum": ["string", "int", "none"]
             },
+            "constants": {
+              "description": "A PHP enum node: the names of the class constants it declares, sorted, uncapped, since `Enum::NAME` may name one instead of a case. Sent only when there is one.",
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            },
             "overloaded": {
               "description": "A function or method node declared with overload signatures: its signature attribute is the first one only.",
               "type": "boolean"
@@ -368,6 +373,19 @@
           "description": "For a pinned class built into the language, every class and interface it extends or implements, fully qualified, as the worker's runtime reflects them (the PHP worker's Reflection on PHP's own classes).",
           "type": "array",
           "items": { "type": "string", "minLength": 1 }
+        },
+        "promise_on_sync": {
+          "description": "The pin hands back a promise from a member whose declared return holds none (`mockResolvedValue` on `latest(): string`), as the TypeScript worker judges it; `assignable` is then false.",
+          "type": "boolean"
+        },
+        "constant": {
+          "description": "A PHP pin whose value is a class-constant fetch `Foo::BAR`: the class, fully qualified, and the constant's name, which may name an enum case.",
+          "type": "object",
+          "required": ["class", "name"],
+          "properties": {
+            "class": { "type": "string", "minLength": 1 },
+            "name": { "type": "string", "minLength": 1 }
+          }
         }
       }
     },
@@ -401,6 +419,20 @@
                 "type": { "enum": ["string", "int"] },
                 "value": { "type": "string" }
               }
+            }
+          }
+        },
+        "refused_arguments": {
+          "description": "The listed literals the member's declared parameter types refuse, in order of position, as the TypeScript worker's checker judges them: the parameter's 1-based position and name, the literal's source text and the parameter's type. Sent only when one is refused; a reader drops a malformed list and keeps the matcher.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["position", "parameter", "argument", "declared"],
+            "properties": {
+              "position": { "type": "integer", "minimum": 1 },
+              "parameter": { "type": "string", "minLength": 1 },
+              "argument": { "type": "string", "minLength": 1 },
+              "declared": { "type": "string", "minLength": 1 }
             }
           }
         }
@@ -458,7 +490,8 @@
         "text": { "type": "string" },
         "value": { "type": "string" },
         "double": { "type": "string" },
-        "unconfigured_spy": { "type": "boolean" }
+        "unconfigured_spy": { "type": "boolean" },
+        "fake": { "type": "boolean" }
       }
     },
     "edge": {

@@ -354,7 +354,9 @@ sorted by name, where `value` is the backing literal as text, sent for every
 case or for none. A node carrying `cases` is an enum, whatever its kind. A PHP
 enum also carries `backing`: `string` or `int`, or `none` for a pure enum, so
 a backed enum with a computed case, which sends no values, is never taken for
-a pure one; a reader that finds no `backing` leaves it unknown.
+a pure one; a reader that finds no `backing` leaves it unknown. A PHP enum
+that declares class constants also lists their names in `constants`, sorted
+and uncapped, since `Enum::NAME` may name one instead of a case.
 
 A list holds at most 64 entries. Past that it is cut and carries
 `fields_truncated: true` or `cases_truncated: true`, and a reader never judges
@@ -484,9 +486,12 @@ know. The attributes are `testDoubleAttributes` and `testCaseAttributes` in
   `unittest`, `pytest-mock`, `pytest`, and Rust's `mockall`, `faux`, `mry`,
   `mockers`, `mockiato`, `mocktopus`, `mock_derive`, `galvanic` or
   `hand-written`), `pattern` (how it was made, such as `vi.mock`,
-  `vi.spyOn`, `vi.fn`, `object-literal`, `proxy`; a Python worker writes
+  `vi.spyOn`, `vi.fn`, `object-literal`, `proxy`, `manual-mock`; a Python worker writes
   `<module>.<callable>`, such as `unittest.mock.patch.object` or
-  `pytest_mock.mocker.patch`), `target`
+  `pytest_mock.mocker.patch`; a double of pattern `manual-mock`, whose
+  members carry api `mockFactoryKey`, is a `__mocks__/` file that stands in
+  for the module beside it, and core does not read that file as a test file
+  on request), `target`
   (`{kind, specifier?, export?, member?}`, `kind` one of `module`, `class`,
   `instance-member`, `global`, `unknown`; a virtual module mock, made with
   `{ virtual: true }`, names no file and carries no `specifier`), `automock`,
@@ -511,7 +516,7 @@ know. The attributes are `testDoubleAttributes` and `testCaseAttributes` in
   above and each `returns` entry is `{api, line, once, assignable, typed}`
   (`assignable` is `true`, `false` or `"unknown"`). A member may also carry
   `called_with`, the argument-list assertions on it, each
-  `{api, line, count, spread, keywords?, negated?, literals?}` (`count` arguments listed, `spread` when one is a
+  `{api, line, count, spread, keywords?, negated?, literals?, refused_arguments?}` (`count` arguments listed, `spread` when one is a
   spread so the real count is open; `keywords`, the keyword names among them in
   source order, which Python sends. A reader that finds a malformed `keywords`
   keeps the matcher and takes it as `spread`, since a count holding unnamed
@@ -524,7 +529,13 @@ know. The attributes are `testDoubleAttributes` and `testCaseAttributes` in
   `int`, `value` its text, a negative integer with its sign), null for any
   other argument, sent only when one is a literal and never for a spread list;
   a reader drops a `literals` of another length than `count` and keeps the
-  matcher), and a `returns` entry may carry `type`, the
+  matcher; `refused_arguments`, which the TypeScript worker sends without
+  `literals` (only the PHP worker sends `literals`), the listed
+  literals its checker finds the member's declared parameter types refuse,
+  each `{position, parameter, argument, declared}` (the parameter's 1-based
+  position and name, the literal's source text, the parameter's type), in
+  order of position and only when one is refused; a reader drops a malformed
+  list and keeps the matcher), and a `returns` entry may carry `type`, the
   pinned value's own type as the worker names it: a non-empty string, which
   the PHP worker spells `int`, `float`, `string`, `bool`, `null`, `array`,
   `closure`, `class:<FQCN>` or `unknown`, and the Python worker `int`,
@@ -534,7 +545,14 @@ know. The attributes are `testDoubleAttributes` and `testCaseAttributes` in
   unknown. For a class built into the language a `returns` entry may carry
   `type_ancestors`, every class and interface it extends or implements as
   the worker's runtime reflects them (the PHP worker runs Reflection on PHP's
-  own classes only, never on a project's). A `test_double` may carry
+  own classes only, never on a project's). A PHP `returns` entry may also
+  carry `constant`, `{class, name}`, when the value is a class-constant fetch
+  `Foo::BAR` (the class fully qualified), which may name an enum case. A
+  TypeScript `returns` entry may carry `promise_on_sync`, `true` when the pin
+  hands back a promise from a member whose declared return holds none
+  (`mockResolvedValue` on `latest(): string`), with `assignable` then
+  `false`. A
+  `test_double` may carry
   `allows_protected` (`true` when the framework lets the double stub protected
   members, as Mockery's `shouldAllowMockingProtectedMethods()` does),
   `compile_checked` (`true` on a Rust double: a reader must not judge drift on
@@ -542,7 +560,7 @@ know. The attributes are `testDoubleAttributes` and `testCaseAttributes` in
   `also_implements`, the further classes and interfaces the double is made to
   be, fully qualified (Mockery's `mock(A::class, B::class)`), or
   `also_implements_open: true` when the worker could not name them all. A
-  reader drops a malformed `called_with` entry, `type`, `type_ancestors`,
+  reader drops a malformed `called_with` entry, `type`, `type_ancestors`, `constant`,
   `allows_protected` or `compile_checked` (read as false) and keeps the
   double; a malformed `also_implements` leaves what the double implements
   unknown.
@@ -555,8 +573,12 @@ know. The attributes are `testDoubleAttributes` and `testCaseAttributes` in
   double it answers for, a tautology) and `assertions`, each
   `{api, line, negated?, operands}` (`api` is the matcher's name; `negated` is
   `true` when the matcher is called through `.not`) with operands
-  `{source, text?, value?, double?, unconfigured_spy?}`, `source` one of
+  `{source, text?, value?, double?, unconfigured_spy?, fake?}`, `source` one of
   `mock-config`, `mock-call`, `production`, `literal`, `parameter`, `unknown`.
+  `fake` (optional, TypeScript) is `true` on an `unknown` operand the test made
+  as a stand-in that names no double: an import a hoisted module mock's factory
+  makes a `vi.fn()`, or an object literal of `vi.fn()`s; a reader takes a
+  malformed one as absent.
   `text` is the operand's own source text, left out when evaluating it again
   could give another value: when any part of it is a call, a `new` or a tagged
   template. `value` is, for a stubbed operand, the source text of the value the

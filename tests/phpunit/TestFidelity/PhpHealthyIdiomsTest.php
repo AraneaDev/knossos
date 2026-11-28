@@ -43,7 +43,9 @@ use PHPUnit\Framework\Attributes\Group;
  * - `getMockForTrait()` makes a PHPUnit double (Ruling R16);
  * - an enum parameter matched by its case (`with(Leg::Sea)`), by every case
  *   `cases()` lists, by `Leg::from('air')`, or a pure enum's `Suit::Hearts`,
- *   is no missing case, though `with('rail')` is (G3-19).
+ *   is no missing case, though `with('rail')` is (G3-19); nor is a stubbed
+ *   return of a case, of a constant the enum declares or of a class's
+ *   constant, though `willReturn(Leg::Rail)` is.
  */
 #[Group('test-fidelity')]
 #[Group('php-scanner')]
@@ -87,6 +89,9 @@ final class PhpHealthyIdiomsTest extends KnossosTestCase
             'ARITY_MISMATCH/call_arity/definite@tests/MailerTest.php:26',
             // Genuine (G3-19): 'rail' is no case of Leg, beside the cases matched by case, by cases() and by from().
             'ARITY_MISMATCH/enum_case/definite@tests/RouteTest.php:45',
+            // Genuine (G3-19): Leg has no Rail, beside the stubbed case, the enum's own constant and a class constant.
+            'ARITY_MISMATCH/enum_case/definite@tests/RouteTest.php:73',
+            'ARITY_MISMATCH/enum_case/definite@tests/RouteTest.php:80',
             // Genuine, though only a warning: stdClass is no DateTimeInterface, a relation outside the project (G3-10).
             'RETURN_DRIFT/return_type/warning@tests/ClockTest.php:21',
             // Ruling R18: a self pin on void breaks nothing at run time.

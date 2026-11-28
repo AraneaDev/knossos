@@ -72,6 +72,12 @@ final readonly class TautologyRule implements TestFidelityRule
     /** Where an operand's value comes from a double. */
     private const MOCK_SOURCES = ['mock-config', 'mock-call'];
 
+    /** The matchers that check one value exists, by whether each does so under `.not` (GS-15 (3)). */
+    private const EXISTENCE_APIS = ['toBeDefined' => false, 'toBeTruthy' => false, 'toBeNull' => true, 'toBeUndefined' => true, 'toBeFalsy' => true];
+
+    /** The Python assertions that a value is not another one by identity. */
+    private const PYTHON_NOT_IDENTICAL_APIS = ['assert is not', 'assertIsNot'];
+
     /** The id every finding of this rule carries. */
     public function id(): string
     {
@@ -130,7 +136,8 @@ final readonly class TautologyRule implements TestFidelityRule
         [$left, $right] = $assertion->operands + [null, null];
         $verdict = self::compared($assertion, $left, $right, $python, $rust)
             ?? self::unconfiguredSpy($assertion, $case, $doubles, $python)
-            ?? self::mockOnly($assertion, $case);
+            ?? self::mockOnly($assertion, $case)
+            ?? self::existenceOnly($assertion, $case, $python);
         if ($verdict === null) {
             return null;
         }
@@ -311,6 +318,76 @@ final readonly class TautologyRule implements TestFidelityRule
         }
 
         return ['mock_only', FindingConfidence::Warning, 'every operand comes from a double and the test runs no production code', []];
+    }
+
+    /**
+     * TAUT-004 for a check that a double exists (GS-15 (3)), which `mockOnly`
+     * does not see: Python's `x is not None` compares the double with a
+     * literal, and TypeScript's module-mocked import or object literal of
+     * `vi.fn()`s is a `fake` no double names. Only in a test that runs no
+     * production code, every assertion of which targets a double: a call
+     * record on a fake is an interaction check, and says nothing here.
+     *
+     * @return array{string, FindingConfidence, string, array<string, string>}|null
+     */
+    private static function existenceOnly(Assertion $assertion, TestCaseFact $case, bool $python): ?array
+    {
+        if ($case->productionCalls !== 0 || !self::checksExistence($assertion, $python)) {
+            return null;
+        }
+        foreach ($case->assertions as $other) {
+            if (!self::targetsDouble($other, $python)) {
+                return null;
+            }
+        }
+
+        return ['mock_only', FindingConfidence::Warning, 'the test only checks that a double exists and runs no production code', []];
+    }
+
+    /** Whether an assertion checks a double exists, or reads nothing but doubles. */
+    private static function targetsDouble(Assertion $assertion, bool $python): bool
+    {
+        if ($assertion->operands === []) {
+            return false;
+        }
+        if (self::checksExistence($assertion, $python)) {
+            return true;
+        }
+        foreach ($assertion->operands as $operand) {
+            if (!in_array($operand->source, self::MOCK_SOURCES, true)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** Whether an assertion only checks that a double or a fake exists: `x is not None`, `toBeDefined()`, `.not.toBeNull()`… */
+    private static function checksExistence(Assertion $assertion, bool $python): bool
+    {
+        if ($python) {
+            [$left, $right] = $assertion->operands + [null, null];
+            if (count($assertion->operands) !== 2 || !in_array($assertion->api, self::PYTHON_NOT_IDENTICAL_APIS, true)) {
+                return false;
+            }
+
+            return (self::isNone($right) && self::isDouble($left)) || (self::isNone($left) && self::isDouble($right));
+        }
+        $negated = self::EXISTENCE_APIS[$assertion->api] ?? null;
+
+        return $negated === $assertion->negated && count($assertion->operands) === 1 && self::isDouble($assertion->operands[0]);
+    }
+
+    /** Whether an operand is Python's `None`, written or held by a local. */
+    private static function isNone(?Operand $operand): bool
+    {
+        return $operand?->source === 'literal' && ($operand->value ?? $operand->text) === 'None';
+    }
+
+    /** Whether an operand is a double, or a fake the worker names no double for. */
+    private static function isDouble(?Operand $operand): bool
+    {
+        return $operand !== null && ($operand->fake || in_array($operand->source, self::MOCK_SOURCES, true));
     }
 
     /**

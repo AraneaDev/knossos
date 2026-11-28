@@ -10,7 +10,13 @@
 
 import ts from "typescript";
 import { relativeInside, belowNodeModules } from "./project-paths.js";
+import { castScalarVerdict } from "./test-double-cast-scalars.js";
 import { fits, inferredReturnFits } from "./test-double-returns.js";
+import {
+    PROMISE_APIS,
+    SELF_API,
+    shapeVerdict,
+} from "./test-double-settling.js";
 import { functionArgument, stripCast } from "./test-double-syntax.js";
 import { unwrapExpression } from "./typescript-fact-utils.js";
 
@@ -101,9 +107,10 @@ export function declaredInProject(root, target) {
 /**
  * A pinned value on the wire: where it was pinned, how, and whether it fits
  * the return type of `member` on `owner` (a named target declared in the
- * project, or null when there is none to hold it to).
+ * project, or null when there is none to hold it to), in the project at
+ * `root`.
  */
-export function pinnedValue(checker, sourceFile, pin, owner, member) {
+export function pinnedValue(checker, sourceFile, pin, owner, member, root) {
     const line =
         sourceFile.getLineAndCharacterOfPosition(pin.call.getStart(sourceFile))
             .line + 1;
@@ -111,29 +118,53 @@ export function pinnedValue(checker, sourceFile, pin, owner, member) {
         api: pin.api,
         line,
         once: pin.api.endsWith("Once"),
-        ...assignability(checker, pin, owner, member),
+        ...assignability(checker, pin, owner, member, (symbol) =>
+            declaredInProject(root, { symbol }),
+        ),
     };
 }
 
 const UNKNOWN = { assignable: "unknown", typed: false };
 
-function assignability(checker, pin, owner, member) {
+function assignability(checker, pin, owner, member, inProject) {
     const argument = pin.call.arguments[0];
-    if (owner === null || member === undefined || argument === undefined)
-        return UNKNOWN;
-    // A rejection reason is held to no declared type.
+    const shaped = PROMISE_APIS.has(pin.api) || pin.api === SELF_API;
+    const valued =
+        RETURN_APIS.has(pin.api) ||
+        RESOLVE_APIS.has(pin.api) ||
+        IMPLEMENTATION_APIS.has(pin.api);
+    // A rejection reason is held to no declared type; only its promise is.
     if (
-        !RETURN_APIS.has(pin.api) &&
-        !RESOLVE_APIS.has(pin.api) &&
-        !IMPLEMENTATION_APIS.has(pin.api)
+        owner === null ||
+        member === undefined ||
+        (!shaped && !valued) ||
+        (argument === undefined && !shaped)
     )
         return UNKNOWN;
     try {
         const declared = declaredReturn(checker, owner.type, member);
         if (declared === null) return UNKNOWN;
+        const shape = shaped
+            ? shapeVerdict(checker, pin.api, declared, owner, (type) =>
+                  containsTypeParameter(checker, type),
+              )
+            : null;
+        if (shape !== null) return shape;
+        if (!valued || argument === undefined) return UNKNOWN;
         const expected = RESOLVE_APIS.has(pin.api)
             ? (checker.getAwaitedType(declared.type) ?? declared.type)
             : declared.type;
+        // GS-15 (9): a scalar cast away still hands back a scalar.
+        const cast = IMPLEMENTATION_APIS.has(pin.api)
+            ? null
+            : castScalarVerdict(
+                  checker,
+                  inProject,
+                  argument,
+                  expected,
+                  declared,
+              );
+        if (cast !== null) return cast;
         const value = pinnedType(checker, pin.api, argument);
         if (value === undefined) return UNKNOWN;
         const typed = declared.typed && value.typed;
@@ -238,9 +269,22 @@ function writtenFunction(declaration) {
         : undefined;
 }
 
+/**
+ * The types that stand for a type parameter still unresolved: the parameter
+ * itself, and what the checker builds over one and defers, such as the
+ * `Awaited<T>` that `Promise<T>` resolves to (`T[K]`, `keyof T`, a
+ * conditional type).
+ */
+const GENERIC_FLAGS =
+    ts.TypeFlags.TypeParameter |
+    ts.TypeFlags.Conditional |
+    ts.TypeFlags.Substitution |
+    ts.TypeFlags.IndexedAccess |
+    ts.TypeFlags.Index;
+
 /** Whether a type still holds a type parameter, which no value can be held to. */
 function containsTypeParameter(checker, type) {
-    if (type.flags & ts.TypeFlags.TypeParameter) return true;
+    if (type.flags & GENERIC_FLAGS) return true;
     if (type.isUnionOrIntersection())
         return type.types.some((part) => containsTypeParameter(checker, part));
     if (

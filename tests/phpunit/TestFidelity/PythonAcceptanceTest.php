@@ -83,6 +83,9 @@ use PHPUnit\Framework\Attributes\Group;
  *    `test_search.py:7`: Momus's TAUT-005 on a double that
  *    `assert client is not None` names. A double an assertion names is not
  *    zero-reach, in every language: silent. Nemesis has no tautology rules.
+ *    The assertion itself, `:9` in each, only checks that the double exists
+ *    in a test that runs no production code: `mock_only` (GS-15 (3)), a
+ *    warning, as PHP's `assertNotNull($double)` is; neither golden gives it.
  * 8. `zero_reach` warnings neither tool gives: `inherited-collision`
  *    `test_x.py:8`, `module-drift` `test_mailer.py:10`, `property`
  *    `test_account.py:7`, `side-effect` `test_mailer.py:7` and `spec`
@@ -336,7 +339,7 @@ final class PythonAcceptanceTest extends KnossosTestCase
     public static function experiments(): array
     {
         return [
-            'autospec' => ['autospec', []],
+            'autospec' => ['autospec', ['TAUTOLOGY/mock_only/warning@tests/test_search.py:9']],
             'inherited-collision' => ['inherited-collision', [
                 'ARITY_MISMATCH/signature/warning@tests/test_x.py:8',
                 'TAUTOLOGY/zero_reach/warning@tests/test_x.py:8',
@@ -359,6 +362,7 @@ final class PythonAcceptanceTest extends KnossosTestCase
             ]],
             'spec' => ['spec', [
                 'GHOST_MEMBER/missing_member/definite@tests/test_session.py:13',
+                'TAUTOLOGY/mock_only/warning@tests/test_session.py:9',
                 'TAUTOLOGY/zero_reach/warning@tests/test_session.py:13',
             ]],
         ];

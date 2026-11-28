@@ -240,8 +240,12 @@ own semantics:
   string or integer literal (`Leg::Air`, `Leg::from('air')`, `$leg`), a
   parameter typed by anything but the enum alone (`?Leg`, `Leg|string`), a
   spread or negated matcher, or an enum whose case list is cut short or holds
-  a computed case. A pin on the return side stays `RETURN_DRIFT`, since no
-  literal is an enum instance.
+  a computed case. A literal pinned on the return side stays `RETURN_DRIFT`,
+  since no literal is an enum instance. A stubbed `willReturn(Order::Random)`
+  that names no case of a project enum with a closed list is the same
+  finding, definite; silent for a constant on a class that is no enum, an
+  enum outside the scan, a constant the enum declares, an enum that inherits
+  from an interface or trait, and an open case list.
 
 ## Field facts
 

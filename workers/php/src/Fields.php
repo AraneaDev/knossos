@@ -167,7 +167,15 @@ final class Fields
             default => [],
         };
 
-        return self::listed('cases', $listed) + $backing;
+        $constants = [];
+        foreach ($node->getConstants() as $declaration) {
+            foreach ($declaration->consts as $const) {
+                $constants[] = $const->name->toString();
+            }
+        }
+        sort($constants, SORT_STRING);
+
+        return self::listed('cases', $listed) + $backing + ($constants === [] ? [] : ['constants' => $constants]);
     }
 
     /** A case's backing literal as text: a string, or a signed integer; null for anything else. */

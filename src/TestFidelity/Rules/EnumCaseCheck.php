@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\TestFidelity\Rules;
 
+use Knossos\Scanner\Protocol\NodeFact;
 use Knossos\TestFidelity\Facts\CallMatcher;
 use Knossos\TestFidelity\Facts\EnumCases;
 use Knossos\TestFidelity\FindingCategory;
@@ -32,9 +33,11 @@ use Knossos\TestFidelity\TestFinding;
  * naming no case of a pure enum: the list is closed, so the value is surely
  * gone. A literal of another type (an integer for a string-backed or pure
  * enum, a string for an int-backed one) is a warning, as it is no case of
- * any list; silent where its text is a case's value. A pin on the return
- * side is RETURN_DRIFT's: no literal is an enum instance, so `return_type`
- * already refuses it.
+ * any list; silent where its text is a case's value. A literal pinned on the
+ * return side is RETURN_DRIFT's: no literal is an enum instance, so
+ * `return_type` already refuses it. A stubbed `Enum::Case` naming no case is
+ * this check's too (`pinned()`): `return_type` cannot judge it, as the worker
+ * does not know the constant's type.
  */
 final class EnumCaseCheck
 {
@@ -67,6 +70,54 @@ final class EnumCaseCheck
         }
 
         return null;
+    }
+
+    /**
+     * The first stubbed return value `Enum::Case` that names none of a project
+     * enum's cases, or null.
+     *
+     * Definite, for the list is closed: the enum is a PHP enum the scan holds
+     * whole, with a closed case list, no constant of that name, and no
+     * ancestor that could give it one. Silent for a class that is no enum, an
+     * enum outside the scan, and an open or truncated list. Any enum counts,
+     * backed or not: a case is named, never a value.
+     */
+    public static function pinned(DriftPair $pair, TestFidelityGraph $graph, string $ruleId): ?TestFinding
+    {
+        if (!TestFidelityGraph::isPhp($pair->target)) {
+            return null;
+        }
+        foreach ($pair->stub->returns as $pin) {
+            $node = $pin->constant === null ? null : $graph->phpType($pin->constant['class']);
+            $cases = $node === null || $node->kind !== 'enum' ? null : EnumCases::ofNode($node);
+            if ($pin->constant === null || $node === null || $cases === null || $cases->cases() === [] || array_key_exists($pin->constant['name'], $cases->cases()) || !self::soleDeclarer($node, $graph)) {
+                continue;
+            }
+            $constants = $node->attributes['constants'] ?? [];
+            if (!is_array($constants) || !array_is_list($constants) || array_filter($constants, static fn(mixed $name): bool => !is_string($name)) !== [] || in_array($pin->constant['name'], $constants, true)) {
+                continue;
+            }
+            $enum = DriftText::clean($node->displayName);
+            $name = DriftText::clean($pin->constant['name']);
+
+            return $pair->finding(
+                FindingCategory::ArityMismatch,
+                FindingConfidence::Definite,
+                $ruleId,
+                self::SUB_RULE,
+                sprintf('%s returns %s::%s, and %s has no such case (%s)', DriftText::clean($pair->stub->name), $enum, $name, $enum, DriftText::clean($pin->api)),
+                ['enum' => $enum, 'value' => $name, 'matcher' => $pin->api],
+                $pin->line,
+            );
+        }
+
+        return null;
+    }
+
+    /** Whether nothing but the enum itself can declare a constant on it: it inherits from no type, seen or not. */
+    private static function soleDeclarer(NodeFact $enum, TestFidelityGraph $graph): bool
+    {
+        return count($graph->lineage($enum)) === 1 && !$graph->hasUnseenAncestor($enum);
     }
 
     /**

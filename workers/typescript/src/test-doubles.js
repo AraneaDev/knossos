@@ -25,6 +25,7 @@
 
 import ts from "typescript";
 import { signatureOf } from "./signatures.js";
+import { manualMock } from "./test-double-manual-mock.js";
 import { recordReach } from "./test-double-reach.js";
 import {
     bindingOf,
@@ -38,7 +39,7 @@ import {
     MODULE_AUTOMOCKS,
     MODULE_MOCKS,
     objectKey,
-    PIN_APIS,
+    RETURN_PIN_APIS,
     rootIdentifier,
     SPIES,
     staticName,
@@ -107,6 +108,7 @@ class TestDoubleFile {
         };
         declarations(this.sourceFile);
         this.pins();
+        this.manualMock();
         // A project instance is a double only once the test configures it.
         this.doubles = this.doubles.filter(
             (double) => !double.implicit || double.members.length > 0,
@@ -210,6 +212,19 @@ class TestDoubleFile {
                 : null,
         });
         if (MODULE_AUTOMOCKS.has(name)) this.bind(bindingOf(node), double);
+    }
+
+    /** A `__mocks__/` file, its own exports a double of the module it replaces. */
+    manualMock() {
+        const mock = manualMock(this.sourceFile, this.checker, this.context);
+        if (mock !== null)
+            this.add(this.sourceFile, {
+                pattern: "manual-mock",
+                framework: this.fileFramework ?? "jest",
+                target: { kind: "module", specifier: mock.specifier },
+                edge: mock.edge,
+                members: mock.members,
+            });
     }
 
     stubGlobal(node) {
@@ -378,7 +393,7 @@ class TestDoubleFile {
             if (
                 ts.isCallExpression(node) &&
                 ts.isPropertyAccessExpression(node.expression) &&
-                PIN_APIS.has(node.expression.name.text)
+                RETURN_PIN_APIS.has(node.expression.name.text)
             )
                 this.pin(node, node.expression.expression);
             ts.forEachChild(node, visit);
@@ -480,6 +495,7 @@ class TestDoubleFile {
                     pin,
                     owner,
                     member.name,
+                    this.context.root,
                 ),
             ),
         };

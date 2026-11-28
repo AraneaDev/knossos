@@ -199,7 +199,9 @@ final class TypeScriptTestCaseFlowTest extends KnossosTestCase
         // A stub's pinned value reaches the assertion, negated or not.
         assertSame(['mock-config=42', 'literal:42'], $read['assertions'][16]);
         assertSame(['mock-config=42', 'literal:42'], $read['assertions'][17]);
-        assertSame(['mock-config=42', 'literal:42'], $read['assertions'][18]);
+        // `.resolves` of a value pinned as it is, no promise, fails every
+        // run: the read never sees the pinned 42.
+        assertSame(['mock-config', 'literal:42'], $read['assertions'][18]);
         // An implementation pins what it returns: an expression body, the one
         // literal every return hands back, a parenthesised one; any other,
         // two returns of two values among them (G1-09), is its own text.

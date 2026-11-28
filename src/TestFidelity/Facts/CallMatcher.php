@@ -15,6 +15,7 @@ final readonly class CallMatcher
      * @param list<string> $keywords the keyword names among the arguments (Python), empty when the wire states none
      * @param bool $negated whether the matcher is read through `.not`, so it holds that no call lists those arguments
      * @param list<?array{type: string, value: string}> $literals each listed argument's literal, a `string` or `int` with its value as text, or null for one that is none; empty when the wire states none (G3-19)
+     * @param list<array{position: int, parameter: string, argument: string, declared: string}> $refusedArguments the listed literals the member's declared parameter types refuse, as the TypeScript worker's checker reads them: the parameter's 1-based position and name, the literal's text and the type; empty when the wire states none (GS-15 (7))
      */
     public function __construct(
         public string $api,
@@ -24,6 +25,7 @@ final readonly class CallMatcher
         public array $keywords = [],
         public bool $negated = false,
         public array $literals = [],
+        public array $refusedArguments = [],
     ) {}
 
     /**
@@ -48,7 +50,36 @@ final readonly class CallMatcher
             return null;
         }
 
-        return new self($api, $line, $count, $spread, $keywords, $negated, self::literals($raw['literals'] ?? null, $count));
+        return new self($api, $line, $count, $spread, $keywords, $negated, self::literals($raw['literals'] ?? null, $count), self::refused($raw['refused_arguments'] ?? null, $count));
+    }
+
+    /**
+     * The refused arguments a matcher lists, at most one per argument, in
+     * order of position; empty when absent or malformed, so a bad list costs
+     * the refusals, never the matcher.
+     *
+     * @return list<array{position: int, parameter: string, argument: string, declared: string}>
+     */
+    private static function refused(mixed $raw, int $count): array
+    {
+        if (!is_array($raw) || !array_is_list($raw) || count($raw) > $count) {
+            return [];
+        }
+        $refused = [];
+        $after = 0;
+        foreach ($raw as $entry) {
+            $position = is_array($entry) ? $entry['position'] ?? null : null;
+            $texts = is_array($entry) ? [$entry['parameter'] ?? null, $entry['argument'] ?? null, $entry['declared'] ?? null] : [];
+            if (!is_int($position) || $position <= $after || $position > $count || count(array_filter($texts, static fn(mixed $text): bool => is_string($text) && $text !== '')) !== 3) {
+                return [];
+            }
+            /** @var array{string, string, string} $texts */
+            [$parameter, $argument, $declared] = $texts;
+            $refused[] = ['position' => $position, 'parameter' => $parameter, 'argument' => $argument, 'declared' => $declared];
+            $after = $position;
+        }
+
+        return $refused;
     }
 
     /**

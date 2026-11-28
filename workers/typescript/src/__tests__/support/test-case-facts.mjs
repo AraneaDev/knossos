@@ -24,7 +24,8 @@ afterEach(() => {
     }
 });
 
-export function scan(files) {
+/** Scan `files`, requesting those `requested` accepts (the `.ts` ones by default). */
+export function scan(files, requested = (path) => path.endsWith(".ts")) {
     const root = fs.realpathSync(
         fs.mkdtempSync(join(tmpdir(), "knossos-ts-cases-")),
     );
@@ -38,7 +39,7 @@ export function scan(files) {
         {
             limits: SCAN_LIMITS,
             root,
-            files: Object.keys(files).filter((path) => path.endsWith(".ts")),
+            files: Object.keys(files).filter(requested),
         },
         (c) => contributions.push(c),
     );
