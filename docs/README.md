@@ -71,6 +71,8 @@ What to ask the graph for one kind of task, through the MCP tools or the CLI.
   what does it exclude first?
 - [Reviewing a change](guides/change-review.md): what does this diff put at
   risk, and which tests reach it?
+- [Test fidelity](guides/test-fidelity.md): which tests no longer test the
+  code, through doubles that stopped matching it or assertions that cannot fail?
 - [Declared rules and budgets](guides/architecture-rules.md): how do I make
   architectural intent something a build can fail on?
 - [Scan history](guides/history.md): what changed between two scans, and how

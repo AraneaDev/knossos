@@ -47,9 +47,9 @@ final class TestRuleCatalog
             self::rule(VisibilityBreachRule::ID, FindingCategory::VisibilityBreach, $either, ['visibility'], 'A double replaces a member that is not visible to it.'),
             self::rule(TautologyRule::ID, FindingCategory::Tautology, $either, ['self_comparison', 'mock_echo', 'constant', 'zero_reach', 'unconfigured_spy', 'mock_only', 'vacuous_negation'], 'An assertion that cannot fail.'),
             self::rule(MocksSubjectRule::ID, FindingCategory::MocksSubject, $warning, ['mock_of_self'], 'A test replaces the module it is testing.'),
-            self::rule(OverMocking::ID, OnRequestCategory::OverMocking, $warning, [OverMocking::SUB_RULE], 'At least 7 in 10 of a test file\'s dependencies are doubles, and fewer than 2 of its assertions read production code (Momus MOCK-001).'),
-            self::rule('test.fidelity.stale_since.v1', OnRequestCategory::StaleSince, $warning, ['stale_mock'], 'A double\'s target changed since a git ref while the double\'s own file did not (scope git-diff; Momus DRIFT-006).'),
-            self::rule(FixtureDrift::ID, OnRequestCategory::FixtureDrift, $warning, FixtureDrift::SUB_RULES, 'A JSON or YAML fixture no longer matches the type whose shape it holds (Nemesis stale fixtures).'),
+            self::rule(OverMocking::ID, OnRequestCategory::OverMocking, $warning, [OverMocking::SUB_RULE], 'At least 7 in 10 of a test file\'s dependencies are doubles, and fewer than 2 of its assertions read production code.'),
+            self::rule('test.fidelity.stale_since.v1', OnRequestCategory::StaleSince, $warning, ['stale_mock'], 'A double\'s target changed since a git ref while the double\'s own file did not (scope git-diff).'),
+            self::rule(FixtureDrift::ID, OnRequestCategory::FixtureDrift, $warning, FixtureDrift::SUB_RULES, 'A JSON or YAML fixture no longer matches the type whose shape it holds.'),
         ];
     }
 

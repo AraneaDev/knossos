@@ -28,7 +28,7 @@
 relationships between them, each with the file and line that proves it. In Claude Code,
 `/knossos` opens that graph as a live pane beside your session, and the agent gets a short note
 at the moment it reads, edits or commits a file that matters: how much depends on it, which
-rules bind it, and which tests reach it. The same graph answers 40 MCP tools and a CLI, for
+rules bind it, and which tests reach it. The same graph answers 45 MCP tools and a CLI, for
 Claude Code, Codex or any MCP client.
 
 Facts that static analysis cannot prove are labelled with their confidence and origin.
@@ -65,10 +65,18 @@ tabs and a search, then an edit, the band summing up the change, and its diff in
 - **Messages for the agent**: when the agent reads a heavily depended-on or policed file, edits
   one, ends a turn or makes a commit, it gets one short line about what that file or change
   carries. Each is said once and never blocks a tool call
-- **40 MCP tools**: impact analysis, call sites, flows between components, cycles, hubs,
-  dead-code candidates, untested code, change review, test impact, one file's context,
-  snapshots and trends.
+- **45 MCP tools**: impact analysis, call sites, flows between components, cycles, hubs,
+  dead-code candidates, untested code, change review, test impact, test fidelity, one file's
+  context, snapshots and trends.
   Every tool except `server_info` has an equivalent CLI command
+- **Test fidelity**: the project's tests are read as facts and judged against the code: test
+  doubles that stub members the code no longer has, take the wrong arguments or return a type
+  it refuses, assertions that cannot fail or echo a mock, tests that check only their doubles,
+  and fixtures that no longer fit their type, in TypeScript, PHP, Python and Rust. The scan
+  judges the cheap checks, tells the model the definite findings and lists warnings with them
+  in the pane; `audit_tests`, `verify_test_doubles`, `check_fixtures`, `synthesize_mock` and
+  `list_test_rules` answer the rest on request. The tests are never run, and the `testChecks`
+  setting turns the model's part off. See [test fidelity](https://araneadev.github.io/knossos/guides/test-fidelity)
 - **Evidence on every fact**: each relationship points back to a file and a line, and a path is
   only as confident as its weakest edge
 - **4 languages**: PHP (with Laravel, Livewire and Symfony), TypeScript and JavaScript, Python and Rust,
@@ -257,7 +265,7 @@ Before an edit, `file_context` gives one file's boundary and the rules that bind
 dependents, the tests that reach it and its latest commits, in one call instead of a grep for
 its callers. Every message and its limits are in [messages for the model](https://araneadev.github.io/knossos/claude-code/model-messages).
 
-Over MCP, in any client, the 40 tools answer questions such as:
+Over MCP, in any client, the 45 tools answer questions such as:
 
 - What depends, directly or transitively, on `UserRepository`?
 - What are the exact call sites of `ScannerClient::scan`?
@@ -265,6 +273,7 @@ Over MCP, in any client, the 40 tools answer questions such as:
 - Which relationships cross a declared boundary policy?
 - Which test files exercise the blast radius of this diff?
 - Which files and functions does no test reach?
+- Which test doubles no longer match the code they stand in for?
 - Where would a refunds feature fit the existing structure?
 
 Each group of tools has its own guide, linked from the [docs index](https://araneadev.github.io/knossos/all-pages), and every
@@ -305,7 +314,7 @@ processes through the [scanner SDK](https://araneadev.github.io/knossos/referenc
 
 ## Safety model
 
-- Scanning never installs dependencies, executes project code or boots a framework. Workers are
+- Scanning never installs dependencies, executes project code or tests, or boots a framework. Workers are
   supervised and resource-capped, and their output is untrusted until it passes validation.
 - The allow-list is a security boundary. `serve` refuses to start without a root, and no MCP tool
   writes the roots file: only the installers, `knossos allow-root --execute`,
