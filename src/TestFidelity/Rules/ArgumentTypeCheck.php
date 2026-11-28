@@ -17,11 +17,12 @@ use Knossos\TestFidelity\TestFinding;
  * Nemesis does, once per matcher.
  *
  * The TypeScript worker's checker judges the fit and sends only what it
- * closes (`refused_arguments`): a plain literal (no asymmetric matcher, cast
- * or spread) against a written parameter type whose every part is a
+ * closes (`refused_arguments`): a plain literal other than `null` and
+ * `undefined` (no asymmetric matcher, cast or spread) against a written
+ * parameter type that names only project types and whose every part is a
  * primitive, with no part of the literal's own kind, of a member the project
- * declares with one signature and no type parameter; never `undefined` for
- * an optional parameter or an argument past a rest parameter. So it is
+ * declares with one signature and no type parameter; never an argument past
+ * a rest parameter. So it is
  * definite. Another language is never judged, nor a negated or spread
  * matcher, nor a refusal past the member's parameters.
  */

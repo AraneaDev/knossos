@@ -343,14 +343,17 @@ A call matcher (`toHaveBeenCalledWith`, `toHaveBeenNthCalledWith`,
 member's declared parameter type refuses is `ARITY_MISMATCH/argument_type`,
 definite: `toHaveBeenCalledWith('eur', 10)` for `post(amount: number,
 currency: string)`. Only a plain literal is judged (a string, number, boolean
-or bigint, `null`, `undefined`, a template literal with no substitution),
-against a written parameter type whose every part is a primitive and none of
-the literal's own kind, of a member the project declares with one signature
-and no type parameter. An asymmetric matcher (`expect.any(Number)`,
-`expect.objectContaining({})`), a cast, a spread, a negated matcher, an
-argument past a rest parameter, `undefined` for an optional parameter, an
-enum or literal-union parameter, `any`, `unknown`, a type parameter and an
-overloaded member are never judged.
+or bigint, a template literal with no substitution), against a written
+parameter type whose every part is a primitive and none of the literal's own
+kind, of a member the project declares with one signature and no type
+parameter. `null` and `undefined` are never judged, since production may hand
+on one typed `any`, and neither is a parameter whose type names an alias a
+dependency or the standard library declares (`Locale` from a package,
+`Capitalize<string>`); a keyword type such as `number` is the project's own.
+An asymmetric matcher (`expect.any(Number)`, `expect.objectContaining({})`),
+a cast, a spread, a negated matcher, an argument past a rest parameter, an
+enum, branded or literal-union parameter, `any`, `unknown`, a type parameter
+and an overloaded member are never judged either.
 
 A string, number or boolean literal cast away (`'A-1' as any`, `'A-1' as
 unknown as Item`) and pinned with `mockReturnValue` or `mockResolvedValue`

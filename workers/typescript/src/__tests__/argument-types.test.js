@@ -122,10 +122,9 @@ describe("a literal a call matcher lists for a parameter that refuses it", () =>
                 declared: "string",
             },
         ]);
-        expect(refused(5, 2).map((item) => item.argument)).toEqual([
-            "null",
-            "undefined",
-        ]);
+        // `null` and `undefined` are never judged: production may hand on
+        // one typed `any`, and the assertion then passes.
+        expect(refused(5, 2)).toBeUndefined();
         expect(refused(9, 0)).toEqual([
             {
                 position: 1,
@@ -229,5 +228,75 @@ describe("a call matcher argument that is not judged", () => {
 
         expect(matcher.count).toBe(1);
         expect(matcher.refused_arguments).toBeUndefined();
+    });
+});
+
+describe("a parameter type the project does not declare", () => {
+    it("holds no literal to a parameter type a dependency declares", () => {
+        const { nodes } = scan(
+            {
+                "tsconfig.json": STRICT,
+                "node_modules/locale-lib/package.json": JSON.stringify({
+                    name: "locale-lib",
+                    types: "index.d.ts",
+                }),
+                "node_modules/locale-lib/index.d.ts":
+                    "export type Locale = string;\n",
+                "src/mailer.ts": [
+                    "import type { Locale } from 'locale-lib';",
+                    "export type Code = string;",
+                    "export class Mailer {",
+                    "  send(locale: Locale): void {}",
+                    "  mark(code: Code): void {}",
+                    "  each(locale: Locale | number): void {}",
+                    "  shout(text: Capitalize<string>): void {}",
+                    "  scale(this: Mailer, n: number): void {}",
+                    "  open(id: string & { __brand: 'Id' }): void {}",
+                    "  page(n: `${number}`): void {}",
+                    "}",
+                    "",
+                ].join("\n"),
+                "tests/mailer.test.ts": [
+                    "import { expect, it, vi } from 'vitest';",
+                    "import { Mailer } from '../src/mailer';",
+                    "it('sends', () => {",
+                    "  const mailer = new Mailer();",
+                    "  const send = vi.spyOn(mailer, 'send');",
+                    "  expect(send).toHaveBeenCalledWith(10);",
+                    "  const each = vi.spyOn(mailer, 'each');",
+                    "  expect(each).toHaveBeenCalledWith(true);",
+                    "  const shout = vi.spyOn(mailer, 'shout');",
+                    "  expect(shout).toHaveBeenCalledWith(10);",
+                    "  const scale = vi.spyOn(mailer, 'scale');",
+                    "  expect(scale).toHaveBeenCalledWith(2);",
+                    "  const open = vi.spyOn(mailer, 'open');",
+                    "  expect(open).toHaveBeenCalledWith('id-1');",
+                    "  const page = vi.spyOn(mailer, 'page');",
+                    "  expect(page).toHaveBeenCalledWith('12');",
+                    "  const mark = vi.spyOn(mailer, 'mark');",
+                    "  expect(mark).toHaveBeenCalledWith(10);",
+                    "});",
+                    "",
+                ].join("\n"),
+            },
+            (path) => path.endsWith(".ts") && !path.includes("node_modules"),
+        );
+        const refused = (line) =>
+            doubleAt(nodes, "tests/mailer.test.ts", line).attributes.members[0]
+                .called_with[0].refused_arguments;
+
+        // A dependency's alias, alone or in a union, and a lib alias; a
+        // `this` parameter, a branded type and `${number}` for its string.
+        for (const line of [5, 7, 9, 11, 13, 15])
+            expect(refused(line)).toBeUndefined();
+        // The control: the project's own alias of `string` is judged.
+        expect(refused(17)).toEqual([
+            {
+                position: 1,
+                parameter: "code",
+                argument: "10",
+                declared: "string",
+            },
+        ]);
     });
 });

@@ -65,7 +65,10 @@ use PHPUnit\Framework\Attributes\Group;
  *   matchers, a negated swap, `undefined` for an optional parameter, and
  *   literals for a rest parameter, a literal union, an overloaded member, a
  *   type parameter or `unknown` are silent, though the arguments swapped are
- *   `argument_type` drift (GS-15 (7));
+ *   `argument_type` drift (GS-15 (7)); so are `null` for a `string`
+ *   parameter and a number for a standard-library alias that production
+ *   hands on typed `any`, a `this` parameter, a branded string, `${number}`
+ *   and, in the non-strict `loose/` project, `null` for a number;
  * - `null` or `undefined` cast away, an object literal cast to `any` that
  *   fits, and a partial fake cast through `unknown` pinned for an object
  *   return are silent, though a string cast to `any` there is drift

@@ -5,16 +5,18 @@
  * string)` asserts a call the member's callers cannot make.
  *
  * Only a plain literal is judged: a string, number, boolean or bigint
- * literal, a negated number, `null`, `undefined`, and a template literal
- * with no substitution. An asymmetric matcher (`expect.any(Number)`), a
- * cast, a spread and any other expression are not, nor is a matcher read
+ * literal, a negated number, and a template literal with no substitution.
+ * `null` and `undefined` are not: production may hand on one typed `any`,
+ * and the assertion then passes. An asymmetric matcher (`expect.any(Number)`),
+ * a cast, a spread and any other expression are not, nor is a matcher read
  * through `.not`. The member must be declared in the project with one call
  * signature and no type parameter. A parameter is judged only when its type
- * is written, it is no rest parameter, and every part of the type is a
- * primitive (no enum, `any`, `unknown` or object); a union with a part of
- * the literal's own kind (`'usd' | 'gbp'` for `'eur'`) is never judged, nor
- * `undefined` handed to an optional parameter. What is left, the checker
- * judges.
+ * is written, every type it names is declared in the project (a keyword type
+ * is; an alias from a dependency or the standard library is not), it is no
+ * rest parameter, and every part of the type is a primitive (no enum,
+ * brand, `any`, `unknown` or object); a union with a part of the literal's
+ * own kind (`'usd' | 'gbp'` for `'eur'`) is never judged. What is left, the
+ * checker judges.
  */
 
 import ts from "typescript";
@@ -47,7 +49,6 @@ export function refusedArguments(file, call, skip, owner, name) {
             const kind = literalKind(argument);
             if (parameter === undefined || parameter === null || kind === null)
                 return;
-            if (kind === "undefined" && parameter.optional) return;
             if (kindsOf(parameter.type).has(kind)) return;
             const type = file.checker.getTypeAtLocation(argument);
             if (file.checker.isTypeAssignableTo(type, parameter.type)) return;
@@ -66,7 +67,7 @@ export function refusedArguments(file, call, skip, owner, name) {
 
 /**
  * The parameters of the member a matcher may be held to, in order, each
- * `{name, type, optional}` or null where it is not judged; null when the
+ * `{name, type}` or null where it is not judged; null when the
  * member is not the project's, has more than one signature or a type
  * parameter. A rest parameter ends the list.
  */
@@ -99,18 +100,38 @@ function judgedParameters(file, owner, name) {
         if (declaration.dotDotDotToken !== undefined) return judged;
         const type = file.checker.getTypeOfSymbol(symbol);
         judged.push(
-            declaration.type === undefined || !primitive(type)
+            declaration.type === undefined ||
+                !primitive(type) ||
+                !namesOnlyProjectTypes(file, declaration.type)
                 ? null
-                : {
-                      name: symbol.getName(),
-                      type,
-                      optional:
-                          declaration.questionToken !== undefined ||
-                          declaration.initializer !== undefined,
-                  },
+                : { name: symbol.getName(), type },
         );
     }
     return judged;
+}
+
+/**
+ * Whether every type a written type node names is declared in the project:
+ * a keyword or literal type names none; `Locale` imported from a dependency,
+ * or `Capitalize<string>` from the standard library, is not the project's.
+ */
+function namesOnlyProjectTypes(file, node) {
+    if (ts.isTypeReferenceNode(node)) {
+        let symbol = file.checker.getSymbolAtLocation(node.typeName);
+        if (symbol !== undefined && symbol.flags & ts.SymbolFlags.Alias)
+            symbol = file.checker.getAliasedSymbol(symbol);
+        if (
+            symbol === undefined ||
+            !declaredInProject(file.context.root, { symbol })
+        )
+            return false;
+    }
+    let inProject = true;
+    ts.forEachChild(node, (child) => {
+        if (inProject && ts.isTypeNode(child))
+            inProject = namesOnlyProjectTypes(file, child);
+    });
+    return inProject;
 }
 
 /** Whether every part of a type is a primitive that is no enum. */
@@ -154,11 +175,7 @@ function literalKind(argument) {
         case ts.SyntaxKind.TrueKeyword:
         case ts.SyntaxKind.FalseKeyword:
             return "boolean";
-        case ts.SyntaxKind.NullKeyword:
-            return "null";
         default:
-            return ts.isIdentifier(argument) && argument.text === "undefined"
-                ? "undefined"
-                : null;
+            return null;
     }
 }
