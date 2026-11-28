@@ -37,7 +37,7 @@ import webClient from "./images/web-client/overview.png";
 <a :href="heroAnimation" data-viewer="Claude Code with the Knossos pane: /knossos opens it, the tabs pass by, the finder opens ResultEnvelope's blast radius, then the band sums up a turn">Watch it open (animated, 1.2 MB)</a>
 </div>
 
-Knossos scans a repository into a local graph of its components and the relationships between them, each with the file and line that proves it. In Claude Code, `/knossos` opens that graph as a live pane beside your session, and the same graph answers 40 MCP tools and a CLI for Claude Code, Codex or any MCP client.
+Knossos scans a repository into a local graph of its components and the relationships between them, each with the file and line that proves it. In Claude Code, `/knossos` opens that graph as a live pane beside your session, and the same graph answers 45 MCP tools and a CLI for Claude Code, Codex or any MCP client.
 
 Facts that static analysis cannot prove are labelled with their confidence and origin. Nothing in the scan installs dependencies, imports a module or boots a framework.
 

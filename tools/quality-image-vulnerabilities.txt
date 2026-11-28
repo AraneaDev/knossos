@@ -4,14 +4,12 @@
 # from pinned tool binaries (docker compose, Trivy, cosign) or Debian packages,
 # which a release of that tool or the next apt refresh fixes, not a change to
 # this repository.
-# Any finding not listed fails the lane. Pruned 2026-10-21 to what the release
-# lane still reported after the dependency update (`trivy image --ignore-unfixed
-# --severity HIGH,CRITICAL --format json knossos:quality`), with Trivy 0.76.1.
-CVE-2026-78669	golang.org/x/net
-# First reported by the release lane on 2026-11-11, in the same golang.org/x/net the
-# pinned Trivy and cosign binaries are built with. A release of those tools with a fixed
-# x/net clears it, as for CVE-2026-78669 above.
+# Any finding not listed fails the lane. Pruned 2026-11-28 to what the release
+# lane still reported after moving to docker compose 5.8.0, Trivy 0.76.2 and
+# cosign 3.1.6 (`trivy image --ignore-unfixed --severity HIGH,CRITICAL --format
+# json knossos:quality`), with Trivy 0.76.2.
+# First reported by the release lane on 2026-11-11. Trivy 0.76.2 and cosign 3.1.6
+# carry the fixed golang.org/x/net v0.62.0; docker compose 5.8.0 is still built with
+# v0.60.0, and no compose release carries v0.62.0 yet (5.8.1 is on v0.60.0 too).
+# A compose release with a fixed x/net clears it.
 CVE-2026-78661	golang.org/x/net
-# Trivy 0.76.1 itself is built with go-jose v4.1.5; the fix is v4.1.6 (GHSA-mgcc-cww5-fp2q,
-# published 2026-10-27) and no Trivy release carries it yet. Cosign 3.1.4 already has it.
-CVE-2026-116587	github.com/go-jose/go-jose/v4
