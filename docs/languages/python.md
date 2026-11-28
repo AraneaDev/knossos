@@ -313,7 +313,7 @@ Three of these follow decisions taken for Python:
   `autospec` the matcher passes, but it asserts a call the real signature
   cannot accept, so it can never match the code it stands for.
 - A `side_effect` lambda or function of the wrong arity is a warning: it
-  raises only when something calls it. Nemesis reports it as definite.
+  raises only when something calls it.
 
 A test that checks only doubles includes one that only checks a double exists:
 `assert client is not None` (or `assertIsNot(client, None)`), beside
