@@ -355,8 +355,8 @@ case or for none. A node carrying `cases` is an enum, whatever its kind. A PHP
 enum also carries `backing`: `string` or `int`, or `none` for a pure enum, so
 a backed enum with a computed case, which sends no values, is never taken for
 a pure one; a reader that finds no `backing` leaves it unknown. A PHP enum
-that declares class constants also lists their names in `constants`, since
-`Enum::NAME` may name one instead of a case.
+that declares class constants also lists their names in `constants`, sorted
+and uncapped, since `Enum::NAME` may name one instead of a case.
 
 A list holds at most 64 entries. Past that it is cut and carries
 `fields_truncated: true` or `cases_truncated: true`, and a reader never judges
@@ -486,9 +486,12 @@ know. The attributes are `testDoubleAttributes` and `testCaseAttributes` in
   `unittest`, `pytest-mock`, `pytest`, and Rust's `mockall`, `faux`, `mry`,
   `mockers`, `mockiato`, `mocktopus`, `mock_derive`, `galvanic` or
   `hand-written`), `pattern` (how it was made, such as `vi.mock`,
-  `vi.spyOn`, `vi.fn`, `object-literal`, `proxy`; a Python worker writes
+  `vi.spyOn`, `vi.fn`, `object-literal`, `proxy`, `manual-mock`; a Python worker writes
   `<module>.<callable>`, such as `unittest.mock.patch.object` or
-  `pytest_mock.mocker.patch`), `target`
+  `pytest_mock.mocker.patch`; a double of pattern `manual-mock`, whose
+  members carry api `mockFactoryKey`, is a `__mocks__/` file that stands in
+  for the module beside it, and core does not read that file as a test file
+  on request), `target`
   (`{kind, specifier?, export?, member?}`, `kind` one of `module`, `class`,
   `instance-member`, `global`, `unknown`; a virtual module mock, made with
   `{ virtual: true }`, names no file and carries no `specifier`), `automock`,
@@ -526,7 +529,8 @@ know. The attributes are `testDoubleAttributes` and `testCaseAttributes` in
   `int`, `value` its text, a negative integer with its sign), null for any
   other argument, sent only when one is a literal and never for a spread list;
   a reader drops a `literals` of another length than `count` and keeps the
-  matcher; `refused_arguments`, which the TypeScript worker sends, the listed
+  matcher; `refused_arguments`, which the TypeScript worker sends without
+  `literals` (only the PHP worker sends `literals`), the listed
   literals its checker finds the member's declared parameter types refuse,
   each `{position, parameter, argument, declared}` (the parameter's 1-based
   position and name, the literal's source text, the parameter's type), in
@@ -544,6 +548,10 @@ know. The attributes are `testDoubleAttributes` and `testCaseAttributes` in
   own classes only, never on a project's). A PHP `returns` entry may also
   carry `constant`, `{class, name}`, when the value is a class-constant fetch
   `Foo::BAR` (the class fully qualified), which may name an enum case. A
+  TypeScript `returns` entry may carry `promise_on_sync`, `true` when the pin
+  hands back a promise from a member whose declared return holds none
+  (`mockResolvedValue` on `latest(): string`), with `assignable` then
+  `false`. A
   `test_double` may carry
   `allows_protected` (`true` when the framework lets the double stub protected
   members, as Mockery's `shouldAllowMockingProtectedMethods()` does),
