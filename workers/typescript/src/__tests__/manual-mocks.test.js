@@ -140,3 +140,31 @@ describe("a manual mock judged only on what it surely exports", () => {
         ).toMatchObject({ exports: ["a"], exports_open: true });
     });
 });
+
+describe("a manual mock's re-exports", () => {
+    it("are the other module's names, never the mock's own", () => {
+        const { nodes } = scan({
+            "src/leaf.ts": "export const d = 1;\nexport const e = 1;\n",
+            "src/mailer.ts": "export function send(): void {}\n",
+            "src/__mocks__/mailer.ts": [
+                "import { e } from '../leaf';",
+                "export { d as leaf } from '../leaf';",
+                "export * as tree from '../leaf';",
+                "export { e as branch };",
+                "const kept = 1;",
+                "export { kept as stays };",
+                "export const send = () => undefined;",
+                "",
+            ].join("\n"),
+        });
+
+        // A name exported from another module, named or as a namespace, or
+        // imported and handed on, is not one the mock stands in with; a local
+        // name exported under another is.
+        expect(
+            only(nodes, "src/__mocks__/mailer.ts")
+                .attributes.members.map(({ name }) => name)
+                .sort(),
+        ).toEqual(["send", "stays"]);
+    });
+});

@@ -84,6 +84,7 @@ export function manualMock(sourceFile, checker, context) {
         if (
             declaration === undefined ||
             declaration.getSourceFile() !== sourceFile ||
+            reexports(checker, symbol, declaration, sourceFile) ||
             symbol.getName().startsWith("__") ||
             !isValue(checker, symbol, declaration)
         )
@@ -141,6 +142,23 @@ function namesKnown(checker, context, module) {
         }
     }
     return true;
+}
+
+/**
+ * Whether the mock's export hands on another module's name: one exported
+ * from a module (`export { d as leaf } from '../leaf'`, `export * as tree
+ * from '../leaf'`), or a name imported and exported again (`export { e }`),
+ * including one nothing resolves. A local name exported under another
+ * (`export { kept as stays }`) is the mock's own.
+ */
+function reexports(checker, symbol, declaration, sourceFile) {
+    if (ts.isNamespaceExport(declaration)) return true;
+    if (!ts.isExportSpecifier(declaration)) return false;
+    if (declaration.parent.parent.moduleSpecifier !== undefined) return true;
+    const target = checker.getAliasedSymbol(symbol);
+    return !(target.declarations ?? []).some(
+        (item) => item.getSourceFile() === sourceFile,
+    );
 }
 
 /** Whether an exported symbol is a value at run time, not only a type. */

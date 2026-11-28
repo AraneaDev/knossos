@@ -387,7 +387,9 @@ A manual mock, a file directly under `__mocks__/`, is a double of the project
 module of the same name beside that directory (`src/__mocks__/registry.ts` for
 `src/registry.ts`), each value it exports a member. An export the module lacks
 is `GHOST_MEMBER/missing_export`. A `__`-prefixed export (a test-only helper such
-as Jest's `__setMockFiles`) and a type are never judged. A manual mock
+as Jest's `__setMockFiles`), a type, and a name the mock hands on from another
+module (`export { d as leaf } from '../leaf'`, `export * as tree from
+'../leaf'`, or an imported name exported again) are never judged. A manual mock
 is no test file, so `OVER_MOCKING` never reads it. A mock stands for
 nothing when there is no such module beside it (a package's mock, a helper), it
 is nested deeper under `__mocks__/`, it is CommonJS or uses `export =`, or the
