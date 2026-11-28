@@ -276,15 +276,15 @@ ENV PATH="/opt/quality-python/bin:${PATH}"
 
 RUN curl --fail --location --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
         --output /tmp/trivy.tar.gz \
-        https://github.com/aquasecurity/trivy/releases/download/v0.76.1/trivy_0.76.1_Linux-64bit.tar.gz \
-    && printf '%s  %s\n' c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0 /tmp/trivy.tar.gz \
+        https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz \
+    && printf '%s  %s\n' bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf /tmp/trivy.tar.gz \
         > /tmp/trivy.sha256 \
     && sha256sum --check --strict /tmp/trivy.sha256 \
     && tar -xzf /tmp/trivy.tar.gz -C /usr/local/bin trivy \
     && curl --fail --location --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
         --output /usr/local/bin/cosign \
-        https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 \
-    && printf '%s  %s\n' 424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa /usr/local/bin/cosign \
+        https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64 \
+    && printf '%s  %s\n' 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6 /usr/local/bin/cosign \
         > /tmp/cosign.sha256 \
     && sha256sum --check --strict /tmp/cosign.sha256 \
     && chmod 0755 /usr/local/bin/trivy /usr/local/bin/cosign \
@@ -297,8 +297,8 @@ RUN curl --fail --location --silent --show-error --retry 5 --retry-delay 2 --ret
 RUN mkdir -p /usr/libexec/docker/cli-plugins \
     && curl --fail --location --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
         --output /usr/libexec/docker/cli-plugins/docker-compose \
-        https://github.com/docker/compose/releases/download/v5.6.1/docker-compose-linux-x86_64 \
-    && printf '%s  %s\n' 47737f4236e6d3ccea7291995203f8f018058783b4c3a9469119811a0b5db8c0 \
+        https://github.com/docker/compose/releases/download/v5.8.0/docker-compose-linux-x86_64 \
+    && printf '%s  %s\n' b8840f5008c447f41fce0a57ae3adeab42c89b1eb6e6012524bcabbfb4ffbaf6 \
         /usr/libexec/docker/cli-plugins/docker-compose > /tmp/compose.sha256 \
     && sha256sum --check --strict /tmp/compose.sha256 \
     && chmod 0755 /usr/libexec/docker/cli-plugins/docker-compose \
