@@ -89,4 +89,38 @@ describe("a scalar literal cast away and pinned for an object return", () => {
                 at(line).typed === true && at(line).assignable === false,
             ).toBe(false);
     });
+
+    it("leaves a weak type alone, every property optional", () => {
+        const { nodes } = scan({
+            "src/catalog.ts": [
+                "export interface Weak { a?: string; b?: number }",
+                "export class Loose { a?: string }",
+                "export interface Mixed { a?: string; sku: string }",
+                "export class Catalog {",
+                "  find(): Weak { return {}; }",
+                "  loose(): Loose { return new Loose(); }",
+                "  mixed(): Mixed { return { sku: 'a' }; }",
+                "}",
+                "",
+            ].join("\n"),
+            "tests/catalog.test.ts": [
+                "import { vi } from 'vitest';",
+                "import { Catalog } from '../src/catalog';",
+                "const catalog = new Catalog();",
+                "vi.spyOn(catalog, 'find').mockReturnValue('x' as any);",
+                "vi.spyOn(catalog, 'loose').mockReturnValue(1 as any);",
+                "vi.spyOn(catalog, 'mixed').mockReturnValue('x' as any);",
+                "",
+            ].join("\n"),
+        });
+        const at = (line) => pinned(nodes, "tests/catalog.test.ts", line);
+
+        // A weak type a healthy test may meet with anything: never judged.
+        for (const line of [4, 5])
+            expect(
+                at(line).typed === true && at(line).assignable === false,
+            ).toBe(false);
+        // One required property is enough to judge it.
+        expect(at(6)).toMatchObject({ assignable: false, typed: true });
+    });
 });

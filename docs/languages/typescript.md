@@ -361,8 +361,8 @@ for a member whose declared return is one class or interface of the project
 is `RETURN_DRIFT`, definite: the cast hides the scalar from the checker, not
 from the member's callers. `null` and `undefined` cast away, an object or array
 cast away (held to the type as written, as before), and a return that is a
-union, a primitive, generic, `any`, `unknown` or a type from a dependency are
-not judged by this check.
+union, a primitive, generic, a weak type (every property optional), `any`,
+`unknown` or a type from a dependency are not judged by this check.
 
 A value pinned for a return type that still holds a type parameter of the
 member (`query<T>(): Promise<T>`, constrained or not) is held to no type, since

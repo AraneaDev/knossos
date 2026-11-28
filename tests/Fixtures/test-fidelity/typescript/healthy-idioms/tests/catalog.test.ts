@@ -21,3 +21,11 @@ it('describes a sku pinned in place of the item', () => {
   vi.spyOn(catalog, 'load').mockReturnValue('A-1' as any);
   expect(describeItem(catalog, 'a')).toContain('A');
 });
+
+// Healthy: a scalar cast away for a weak type, every property optional,
+// which a caller reading `limit ?? 0` tolerates.
+it('describes an item whatever hints the catalog holds', () => {
+  const catalog = new Catalog();
+  vi.spyOn(catalog, 'hints').mockReturnValue('none' as any);
+  expect(describeItem(catalog, 'a')).toContain('0');
+});

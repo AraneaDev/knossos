@@ -3,6 +3,11 @@ export interface Item {
   title: string;
 }
 
+export interface Hints {
+  limit?: number;
+  locale?: string;
+}
+
 export class Catalog {
   load(sku: string): Item {
     return { sku, title: 'Example' };
@@ -15,8 +20,12 @@ export class Catalog {
   label(sku: string): string {
     return sku.toUpperCase();
   }
+
+  hints(): Hints {
+    return {};
+  }
 }
 
 export function describeItem(catalog: Catalog, sku: string): string {
-  return `${catalog.load(sku)?.title ?? 'none'} ${catalog.find(sku)?.title ?? 'none'} ${catalog.label(sku)}`;
+  return `${catalog.load(sku)?.title ?? 'none'} ${catalog.find(sku)?.title ?? 'none'} ${catalog.label(sku)} ${catalog.hints().limit ?? 0}`;
 }

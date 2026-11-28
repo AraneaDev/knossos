@@ -71,9 +71,10 @@ use PHPUnit\Framework\Attributes\Group;
  *   hands on typed `any`, a `this` parameter, a branded string, `${number}`
  *   and, in the non-strict `loose/` project, `null` for a number;
  * - `null` or `undefined` cast away, an object literal cast to `any` that
- *   fits, and a partial fake cast through `unknown` pinned for an object
- *   return are silent, though a string cast to `any` there is drift
- *   (GS-15 (9)).
+ *   fits, a partial fake cast through `unknown` pinned for an object
+ *   return and a string cast to `any` for a weak type (every property
+ *   optional) are silent, though a string cast to `any` for an object return
+ *   is drift (GS-15 (9)).
  */
 #[Group('test-fidelity')]
 #[Group('typescript-scanner')]
@@ -124,7 +125,7 @@ final class TypeScriptHealthyIdiomsTest extends KnossosTestCase
             'TAUTOLOGY/zero_reach/warning@tests/fluent.test.ts:14 vi.spyOn Shapes.order is configured but never invoked or asserted',
             // Genuine (GS-15 (7)): the matcher's literals swapped, beside the silent literals, asymmetric matchers and open parameters of line 9's test.
             "ARITY_MISMATCH/argument_type/definite@tests/ledger.test.ts:32 post takes amount: number, currency: string; the matcher lists 'eur', 10 there (toHaveBeenCalledWith)",
-            // Genuine (GS-15 (9)): a string cast away for an object return, beside the silent `null`, `undefined`, object and partial-fake casts.
+            // Genuine (GS-15 (9)): a string cast away for an object return, beside the silent `null`, `undefined`, object, partial-fake and weak-type casts.
             'RETURN_DRIFT/return_type/definite@tests/catalog.test.ts:21 load returns Item; the double pins a value it does not admit (mockReturnValue)',
             // Genuine (G1-27): a real ECMAScript private member.
             'VISIBILITY_BREACH/visibility/definite@tests/odd.test.ts:14 #hidden is private; a double cannot replace it',

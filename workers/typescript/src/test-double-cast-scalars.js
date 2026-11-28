@@ -9,9 +9,10 @@
  * and `undefined` stand for "nothing found" and are never judged here, nor
  * is an object or array literal, which the pin check holds to the type as
  * written. The declared return must be one class or interface the project
- * declares, with a property, no type argument and no `then`: a union, `any`,
- * `unknown`, a type parameter, a generic instance, a primitive and a type
- * from a dependency are never judged.
+ * declares, with a required property, no type argument and no `then`: a
+ * union, `any`, `unknown`, a type parameter, a generic instance, a weak type
+ * (every property optional), a primitive and a type from a dependency are
+ * never judged.
  */
 
 import ts from "typescript";
@@ -52,7 +53,7 @@ function castScalar(argument) {
     return cast && scalarLiteral(value) ? value : undefined;
 }
 
-/** Whether a type is one class or interface the project declares, with no type argument. */
+/** Whether a type is one class or interface the project declares, with no type argument and a required property. */
 function projectObject(checker, inProject, type) {
     if (!(type.flags & ts.TypeFlags.Object) || type.isUnionOrIntersection())
         return false;
@@ -68,8 +69,12 @@ function projectObject(checker, inProject, type) {
         checker.getTypeArguments(type).length > 0
     )
         return false;
+    // A weak type, every property optional, takes almost anything a
+    // healthy test hands it: one required property is what makes it judged.
     return (
-        checker.getPropertiesOfType(type).length > 0 &&
+        checker
+            .getPropertiesOfType(type)
+            .some((property) => !(property.flags & ts.SymbolFlags.Optional)) &&
         checker.getPropertyOfType(type, "then") === undefined
     );
 }
