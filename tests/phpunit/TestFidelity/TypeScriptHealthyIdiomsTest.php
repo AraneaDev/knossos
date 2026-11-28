@@ -55,7 +55,12 @@ use PHPUnit\Framework\Attributes\Group;
  *   object for `string` are drift (GS-15 (5), (6));
  * - a manual mock whose exports the module all has, and one of a module that
  *   re-exports a package nothing resolves, are silent, though an export the
- *   module lacks is a ghost (GS-15 (8)).
+ *   module lacks is a ghost (GS-15 (8)); so are a CommonJS or `export =`
+ *   mock, a mock of a CommonJS module, a `__` helper export, a type the mock
+ *   declares and a file nested deeper under `__mocks__`;
+ * - a spy pinned only with `mockReturnThis()` is pinned: its assertion is
+ *   `mock_only` where it was `unconfigured_spy`, and one nothing reaches is
+ *   `zero_reach`, each a warning.
  */
 #[Group('test-fidelity')]
 #[Group('typescript-scanner')]
@@ -101,6 +106,9 @@ final class TypeScriptHealthyIdiomsTest extends KnossosTestCase
             'RETURN_DRIFT/return_type/definite@tests/shapes.test.ts:30 label returns string; the double hands back the object itself, which it does not admit (mockReturnThis)',
             // Genuine (GS-15 (8)): the manual mock exports a name the module lacks, beside the silent mailer and vendor mocks.
             'GHOST_MEMBER/missing_export/definite@src/__mocks__/notify.ts:5 manual-mock ../notify stubs remind, which notify.ts no longer has',
+            // Pinned (GS-15 (6)): a spy configured only with mockReturnThis() is pinned, so no unconfigured_spy; the one nothing reaches is zero_reach.
+            'TAUTOLOGY/mock_only/warning@tests/fluent.test.ts:8 every operand comes from a double and the test runs no production code',
+            'TAUTOLOGY/zero_reach/warning@tests/fluent.test.ts:14 vi.spyOn Shapes.order is configured but never invoked or asserted',
             // Genuine (G1-27): a real ECMAScript private member.
             'VISIBILITY_BREACH/visibility/definite@tests/odd.test.ts:14 #hidden is private; a double cannot replace it',
         ]), self::sorted($findings));

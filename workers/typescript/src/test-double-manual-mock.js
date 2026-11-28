@@ -18,6 +18,7 @@
 import path from "node:path";
 import ts from "typescript";
 import { belowNodeModules, relativeInside } from "./project-paths.js";
+import { writesCommonJs } from "./public-names.js";
 import { reference } from "./typescript-fact-utils.js";
 
 /** The directory whose files stand in for the modules beside it. */
@@ -42,7 +43,9 @@ const MAX_REEXPORTS = 64;
 export function manualMock(sourceFile, checker, context) {
     const segments = context.relative.split("/");
     const at = segments.lastIndexOf(MOCKS_DIRECTORY);
-    if (at < 0 || at === segments.length - 1) return null;
+    // Jest loads `<dir>/__mocks__/<name>` for a user module: a file nested
+    // deeper is a helper (or a scoped package's mock), never judged.
+    if (at < 0 || at !== segments.length - 2) return null;
     const rest = segments.slice(at + 1).join("/");
     const stem = rest.replace(/\.[^./]+$/, "");
     let specifier = path.posix.relative(
@@ -60,14 +63,29 @@ export function manualMock(sourceFile, checker, context) {
     )
         return null;
     const exported = checker.getSymbolAtLocation(sourceFile);
-    if (exported === undefined) return null;
+    // A CommonJS mock, or one that hands back a single object (`export =`),
+    // names no export its own syntax states for certain.
+    if (exported === undefined || writesCommonJs(sourceFile)) return null;
+    const symbols = checker.getExportsOfModule(exported);
+    if (
+        symbols.some((symbol) => symbol.getName() === "export=") ||
+        sourceFile.statements.some(
+            (statement) =>
+                ts.isExportAssignment(statement) && statement.isExportEquals,
+        )
+    )
+        return null;
     const members = [];
-    for (const symbol of checker.getExportsOfModule(exported)) {
+    for (const symbol of symbols) {
         const declaration = symbol.declarations?.[0];
-        // A name the mock re-exports from elsewhere is that module's, not one it stands in with.
+        // A name the mock re-exports from elsewhere is that module's, not one
+        // it stands in with; a `__` name is a test-only helper (Jest's
+        // `__setMockFiles`), and a type stands in for no value.
         if (
             declaration === undefined ||
-            declaration.getSourceFile() !== sourceFile
+            declaration.getSourceFile() !== sourceFile ||
+            symbol.getName().startsWith("__") ||
+            !isValue(checker, symbol, declaration)
         )
             continue;
         members.push({
@@ -123,4 +141,18 @@ function namesKnown(checker, context, module) {
         }
     }
     return true;
+}
+
+/** Whether an exported symbol is a value at run time, not only a type. */
+function isValue(checker, symbol, declaration) {
+    if (
+        ts.isExportSpecifier(declaration) &&
+        (declaration.isTypeOnly || declaration.parent.parent.isTypeOnly)
+    )
+        return false;
+    const target =
+        symbol.flags & ts.SymbolFlags.Alias
+            ? checker.getAliasedSymbol(symbol)
+            : symbol;
+    return (target.flags & ts.SymbolFlags.Value) !== 0;
 }

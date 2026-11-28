@@ -357,14 +357,17 @@ neither is a fluent method typed `this` or its own class. On a `void` member
 either pin breaks nothing at run time, so it is a warning, as PHP's
 `willReturnSelf()` on `void` is.
 
-A manual mock, a file under `__mocks__/`, is a double of the project module at
-the same path beside that directory (`src/__mocks__/registry.ts` for
-`src/registry.ts`), each name it exports a member. An export the module lacks
-is `GHOST_MEMBER/missing_export`. A mock with no such module beside it (a
-package's mock, a helper) stands for nothing, and neither does one whose module
-re-exports (`export *`), directly or through another project module, a module
-outside the project or one nothing resolves, since that module's names are not
-all known.
+A manual mock, a file directly under `__mocks__/`, is a double of the project
+module of the same name beside that directory (`src/__mocks__/registry.ts` for
+`src/registry.ts`), each value it exports a member. An export the module lacks
+is `GHOST_MEMBER/missing_export`. A `__`-prefixed export (a test-only helper such
+as Jest's `__setMockFiles`) and a type are never judged. A mock stands for
+nothing when there is no such module beside it (a package's mock, a helper), it
+is nested deeper under `__mocks__/`, it is CommonJS or uses `export =`, or the
+module re-exports (`export *`), directly or through another project module, a
+module outside the project or one nothing resolves. A JavaScript module that
+writes CommonJS exports (`module.exports`, `exports.x`) lists its names as open,
+so no double of it is judged against them.
 
 A test that only checks a double exists and runs no production code is
 `TAUTOLOGY/mock_only`, a warning, as PHP's `assertNotNull($double)` is:

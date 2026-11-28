@@ -74,3 +74,69 @@ describe("a manual mock", () => {
         ).toEqual(["gone"]);
     });
 });
+
+describe("a manual mock judged only on what it surely exports", () => {
+    it("never judges a name it cannot read, a test-only helper or a type", () => {
+        const { nodes } = scan(
+            {
+                "tsconfig.json": JSON.stringify({
+                    compilerOptions: { allowJs: true, strict: true },
+                    include: ["src"],
+                }),
+                "src/clock.ts": "export function now(): number { return 1; }\n",
+                "src/__mocks__/clock.js":
+                    "module.exports = { now: () => 2 };\n",
+                "src/timer.ts":
+                    "export function start(): number { return 1; }\n",
+                "src/__mocks__/timer.ts": "export = { start: () => 2 };\n",
+                "src/mailer.ts": "export function send(): void {}\n",
+                "src/__mocks__/mailer.ts": [
+                    "export const send = () => undefined;",
+                    "export function __setMockData(data: string[]): void { void data; }",
+                    "export type MailStub = { to: string };",
+                    "export interface MailCall { to: string }",
+                    "type Local = number;",
+                    "export type { Local };",
+                    "export const gone = 1;",
+                    "",
+                ].join("\n"),
+                "src/legacy/db.ts": "export const query = 1;\n",
+                "src/__mocks__/legacy/db.ts": "export const helperOnly = 1;\n",
+                "src/ticker.js": "module.exports = { tick: () => 1 };\n",
+                "src/__mocks__/ticker.ts": "export const tock = 1;\n",
+                "src/runner.js": "exports.go = function () { return 1; };\n",
+                "src/__mocks__/runner.ts": "export const stay = 1;\n",
+                "src/mixed.js": "export const a = 1;\nexports.b = 2;\n",
+                "src/__mocks__/mixed.ts": "export const b = 1;\n",
+            },
+            (path) => /\.(?:ts|js)$/.test(path),
+        );
+
+        // A CommonJS mock, and `export =`, name no export it can be held to.
+        expect(manualMocks(nodes, "src/__mocks__/clock.js")).toEqual([]);
+        expect(manualMocks(nodes, "src/__mocks__/timer.ts")).toEqual([]);
+        // A `__` helper and the mock's own types are never members; `gone` is.
+        expect(
+            only(nodes, "src/__mocks__/mailer.ts")
+                .attributes.members.map(({ name }) => name)
+                .sort(),
+        ).toEqual(["gone", "send"]);
+        // A nested file under `__mocks__` is a helper, not the module's mock.
+        expect(manualMocks(nodes, "src/__mocks__/legacy/db.ts")).toEqual([]);
+        // A CommonJS module lists no name, or an open list when it also
+        // writes ES exports: its mock is never judged.
+        for (const path of ["src/ticker.js", "src/runner.js", "src/mixed.js"]) {
+            const { exports, exports_open } = nodes.find(
+                (node) => node.kind === "module" && node.evidence.path === path,
+            ).attributes;
+            expect(exports === undefined || exports_open === true).toBe(true);
+        }
+        expect(
+            nodes.find(
+                (node) =>
+                    node.kind === "module" &&
+                    node.evidence.path === "src/mixed.js",
+            ).attributes,
+        ).toMatchObject({ exports: ["a"], exports_open: true });
+    });
+});
