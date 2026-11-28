@@ -214,6 +214,19 @@ final class EnumCaseCheckTest extends KnossosTestCase
     }
 
     /** `willReturnOnConsecutiveCalls(...)` pins each value through the same path as `willReturn`. */
+    /** A member matched with a literal no case of its enum, and stubbed to return a case the enum lacks: one finding, the matcher's. */
+    public function testAMatcherLiteralIsReportedBeforeAStubbedCase(): void
+    {
+        $member = ['name' => 'reroute', 'line' => 14, 'api' => 'method',
+            'called_with' => [['api' => 'with', 'line' => 15, 'count' => 1, 'spread' => false, 'literals' => [self::string('rail')]]],
+            'returns' => [['api' => 'willReturn', 'line' => 17, 'once' => false, 'assignable' => 'unknown', 'typed' => false, 'type' => 'unknown', 'constant' => ['class' => 'App\\Leg', 'name' => 'Rail']]],
+        ];
+        $signature = ['signature' => ['params' => [['name' => 'to', 'type' => 'App\\Leg']], 'returns' => 'App\\Leg']];
+        $graph = DriftFixtures::phpGraph([['reroute', $signature]], [$member], extra: [DriftFixtures::phpType('enum', 'App\\Leg', ['cases' => self::LEG, 'backing' => 'string'], 'src/Leg.php')]);
+
+        assertSame([15], array_map(static fn(TestFinding $finding): int => $finding->evidence->startLine, [...(new ArityMismatchRule())->findings($graph)]));
+    }
+
     public function testAConsecutiveStubbedCaseIsJudgedToo(): void
     {
         $order = ['cases' => [['name' => 'Asc']], 'backing' => 'none'];

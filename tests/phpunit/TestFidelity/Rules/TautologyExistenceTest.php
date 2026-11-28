@@ -72,6 +72,14 @@ final class TautologyExistenceTest extends KnossosTestCase
         ]))));
     }
 
+    /** A double the worker names, checked only for existence, keeps the message every operand-from-a-double check gives. */
+    public function testANamedDoubleCheckedForExistenceKeepsTheMockOnlyMessage(): void
+    {
+        $findings = self::judge(CaseFixtures::testCase([CaseFixtures::assertion('toBeDefined', [CaseFixtures::operand('mock-call', ['double' => CaseFixtures::FILE . '#double:14:16'])])]));
+
+        assertSame(['every operand comes from a double and the test runs no production code'], array_map(static fn(TestFinding $finding): string => $finding->message, $findings));
+    }
+
     public function testATypeScriptFakeTwinsAreSilent(): void
     {
         $fake = CaseFixtures::operand('unknown', ['text' => 'sendEmail', 'fake' => true]);

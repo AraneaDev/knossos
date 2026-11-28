@@ -182,6 +182,17 @@ final class ArityMismatchRuleTest extends KnossosTestCase
         assertSame('find takes 1 argument(s); the matcher expects 4', $findings[0]->message);
     }
 
+    /** A double whose own signature and whose matcher both take too many: one finding, the signature's. */
+    public function testTheDoublesSignatureIsReportedBeforeItsMatcher(): void
+    {
+        $graph = DriftFixtures::graph(
+            [DriftFixtures::method('find', ['signature' => ['params' => [['name' => 'id', 'type' => 'string']]]])],
+            [DriftFixtures::stub('find', [['name' => 'id', 'type' => 'string'], ['name' => 'extra', 'type' => 'number']], [], [self::matcher(3)])],
+        );
+
+        assertSame(['signature find takes 1 argument(s); the double passes 2'], array_map(static fn(TestFinding $finding): string => $finding->subRule . ' ' . $finding->message, [...(new ArityMismatchRule())->findings($graph)]));
+    }
+
     public function testUntypedSideIsAWarning(): void
     {
         $findings = self::judge(['params' => [['name' => 'id', 'type' => 'string']]], [['name' => 'id'], ['name' => 'extra']]);

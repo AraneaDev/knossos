@@ -102,6 +102,7 @@ final class ArityMismatchArgumentTypeTest extends KnossosTestCase
         assertSame([], CallMatcher::fromArray(self::matcher([['position' => 1]]))?->refusedArguments);
         assertSame([], CallMatcher::fromArray(self::matcher(['x']))?->refusedArguments);
         assertSame([], CallMatcher::fromArray(['refused_arguments' => 'x'] + self::matcher())?->refusedArguments);
+        assertSame([], CallMatcher::fromArray(['refused_arguments' => ['amount' => self::SWAPPED[0], 'currency' => self::SWAPPED[1]]] + self::matcher())?->refusedArguments, 'a keyed list is no list');
         assertSame(self::SWAPPED, CallMatcher::fromArray(self::matcher())?->refusedArguments, 'the control');
     }
 
