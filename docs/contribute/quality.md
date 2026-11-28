@@ -456,6 +456,7 @@ A test that holds the code to a time budget a parallel run's load can break
 carries `#[Group('slow')]` as well, its budget unchanged:
 `YamlDocumentTest::testALongFlowCollectionIsReadInLinearTime`,
 `FolderFactsBuilderTest::testRowsForARealisticGraphAreBuiltQuickly`,
+`CyclesTest::testTheDefaultSearchCoversALargeGraphCompletely`,
 `CyclesTest::testTouchingIdsStillReportTheResultLimit` and
 `CyclesTest::testArchitectureHealthFlagsEveryCycleOfALargeGraph`. On
 2026-11-28, with eight ParaTest processes, each failed its budget though it

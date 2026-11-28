@@ -338,6 +338,76 @@ literal against an enum parameter's cases (G3-19), judges PHP only.
 `toHaveBeenCalledWith('rail')` for a parameter typed by an enum with no such
 member reports nothing in TypeScript, so silence is not a pass.
 
+A call matcher (`toHaveBeenCalledWith`, `toHaveBeenNthCalledWith`,
+`toHaveBeenLastCalledWith` and their aliases) that lists a literal the
+member's declared parameter type refuses is `ARITY_MISMATCH/argument_type`,
+definite: `toHaveBeenCalledWith('eur', 10)` for `post(amount: number,
+currency: string)`. Only a plain literal is judged (a string, number, boolean
+or bigint, a template literal with no substitution), against a written
+parameter type whose every part is a primitive and none of the literal's own
+kind, of a member the project declares with one signature and no type
+parameter. `null` and `undefined` are never judged, since production may hand
+on one typed `any`, and neither is a parameter whose type names an alias a
+dependency or the standard library declares (`Locale` from a package,
+`Capitalize<string>`); a keyword type such as `number` is the project's own.
+An asymmetric matcher (`expect.any(Number)`, `expect.objectContaining({})`),
+a cast, a spread, a negated matcher, an argument past a rest parameter, an
+enum, branded or literal-union parameter, `any`, `unknown`, a type parameter
+and an overloaded member are never judged either.
+
+A string, number or boolean literal cast away (`'A-1' as any`, `'A-1' as
+unknown as Item`) and pinned with `mockReturnValue` or `mockResolvedValue`
+for a member whose declared return is one class or interface of the project
+is `RETURN_DRIFT`, definite: the cast hides the scalar from the checker, not
+from the member's callers. `null` and `undefined` cast away, an object or array
+cast away (held to the type as written, as before), and a return that is a
+union, a primitive, generic, a weak type (every property optional), `any`,
+`unknown` or a type from a dependency are not judged by this check.
+
+A value pinned for a return type that still holds a type parameter of the
+member (`query<T>(): Promise<T>`, constrained or not) is held to no type, since
+the caller picks `T`, so `RETURN_DRIFT` is silent there. A resolved or rejected
+pin is `TAUTOLOGY/mock_echo` only when the assertion reads what the promise
+settles to: `expect(await svc.load())` or `.resolves` for a resolved value,
+`.rejects` for a rejected one. `expect(svc.load()).toBe('x')` without either
+compares the promise itself and fails every run, so it is no echo.
+
+A pin can also hand back the wrong shape, whatever it settles to, and that is
+`RETURN_DRIFT` too: `mockResolvedValue` or `mockRejectedValue` on a member whose
+declared return holds no promise (`latest(): string`), and `mockReturnThis()` on
+one that does not return the object it is called on (`next(): string`). Only a
+return type that surely refuses the shape is judged. A promise, a union with
+one, any type with a `then` (a custom thenable among them), `object`, `{}`, a
+weak type, `any`, `unknown` and a type parameter are never held to it, and
+neither is a fluent method typed `this` or its own class. On a `void` member
+either pin breaks nothing at run time, so it is a warning, as PHP's
+`willReturnSelf()` on `void` is.
+
+A manual mock, a file directly under `__mocks__/`, is a double of the project
+module of the same name beside that directory (`src/__mocks__/registry.ts` for
+`src/registry.ts`), each value it exports a member. An export the module lacks
+is `GHOST_MEMBER/missing_export`. A `__`-prefixed export (a test-only helper such
+as Jest's `__setMockFiles`), a type, and a name the mock hands on from another
+module (`export { d as leaf } from '../leaf'`, `export * as tree from
+'../leaf'`, or an imported name exported again) are never judged. A manual mock
+is no test file, so `OVER_MOCKING` never reads it. A mock stands for
+nothing when there is no such module beside it (a package's mock, a helper), it
+is nested deeper under `__mocks__/`, it is CommonJS or uses `export =`, or the
+module re-exports (`export *`), directly or through another project module, a
+module outside the project or one nothing resolves. A JavaScript module that
+writes CommonJS exports (`module.exports`, `exports.x`) lists its names as open,
+so no double of it is judged against them.
+
+A test that only checks a double exists and runs no production code is
+`TAUTOLOGY/mock_only`, a warning, as PHP's `assertNotNull($double)` is:
+`expect(x).toBeDefined()`, `.toBeTruthy()`, `.not.toBeNull()`,
+`.not.toBeUndefined()` or `.not.toBeFalsy()` on a double, on an import a
+hoisted `vi.mock`/`jest.mock` factory makes a `vi.fn()`, or on an object literal
+of `vi.fn()`s, when every assertion of the test targets a double. A test that
+also runs production code, a real object checked for existence, and a call
+record such as `expect(sendSms).not.toHaveBeenCalled()` on a module mock are
+silent.
+
 The list is open, so neither tool judges it, when a wire name may differ or a
 field may come from elsewhere: a base, heritage clause or intersection part the
 checker cannot read or that is a type parameter, an index signature, or a

@@ -315,6 +315,13 @@ Three of these follow decisions taken for Python:
 - A `side_effect` lambda or function of the wrong arity is a warning: it
   raises only when something calls it. Nemesis reports it as definite.
 
+A test that checks only doubles includes one that only checks a double exists:
+`assert client is not None` (or `assertIsNot(client, None)`), beside
+`assert client` and `assertIsNotNone(client)`, on a `Mock`, `MagicMock`,
+`create_autospec` or `patch()` result, when every assertion of the test targets
+a double and the test runs no production code. A double handed to production,
+and a real object checked for existence, are silent.
+
 A self-comparison is definite under `is` (`assert x is x`, `assertIs(x, x)`),
 or under `==` and the other comparisons only when both operands trace to a
 literal constant. Any other `x == x` is never definite: a float NaN, or an

@@ -171,6 +171,24 @@ final class ReturnDriftRuleTest extends KnossosTestCase
         assertSame([], [...(new ReturnDriftRule())->findings($graph)]);
     }
 
+    /** GS-15 (5), (6): the message says what shape the pin hands back, and a malformed flag is no promise. */
+    public function testATypeScriptPinOfTheWrongShapeSaysWhichShape(): void
+    {
+        $message = static function (array $pin): array {
+            $graph = DriftFixtures::graph(
+                [DriftFixtures::method('latest', ['signature' => ['params' => [], 'returns' => 'string']])],
+                [DriftFixtures::stub('latest', null, [['line' => 7, 'once' => false, 'assignable' => false, 'typed' => true] + $pin])],
+            );
+
+            return array_map(static fn($finding): string => $finding->confidence->value . ' ' . $finding->message, [...(new ReturnDriftRule())->findings($graph)]);
+        };
+
+        assertSame(['definite latest returns string; the double hands back a promise, which it does not admit (mockResolvedValue)'], $message(['api' => 'mockResolvedValue', 'promise_on_sync' => true]));
+        assertSame(['definite latest returns string; the double hands back a promise, which it does not admit (mockRejectedValue)'], $message(['api' => 'mockRejectedValue', 'promise_on_sync' => true]));
+        assertSame(['definite latest returns string; the double hands back the object itself, which it does not admit (mockReturnThis)'], $message(['api' => 'mockReturnThis']));
+        assertSame(['definite latest returns string; the double pins a value it does not admit (mockResolvedValue)'], $message(['api' => 'mockResolvedValue', 'promise_on_sync' => 'yes']));
+    }
+
     /**
      * A double of `App\C`, which uses trait `App\T`, stubbing `T::make(): $returns`, pinned to one value of `$type`.
      *

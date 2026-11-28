@@ -48,6 +48,22 @@ final class PinnedType
     }
 
     /**
+     * The class and constant name of a pinned `Foo::BAR` (G3-19): what an
+     * enum case looks like, since the worker cannot tell it from a constant.
+     * Null for anything else, `Foo::class`, `static::X` and `$class::X` included.
+     *
+     * @return array{class: string, name: string}|null
+     */
+    public static function fetched(Expr $value): ?array
+    {
+        if (!$value instanceof Expr\ClassConstFetch || !$value->class instanceof Name || $value->class->isSpecialClassName() || !$value->name instanceof \PhpParser\Node\Identifier || self::isClassName($value)) {
+            return null;
+        }
+
+        return ['class' => $value->class->toString(), 'name' => $value->name->toString()];
+    }
+
+    /**
      * For a `class:<FQCN>` type naming a class built into PHP, the classes
      * and interfaces it extends or implements, sorted; empty for any other
      * type or class.

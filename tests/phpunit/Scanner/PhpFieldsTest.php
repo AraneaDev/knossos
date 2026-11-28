@@ -137,6 +137,14 @@ final class PhpFieldsTest extends KnossosTestCase
         assertSame(null, $nodes['Fields\Lane']->attributes['fields'] ?? null);
     }
 
+    public function testAnEnumListsItsOwnConstants(): void
+    {
+        $nodes = $this->classLikes();
+
+        assertSame(['Away', 'Home'], $nodes['Fields\Roomy']->attributes['constants'] ?? null);
+        assertSame(null, $nodes['Fields\Suit']->attributes['constants'] ?? null);
+    }
+
     public function testPureEnumCasesHaveNoValues(): void
     {
         $nodes = $this->classLikes();

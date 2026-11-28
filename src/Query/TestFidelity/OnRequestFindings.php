@@ -14,7 +14,8 @@ use PDO;
 
 /**
  * Loads what the on-request rules read from a project's active graph: its
- * test files (a file holding a test double or a test case), what their
+ * test files (a file holding a test double or a test case, unless it is a
+ * manual mock), what their
  * modules import, the target of each double and the files that target lives
  * in, and the assertions of each test case.
  *
@@ -32,8 +33,14 @@ use PDO;
  */
 final readonly class OnRequestFindings
 {
-    /** The files that hold a test double or a test case. */
-    private const TEST_FILES = "SELECT DISTINCT file_id FROM nodes WHERE project_id = :project AND kind IN ('test_double', 'test_case') AND file_id IS NOT NULL";
+    /**
+     * The files that hold a test double or a test case, less each manual mock:
+     * a `__mocks__/` file (a double of pattern `manual-mock`) stands in for
+     * the module beside it and is no test, though the `vi.fn()` it exports
+     * are doubles too.
+     */
+    private const TEST_FILES = "SELECT DISTINCT file_id FROM nodes WHERE project_id = :project AND kind IN ('test_double', 'test_case') AND file_id IS NOT NULL "
+        . "AND file_id NOT IN (SELECT file_id FROM nodes WHERE project_id = :project AND kind = 'test_double' AND file_id IS NOT NULL AND json_extract(attributes_json, '$.pattern') = 'manual-mock')";
 
     /** The kinds whose span makes an import inside it local. */
     private const SCOPES = "('function', 'method', 'class')";

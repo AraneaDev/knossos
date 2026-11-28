@@ -38,6 +38,14 @@ export const PIN_APIS = new Set([
     "mockImplementationOnce",
 ]);
 
+/**
+ * The calls that pin what a double's member returns, `PIN_APIS` and
+ * `mockReturnThis()`, which hands back the object the member is called on:
+ * a value only a member's declared return can be held to, never one an
+ * assertion reads back.
+ */
+export const RETURN_PIN_APIS = new Set([...PIN_APIS, "mockReturnThis"]);
+
 /** `vi.spyOn` for `vi.spyOn(...)`; null when any link is not a plain name. */
 export function dottedName(expression) {
     if (ts.isIdentifier(expression)) return expression.text;
@@ -115,7 +123,7 @@ export function chainedPins(node) {
         ts.isCallExpression(parent.parent) &&
         parent.parent.expression === parent
     ) {
-        if (PIN_APIS.has(parent.name.text))
+        if (RETURN_PIN_APIS.has(parent.name.text))
             pins.push({ api: parent.name.text, call: parent.parent });
         parent = parent.parent.parent;
     }

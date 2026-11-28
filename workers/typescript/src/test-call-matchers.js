@@ -8,10 +8,13 @@
  * .toHaveBeenCalledWith(...)` is. It is about a member when `x` is the
  * spy that replaces it, `obj.member` for an object whose member a spy
  * replaces, or `double.member` for a double that stubs that member. Where
- * the source stops saying which member, no matcher is recorded.
+ * the source stops saying which member, no matcher is recorded. The
+ * literals a matcher lists that the member's parameter types refuse are
+ * recorded with it (`refused_arguments`, `test-call-argument-types.js`).
  */
 
 import ts from "typescript";
+import { refusedArguments } from "./test-call-argument-types.js";
 import {
     dottedName,
     objectKey,
@@ -52,7 +55,7 @@ export function recordCallMatchers(file) {
             if (member !== undefined)
                 found.set(member, [
                     ...(found.get(member) ?? []),
-                    matcher(file, node, api),
+                    { call: node, api },
                 ]);
         }
         ts.forEachChild(node, visit);
@@ -70,30 +73,44 @@ export function recordCallMatchers(file) {
         accumulator.setAttribute(
             double.id,
             "members",
-            members.map((fact, index) =>
-                found.has(double.members[index])
-                    ? { ...fact, called_with: found.get(double.members[index]) }
-                    : fact,
-            ),
+            members.map((fact, index) => {
+                const member = double.members[index];
+                return found.has(member)
+                    ? {
+                          ...fact,
+                          called_with: found
+                              .get(member)
+                              .map(({ call, api }) =>
+                                  matcher(file, call, api, double, member),
+                              ),
+                      }
+                    : fact;
+            }),
         );
     }
 }
 
 /**
- * One matcher call: its api, line, the arguments it lists, and `negated`
- * when it is read through `.not`, where a count no call can meet makes the
- * assertion pass whatever the member is called with.
+ * One matcher call: its api, line, the arguments it lists, `negated` when
+ * it is read through `.not`, where a count no call can meet makes the
+ * assertion pass whatever the member is called with, and the literals it
+ * lists that `member`'s parameter types refuse (`refused_arguments`), on a
+ * matcher not read through `.not`.
  */
-function matcher(file, call, api) {
+function matcher(file, call, api, double, member) {
     const listed = call.arguments.length;
+    const skip = AFTER_CALL_NUMBER.has(api) ? 1 : 0;
+    const negated = modifiersOf(call.expression.expression).includes("not");
+    const refused = negated
+        ? []
+        : refusedArguments(file, call, skip, double.owner, member.name);
     return {
         api,
         line: file.line(call),
-        count: AFTER_CALL_NUMBER.has(api) ? Math.max(listed - 1, 0) : listed,
+        count: Math.max(listed - skip, 0),
         spread: call.arguments.some(ts.isSpreadElement),
-        ...(modifiersOf(call.expression.expression).includes("not")
-            ? { negated: true }
-            : {}),
+        ...(negated ? { negated: true } : {}),
+        ...(refused.length > 0 ? { refused_arguments: refused } : {}),
     };
 }
 

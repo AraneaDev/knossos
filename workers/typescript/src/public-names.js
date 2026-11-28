@@ -18,9 +18,49 @@ function sorted(names) {
     return [...new Set(names)].sort();
 }
 
+/** The JavaScript files a module may be CommonJS in. */
+const SCRIPT_FILE = /\.[cm]?jsx?$/i;
+
+/**
+ * Whether a JavaScript file writes CommonJS exports: `module.exports`, or
+ * `exports` read as a value (`exports.x = 1`, `exports[name] = f`,
+ * `Object.defineProperty(exports, ...)`). Their names may be built at run
+ * time, so none is read with certainty.
+ */
+export function writesCommonJs(sourceFile) {
+    if (!SCRIPT_FILE.test(sourceFile.fileName)) return false;
+    let found = false;
+    const visit = (node) => {
+        if (found) return;
+        if (ts.isIdentifier(node) && node.text === "exports") {
+            const parent = node.parent;
+            const named =
+                parent !== undefined &&
+                (ts.isPropertyAccessExpression(parent) ||
+                    ts.isPropertyAssignment(parent) ||
+                    ts.isPropertyDeclaration(parent) ||
+                    ts.isMethodDeclaration(parent)) &&
+                parent.name === node;
+            if (
+                !named ||
+                (ts.isPropertyAccessExpression(parent) &&
+                    ts.isIdentifier(parent.expression) &&
+                    parent.expression.text === "module")
+            ) {
+                found = true;
+                return;
+            }
+        }
+        ts.forEachChild(node, visit);
+    };
+    visit(sourceFile);
+    return found;
+}
+
 /**
  * Every name a module exports: declarations, `export const`, aliases,
- * `export default` (as "default") and what `export *` re-exports.
+ * `export default` (as "default") and what `export *` re-exports. A
+ * CommonJS file's list is open (`writesCommonJs`).
  *
  * @returns {{exports: string[], open: boolean} | null} null when the file is
  *   not an ES module, or lists too many names
@@ -28,7 +68,7 @@ function sorted(names) {
 export function moduleExports(checker, sourceFile) {
     const symbol = checker.getSymbolAtLocation(sourceFile);
     if (symbol === undefined) return null;
-    let open = false;
+    let open = writesCommonJs(sourceFile);
     for (const statement of sourceFile.statements) {
         if (ts.isExportAssignment(statement) && statement.isExportEquals) {
             open = true;

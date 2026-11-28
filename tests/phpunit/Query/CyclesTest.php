@@ -362,7 +362,7 @@ final class CyclesTest extends KnossosTestCase
      * graph leaves behind in the heap would otherwise count against the memory
      * limit of every test after it.
      */
-    #[Group('cycles')]
+    #[Group('cycles'), Group('slow')]
     #[RunInSeparateProcess]
     public function testTheDefaultSearchCoversALargeGraphCompletely(): void
     {

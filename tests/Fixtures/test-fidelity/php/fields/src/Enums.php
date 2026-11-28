@@ -27,3 +27,11 @@ enum Computed: string
     case A = 'a';
     case B = self::A->value . 'b';
 }
+
+enum Roomy
+{
+    case Hall;
+
+    const Home = self::Hall;
+    public const Away = self::Hall;
+}

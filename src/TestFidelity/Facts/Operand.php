@@ -14,6 +14,7 @@ final readonly class Operand
     /**
      * @param ?string $text the operand's own source text, absent when evaluating it again could give another value
      * @param ?string $value for a stubbed operand, the source text of the value the stub was configured to return; for a literal local, the literal it holds
+     * @param bool $fake a stand-in the test made that names no double (GS-15 (3)): TypeScript's module-mocked import or object literal of `vi.fn()`s
      */
     public function __construct(
         public string $source,
@@ -21,6 +22,7 @@ final readonly class Operand
         public ?string $double,
         public bool $unconfiguredSpy,
         public ?string $value = null,
+        public bool $fake = false,
     ) {}
 
     /**
@@ -36,6 +38,7 @@ final readonly class Operand
         $double = $raw['double'] ?? null;
         $unconfigured = $raw['unconfigured_spy'] ?? false;
         $value = $raw['value'] ?? null;
+        $fake = $raw['fake'] ?? false;
         if (!is_string($source) || !in_array($source, self::SOURCES, true)) {
             return null;
         }
@@ -46,6 +49,7 @@ final readonly class Operand
             return null;
         }
 
-        return new self($source, $text, $double, $unconfigured, $value);
+        // A malformed `fake` flag is no fake; the operand stands.
+        return new self($source, $text, $double, $unconfigured, $value, $fake === true);
     }
 }

@@ -92,6 +92,12 @@ use PHPUnit\Framework\Attributes\Group;
  * `Leg("air")`: silent, as the Python worker sends no matcher literals
  * (G3-19).
  *
+ * `tests/test_existence.py` plants `assert client is not None` on an
+ * autospec and on a `patch()` result, in tests that run no production code
+ * (GS-15 (3), `mock_only` warnings), beside the silent twins: the same check on
+ * a double handed to production, on a real object, and a call record
+ * production made.
+ *
  * `tests/test_nested_writes.py` doubles a nested class (`Outer.Inner`) whose
  * names are written outside its body, in its file and from another (G4-05's
  * `nested_class_write`), through the outer class, a string target, an alias
@@ -189,6 +195,9 @@ final class PythonHealthyIdiomsTest extends KnossosTestCase
             'RETURN_DRIFT/return_type/warning@tests/test_planted.py:84',
             'TAUTOLOGY/constant/definite@tests/test_planted.py:65',
             'TAUTOLOGY/mock_echo/definite@tests/test_planted.py:53',
+            // GS-15 (3): a double checked only for existence, in a test that runs no production code.
+            'TAUTOLOGY/mock_only/warning@tests/test_existence.py:11',
+            'TAUTOLOGY/mock_only/warning@tests/test_existence.py:16',
             'VISIBILITY_BREACH/visibility/definite@tests/test_planted.py:25',
             'VISIBILITY_BREACH/visibility/warning@tests/test_planted.py:74',
         ], $findings);

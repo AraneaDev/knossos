@@ -8,7 +8,8 @@ use Knossos\TestFidelity\Facts\Assertion;
 
 /**
  * What the on-request rules read of the active graph, per test file: a file
- * holding at least one test double or test case.
+ * holding at least one test double or test case, other than a manual mock (a
+ * `__mocks__/` file, which stands in for a module and is no test).
  *
  * A module is named by the project file that declares it, or, for one outside
  * the project (a package, a standard library), as `external:` and its name, so
