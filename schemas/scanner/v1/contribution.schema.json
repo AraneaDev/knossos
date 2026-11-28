@@ -458,7 +458,8 @@
         "text": { "type": "string" },
         "value": { "type": "string" },
         "double": { "type": "string" },
-        "unconfigured_spy": { "type": "boolean" }
+        "unconfigured_spy": { "type": "boolean" },
+        "fake": { "type": "boolean" }
       }
     },
     "edge": {

@@ -235,6 +235,29 @@ final class TypeScriptAcceptanceTest extends KnossosTestCase
         ]), self::findings($pdo));
     }
 
+    /**
+     * GS-15 (3): Nemesis's `experiments/typescript/module-mock`, copied as it
+     * is, checks a module-mocked import only for existence, and the
+     * side-by-side probe `ts-exist` an object-literal fake and a
+     * `vi.mocked()` instance; no test runs production code. Each is TAUT-004
+     * (`mock_only`, a warning), as PHP's `assertNotNull($double)` is. The
+     * `vi.mocked()` line was reported before GS-15 (3), as a double the
+     * worker names.
+     */
+    public function testAnExistenceCheckOnADoubleAloneIsMockOnly(): void
+    {
+        [$pdo] = $this->scanned(['nemesis-experiments/module-mock' => 'module-mock', 'probes/ts-exist' => 'ts-exist']);
+
+        assertSame(self::sorted([
+            // The experiment's own planted drift: the factory keeps `sendSms`, which the module no longer exports.
+            'GHOST_MEMBER/missing_export/definite@module-mock/tests/notifications.test.ts:8',
+            'TAUTOLOGY/mock_only/warning@module-mock/tests/notifications.test.ts:12',
+            'TAUTOLOGY/mock_only/warning@ts-exist/tests/notifications.test.ts:10',
+            'TAUTOLOGY/mock_only/warning@ts-exist/tests/notifications.test.ts:16',
+            'TAUTOLOGY/mock_only/warning@ts-exist/tests/notifications.test.ts:17',
+        ]), self::findings($pdo));
+    }
+
     public function testFindingsAreDeterministic(): void
     {
         $ids = static fn(PDO $pdo): array => $pdo->query('SELECT id FROM test_findings ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);

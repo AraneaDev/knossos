@@ -560,8 +560,12 @@ know. The attributes are `testDoubleAttributes` and `testCaseAttributes` in
   double it answers for, a tautology) and `assertions`, each
   `{api, line, negated?, operands}` (`api` is the matcher's name; `negated` is
   `true` when the matcher is called through `.not`) with operands
-  `{source, text?, value?, double?, unconfigured_spy?}`, `source` one of
+  `{source, text?, value?, double?, unconfigured_spy?, fake?}`, `source` one of
   `mock-config`, `mock-call`, `production`, `literal`, `parameter`, `unknown`.
+  `fake` (optional, TypeScript) is `true` on an `unknown` operand the test made
+  as a stand-in that names no double: an import a hoisted module mock's factory
+  makes a `vi.fn()`, or an object literal of `vi.fn()`s; a reader takes a
+  malformed one as absent.
   `text` is the operand's own source text, left out when evaluating it again
   could give another value: when any part of it is a call, a `new` or a tagged
   template. `value` is, for a stubbed operand, the source text of the value the

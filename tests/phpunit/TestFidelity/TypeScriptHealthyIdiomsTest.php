@@ -42,7 +42,12 @@ use PHPUnit\Framework\Attributes\Group;
  *   string resolved for `Promise<number>` is drift;
  * - a resolved pin read back without `await` or `.resolves` compares a
  *   promise with the value, which fails every run, so it is no echo, though
- *   the awaited read and `.resolves` are.
+ *   the awaited read and `.resolves` are;
+ * - a module-mocked import or an object-literal fake checked only for
+ *   existence, in a test that runs no production code, is `mock_only`
+ *   (GS-15 (3)), though the same check in a test that runs production, a
+ *   real object checked for existence and a call record on a module mock are
+ *   silent.
  */
 #[Group('test-fidelity')]
 #[Group('typescript-scanner')]
@@ -70,6 +75,9 @@ final class TypeScriptHealthyIdiomsTest extends KnossosTestCase
             'TAUTOLOGY/constant/definite@tests/calc.test.ts:19 1 is compared with 1, both constants; the assertion cannot fail',
             // Genuine (G1-09): every return of the stub is 4.
             'TAUTOLOGY/mock_echo/definite@tests/echo.test.ts:20 the assertion compares the stubbed value 4 with itself; it cannot fail',
+            // Genuine (GS-15 (3)): a module-mocked import and an object-literal fake checked only for existence, and no production runs.
+            'TAUTOLOGY/mock_only/warning@tests/exist.test.ts:12 the test only checks that a double exists and runs no production code',
+            'TAUTOLOGY/mock_only/warning@tests/exist.test.ts:18 the test only checks that a double exists and runs no production code',
             // Genuine (G1-19): the test's path names the legacy module it mocks.
             "MOCKS_SUBJECT/mock_of_self/warning@tests/legacy/db.test.ts:6 vi.mock ../../src/legacy/db replaces src/legacy/db.ts, which the test 'queries the legacy db' exercises",
             // Vacuous (G3-02), then the genuine drift of the same matcher without `.not`.

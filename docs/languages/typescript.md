@@ -346,6 +346,16 @@ settles to: `expect(await svc.load())` or `.resolves` for a resolved value,
 `.rejects` for a rejected one. `expect(svc.load()).toBe('x')` without either
 compares the promise itself and fails every run, so it is no echo.
 
+A test that only checks a double exists and runs no production code is
+`TAUTOLOGY/mock_only`, a warning, as PHP's `assertNotNull($double)` is:
+`expect(x).toBeDefined()`, `.toBeTruthy()`, `.not.toBeNull()`,
+`.not.toBeUndefined()` or `.not.toBeFalsy()` on a double, on an import a
+hoisted `vi.mock`/`jest.mock` factory makes a `vi.fn()`, or on an object literal
+of `vi.fn()`s, when every assertion of the test targets a double. A test that
+also runs production code, a real object checked for existence, and a call
+record such as `expect(sendSms).not.toHaveBeenCalled()` on a module mock are
+silent.
+
 The list is open, so neither tool judges it, when a wire name may differ or a
 field may come from elsewhere: a base, heritage clause or intersection part the
 checker cannot read or that is a type parameter, an index signature, or a

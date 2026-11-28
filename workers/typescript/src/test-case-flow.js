@@ -14,11 +14,17 @@
 import ts from "typescript";
 import {
     dottedName,
+    factoryObject,
+    isMockFactory,
     PIN_APIS,
     rootIdentifier,
     SPIES,
+    staticName,
     stripCast,
 } from "./test-double-syntax.js";
+
+/** The module mocks a runner hoists above the file's imports, so the import binds the mock. */
+const HOISTED_MOCKS = new Set(["vi.mock", "jest.mock"]);
 
 const IMPLEMENTATION_APIS = new Set([
     "mockImplementation",
@@ -178,7 +184,48 @@ export class TestScope {
     }
 
     /**
-     * An operand on the wire: `{source, text?, value?, double?, unconfigured_spy?}`.
+     * GS-15 (3): whether an operand is a stand-in the test made that names no
+     * double: an import a hoisted module mock's factory makes a `vi.fn()`, or
+     * an object literal of `vi.fn()`s, written in place or bound to a `const`.
+     */
+    isFake(expression) {
+        const value = unwrap(expression);
+        if (ts.isObjectLiteralExpression(value)) return isFakeLiteral(value);
+        if (!ts.isIdentifier(value)) return false;
+        if (this.isMockedImport(value)) return true;
+        const bound = this.binding(value);
+        if (bound === undefined || bound.mutable) return false;
+        const literal = unwrap(bound.expression);
+        return ts.isObjectLiteralExpression(literal) && isFakeLiteral(literal);
+    }
+
+    /** Whether a name is a value import that a hoisted module mock of its specifier makes a `vi.fn()`. */
+    isMockedImport(identifier) {
+        const declaration =
+            this.checker.getSymbolAtLocation(identifier)?.declarations?.[0];
+        if (
+            declaration === undefined ||
+            !ts.isImportSpecifier(declaration) ||
+            declaration.isTypeOnly
+        )
+            return false;
+        const imported = declaration.parent.parent.parent;
+        if (
+            imported.importClause?.isTypeOnly ||
+            !ts.isStringLiteralLike(imported.moduleSpecifier)
+        )
+            return false;
+        const name = (declaration.propertyName ?? declaration.name).text;
+        return this.file.doubles.some(
+            (double) =>
+                isHoistedMock(double) &&
+                double.target.specifier === imported.moduleSpecifier.text &&
+                factoryMakesMock(double.node.arguments[1], name),
+        );
+    }
+
+    /**
+     * An operand on the wire: `{source, text?, value?, double?, unconfigured_spy?, fake?}`.
      * `settles` is the `.resolves`/`.rejects` link the assertion reads the
      * operand through, if any.
      */
@@ -195,6 +242,8 @@ export class TestScope {
             operand.double = found.double.canonical;
             if (unconfiguredSpy(found.double)) operand.unconfigured_spy = true;
         }
+        if (found.source === "unknown" && this.isFake(expression))
+            operand.fake = true;
         return operand;
     }
 
@@ -304,6 +353,65 @@ export class TestScope {
         const { source, double: held } = this.throughBinding(base);
         return held === undefined ? { source } : { source, double: held };
     }
+}
+
+/** A `vi.mock`/`jest.mock` of a named module, written as a statement of the file itself, where the runner hoists it. */
+function isHoistedMock(double) {
+    const statement = double.node.parent;
+    return (
+        HOISTED_MOCKS.has(double.pattern) &&
+        double.target.specifier !== undefined &&
+        statement !== undefined &&
+        ts.isExpressionStatement(statement) &&
+        ts.isSourceFile(statement.parent)
+    );
+}
+
+/** Whether a module mock's factory object, as its last word on the key, sets `name` to a `vi.fn()`. */
+function factoryMakesMock(factory, name) {
+    let made = false;
+    for (const property of factoryObject(factory)?.properties ?? []) {
+        if (ts.isSpreadAssignment(property)) made = false;
+        else if (
+            property.name !== undefined &&
+            staticName(property.name) === name
+        )
+            made =
+                ts.isPropertyAssignment(property) &&
+                mockChain(property.initializer);
+    }
+    return made;
+}
+
+/** An object literal with at least one property, each a `vi.fn()` chain. */
+function isFakeLiteral(literal) {
+    return (
+        literal.properties.length > 0 &&
+        literal.properties.every(
+            (property) =>
+                ts.isPropertyAssignment(property) &&
+                mockChain(property.initializer),
+        )
+    );
+}
+
+/**
+ * Whether an expression is a mock: `vi.fn()`, or one with `mock*` calls
+ * chained on it, each of which hands back the mock (`mockRestore` does not).
+ */
+function mockChain(expression) {
+    let current = stripCast(expression);
+    while (!isMockFactory(current)) {
+        if (
+            !ts.isCallExpression(current) ||
+            !ts.isPropertyAccessExpression(current.expression)
+        )
+            return false;
+        const link = current.expression.name.text;
+        if (!link.startsWith("mock") || link === "mockRestore") return false;
+        current = stripCast(current.expression.expression);
+    }
+    return true;
 }
 
 /** A spy that replaces a named member and that nothing pins. */
