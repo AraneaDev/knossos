@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Tests\Phpunit\TestFidelity;
 
+use Knossos\Query\ArchitectureQueryService;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PDO;
@@ -128,6 +129,25 @@ final class TypeScriptHealthyIdiomsTest extends KnossosTestCase
             // Genuine (G1-27): a real ECMAScript private member.
             'VISIBILITY_BREACH/visibility/definite@tests/odd.test.ts:14 #hidden is private; a double cannot replace it',
         ]), self::sorted($findings));
+    }
+
+    /**
+     * A manual mock stands in for a module; it is no test, so OVER_MOCKING,
+     * which reads a test file's doubles against its assertions, never judges
+     * one, healthy or not.
+     */
+    public function testAManualMockIsNotOverMocked(): void
+    {
+        $root = self::scratchPath('ts-healthy-idioms-on-request');
+        $this->copyTree(self::repositoryRoot() . '/tests/Fixtures/test-fidelity/typescript/healthy-idioms', $root);
+        $pdo = $this->freshTestDatabase();
+        $projectId = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root)->projectId;
+        $items = ArchitectureQueryService::forDatabase($pdo)->services()->testFidelityQueries->auditTests($projectId, tier: 'on_request')->data['items'];
+        $over = array_map(static fn(array $item): string => $item['file'], array_filter($items, static fn(array $item): bool => $item['category'] === 'OVER_MOCKING'));
+
+        // The rule still reads the test files: `svc.test.ts` mocks its one dependency and asserts no production.
+        assertSame(true, in_array('tests/svc.test.ts', $over, true));
+        assertSame([], array_values(array_filter($over, static fn(string $file): bool => str_contains($file, '__mocks__/'))));
     }
 
     /**
