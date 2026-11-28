@@ -198,9 +198,17 @@ class TestCaseFile {
             ) {
                 const matcher = matcherCall(node);
                 if (matcher !== undefined) {
+                    // `.resolves`/`.rejects` reads what the actual settles
+                    // to, not the actual itself.
+                    const settles = settledBy(node, matcher);
                     const operands = [node.arguments[0], matcher.arguments[0]]
                         .filter((operand) => operand !== undefined)
-                        .map((operand) => scope.operand(operand));
+                        .map((operand, index) =>
+                            scope.operand(
+                                operand,
+                                index === 0 ? settles : undefined,
+                            ),
+                        );
                     found.push({
                         api: matcher.expression.name.text,
                         line: this.line(matcher),
@@ -297,6 +305,21 @@ function negated(expectCall, matcher) {
     )
         if (link.name.text === "not") return true;
     return false;
+}
+
+/**
+ * `"resolves"` or `"rejects"` when the chain from `expect(...)` to its matcher
+ * passes through that link; undefined when it reads the actual as it is.
+ */
+function settledBy(expectCall, matcher) {
+    for (
+        let link = matcher.expression.expression;
+        link !== expectCall;
+        link = link.expression
+    )
+        if (link.name.text === "resolves" || link.name.text === "rejects")
+            return link.name.text;
+    return undefined;
 }
 
 /**

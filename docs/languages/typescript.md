@@ -338,6 +338,14 @@ literal against an enum parameter's cases (G3-19), judges PHP only.
 `toHaveBeenCalledWith('rail')` for a parameter typed by an enum with no such
 member reports nothing in TypeScript, so silence is not a pass.
 
+A value pinned for a return type that still holds a type parameter of the
+member (`query<T>(): Promise<T>`, constrained or not) is held to no type, since
+the caller picks `T`, so `RETURN_DRIFT` is silent there. A resolved or rejected
+pin is `TAUTOLOGY/mock_echo` only when the assertion reads what the promise
+settles to: `expect(await svc.load())` or `.resolves` for a resolved value,
+`.rejects` for a rejected one. `expect(svc.load()).toBe('x')` without either
+compares the promise itself and fails every run, so it is no echo.
+
 The list is open, so neither tool judges it, when a wire name may differ or a
 field may come from elsewhere: a base, heritage clause or intersection part the
 checker cannot read or that is a type parameter, an index signature, or a

@@ -35,7 +35,14 @@ use PHPUnit\Framework\Attributes\Group;
  *   though `tests/legacy/db.test.ts` is named for it (G1-19);
  * - a string enum's case and a string-literal union's member listed in a
  *   matcher are silent: the TypeScript worker sends no matcher literals,
- *   and its checker judges a pin's type (G3-19).
+ *   and its checker judges a pin's type (G3-19);
+ * - a value resolved for `Promise<T>`, `T` a type parameter of the method,
+ *   constrained or not, is held to no type, since the caller picks `T`
+ *   (Momus `experiments/fixtures/ts/tests/ledger.test.ts:10`), though a
+ *   string resolved for `Promise<number>` is drift;
+ * - a resolved pin read back without `await` or `.resolves` compares a
+ *   promise with the value, which fails every run, so it is no echo, though
+ *   the awaited read and `.resolves` are.
  */
 #[Group('test-fidelity')]
 #[Group('typescript-scanner')]
@@ -68,6 +75,11 @@ final class TypeScriptHealthyIdiomsTest extends KnossosTestCase
             // Vacuous (G3-02), then the genuine drift of the same matcher without `.not`.
             'TAUTOLOGY/vacuous_negation/warning@tests/not.test.ts:9 rate needs 1 argument(s); the negated toHaveBeenCalledWith expects 0, so it cannot fail',
             'ARITY_MISMATCH/call_arity/definite@tests/not.test.ts:15 rate needs 1 argument(s); the matcher expects 0',
+            // Genuine: a string resolved for Promise<number>, beside the silent Promise<T> pins of lines 11 and 12.
+            'RETURN_DRIFT/return_type/definite@tests/rows.test.ts:19 count returns Promise<number>; the double pins a value it does not admit (mockResolvedValue)',
+            // Genuine: the awaited read and `.resolves` echo the pin; the un-awaited read of line 8 is a promise, no echo.
+            "TAUTOLOGY/mock_echo/definite@tests/svc.test.ts:15 the assertion compares the stubbed value 'x' with itself; it cannot fail",
+            "TAUTOLOGY/mock_echo/definite@tests/svc.test.ts:22 the assertion compares the stubbed value 'x' with itself; it cannot fail",
             // Genuine (G1-27): a real ECMAScript private member.
             'VISIBILITY_BREACH/visibility/definite@tests/odd.test.ts:14 #hidden is private; a double cannot replace it',
         ]), self::sorted($findings));

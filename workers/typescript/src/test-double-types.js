@@ -238,9 +238,22 @@ function writtenFunction(declaration) {
         : undefined;
 }
 
+/**
+ * The types that stand for a type parameter still unresolved: the parameter
+ * itself, and what the checker builds over one and defers, such as the
+ * `Awaited<T>` that `Promise<T>` resolves to (`T[K]`, `keyof T`, a
+ * conditional type).
+ */
+const GENERIC_FLAGS =
+    ts.TypeFlags.TypeParameter |
+    ts.TypeFlags.Conditional |
+    ts.TypeFlags.Substitution |
+    ts.TypeFlags.IndexedAccess |
+    ts.TypeFlags.Index;
+
 /** Whether a type still holds a type parameter, which no value can be held to. */
 function containsTypeParameter(checker, type) {
-    if (type.flags & ts.TypeFlags.TypeParameter) return true;
+    if (type.flags & GENERIC_FLAGS) return true;
     if (type.isUnionOrIntersection())
         return type.types.some((part) => containsTypeParameter(checker, part));
     if (

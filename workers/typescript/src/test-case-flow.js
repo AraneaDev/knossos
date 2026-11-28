@@ -73,6 +73,9 @@ export class TestScope {
                     )
                         this.bind(declaration.name, {
                             expression: skipAwait(declaration.initializer),
+                            awaited: ts.isAwaitExpression(
+                                declaration.initializer,
+                            ),
                             mutable,
                         });
                 }
@@ -126,15 +129,13 @@ export class TestScope {
                 : undefined) ??
             (owner === undefined ? undefined : this.double(owner));
         const argument = call.arguments[0];
+        const api = call.expression.name.text;
         const config = {
             value:
                 argument === undefined
                     ? undefined
-                    : configuredValueText(
-                          argument,
-                          this.sourceFile,
-                          call.expression.name.text,
-                      ),
+                    : configuredValueText(argument, this.sourceFile, api),
+            settles: settlesAs(api, argument),
             double,
         };
         if (spyCall === undefined) this.configs.set(this.text(base), config);
@@ -176,9 +177,13 @@ export class TestScope {
         );
     }
 
-    /** An operand on the wire: `{source, text?, value?, double?, unconfigured_spy?}`. */
-    operand(expression) {
-        const found = this.provenance(expression);
+    /**
+     * An operand on the wire: `{source, text?, value?, double?, unconfigured_spy?}`.
+     * `settles` is the `.resolves`/`.rejects` link the assertion reads the
+     * operand through, if any.
+     */
+    operand(expression, settles) {
+        const found = this.provenance(expression, { awaited: false, settles });
         const operand = { source: found.source };
         // An operand reads as written, unless evaluating it again could give
         // another value (a call, a `new`): then no text can show it equal to
@@ -193,21 +198,27 @@ export class TestScope {
         return operand;
     }
 
-    provenance(expression) {
+    /**
+     * `read` says how the assertion reads the value: `awaited` when an
+     * `await` on the way to it unwraps a promise, `settles` for the
+     * `.resolves`/`.rejects` link it is read through.
+     */
+    provenance(expression, read = { awaited: false }) {
         const value = unwrap(expression);
+        const through = awaits(expression) ? { ...read, awaited: true } : read;
         if (isLiteral(value)) return { source: "literal" };
-        if (ts.isIdentifier(value)) return this.identifier(value);
-        if (ts.isCallExpression(value)) return this.call(value);
+        if (ts.isIdentifier(value)) return this.identifier(value, through);
+        if (ts.isCallExpression(value)) return this.call(value, through);
         if (ts.isPropertyAccessExpression(value)) return this.member(value);
         if (ts.isNewExpression(value)) return { source: "production" };
         return { source: "unknown" };
     }
 
-    identifier(identifier) {
+    identifier(identifier, read) {
         const double = this.double(identifier);
         if (double !== undefined) return { source: "mock-call", double };
         if (this.isParameter(identifier)) return { source: "parameter" };
-        return this.throughBinding(identifier);
+        return this.throughBinding(identifier, read);
     }
 
     /**
@@ -215,7 +226,7 @@ export class TestScope {
      * A variable that can be reassigned holds no value we can prove, and one
      * bound, round a cycle, to itself holds none either.
      */
-    throughBinding(identifier) {
+    throughBinding(identifier, read = { awaited: false }) {
         const symbol = this.checker.getSymbolAtLocation(identifier);
         const bound =
             symbol === undefined ? undefined : this.bindings.get(symbol);
@@ -223,18 +234,28 @@ export class TestScope {
             return { source: "unknown" };
         this.followed.add(symbol);
         try {
-            return this.provenance(bound.expression);
+            return this.provenance(
+                bound.expression,
+                bound.awaited ? { ...read, awaited: true } : read,
+            );
         } finally {
             this.followed.delete(symbol);
         }
     }
 
-    call(call) {
+    call(call, read) {
         const config = this.configs.get(this.text(call.expression));
+        // A pinned value is what the assertion reads only when it unwraps
+        // the call as the pin settles it: `await` or `.resolves` for a
+        // resolved promise, `.rejects` for a rejected one, neither for a
+        // plain value. Any other read compares a promise, or nothing, with
+        // the value, and fails every run.
         if (config !== undefined)
             return {
                 source: "mock-config",
-                value: config.value,
+                value: readsPinned(config.settles, read)
+                    ? config.value
+                    : undefined,
                 double: config.double,
             };
         const root = rootIdentifier(call.expression);
@@ -324,6 +345,51 @@ function unwrap(expression) {
     )
         current = current.expression;
     return current;
+}
+
+/** Whether an `await` stands between an expression and its value, past parentheses, casts and `!`. */
+function awaits(expression) {
+    let current = expression;
+    for (;;) {
+        if (ts.isAwaitExpression(current)) return true;
+        if (
+            ts.isParenthesizedExpression(current) ||
+            ts.isAsExpression(current) ||
+            ts.isSatisfiesExpression(current) ||
+            ts.isNonNullExpression(current)
+        )
+            current = current.expression;
+        else return false;
+    }
+}
+
+/**
+ * How the member a pin stands in for hands back its value: `"resolves"` for a
+ * resolved value or an `async` implementation, `"rejects"` for a rejected
+ * one, undefined for a value returned as it is.
+ */
+function settlesAs(api, argument) {
+    if (api.startsWith("mockResolvedValue")) return "resolves";
+    if (api.startsWith("mockRejectedValue")) return "rejects";
+    if (!IMPLEMENTATION_APIS.has(api) || argument === undefined)
+        return undefined;
+    const callback = unwrap(argument);
+    return (ts.isArrowFunction(callback) ||
+        ts.isFunctionExpression(callback)) &&
+        (ts.getCombinedModifierFlags(callback) & ts.ModifierFlags.Async) !== 0
+        ? "resolves"
+        : undefined;
+}
+
+/** Whether a read of a pinned call sees the value pinned, as `settles` hands it back. */
+function readsPinned(settles, read) {
+    if (settles === "resolves")
+        return read.settles === undefined
+            ? read.awaited
+            : read.settles === "resolves" && !read.awaited;
+    if (settles === "rejects")
+        return read.settles === "rejects" && !read.awaited;
+    return read.settles === undefined;
 }
 
 function skipAwait(expression) {
