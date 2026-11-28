@@ -407,6 +407,20 @@
               }
             }
           }
+        },
+        "refused_arguments": {
+          "description": "The listed literals the member's declared parameter types refuse, in order of position, as the TypeScript worker's checker judges them: the parameter's 1-based position and name, the literal's source text and the parameter's type. Sent only when one is refused; a reader drops a malformed list and keeps the matcher.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["position", "parameter", "argument", "declared"],
+            "properties": {
+              "position": { "type": "integer", "minimum": 1 },
+              "parameter": { "type": "string", "minLength": 1 },
+              "argument": { "type": "string", "minLength": 1 },
+              "declared": { "type": "string", "minLength": 1 }
+            }
+          }
         }
       }
     },

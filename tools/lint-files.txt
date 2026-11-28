@@ -594,6 +594,7 @@ php	src/TestFidelity/PythonForeignWrites.php
 php	src/TestFidelity/PythonResiduals.php
 php	src/TestFidelity/PythonTypeFit.php
 php	src/TestFidelity/PythonUnboundCalls.php
+php	src/TestFidelity/Rules/ArgumentTypeCheck.php
 php	src/TestFidelity/Rules/ArityMismatchRule.php
 php	src/TestFidelity/Rules/CallArity.php
 php	src/TestFidelity/Rules/DoubleTests.php
@@ -1398,6 +1399,7 @@ php	tests/phpunit/TestFidelity/PythonTypeFitTest.php
 php	tests/phpunit/TestFidelity/PythonUnboundCallsTest.php
 php	tests/phpunit/TestFidelity/PythonUnfollowedWritesTest.php
 php	tests/phpunit/TestFidelity/ReusedContributionTest.php
+php	tests/phpunit/TestFidelity/Rules/ArityMismatchArgumentTypeTest.php
 php	tests/phpunit/TestFidelity/Rules/ArityMismatchRuleTest.php
 php	tests/phpunit/TestFidelity/Rules/CaseFixtures.php
 php	tests/phpunit/TestFidelity/Rules/DriftFixtures.php
@@ -1855,6 +1857,7 @@ js	website/og-image.mjs
 js	workers/typescript/bin/worker.js
 js	workers/typescript/src/__tests__/ambient-declarations.test.js
 js	workers/typescript/src/__tests__/angular-inject.test.js
+js	workers/typescript/src/__tests__/argument-types.test.js
 js	workers/typescript/src/__tests__/build-output-sources.test.js
 js	workers/typescript/src/__tests__/bundler-module-roots.test.js
 js	workers/typescript/src/__tests__/call-argument-sites.test.js
@@ -1898,6 +1901,7 @@ js	workers/typescript/src/__tests__/public-names.test.js
 js	workers/typescript/src/__tests__/react-hooks.test.js
 js	workers/typescript/src/__tests__/read-attribution.test.js
 js	workers/typescript/src/__tests__/read-table.test.js
+js	workers/typescript/src/__tests__/scalar-cast-pins.test.js
 js	workers/typescript/src/__tests__/scanner.test.js
 js	workers/typescript/src/__tests__/shape-pins.test.js
 js	workers/typescript/src/__tests__/shebang-and-rejection.test.js
@@ -1959,10 +1963,12 @@ js	workers/typescript/src/source-caches.js
 js	workers/typescript/src/source-reading.js
 js	workers/typescript/src/syntax-predicates.js
 js	workers/typescript/src/table-dispatch.js
+js	workers/typescript/src/test-call-argument-types.js
 js	workers/typescript/src/test-call-matchers.js
 js	workers/typescript/src/test-case-flow.js
 js	workers/typescript/src/test-case-production.js
 js	workers/typescript/src/test-cases.js
+js	workers/typescript/src/test-double-cast-scalars.js
 js	workers/typescript/src/test-double-manual-mock.js
 js	workers/typescript/src/test-double-reach.js
 js	workers/typescript/src/test-double-returns.js

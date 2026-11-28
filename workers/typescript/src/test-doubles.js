@@ -495,6 +495,7 @@ class TestDoubleFile {
                     pin,
                     owner,
                     member.name,
+                    this.context.root,
                 ),
             ),
         };

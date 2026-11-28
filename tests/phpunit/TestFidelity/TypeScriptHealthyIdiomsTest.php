@@ -60,7 +60,16 @@ use PHPUnit\Framework\Attributes\Group;
  *   declares and a file nested deeper under `__mocks__`;
  * - a spy pinned only with `mockReturnThis()` is pinned: its assertion is
  *   `mock_only` where it was `unconfigured_spy`, and one nothing reaches is
- *   `zero_reach`, each a warning.
+ *   `zero_reach`, each a warning;
+ * - a call matcher listing literals of the parameter types, asymmetric
+ *   matchers, a negated swap, `undefined` for an optional parameter, and
+ *   literals for a rest parameter, a literal union, an overloaded member, a
+ *   type parameter or `unknown` are silent, though the arguments swapped are
+ *   `argument_type` drift (GS-15 (7));
+ * - `null` or `undefined` cast away, an object literal cast to `any` that
+ *   fits, and a partial fake cast through `unknown` pinned for an object
+ *   return are silent, though a string cast to `any` there is drift
+ *   (GS-15 (9)).
  */
 #[Group('test-fidelity')]
 #[Group('typescript-scanner')]
@@ -109,6 +118,10 @@ final class TypeScriptHealthyIdiomsTest extends KnossosTestCase
             // Pinned (GS-15 (6)): a spy configured only with mockReturnThis() is pinned, so no unconfigured_spy; the one nothing reaches is zero_reach.
             'TAUTOLOGY/mock_only/warning@tests/fluent.test.ts:8 every operand comes from a double and the test runs no production code',
             'TAUTOLOGY/zero_reach/warning@tests/fluent.test.ts:14 vi.spyOn Shapes.order is configured but never invoked or asserted',
+            // Genuine (GS-15 (7)): the matcher's literals swapped, beside the silent literals, asymmetric matchers and open parameters of line 9's test.
+            "ARITY_MISMATCH/argument_type/definite@tests/ledger.test.ts:32 post takes amount: number, currency: string; the matcher lists 'eur', 10 there (toHaveBeenCalledWith)",
+            // Genuine (GS-15 (9)): a string cast away for an object return, beside the silent `null`, `undefined`, object and partial-fake casts.
+            'RETURN_DRIFT/return_type/definite@tests/catalog.test.ts:21 load returns Item; the double pins a value it does not admit (mockReturnValue)',
             // Genuine (G1-27): a real ECMAScript private member.
             'VISIBILITY_BREACH/visibility/definite@tests/odd.test.ts:14 #hidden is private; a double cannot replace it',
         ]), self::sorted($findings));

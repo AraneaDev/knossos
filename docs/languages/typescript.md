@@ -338,6 +338,29 @@ literal against an enum parameter's cases (G3-19), judges PHP only.
 `toHaveBeenCalledWith('rail')` for a parameter typed by an enum with no such
 member reports nothing in TypeScript, so silence is not a pass.
 
+A call matcher (`toHaveBeenCalledWith`, `toHaveBeenNthCalledWith`,
+`toHaveBeenLastCalledWith` and their aliases) that lists a literal the
+member's declared parameter type refuses is `ARITY_MISMATCH/argument_type`,
+definite: `toHaveBeenCalledWith('eur', 10)` for `post(amount: number,
+currency: string)`. Only a plain literal is judged (a string, number, boolean
+or bigint, `null`, `undefined`, a template literal with no substitution),
+against a written parameter type whose every part is a primitive and none of
+the literal's own kind, of a member the project declares with one signature
+and no type parameter. An asymmetric matcher (`expect.any(Number)`,
+`expect.objectContaining({})`), a cast, a spread, a negated matcher, an
+argument past a rest parameter, `undefined` for an optional parameter, an
+enum or literal-union parameter, `any`, `unknown`, a type parameter and an
+overloaded member are never judged.
+
+A string, number or boolean literal cast away (`'A-1' as any`, `'A-1' as
+unknown as Item`) and pinned with `mockReturnValue` or `mockResolvedValue`
+for a member whose declared return is one class or interface of the project
+is `RETURN_DRIFT`, definite: the cast hides the scalar from the checker, not
+from the member's callers. `null` and `undefined` cast away, an object or array
+cast away (held to the type as written, as before), and a return that is a
+union, a primitive, generic, `any`, `unknown` or a type from a dependency are
+not judged by this check.
+
 A value pinned for a return type that still holds a type parameter of the
 member (`query<T>(): Promise<T>`, constrained or not) is held to no type, since
 the caller picks `T`, so `RETURN_DRIFT` is silent there. A resolved or rejected

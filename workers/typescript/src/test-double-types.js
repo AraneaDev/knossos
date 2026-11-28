@@ -10,6 +10,7 @@
 
 import ts from "typescript";
 import { relativeInside, belowNodeModules } from "./project-paths.js";
+import { castScalarVerdict } from "./test-double-cast-scalars.js";
 import { fits, inferredReturnFits } from "./test-double-returns.js";
 import {
     PROMISE_APIS,
@@ -106,9 +107,10 @@ export function declaredInProject(root, target) {
 /**
  * A pinned value on the wire: where it was pinned, how, and whether it fits
  * the return type of `member` on `owner` (a named target declared in the
- * project, or null when there is none to hold it to).
+ * project, or null when there is none to hold it to), in the project at
+ * `root`.
  */
-export function pinnedValue(checker, sourceFile, pin, owner, member) {
+export function pinnedValue(checker, sourceFile, pin, owner, member, root) {
     const line =
         sourceFile.getLineAndCharacterOfPosition(pin.call.getStart(sourceFile))
             .line + 1;
@@ -116,13 +118,15 @@ export function pinnedValue(checker, sourceFile, pin, owner, member) {
         api: pin.api,
         line,
         once: pin.api.endsWith("Once"),
-        ...assignability(checker, pin, owner, member),
+        ...assignability(checker, pin, owner, member, (symbol) =>
+            declaredInProject(root, { symbol }),
+        ),
     };
 }
 
 const UNKNOWN = { assignable: "unknown", typed: false };
 
-function assignability(checker, pin, owner, member) {
+function assignability(checker, pin, owner, member, inProject) {
     const argument = pin.call.arguments[0];
     const shaped = PROMISE_APIS.has(pin.api) || pin.api === SELF_API;
     const valued =
@@ -150,6 +154,17 @@ function assignability(checker, pin, owner, member) {
         const expected = RESOLVE_APIS.has(pin.api)
             ? (checker.getAwaitedType(declared.type) ?? declared.type)
             : declared.type;
+        // GS-15 (9): a scalar cast away still hands back a scalar.
+        const cast = IMPLEMENTATION_APIS.has(pin.api)
+            ? null
+            : castScalarVerdict(
+                  checker,
+                  inProject,
+                  argument,
+                  expected,
+                  declared,
+              );
+        if (cast !== null) return cast;
         const value = pinnedType(checker, pin.api, argument);
         if (value === undefined) return UNKNOWN;
         const typed = declared.typed && value.typed;

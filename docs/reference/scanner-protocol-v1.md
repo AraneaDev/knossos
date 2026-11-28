@@ -513,7 +513,7 @@ know. The attributes are `testDoubleAttributes` and `testCaseAttributes` in
   above and each `returns` entry is `{api, line, once, assignable, typed}`
   (`assignable` is `true`, `false` or `"unknown"`). A member may also carry
   `called_with`, the argument-list assertions on it, each
-  `{api, line, count, spread, keywords?, negated?, literals?}` (`count` arguments listed, `spread` when one is a
+  `{api, line, count, spread, keywords?, negated?, literals?, refused_arguments?}` (`count` arguments listed, `spread` when one is a
   spread so the real count is open; `keywords`, the keyword names among them in
   source order, which Python sends. A reader that finds a malformed `keywords`
   keeps the matcher and takes it as `spread`, since a count holding unnamed
@@ -526,7 +526,12 @@ know. The attributes are `testDoubleAttributes` and `testCaseAttributes` in
   `int`, `value` its text, a negative integer with its sign), null for any
   other argument, sent only when one is a literal and never for a spread list;
   a reader drops a `literals` of another length than `count` and keeps the
-  matcher), and a `returns` entry may carry `type`, the
+  matcher; `refused_arguments`, which the TypeScript worker sends, the listed
+  literals its checker finds the member's declared parameter types refuse,
+  each `{position, parameter, argument, declared}` (the parameter's 1-based
+  position and name, the literal's source text, the parameter's type), in
+  order of position and only when one is refused; a reader drops a malformed
+  list and keeps the matcher), and a `returns` entry may carry `type`, the
   pinned value's own type as the worker names it: a non-empty string, which
   the PHP worker spells `int`, `float`, `string`, `bool`, `null`, `array`,
   `closure`, `class:<FQCN>` or `unknown`, and the Python worker `int`,

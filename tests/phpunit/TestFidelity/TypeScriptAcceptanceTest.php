@@ -291,6 +291,38 @@ final class TypeScriptAcceptanceTest extends KnossosTestCase
         assertSame(['GHOST_MEMBER/missing_export/definite@src/__mocks__/registry.ts:7'], self::findings($pdo));
     }
 
+    /**
+     * GS-15 (7): Nemesis's `experiments/typescript/arg-types`, copied as it
+     * is. `toHaveBeenCalledWith('eur', 10)` lists as many arguments as
+     * `post(amount: number, currency: string)` takes, the wrong way round:
+     * ARITY_MISMATCH, definite, at the spy's line as Nemesis says. Nemesis
+     * reports it once per argument; Knossos once per matcher.
+     */
+    public function testALiteralTheParameterTypeRefusesIsAnArgumentTypeMismatch(): void
+    {
+        [$pdo] = $this->scanned(['nemesis-experiments/arg-types' => '']);
+
+        assertSame(['ARITY_MISMATCH/argument_type/definite@tests/Ledger.test.ts:6'], self::findings($pdo));
+    }
+
+    /**
+     * GS-15 (9): Nemesis's `fixtures/dogfood-repo`, copied as it is.
+     * `mockReturnValue('A-1' as any)` for `findBySku(): CatalogItem` hands a
+     * string to callers that read an object; the cast hides it from the
+     * checker, not from them. RETURN_DRIFT, definite, beside the ghost and
+     * the call count the repo also plants, as Nemesis's three.
+     */
+    public function testAScalarCastAwayForAnObjectReturnIsReturnDrift(): void
+    {
+        [$pdo] = $this->scanned(['nemesis-experiments/dogfood-repo' => '']);
+
+        assertSame(self::sorted([
+            'ARITY_MISMATCH/call_arity/definite@test/catalog.test.ts:13',
+            'GHOST_MEMBER/missing_member/definite@test/catalog.test.ts:7',
+            'RETURN_DRIFT/return_type/definite@test/catalog.test.ts:20',
+        ]), self::findings($pdo));
+    }
+
     /** The manual mock's ghost follows the module: gone when it exports `resolve` again, and back when it stops, the mock unedited. */
     public function testAManualMockGhostFollowsTheModuleInBothDirections(): void
     {
