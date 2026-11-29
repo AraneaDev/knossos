@@ -929,6 +929,7 @@ php	tests/phpunit/Query/ComponentDetailServiceTest.php
 php	tests/phpunit/Query/ComponentSignatureTest.php
 php	tests/phpunit/Query/ComponentSpanTest.php
 php	tests/phpunit/Query/ComponentUsageTest.php
+php	tests/phpunit/Query/CompositionRootsTest.php
 php	tests/phpunit/Query/ConstructorReachTest.php
 php	tests/phpunit/Query/ContractThroughSubtypeTest.php
 php	tests/phpunit/Query/CreationBrief/ConventionsTest.php
