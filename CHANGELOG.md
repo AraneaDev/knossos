@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.52.0](https://github.com/AraneaDev/knossos/compare/v0.51.0...v0.52.0) (2026-11-29)
+
+
+### Features
+
+* **pane:** stay truthful without a live watcher ([#539](https://github.com/AraneaDev/knossos/issues/539)) ([713d9d8](https://github.com/AraneaDev/knossos/commit/713d9d8dd97580bde750f4159425edc7683cb853))
+
 ## [0.51.0](https://github.com/AraneaDev/knossos/compare/v0.50.1...v0.51.0) (2026-11-29)
 
 
