@@ -134,6 +134,73 @@ final class LaunchedProcessTest extends KnossosTestCase
         }
     }
 
+    /**
+     * A TypeScript test runs a script through a promisified starter, its path held
+     * in a module-scope `const` (`const run = promisify(execFile); run(HELPER, …)`),
+     * or behind `env`: each launches the file it runs, the joined path by its tail.
+     * Where the facts run out nothing is launched: a `let`, a property of an
+     * object, `promisify` of something else, a tail two files end with.
+     */
+    #[Group('scan')]
+    public function testATypescriptLaunchFollowsPromisifiedStartersConstProgramsAndPrefixes(): void
+    {
+        $script = static fn(string $out): string => "<?php\n\nfwrite(STDOUT, '" . $out . "');\n";
+        [$pdo, , $root] = $this->scannedTree('knossos-stale-launches-ts-forms', [
+            'package.json' => "{\"name\": \"forms\", \"private\": true, \"type\": \"module\"}\n",
+            'src/runner.mjs' => implode("\n", [
+                "import { execFile, spawn } from 'node:child_process';",
+                "import path from 'node:path';",
+                "import util, { promisify } from 'node:util';",
+                'const REPO = process.cwd();',
+                'const run = promisify(execFile);',
+                'const start = util.promisify(spawn);',
+                'const wait = promisify(setTimeout);',
+                "const HELPER = path.join(REPO, 'tools', 'eval', 'annotations.php');",
+                "const SCRIPT = 'tools/s.mjs';",
+                "const TWICE = path.join(REPO, 'dup.php');",
+                "let LATER = path.join(REPO, 'tools', 'later.php');",
+                'let runLater = promisify(execFile);',
+                "const box = { program: path.join(REPO, 'tools', 'boxed.php'), run };",
+                'export async function go() {',
+                "    await run(HELPER, ['export']);",
+                '    start(\'node\', [SCRIPT]);',
+                "    execFile('env', ['A=1', 'node', 'tools/x.mjs']);",
+                "    spawn('env', ['-i', 'A=1', 'B=2', 'timeout', '5', 'nice', 'php', 'tools/t.php']);",
+                "    wait(HELPER, ['x']);",
+                '    run(LATER, []);',
+                "    runLater(path.join(REPO, 'tools', 'direct.php'), []);",
+                '    run(box.program, []);',
+                "    box.run(path.join(REPO, 'tools', 'boxrun.php'), []);",
+                '    run(TWICE, []);',
+                "    execFile('env', []);",
+                '}',
+                '',
+            ]),
+            'tools/eval/annotations.php' => $script('0'),
+            'tools/s.mjs' => "export const s = 1;\n",
+            'tools/x.mjs' => "export const x = 1;\n",
+            'tools/t.php' => $script('1'),
+            'tools/later.php' => $script('2'),
+            'tools/direct.php' => $script('3'),
+            'tools/boxed.php' => $script('4'),
+            'tools/boxrun.php' => $script('5'),
+            'tools/dup.php' => $script('6'),
+            'other/dup.php' => $script('7'),
+        ]);
+        try {
+            $launched = $pdo->query("SELECT s.canonical_name, t.canonical_name FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id WHERE e.kind = 'launches' ORDER BY s.canonical_name, t.canonical_name")->fetchAll(PDO::FETCH_NUM);
+            assertSame([
+                ['src/runner.mjs#go', 'tools/eval/annotations.php'],
+                ['src/runner.mjs#go', 'tools/s.mjs'],
+                ['src/runner.mjs#go', 'tools/t.php'],
+                ['src/runner.mjs#go', 'tools/x.mjs'],
+            ], $launched);
+        } finally {
+            unset($pdo);
+            $this->removeTempTree($root);
+        }
+    }
+
     #[Group('scan')]
     public function testTheCodeBuildingAnArgvLaunchesTheProjectFileItRuns(): void
     {

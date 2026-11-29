@@ -176,7 +176,7 @@ function targets(): array
         ]],
         'workers/typescript/src/launch-facts.js' => ['//', [
             'launch_interpreters' => static fn(array $value): string => 'const INTERPRETERS = new Set(' . jsArray($value, 0, strlen('const INTERPRETERS = new Set(') + 1) . ');',
-            'launch_prefixes' => static fn(array $value): string => 'export const PREFIXES = new Set(' . jsArray($value, 0, strlen('export const PREFIXES = new Set(') + 1) . ');',
+            'launch_prefixes' => static fn(array $value): string => 'const PREFIXES = new Set(' . jsArray($value, 0, strlen('const PREFIXES = new Set(') + 1) . ');',
         ]],
         'workers/typescript/src/exclusions.js' => ['//', [
             'built_in_exclusions' => static function (array $value): string {
