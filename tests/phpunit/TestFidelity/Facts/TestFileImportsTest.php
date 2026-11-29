@@ -29,6 +29,8 @@ final class TestFileImportsTest extends KnossosTestCase
             use App\{Calc, Clock};
             use function App\helper;
             use const App\LIMIT;
+            use function App\{first, second};
+            use App\{Mixed, function third};
             use PHPUnit\Framework\TestCase;
 
             final class RepoTest extends TestCase
@@ -45,7 +47,8 @@ final class TestFileImportsTest extends KnossosTestCase
         $imports = array_values(array_filter($scan['edges'], static fn(array $edge): bool => $edge['kind'] === 'imports'));
         $targets = array_map(static fn(array $edge): string => $edge['target'], $imports);
         sort($targets);
-        assertSame(['php:class:App\Calc', 'php:class:App\Clock', 'php:class:App\Repo', 'php:class:PHPUnit\Framework\TestCase'], $targets);
+        // A typed group of functions gives no edge; a mixed group gives one for its class only.
+        assertSame(['php:class:App\Calc', 'php:class:App\Clock', 'php:class:App\Mixed', 'php:class:App\Repo', 'php:class:PHPUnit\Framework\TestCase'], $targets);
         assertSame(['php:module:tests/RepoTest.php'], array_values(array_unique(array_map(static fn(array $edge): string => $edge['source'], $imports))));
         $byTarget = array_column($imports, null, 'target');
         assertSame(['kind' => 'imports', 'source' => 'php:module:tests/RepoTest.php', 'target' => 'php:class:App\Repo', 'origin' => 'ast', 'confidence' => 'certain',

@@ -63,18 +63,17 @@ use PHPUnit\Framework\Attributes\Group;
  *    `unittest` or `unittest.mock` and stays silent at 1/2, Knossos fires at 1/1: `momus-drift`
  *    `drift_test.py` and `healthy_test.py`, `momus-spec` `tests/test_spec_echo.py`, the tautology golden's
  *    `test_mock_only.py`, `test_zero_reach.py` and `test_zero_reach_reached.py`, and the `autospec`,
- *    `kwargs`, `patch`, `property` and `spec` experiments.
+ *    `kwargs`, `patch`, `property` and `spec` experiments. PHP's `PHPUnit\Framework\TestCase` and `Mockery`
+ *    are no dependency either; Momus counts every `use` (`parser-php/src/index.ts:122-125`), so where they
+ *    keep it below 0.7 Knossos fires: `momus` `AbstractMockTest`, `ConstructorTest` (2/2), `Drift003Test`
+ *    (2/2), `EdgeCasesTest` (1 production assertion), `MockeryPestTest`, `PartialMockTest` and
+ *    `SetUpMockTest`, `nemesis` `BillingServiceTest`, `nemesis-magic` `BagTest`, and the `callback`,
+ *    `enum-value`, `final`, `fluent`, `mockery`, `partial-mock` and `phpunit-stub` experiments (each 1/1
+ *    but where marked).
  * 3. Deliberate: a Python import inside a function, method or class is no dependency, as Momus reads only
  *    module-level imports; this keeps `test_patch_imports.py` at 1/1.
- * 4. Fixed (G6-02), deliberate: PHP is judged from a test file's `use` statements, each imported class a
- *    dependency counted by the module declaring it, so both fire at `php/nemesis-experiments/pest`
- *    `tests/FeatureFlagTest.php:1` (1/1). Momus counts every `use`, `PHPUnit\Framework\TestCase` and
- *    `Mockery` included (`parser-php/src/index.ts:122-125`); as item 2, Knossos does not, so where those
- *    keep Momus below 0.7 and the assertions read only doubles and literals, Knossos fires: `momus`
- *    `AbstractMockTest`, `ConstructorTest` (2/2), `Drift003Test` (2/2), `EdgeCasesTest` (1 production
- *    assertion), `MockeryPestTest`, `PartialMockTest` and `SetUpMockTest`, `nemesis` `BillingServiceTest`,
- *    `nemesis-magic` `BagTest`, and the `callback`, `enum-value`, `final`, `fluent`, `mockery`,
- *    `partial-mock` and `phpunit-stub` experiments (each 1/1 but where marked).
+ * 4. Fixed (G6-02): PHP is judged from a test file's `use` statements, and both fire at
+ *    `php/nemesis-experiments/pest` `tests/FeatureFlagTest.php:1`.
  * 5. Deliberate (preflight F1): `rust/nemesis-experiments/automock-drift` `tests/gateway_mock.rs:1` holds no
  *    double: no `#[automock]` or `mock!` makes `MockGateway`, so the file does not compile and nothing is
  *    mocked. The F1 probe is `rust/tautology` `tests/mock_echo.rs`, where both fire.
@@ -219,22 +218,22 @@ final class OnRequestAcceptanceTest extends KnossosTestCase
 
     /** Where Knossos fires and Momus is silent: suite:fixture:file => departure. */
     private const KNOSSOS_ONLY = [
-        'php:momus:tests/AbstractMockTest.php' => 4,
-        'php:momus:tests/ConstructorTest.php' => 4,
-        'php:momus:tests/Drift003Test.php' => 4,
-        'php:momus:tests/EdgeCasesTest.php' => 4,
-        'php:momus:tests/MockeryPestTest.php' => 4,
-        'php:momus:tests/PartialMockTest.php' => 4,
-        'php:momus:tests/SetUpMockTest.php' => 4,
-        'php:nemesis-experiments/callback:tests/CourierTest.php' => 4,
-        'php:nemesis-experiments/enum-value:tests/ShipmentTest.php' => 4,
-        'php:nemesis-experiments/final:tests/SealedTest.php' => 4,
-        'php:nemesis-experiments/fluent:tests/QueryTest.php' => 4,
-        'php:nemesis-experiments/mockery:tests/NotifierTest.php' => 4,
-        'php:nemesis-experiments/partial-mock:tests/LedgerTest.php' => 4,
-        'php:nemesis-experiments/phpunit-stub:tests/InvoiceGatewayTest.php' => 4,
-        'php:nemesis-magic:tests/BagTest.php' => 4,
-        'php:nemesis:tests/BillingServiceTest.php' => 4,
+        'php:momus:tests/AbstractMockTest.php' => 2,
+        'php:momus:tests/ConstructorTest.php' => 2,
+        'php:momus:tests/Drift003Test.php' => 2,
+        'php:momus:tests/EdgeCasesTest.php' => 2,
+        'php:momus:tests/MockeryPestTest.php' => 2,
+        'php:momus:tests/PartialMockTest.php' => 2,
+        'php:momus:tests/SetUpMockTest.php' => 2,
+        'php:nemesis-experiments/callback:tests/CourierTest.php' => 2,
+        'php:nemesis-experiments/enum-value:tests/ShipmentTest.php' => 2,
+        'php:nemesis-experiments/final:tests/SealedTest.php' => 2,
+        'php:nemesis-experiments/fluent:tests/QueryTest.php' => 2,
+        'php:nemesis-experiments/mockery:tests/NotifierTest.php' => 2,
+        'php:nemesis-experiments/partial-mock:tests/LedgerTest.php' => 2,
+        'php:nemesis-experiments/phpunit-stub:tests/InvoiceGatewayTest.php' => 2,
+        'php:nemesis-magic:tests/BagTest.php' => 2,
+        'php:nemesis:tests/BillingServiceTest.php' => 2,
         'python:momus-drift:drift_test.py' => 2,
         'python:momus-drift:healthy_test.py' => 2,
         'python:momus-spec:tests/test_spec_echo.py' => 2,

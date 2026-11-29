@@ -108,7 +108,7 @@ use PHPUnit\Framework\Attributes\Group;
  *    unknown, but `Order`'s case list is closed and lacks the name.
  * 16. Momus's MOCK-001 (over-mocking, `pest` `FeatureFlagTest.php:1`) is the
  *    on-request OVER_MOCKING, which `OnRequestAcceptanceTest` compares (its
- *    departure 4: G6-02 is fixed, and the test frameworks are no dependency).
+ *    departures 2, the test frameworks are no dependency, and 4, G6-02 fixed).
  *    MOCK-002 (info, `nemesis-magic` `BagTest.php:14` and each experiment)
  *    is not `MOCKS_SUBJECT` here, since these tests run no production code.
  * 17. `nemesis-experiments/fluent` `QueryTest.php:15`: Nemesis reports
