@@ -121,17 +121,18 @@ final class RegularFileOpener
     }
 
     /**
-     * Why files open through a helper process on a system (this one when not
-     * given), in words for doctor; null when they open through FFI.
+     * Why files open through a helper process on a system, in words for doctor;
+     * null when they open through FFI. Each argument left out is this host's:
+     * its OS family, its machine, and whether its PHP can bind libc through FFI.
      */
-    public static function whyHelper(?string $osFamily = null, ?string $machine = null): ?string
+    public static function whyHelper(?string $osFamily = null, ?string $machine = null, ?bool $ffiUsable = null): ?string
     {
         $osFamily ??= PHP_OS_FAMILY;
         $machine ??= php_uname('m');
         if (self::openFlags($osFamily, $machine) === null) {
             return "open(2) flag values for {$osFamily} on {$machine} are not known here, so every file read starts a helper process; run Knossos in container mode";
         }
-        if (self::libc() === null) {
+        if (!($ffiUsable ?? self::libc() !== null)) {
             return 'FFI is unusable, so every file read starts a helper process; load ext-ffi and allow FFI::cdef (ffi.enable=true)';
         }
 

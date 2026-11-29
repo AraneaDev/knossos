@@ -81,11 +81,9 @@ final class RegularFileOpenerFlagsTest extends KnossosTestCase
 
     public function testDoctorIsToldUnusableFfiIsTheCause(): void
     {
-        if (self::ffiUsable()) {
-            self::markTestSkipped('FFI is usable in this PHP.');
-        }
-
-        self::assertStringContainsString('ffi.enable', (string) RegularFileOpener::whyHelper('Linux', 'x86_64'));
+        self::assertStringContainsString('ffi.enable', (string) RegularFileOpener::whyHelper('Linux', 'x86_64', false));
+        self::assertNull(RegularFileOpener::whyHelper('Linux', 'x86_64', true));
+        self::assertNull(RegularFileOpener::whyHelper('Darwin', 'arm64', true));
     }
 
     public function testFfiHostOpensWithoutHelper(): void
