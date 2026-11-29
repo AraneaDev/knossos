@@ -162,6 +162,52 @@ final class TestFileImportsTest extends KnossosTestCase
         assertSame(['php:class:App\Unused', 'php:class:PHPUnit\Framework\TestCase'], array_keys(self::imports($scan)));
     }
 
+    public function testEveryClassPositionIsADependency(): void
+    {
+        $scan = $this->scan('tests/PositionsTest.php', <<<'PHP'
+            <?php
+            namespace App\Tests;
+
+            interface Child extends \App\Slot\ParentIface {}
+
+            enum Kind implements \App\Slot\EnumIface
+            {
+                case One;
+            }
+
+            final class Helper implements \App\Slot\Iface {}
+
+            final class PositionsTest extends \PHPUnit\Framework\TestCase
+            {
+                private \App\Slot\Typed $typed;
+
+                public function testPositions(?\App\Slot\Maybe $maybe, \App\Slot\Param $param, \App\Slot\U1|\App\Slot\U2 $union): \App\Slot\Ret
+                {
+                    try {
+                        $x = 1;
+                    } catch (\App\Slot\Caught $e) {
+                    }
+                    self::assertTrue($x instanceof \App\Slot\Checked);
+                }
+            }
+            PHP);
+
+        assertSame([
+            'php:class:App\Slot\Caught',
+            'php:class:App\Slot\Checked',
+            'php:class:App\Slot\EnumIface',
+            'php:class:App\Slot\Iface',
+            'php:class:App\Slot\Maybe',
+            'php:class:App\Slot\Param',
+            'php:class:App\Slot\ParentIface',
+            'php:class:App\Slot\Ret',
+            'php:class:App\Slot\Typed',
+            'php:class:App\Slot\U1',
+            'php:class:App\Slot\U2',
+            'php:class:PHPUnit\Framework\TestCase',
+        ], array_keys(self::imports($scan)));
+    }
+
     public function testAFileWithNoDoublesOrTestsSendsNoImports(): void
     {
         $scan = $this->scan('src/Service.php', <<<'PHP'

@@ -25,8 +25,8 @@ use Knossos\TestFidelity\OnRequestCategory;
  *
  * Always a warning at line 1 of the test file: a ratio is a heuristic, and
  * Momus's own severity is `warning`. A language whose worker sent no
- * `imports` edge from any test module in this project (a PHP suite with no
- * `use` statement) has no known dependency, so it is silent, and
+ * `imports` edge from any test module in this project (a PHP suite that
+ * imports and names no class) has no known dependency, so it is silent, and
  * {@see self::languagesWithoutImports()} says which.
  */
 final class OverMocking

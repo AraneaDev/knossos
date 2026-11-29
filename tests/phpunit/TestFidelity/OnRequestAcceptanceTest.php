@@ -96,7 +96,8 @@ use PHPUnit\Framework\Attributes\Group;
  *    package whose project module the file imports (`from postal import mailer`, a namespace package) is
  *    that module's package, not a dependency of its own (fixed in Task 7), and so is a project package
  *    imported with a submodule by one `from pkg import sub` line: `module-drift` (a namespace package)
- *    still gives 2/2 where Momus gives 1/1, for the patched `postal/sender.py` Momus does not count. Each message reads `{m}/{d} dependencies mocked, {n} production assertions: over-mocked`.
+ *    still gives 2/2 where Momus gives 1/1, for the patched `postal/sender.py` Momus does not count. Each
+ *    message reads `{m}/{d} dependencies mocked, {n} production assertions: over-mocked`.
  * 11. Deliberate: Momus's `mockSaturationThreshold` knob in `.momusrc` is not ported; 0.7 is a constant.
  *
  * STALE_SINCE (Momus DRIFT-006):
