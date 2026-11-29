@@ -115,8 +115,9 @@ final readonly class DoctorService
             $this->check($checks, 'data.writable', fn(): string => is_writable(dirname($this->databasePath)) ? dirname($this->databasePath) : throw new \RuntimeException('Data directory is not writable.'));
         }
         $checks[] = $this->scanFailures();
-        $checks[] = RegularFileOpener::usesHelper()
-            ? ['name' => 'filesystem.opener', 'status' => 'error', 'detail' => 'FFI is unusable, so every file read starts a helper process; load ext-ffi and allow FFI::cdef (ffi.enable=true)']
+        $helper = RegularFileOpener::whyHelper();
+        $checks[] = $helper !== null
+            ? ['name' => 'filesystem.opener', 'status' => 'error', 'detail' => $helper]
             : ['name' => 'filesystem.opener', 'status' => 'ok', 'detail' => 'ffi'];
         // Sourced from LanguageDescriptor rather than repeated here, so scan and
         // doctor cannot disagree about a worker's command or its availability.

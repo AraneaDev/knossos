@@ -68,8 +68,9 @@ RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && apt-get install --no-install-recommends -y git libatomic1 libffi-dev libsqlite3-dev python3 unzip \
     && docker-php-ext-install pdo_sqlite ffi \
-    # docker-php-ext-ffi.ini only loads the extension; the CLI default ffi.enable=preload refuses
-    # FFI::cdef, so the enabling line goes in a separate file the extension install cannot overwrite.
+    # docker-php-ext-ffi.ini only loads the extension. The default ffi.enable=preload already allows
+    # FFI::cdef in the CLI, where Knossos runs; ffi.enable=true allows it in every SAPI, and goes in a
+    # separate file the extension install cannot overwrite.
     && printf 'ffi.enable=true\n' > /usr/local/etc/php/conf.d/zz-ffi-enable.ini \
     && apt-get purge -y --auto-remove libffi-dev libsqlite3-dev libc6-dev $PHPIZE_DEPS \
     && apt-get install --no-install-recommends -y libffi8 \

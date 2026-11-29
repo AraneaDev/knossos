@@ -77,7 +77,7 @@ final class RegularFileOpener
      */
     private static function openWithFfi(string $path): mixed
     {
-        $flags = self::openFlags(PHP_OS_FAMILY);
+        $flags = self::openFlags(PHP_OS_FAMILY, php_uname('m'));
         $libc = $flags === null ? null : self::libc();
         if ($libc === null || $flags === null) {
             return null;
@@ -106,22 +106,42 @@ final class RegularFileOpener
     }
 
     /**
-     * O_NONBLOCK | O_CLOEXEC as open(2) takes them on an OS family (PHP_OS_FAMILY);
-     * null where they are not known, so no other OS is handed Linux's bits.
+     * O_NONBLOCK | O_CLOEXEC as open(2) takes them on an OS family (PHP_OS_FAMILY)
+     * and machine (`uname -m`); null where they are not known, so no system is
+     * handed another's bits. Linux's are the generic ones; MIPS, SPARC, Alpha
+     * and PA-RISC number them their own way.
      */
-    public static function openFlags(string $osFamily): ?int
+    public static function openFlags(string $osFamily, string $machine): ?int
     {
-        return match ($osFamily) {
-            'Linux' => 0x800 | 0x80000,
-            'Darwin' => 0x4 | 0x1000000,
+        return match (true) {
+            $osFamily === 'Linux' => preg_match('/^(mips|sparc|alpha|parisc|hppa)/', $machine) === 1 ? null : 0x800 | 0x80000,
+            $osFamily === 'Darwin' => 0x4 | 0x1000000,
             default => null,
         };
+    }
+
+    /**
+     * Why files open through a helper process on a system (this one when not
+     * given), in words for doctor; null when they open through FFI.
+     */
+    public static function whyHelper(?string $osFamily = null, ?string $machine = null): ?string
+    {
+        $osFamily ??= PHP_OS_FAMILY;
+        $machine ??= php_uname('m');
+        if (self::openFlags($osFamily, $machine) === null) {
+            return "open(2) flag values for {$osFamily} on {$machine} are not known here, so every file read starts a helper process; run Knossos in container mode";
+        }
+        if (self::libc() === null) {
+            return 'FFI is unusable, so every file read starts a helper process; load ext-ffi and allow FFI::cdef (ffi.enable=true)';
+        }
+
+        return null;
     }
 
     /** Whether this host opens files through a helper process instead of libc via FFI. */
     public static function usesHelper(): bool
     {
-        return self::openFlags(PHP_OS_FAMILY) === null || self::libc() === null;
+        return self::whyHelper() !== null;
     }
 
     /**
