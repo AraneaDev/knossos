@@ -65,14 +65,17 @@ use PHPUnit\Framework\Attributes\Group;
  *    `test_mock_only.py`, `test_zero_reach.py` and `test_zero_reach_reached.py`, and the `autospec`,
  *    `kwargs`, `patch`, `property` and `spec` experiments. PHP's `PHPUnit\Framework\TestCase` and `Mockery`
  *    are no dependency either; Momus counts every `use` (`parser-php/src/index.ts:122-125`), so where they
- *    keep it below 0.7 Knossos fires: `momus` `AbstractMockTest`, `ConstructorTest` (2/2), `Drift003Test`
- *    (2/2), `EdgeCasesTest` (1 production assertion), `MockeryPestTest`, `PartialMockTest` and
- *    `SetUpMockTest`, `nemesis` `BillingServiceTest`, `nemesis-magic` `BagTest`, and the `callback`,
- *    `enum-value`, `final`, `fluent`, `mockery`, `partial-mock` and `phpunit-stub` experiments (each 1/1
- *    but where marked).
+ *    keep it below 0.7 Knossos fires: `momus` `AbstractMockTest`, `ConstructorTest` (2/2),
+ *    `PartialMockTest` and `SetUpMockTest`, `nemesis` `BillingServiceTest`, `nemesis-magic` `BagTest`, and
+ *    the `callback`, `enum-value`, `final`, `fluent`, `mockery`, `partial-mock` and `phpunit-stub`
+ *    experiments (each 1/1 but where marked). Knossos also counts a class the file names without a `use`,
+ *    where Momus counts `use` lines only, so three `momus` files stay silent in both, each for its own
+ *    reason: `EdgeCasesTest` names `\App\Engine` (1/2), and `Drift003Test` (2/3) and `MockeryPestTest`
+ *    (1/3) name `Invoice` with no `use`, which resolves to `App\Tests\Invoice`; the latter's bare
+ *    `Mockery` resolves to `App\Tests\Mockery` too.
  * 3. Deliberate: a Python import inside a function, method or class is no dependency, as Momus reads only
  *    module-level imports; this keeps `test_patch_imports.py` at 1/1.
- * 4. Fixed (G6-02): PHP is judged from a test file's `use` statements, and both fire at
+ * 4. Fixed (G6-02): PHP is judged from the classes a test file imports or names, and both fire at
  *    `php/nemesis-experiments/pest` `tests/FeatureFlagTest.php:1`.
  * 5. Deliberate (preflight F1): `rust/nemesis-experiments/automock-drift` `tests/gateway_mock.rs:1` holds no
  *    double: no `#[automock]` or `mock!` makes `MockGateway`, so the file does not compile and nothing is
@@ -91,8 +94,10 @@ use PHPUnit\Framework\Attributes\Group;
  * 10. Deliberate: both sides count modules (preflight F2). A patch names the module declaring its target, so
  *    `patch("postal.mailer.deliver")` counts `postal/sender.py`, where `deliver` lives. An outside Python
  *    package whose project module the file imports (`from postal import mailer`, a namespace package) is
- *    that module's package, not a dependency of its own (fixed in Task 7): `module-drift` gives 2/2 where
- *    Momus gives 1/1. Each message reads `{m}/{d} dependencies mocked, {n} production assertions: over-mocked`.
+ *    that module's package, not a dependency of its own (fixed in Task 7), and so is a project package
+ *    imported with a submodule by one `from pkg import sub` line: `module-drift` (a namespace package)
+ *    still gives 2/2 where Momus gives 1/1, for the patched `postal/sender.py` Momus does not count. Each
+ *    message reads `{m}/{d} dependencies mocked, {n} production assertions: over-mocked`.
  * 11. Deliberate: Momus's `mockSaturationThreshold` knob in `.momusrc` is not ported; 0.7 is a constant.
  *
  * STALE_SINCE (Momus DRIFT-006):
@@ -220,9 +225,6 @@ final class OnRequestAcceptanceTest extends KnossosTestCase
     private const KNOSSOS_ONLY = [
         'php:momus:tests/AbstractMockTest.php' => 2,
         'php:momus:tests/ConstructorTest.php' => 2,
-        'php:momus:tests/Drift003Test.php' => 2,
-        'php:momus:tests/EdgeCasesTest.php' => 2,
-        'php:momus:tests/MockeryPestTest.php' => 2,
         'php:momus:tests/PartialMockTest.php' => 2,
         'php:momus:tests/SetUpMockTest.php' => 2,
         'php:nemesis-experiments/callback:tests/CourierTest.php' => 2,

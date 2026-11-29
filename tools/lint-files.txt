@@ -1542,6 +1542,7 @@ php	workers/php/src/TestFacts/ScopeStack.php
 php	workers/php/src/TestFacts/Site.php
 php	workers/php/src/TestFacts/TestCaseCollector.php
 php	workers/php/src/TestFacts/TestDoubleCollector.php
+php	workers/php/src/TestFacts/TestFileClassNames.php
 php	workers/php/src/TestFacts/TestFileFacts.php
 php	workers/php/src/TestFacts/TestFileImports.php
 php	workers/php/src/TestFacts/TestFileIndex.php

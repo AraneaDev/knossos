@@ -78,7 +78,7 @@ final readonly class OnRequestFindings
             }
             $loaded[$name] = $result;
         }
-        /** @var array{test_files: array<string, string>, imports: array<string, list<array{module: string, name: string, local: bool}>>, doubles: list<array<string, mixed>>, assertions: array<string, list<Assertion>>, members: list<array<string, mixed>>} $loaded */
+        /** @var array{test_files: array<string, string>, imports: array<string, list<array{module: string, name: string, local: bool, line: ?int}>>, doubles: list<array<string, mixed>>, assertions: array<string, list<Assertion>>, members: list<array<string, mixed>>} $loaded */
 
         return new OnRequestInput(
             $loaded['test_files'],
@@ -118,12 +118,12 @@ final readonly class OnRequestFindings
     /**
      * What each test file's modules import; null past the cap.
      *
-     * @return array<string, list<array{module: string, name: string, local: bool}>>|null
+     * @return array<string, list<array{module: string, name: string, local: bool, line: ?int}>>|null
      */
     private function imports(string $projectId): ?array
     {
         $rows = $this->rows(
-            'SELECT sf.relative_path AS file, t.kind, t.canonical_name, tf.relative_path AS target_file, '
+            'SELECT sf.relative_path AS file, t.kind, t.canonical_name, tf.relative_path AS target_file, e.start_line AS line, '
             . "s.language = '" . PackagedLanguages::prefixOf('knossos.python') . "' AND "
             . 'EXISTS (SELECT 1 FROM nodes l WHERE l.file_id = s.file_id AND l.project_id = e.project_id AND l.kind IN ' . self::SCOPES
             . ' AND e.start_line IS NOT NULL AND l.start_line <= e.start_line AND l.end_line >= e.start_line) AS local '
@@ -142,6 +142,7 @@ final readonly class OnRequestFindings
                 'module' => self::module((string) $row['kind'], (string) $row['canonical_name'], $row['target_file'] === null ? null : (string) $row['target_file']),
                 'name' => (string) $row['canonical_name'],
                 'local' => (bool) $row['local'],
+                'line' => $row['line'] === null ? null : (int) $row['line'],
             ];
         }
 
