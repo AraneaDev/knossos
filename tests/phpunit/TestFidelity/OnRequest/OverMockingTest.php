@@ -6,6 +6,7 @@ namespace Knossos\Tests\Phpunit\TestFidelity\OnRequest;
 
 use Knossos\TestFidelity\Facts\Assertion;
 use Knossos\TestFidelity\Facts\Operand;
+use Knossos\TestFidelity\OnRequest\OnRequestFinding;
 use Knossos\TestFidelity\OnRequest\OnRequestInput;
 use Knossos\TestFidelity\OnRequest\OverMocking;
 use Knossos\TestFidelity\TestFindingKey;
@@ -197,23 +198,53 @@ final class OverMockingTest extends TestCase
         // `from postal import mailer`, where `postal/` is a namespace package: the worker sends the outside
         // `postal` beside the project's `postal.mailer`. Momus counts the one import (Nemesis `module-drift`).
         $file = 'tests/test_mailer.py';
-        $postal = ['module' => 'external:postal', 'name' => 'postal', 'local' => false];
-        $mailer = ['module' => 'postal/mailer.py', 'name' => 'postal.mailer', 'local' => false];
+        $postal = ['module' => 'external:postal', 'name' => 'postal', 'local' => false, 'line' => null];
+        $mailer = ['module' => 'postal/mailer.py', 'name' => 'postal.mailer', 'local' => false, 'line' => null];
         $doubles = [$file => [self::double('postal/mailer.py'), self::double('postal/sender.py')]];
 
         $findings = OverMocking::findings(new OnRequestInput([$file => 'python'], [$file => [$postal, $mailer]], $doubles, [$file => []]));
         self::assertSame('2/2 dependencies mocked, 0 production assertions: over-mocked', $findings[0]->message ?? null);
 
         // A project import inside a function holds no package for the module-level one: 2/3, silent.
-        $local = ['module' => 'postal/mailer.py', 'name' => 'postal.mailer', 'local' => true];
+        $local = ['module' => 'postal/mailer.py', 'name' => 'postal.mailer', 'local' => true, 'line' => null];
         self::assertSame([], OverMocking::findings(new OnRequestInput([$file => 'python'], [$file => [$postal, $local]], $doubles, [$file => []])));
 
         // An outside package no project import sits under stays a dependency, and so does one in another language.
-        $other = ['module' => 'external:postbox', 'name' => 'postbox', 'local' => false];
+        $other = ['module' => 'external:postbox', 'name' => 'postbox', 'local' => false, 'line' => null];
         self::assertSame([], OverMocking::findings(new OnRequestInput([$file => 'python'], [$file => [$other, $mailer]], $doubles, [$file => []])));
         $ts = 'tests/mailer.test.ts';
-        $tsImports = [$ts => [['module' => 'external:postal', 'name' => 'postal', 'local' => false], ['module' => 'src/a.ts', 'name' => 'postal.mailer', 'local' => false]]];
+        $tsImports = [$ts => [['module' => 'external:postal', 'name' => 'postal', 'local' => false, 'line' => null], ['module' => 'src/a.ts', 'name' => 'postal.mailer', 'local' => false, 'line' => null]]];
         self::assertSame([], OverMocking::findings(new OnRequestInput([$ts => 'typescript'], $tsImports, [$ts => [self::double('src/a.ts'), self::double('src/b.ts')]], [$ts => []])));
+    }
+
+    public function testAPackageAndItsSubmoduleFromOneStatementAreOneDependency(): void
+    {
+        // `from pkg import io`: the worker sends `pkg` and `pkg.io` from the same line, and Momus counts one import.
+        $imports = [self::pkgImport('pkg/__init__.py', 'pkg', 2), self::pkgImport('pkg/io.py', 'pkg.io', 2)];
+
+        self::assertSame('1/1 dependencies mocked, 0 production assertions: over-mocked', self::pkgFindings('python', $imports)[0]->message ?? null);
+    }
+
+    public function testAPackageImportedOnItsOwnLineStaysADependency(): void
+    {
+        // `import pkg` then `from pkg import io`: 1/2, silent.
+        $imports = [self::pkgImport('pkg/__init__.py', 'pkg', 1), self::pkgImport('pkg/io.py', 'pkg.io', 2)];
+
+        self::assertSame([], self::pkgFindings('python', $imports));
+    }
+
+    public function testThePackageCollapseIsPythonOnly(): void
+    {
+        $imports = [self::pkgImport('pkg/__init__.py', 'pkg', 2), self::pkgImport('pkg/io.py', 'pkg.io', 2)];
+
+        self::assertSame([], self::pkgFindings('typescript', $imports));
+    }
+
+    public function testAnImportWithNoLineIsNeverCollapsed(): void
+    {
+        $imports = [self::pkgImport('pkg/__init__.py', 'pkg', null), self::pkgImport('pkg/io.py', 'pkg.io', null)];
+
+        self::assertSame([], self::pkgFindings('python', $imports));
     }
 
     public function testItIsAlwaysAWarningAtLineOne(): void
@@ -309,14 +340,14 @@ final class OverMockingTest extends TestCase
     /**
      * An import of a module: a project file by its path, or an outside module as `external:` and its name.
      *
-     * @return array{module: string, name: string, local: bool}
+     * @return array{module: string, name: string, local: bool, line: ?int}
      */
     private static function import(string $module, bool $local = false): array
     {
         $name = str_starts_with($module, 'external:') ? substr($module, strlen('external:')) : $module;
         $project = str_starts_with($name, 'src/') || str_starts_with($name, 'tests/');
 
-        return ['module' => $project ? $name : 'external:' . $name, 'name' => $name, 'local' => $local];
+        return ['module' => $project ? $name : 'external:' . $name, 'name' => $name, 'local' => $local, 'line' => null];
     }
 
     /**
@@ -327,5 +358,25 @@ final class OverMockingTest extends TestCase
     private static function double(string $module, string $name = 'Target'): array
     {
         return ['module' => $module, 'name' => $name];
+    }
+
+    /** @return array{module: string, name: string, local: bool, line: ?int} */
+    private static function pkgImport(string $module, string $name, ?int $line): array
+    {
+        return ['module' => $module, 'name' => $name, 'local' => false, 'line' => $line];
+    }
+
+    /**
+     * The findings of one test file importing `$imports` and doubling `pkg/io.py`.
+     *
+     * @param list<array{module: string, name: string, local: bool, line: ?int}> $imports
+     *
+     * @return list<OnRequestFinding>
+     */
+    private static function pkgFindings(string $language, array $imports): array
+    {
+        $file = 'tests/test_io.py';
+
+        return OverMocking::findings(new OnRequestInput([$file => $language], [$file => $imports], [$file => [self::double('pkg/io.py')]], [$file => []]));
     }
 }

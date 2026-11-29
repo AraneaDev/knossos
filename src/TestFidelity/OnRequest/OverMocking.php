@@ -20,6 +20,8 @@ use Knossos\TestFidelity\OnRequestCategory;
  * - **dependencies**: the distinct modules the file imports at module level,
  *   less its language's test frameworks ({@see FrameworkModules}), plus each
  *   mocked module the file does not import (a `patch("pkg.mod.x")` string).
+ *   A Python package and its submodule from one `from pkg import sub` line
+ *   are one dependency, as Momus counts `from postal import mailer`.
  *
  * Always a warning at line 1 of the test file: a ratio is a heuristic, and
  * Momus's own severity is `warning`. A language whose worker sent no
@@ -101,7 +103,7 @@ final class OverMocking
      * namespace package, sends the outside `postal` beside `postal.mailer`,
      * and that is one import, as Momus counts it.
      *
-     * @param list<array{module: string, name: string, local: bool}> $imports
+     * @param list<array{module: string, name: string, local: bool, line: ?int}> $imports
      */
     private static function holdsAProjectImport(string $language, string $package, array $imports): bool
     {
@@ -117,6 +119,29 @@ final class OverMocking
         return false;
     }
 
+    /**
+     * Whether a project Python import is the package of a submodule the same
+     * statement imports: `from postal import mailer` sends `postal` and
+     * `postal.mailer` from one line, and Momus counts that as one import. An
+     * import with no line is never collapsed.
+     *
+     * @param array{module: string, name: string, local: bool, line: ?int} $import
+     * @param list<array{module: string, name: string, local: bool, line: ?int}> $imports
+     */
+    private static function isThePackageOfASameLineImport(string $language, array $import, array $imports): bool
+    {
+        if ($language !== 'python' || $import['line'] === null) {
+            return false;
+        }
+        foreach ($imports as $other) {
+            if ($other['line'] === $import['line'] && !str_starts_with($other['module'], 'external:') && str_starts_with($other['name'], $import['name'] . '.')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** The finding on one test file, or null when it is not over-mocked. */
     private static function judge(string $file, string $language, OnRequestInput $input): ?OnRequestFinding
     {
@@ -124,7 +149,7 @@ final class OverMocking
         $imports = $input->imports[$file] ?? [];
         foreach ($imports as $import) {
             $external = str_starts_with($import['module'], 'external:');
-            if ($import['local'] || $import['module'] === $file || ($external && (FrameworkModules::contains($language, $import['name']) || self::holdsAProjectImport($language, $import['name'], $imports)))) {
+            if ($import['local'] || $import['module'] === $file || (!$external && self::isThePackageOfASameLineImport($language, $import, $imports)) || ($external && (FrameworkModules::contains($language, $import['name']) || self::holdsAProjectImport($language, $import['name'], $imports)))) {
                 continue;
             }
             $dependencies[$import['module']] = true;

@@ -29,8 +29,8 @@ final class OnRequestFindingsTest extends KnossosTestCase
             $input = (new OnRequestFindings($pdo))->load($projectId);
             // The worker emits the function-local `from datetime import timedelta` as the
             // module's import; it is local, so it is no dependency (Momus reads module level only).
-            self::assertContains(['module' => 'external:datetime', 'name' => 'datetime', 'local' => true], $input->imports['test_patch_imports.py']);
-            self::assertContains(['module' => 'external:unittest.mock', 'name' => 'unittest.mock', 'local' => false], $input->imports['test_patch_imports.py']);
+            self::assertContains(['module' => 'external:datetime', 'name' => 'datetime', 'local' => true, 'line' => 26], $input->imports['test_patch_imports.py']);
+            self::assertContains(['module' => 'external:unittest.mock', 'name' => 'unittest.mock', 'local' => false, 'line' => 1], $input->imports['test_patch_imports.py']);
             // `patch("prod_imports.idna")` doubles the module prod_imports, which the file never imports.
             self::assertSame(['module' => 'prod_imports.py', 'name' => 'prod_imports'], $input->doubles['test_patch_imports.py'][0]);
             self::assertSame('python', $input->testFiles['test_patch_imports.py']);
@@ -54,7 +54,7 @@ final class OnRequestFindingsTest extends KnossosTestCase
         try {
             $input = (new OnRequestFindings($pdo))->load($projectId);
             // `use tautology::clock::{elapsed, Clock, MockClock}`: three items of one module, one import.
-            self::assertSame([['module' => 'src/clock.rs', 'name' => 'crate::clock', 'local' => false]], $input->imports['tests/mock_echo.rs']);
+            self::assertSame([['module' => 'src/clock.rs', 'name' => 'crate::clock', 'local' => false, 'line' => 1]], $input->imports['tests/mock_echo.rs']);
             self::assertSame(['module' => 'src/clock.rs', 'name' => 'Clock'], $input->doubles['tests/mock_echo.rs'][0]);
 
             $items = ArchitectureQueryService::forDatabase($pdo)->services()->testFidelityQueries->auditTests($projectId, 'tests/mock_echo.rs', tier: 'on_request')->data['items'];
@@ -84,7 +84,7 @@ final class OnRequestFindingsTest extends KnossosTestCase
         $projectId = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root)->projectId;
 
         $input = (new OnRequestFindings($pdo))->load($projectId);
-        self::assertSame([['module' => 'src/clock.rs', 'name' => 'crate::clock', 'local' => false]], $input->imports['tests/inner_test.rs']);
+        self::assertSame([['module' => 'src/clock.rs', 'name' => 'crate::clock', 'local' => false, 'line' => 3]], $input->imports['tests/inner_test.rs']);
         // So with one other module doubled, half the file's dependencies are mocked: not over-mocked.
         $file = 'tests/inner_test.rs';
         $doubled = new OnRequestInput($input->testFiles, $input->imports, [$file => [['module' => 'src/other.rs', 'name' => 'Other']]], []);
