@@ -42,11 +42,13 @@ final readonly class DoctorService
     /**
      * The PHP extensions this release needs, each a `php.extension.<name>` check.
      *
-     * tokenizer is the PHP worker's: nikic/php-parser lexes with it. install.sh
+     * tokenizer is the PHP worker's: nikic/php-parser lexes with it. ffi is the
+     * file opener's (RegularFileOpener): without it every file read starts a
+     * process, and filesystem.opener fails as well. install.sh
      * asks a host's PHP for exactly these before it chooses native mode
      * (InstallDetectionTest ties the two lists).
      */
-    public const REQUIRED_EXTENSIONS = ['json', 'mbstring', 'pdo', 'pdo_sqlite', 'tokenizer'];
+    public const REQUIRED_EXTENSIONS = ['json', 'mbstring', 'pdo', 'pdo_sqlite', 'tokenizer', 'ffi'];
 
     public function __construct(private PDO $pdo, private string $installationRoot, private string $databasePath) {}
 
@@ -114,7 +116,7 @@ final readonly class DoctorService
         }
         $checks[] = $this->scanFailures();
         $checks[] = RegularFileOpener::usesHelper()
-            ? ['name' => 'filesystem.opener', 'status' => 'skipped', 'detail' => 'helper process per file; install ext-ffi with ffi.enable=1 for faster scans']
+            ? ['name' => 'filesystem.opener', 'status' => 'error', 'detail' => 'FFI is unusable, so every file read starts a helper process; load ext-ffi and allow FFI::cdef (ffi.enable=true)']
             : ['name' => 'filesystem.opener', 'status' => 'ok', 'detail' => 'ffi'];
         // Sourced from LanguageDescriptor rather than repeated here, so scan and
         // doctor cannot disagree about a worker's command or its availability.

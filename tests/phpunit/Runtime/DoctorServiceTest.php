@@ -124,13 +124,13 @@ final class DoctorServiceTest extends KnossosTestCase
             $this->assertContains($check['status'], ['ok', 'error', 'skipped', 'warning']);
         }
 
-        // The 20 checks fired when databasePath is ':memory:' (data.writable
+        // The 21 checks fired when databasePath is ':memory:' (data.writable
         // is conditional and excluded in this mode) — verifies both shape
         // AND the exact set of named checks in a single run() call.
         $names = array_column($result['checks'], 'name');
         $expected = [
             'php.version', 'php.memory_limit',
-            'php.extension.json', 'php.extension.mbstring', 'php.extension.pdo', 'php.extension.pdo_sqlite', 'php.extension.tokenizer',
+            'php.extension.json', 'php.extension.mbstring', 'php.extension.pdo', 'php.extension.pdo_sqlite', 'php.extension.tokenizer', 'php.extension.ffi',
             'node.version', 'git.version', 'python.version',
             'sqlite.integrity', 'sqlite.foreign_keys', 'sqlite.migrations',
             'worker.php', 'worker.typescript', 'worker.python', 'worker.rust',
@@ -139,15 +139,21 @@ final class DoctorServiceTest extends KnossosTestCase
         foreach ($expected as $name) {
             $this->assertContains($name, $names, "missing check: {$name}");
         }
-        assertSame(20, count($names));
+        assertSame(21, count($names));
     }
 
-    /** The doctor says which file opener this host uses, so a slow helper-per-file scan is visible. */
-    public function testDoctorReportsTheFileOpenerPath(): void
+    /**
+     * A helper process per file makes every scan take minutes, so an unusable
+     * FFI fails doctor (and with it a native install) and names the fix.
+     */
+    public function testDoctorFailsWhenFilesWouldOpenThroughTheHelper(): void
     {
         $check = $this->findCheck((new DoctorService($this->pdo, $this->installationRoot, ':memory:'))->run(), 'filesystem.opener');
 
-        self::assertSame(RegularFileOpener::usesHelper() ? 'skipped' : 'ok', $check['status']);
+        self::assertSame(RegularFileOpener::usesHelper() ? 'error' : 'ok', $check['status']);
+        if (RegularFileOpener::usesHelper()) {
+            self::assertStringContainsString('ffi.enable', $check['detail']);
+        }
     }
 
     public function testRunSkipsDataWritableWhenDatabasePathIsInMemory(): void
@@ -457,6 +463,9 @@ final class DoctorServiceTest extends KnossosTestCase
         }
         if (trim((string) @shell_exec('command -v python3 2>/dev/null')) === '') {
             self::markTestSkipped('python3 is not on PATH.');
+        }
+        if (RegularFileOpener::usesHelper()) {
+            self::markTestSkipped('FFI is unusable here, so filesystem.opener is an error.');
         }
 
         mkdir($this->installationRoot . '/workers', 0777, true);
