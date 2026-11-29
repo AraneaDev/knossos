@@ -101,8 +101,8 @@ final class LaunchArgv
 
             return [];
         }
-        $interpreter = ($first instanceof Expr\ConstFetch && $first->name->toString() === 'PHP_BINARY')
-            || ($word !== null && in_array(basename($word), self::INTERPRETERS, true));
+        $php = ($first instanceof Expr\ConstFetch && $first->name->toString() === 'PHP_BINARY') || ($word !== null && basename($word) === 'php');
+        $interpreter = $php || ($word !== null && in_array(basename($word), self::INTERPRETERS, true));
         if (!$interpreter) {
             $path = $this->path($first, true);
 
@@ -111,14 +111,14 @@ final class LaunchArgv
         $launches = [];
         $prepended = [];
         for ($at = $start + 1, $count = count($values); $at < $count; $at++) {
-            if (self::literal($values[$at]) === '-d') {
-                // An ini setting, never the script.
+            if ($php && self::literal($values[$at]) === '-d') {
+                // PHP's ini setting, never the script; another interpreter's `-d` takes no value.
                 $at++;
                 $prepended[] = self::prepended($values[$at] ?? null, self::PREPEND);
 
                 continue;
             }
-            $prepend = self::prepended($values[$at], '-d' . self::PREPEND);
+            $prepend = $php ? self::prepended($values[$at], '-d' . self::PREPEND) : null;
             if ($prepend !== null) {
                 $prepended[] = $prepend;
 

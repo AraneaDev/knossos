@@ -84,6 +84,8 @@ final class LaunchedProcessTest extends KnossosTestCase
                 . "    public function served(): array { return [PHP_BINARY, static::guardTool('serve.php')]; }\n"
                 . "    public function ruby(): array { return ['ruby', self::guardTool('job.rb')]; }\n"
                 . "    public function twoRubies(): array { return ['ruby', self::guardTool('dup.rb')]; }\n"
+                . "    public function debugged(): array { return ['ruby', '-d', 'tools/debug.rb']; }\n"
+                . "    public function classOnly(): array { return [PHP_BINARY, self::guardTool('only.php')]; }\n"
                 . "    public function wrapped(): array { return [PHP_BINARY, \$this->tool()]; }\n"
                 . "    public function ambiguous(): array { return [PHP_BINARY, self::guardTool('x.php')]; }\n"
                 . "    public function env(): array { return ['env', '-i', 'A=1', 'B=2', PHP_BINARY, 'tools/x.php']; }\n"
@@ -102,12 +104,17 @@ final class LaunchedProcessTest extends KnossosTestCase
             'other/x.php' => $script('6'),
             'tools/run.sh' => "#!/bin/sh\necho run\n",
             'tools/job.rb' => "puts 1\n",
+            'tools/debug.rb' => "puts 4\n",
+            // A script and a class-only file share the tail: the class's file has no module node.
+            'tools/only.php' => $script('7'),
+            'src/only.php' => $php("namespace App;\n\nfinal class Only\n{\n}"),
             'tools/dup.rb' => "puts 2\n",
             'other/dup.rb' => "puts 3\n",
         ]);
         try {
             $launched = $pdo->query("SELECT s.canonical_name, t.canonical_name FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id WHERE e.kind = 'launches' ORDER BY s.canonical_name, t.canonical_name")->fetchAll(PDO::FETCH_NUM);
             assertSame([
+                ['App\\Launches::debugged', 'tools/debug.rb'],
                 ['App\\Launches::env', 'tools/x.php'],
                 ['App\\Launches::guarded', 'tools/worker-constants.php'],
                 ['App\\Launches::inline', 'tools/prepend.php'],

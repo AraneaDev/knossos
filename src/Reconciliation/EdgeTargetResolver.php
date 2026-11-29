@@ -69,7 +69,7 @@ final class EdgeTargetResolver
     /** @var ?array<string, string> Artisan command name => declaring class, built on the first Artisan call. */
     private ?array $artisanCommands = null;
 
-    /** @var array<string, string>|null project-relative path => the reference of that file's module, built on first use */
+    /** @var array<string, ?string>|null project-relative path => the reference of that file's module, null for a scanned file with none; built on first use */
     private ?array $modulesByPath = null;
 
     /** @var ?array<string, ?string> `rust:method:Type::m` => the one trait impl method `Type::<impl Trait>::m`, null when several; built on first use */
@@ -217,7 +217,8 @@ final class EdgeTargetResolver
         $path = $parts[2];
         $module = $suffix ? null : $this->modulesByPath[$path] ?? null;
         if ($module === null) {
-            $endings = array_values(array_filter(array_keys($this->modulesByPath), static fn(string $known): bool => ($suffix && $known === $path) || str_ends_with($known, '/' . $path)));
+            // A suffix counts every scanned file, so one with no module still makes the tail ambiguous.
+            $endings = array_values(array_filter(array_keys($this->modulesByPath), fn(string $known): bool => ($suffix || $this->modulesByPath[$known] !== null) && (($suffix && $known === $path) || str_ends_with($known, '/' . $path))));
             $module = count($endings) === 1 ? $this->modulesByPath[$endings[0]] : null;
         }
 
@@ -225,10 +226,10 @@ final class EdgeTargetResolver
     }
 
     /**
-     * Each scanned file's module reference, by the file's project-relative path.
+     * Each scanned file's module reference, by the file's project-relative path; null for one with no module.
      *
      * @param list<ScanContribution> $contributions
-     * @return array<string, string>
+     * @return array<string, ?string>
      */
     private static function modulesByPath(array $contributions): array
     {
@@ -236,9 +237,7 @@ final class EdgeTargetResolver
         foreach ($contributions as $contribution) {
             foreach ($contribution->nodes as $node) {
                 // A file no worker scans has a `file` component when something names it (NamedFiles).
-                if ($node->kind === 'module' || $node->kind === 'file') {
-                    $modules[$node->evidence->relativePath] ??= $node->localId;
-                }
+                $modules[$node->evidence->relativePath] ??= $node->kind === 'module' || $node->kind === 'file' ? $node->localId : null;
             }
         }
 
