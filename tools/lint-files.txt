@@ -1633,6 +1633,7 @@ js	hooks/lib/palette.spec.ts
 js	hooks/lib/palette.ts
 js	hooks/lib/pane-input.ts
 js	hooks/lib/pane-list.ts
+js	hooks/lib/pane-status.spec.ts
 js	hooks/lib/pane-status.ts
 js	hooks/lib/pane-types.ts
 js	hooks/lib/paths.spec.ts
@@ -1733,6 +1734,7 @@ js	hooks/mod/state.spec.ts
 js	hooks/mod/state.ts
 js	hooks/mod/watcher.active-scan.spec.ts
 js	hooks/mod/watcher.rescan.spec.ts
+js	hooks/mod/watcher.restart.spec.ts
 js	hooks/mod/watcher.scan.spec.ts
 js	hooks/mod/watcher.spec.ts
 js	hooks/mod/watcher.ts

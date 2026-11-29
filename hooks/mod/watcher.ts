@@ -53,9 +53,15 @@ const WATCH_DEBOUNCE_MS = 300
 /** The longest a turn's brief waits for the watcher to take the turn's edits in before it scans them itself. */
 const WATCH_SETTLE_MAX_MS = 20_000
 
-/** How often a watcher that ended on its own is started again, and the pause before each try (times the try's number). */
+/**
+ * How often a watcher that ended on its own is started again quickly, and the
+ * pause before each quick try (times the try's number); past those, it is
+ * tried every {@link WATCH_SLOW_RETRY_MS}, so one that ended while scans were
+ * slow comes back once they are not.
+ */
 const WATCH_RESTARTS = 3
 const WATCH_RESTART_MS = 30_000
+export const WATCH_SLOW_RETRY_MS = 600_000
 
 /** While no watcher runs, how often the pane asks which snapshot the graph is at. */
 export const ACTIVE_SCAN_POLL_MS = 15_000
@@ -427,6 +433,7 @@ async function runWatcher(io: Port, gen: number, root: string): Promise<void> {
     return
   }
   mod.watcher.stream = stream
+  mod.watch.lastError = null
   await io.state.live.update((): LiveState => ({ phase: 'starting' }))
   let rest = ''
   let heard = false
@@ -457,12 +464,16 @@ async function runWatcher(io: Port, gen: number, root: string): Promise<void> {
     return
   }
   mod.watcher.pending = false
-  await io.state.live.update(() => LIVE_OFF)
   if (!heard) mod.watch.refused = true
-  if (mod.watch.refused || mod.session.disabled) return
-  // Started again by the age tick once the pause is over; past the last try, not at all.
+  if (mod.watch.refused || mod.session.disabled) {
+    await io.state.live.update(() => LIVE_OFF)
+    return
+  }
+  // Started again by the age tick once the pause is over: quickly a few times, then every ten minutes.
   mod.watch.failures++
-  mod.watch.retryAt = mod.watch.failures > WATCH_RESTARTS ? Number.POSITIVE_INFINITY : (await io.clock.now()) + WATCH_RESTART_MS * mod.watch.failures
+  mod.watch.retryAt = (await io.clock.now()) + (mod.watch.failures > WATCH_RESTARTS ? WATCH_SLOW_RETRY_MS : WATCH_RESTART_MS * mod.watch.failures)
+  // The header says nothing is watching, until when, and why, rather than showing old figures as current.
+  await io.state.live.update((): LiveState => ({ phase: 'stopped', retryAt: mod.watch.retryAt, reason: mod.watch.lastError }))
 }
 
 /** What one watcher event changes: the phase, whether changes wait, and the dashboard when the snapshot moved. */
@@ -475,6 +486,7 @@ async function onWatchEvent(io: Port, event: WatchEvent): Promise<void> {
     return
   }
   if (event.event === 'refused') mod.watch.refused = true
+  if (event.event === 'error' && typeof event.message === 'string' && event.message !== '') mod.watch.lastError = event.message
   if (event.event === 'ready' || event.event === 'following') mod.watch.failures = 0
   if (event.event === 'changes') mod.watcher.pending = true
   // Noticed while a shell command ran, or a moment after: the command's.

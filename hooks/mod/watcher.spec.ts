@@ -247,7 +247,7 @@ describe('the end of the stream', () => {
         await settle()
         expect(mod.watcher.stream).toBeNull()
         expect(mod.watcher.pid).toBeNull()
-        expect(port.values.get('live')).toEqual(LIVE_OFF)
+        expect(port.values.get('live')).toEqual({ phase: 'stopped', retryAt: 30_000, reason: null })
         expect(mod.watch.failures).toBe(1)
     })
 
@@ -272,7 +272,7 @@ describe('the end of the stream', () => {
         expect(port.values.get('live')).toEqual(LIVE_OFF)
     })
 
-    it('a stream that ends after coming up is retried after a growing pause, and never after the third failure', async () => {
+    it('a stream that ends after coming up is retried after a growing pause, then every 10 minutes after the third failure', async () => {
         const port = fakePort()
         port.setNow(1_000)
         const ch = await port.start()
@@ -285,7 +285,7 @@ describe('the end of the stream', () => {
         expect(mod.watch.retryAt).toBe(31_000)
         expect(mod.watcher.stream).toBeNull()
         expect(mod.watcher.pid).toBeNull()
-        expect(port.values.get('live')).toEqual(LIVE_OFF)
+        expect(port.values.get('live')).toEqual({ phase: 'stopped', retryAt: 31_000, reason: null })
         expect(mod.watch.refused).toBe(false)
 
         // Not before the pause is over.
@@ -312,7 +312,7 @@ describe('the end of the stream', () => {
         last.end()
         await settle()
         expect(mod.watch.failures).toBe(4)
-        expect(mod.watch.retryAt).toBe(Number.POSITIVE_INFINITY)
+        expect(mod.watch.retryAt).toBe(port.now() + 600_000)
         expect(port.spawned).toHaveLength(4)
     })
 
@@ -328,7 +328,7 @@ describe('the end of the stream', () => {
         expect(mod.watcher.pid).toBeNull()
         expect(mod.watch.failures).toBe(1)
         expect(mod.watch.retryAt).toBe(35_000)
-        expect(port.values.get('live')).toEqual(LIVE_OFF)
+        expect(port.values.get('live')).toEqual({ phase: 'stopped', retryAt: 35_000, reason: null })
     })
 
     it('stopped from outside, it counts no failure and says nothing is live', async () => {
