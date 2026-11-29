@@ -192,6 +192,42 @@ final class UntestedQueryTest extends KnossosTestCase
     }
 
     /**
+     * A spec module that builds six built-ins is no wiring: its edges are the
+     * union of its tests' bodies, so the helper it imports and calls is reached.
+     * An app bootstrap constructing six project services still is wiring, and
+     * reaches none of them.
+     */
+    #[Group('query')]
+    public function testASpecModuleOfBuiltInsIsNoCompositionRoot(): void
+    {
+        $services = '';
+        $built = [];
+        foreach (range(1, 6) as $n) {
+            $services .= "export class Service{$n} { run() { return {$n}; } }\n";
+            $built[] = "new Service{$n}()";
+        }
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'package.json' => "{\"name\":\"fixture\",\"type\":\"module\"}\n",
+            'src/helper.mjs' => "export function helper() { return 1; }\n",
+            'src/services.mjs' => $services,
+            'src/boot.mjs' => 'import { ' . implode(', ', array_map(static fn(int $n): string => "Service{$n}", range(1, 6))) . " } from './services.mjs';\nexport function boot() { return [" . implode(', ', $built) . "]; }\n",
+            'src/app.spec.mjs' => "import { test } from 'vitest';\nimport { helper } from './helper.mjs';\nimport { boot } from './boot.mjs';\n"
+                . "test('builds', () => {\n  helper();\n  boot();\n  return [new URL('http://x'), new Date(), new RegExp('a'), new Set(), new Map(), new Error('e')];\n});\n",
+        ]);
+        try {
+            $files = array_column($this->queries($pdo)->untested($projectId)->data['files'], 'path');
+
+            self::assertNotContains('src/helper.mjs', $files);
+            self::assertNotContains('src/boot.mjs', $files);
+            // The bootstrap is reached, and what it builds is not walked into.
+            $names = array_column($this->queries($pdo)->untested($projectId, granularity: 'components', limit: 100)->data['components'], 'canonical_name');
+            self::assertContains('src/services.mjs#Service1::run', $names);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
      * @param array<string, string> $files
      * @return array{0: PDO, 1: string, 2: string}
      */

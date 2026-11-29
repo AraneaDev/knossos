@@ -144,7 +144,7 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
             $frontier[] = (string) $id;
         }
         for ($round = 0; $reason === null && $frontier !== [] && $round < self::MAX_ROUNDS; ++$round) {
-            $reason = $this->walk($projectId, $frontier, $reached, $maxNodes, $deadline);
+            $reason = $this->walk($projectId, $frontier, $reached, $tests, $maxNodes, $deadline);
             $frontier = $reason === null ? $this->standIns($projectId, $reached) : [];
             foreach ($frontier as $id) {
                 if (count($reached) >= $maxNodes) {
@@ -166,8 +166,9 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
      *
      * @param list<string> $frontier
      * @param array<string, true> $reached
+     * @param array<string, true> $tests the test nodes, never taken as wiring
      */
-    private function walk(string $projectId, array $frontier, array &$reached, int $maxNodes, int $deadline): ?string
+    private function walk(string $projectId, array $frontier, array &$reached, array $tests, int $maxNodes, int $deadline): ?string
     {
         $kinds = self::IMPACT_EDGE_KINDS;
         $placeholders = implode(', ', array_fill(0, count($kinds), '?'));
@@ -181,7 +182,8 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
             }
             sort($frontier, SORT_STRING);
             // Wiring is reached, never walked out of.
-            $roots = CompositionRoots::of($this->pdo, $projectId, $frontier);
+            // A test's edges are the union of its bodies, never wiring.
+            $roots = array_diff_key(CompositionRoots::of($this->pdo, $projectId, $frontier), $tests);
             $walked = array_values(array_filter($frontier, static fn(string $id): bool => !isset($roots[$id])));
             $next = [];
             foreach (array_chunk($walked, self::CHUNK) as $chunk) {
