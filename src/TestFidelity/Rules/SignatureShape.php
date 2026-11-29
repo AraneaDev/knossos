@@ -86,12 +86,6 @@ final readonly class SignatureShape
         return true;
     }
 
-    /** The parameters that take one argument each, a rest parameter apart. */
-    public function fixedCount(): int
-    {
-        return count(array_filter($this->params, static fn(array $param): bool => !$param['variadic']));
-    }
-
     /** The parameters a caller must supply: not optional, not defaulted, not a rest parameter. */
     public function requiredCount(): int
     {

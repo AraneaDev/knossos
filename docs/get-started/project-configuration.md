@@ -56,8 +56,8 @@ cannot re-include them:
 
 - dependency and tool directories: `vendor`, `node_modules`, `.next`, `.nuxt`,
   `.venv`, `venv`, `__pycache__`, `.tox`, `.mypy_cache`, `.pytest_cache`,
-  `.pnpm-store`, `.yarn`, `.stryker-tmp`, `.worktrees` and the VCS and IDE
-  folders `.git` and `.idea`;
+  `.pnpm-store`, `.yarn`, `.stryker-tmp`, `.worktrees`, Claude Code's
+  `.claude/worktrees`, and the VCS and IDE folders `.git` and `.idea`;
 - Knossos's own namespace: `.knossos` and anything starting with `.knossos-`,
   such as `.knossos-src` and `.knossos-ci`;
 - Laravel IDE Helper stubs (`_ide_helper*`), the VitePress `.vitepress/cache`

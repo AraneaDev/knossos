@@ -38,7 +38,8 @@
     "prefixes": [".knossos-", "_ide_helper"],
     "sequences": [
       [".vitepress", "cache"],
-      [".vitepress", "dist"]
+      [".vitepress", "dist"],
+      [".claude", "worktrees"]
     ],
     "suffixes": [".min.js", ".min.mjs", ".min.cjs"],
     "path_prefixes": [

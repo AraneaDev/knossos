@@ -31,7 +31,7 @@ BUILT_IN_RULES: dict[str, Any] = {
     "anchored_segments": ["build", "coverage", "dist", "site"],
     "anchor_roots": [""],
     "prefixes": [".knossos-", "_ide_helper"],
-    "sequences": [[".vitepress", "cache"], [".vitepress", "dist"]],
+    "sequences": [[".vitepress", "cache"], [".vitepress", "dist"], [".claude", "worktrees"]],
     "suffixes": [".min.js", ".min.mjs", ".min.cjs"],
     "path_prefixes": ["public/build", "storage/framework", "storage/attachments", "storage/debugbar", "storage/logs"],
     "patterns": [],
