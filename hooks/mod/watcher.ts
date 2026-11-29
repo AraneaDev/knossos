@@ -7,7 +7,7 @@
 import type { LiveState, RescanState, WatchEvent } from '../../types'
 import { activeBetween, FOLLOWED_SCAN_MS, lookbackMs, scanWindow } from '../lib/activity'
 import type { JobState } from '../lib/band'
-import { memoryGuardSignal, parseRescan, parseSessionLedger, parseTurnBrief, rescanReason } from '../lib/envelopes'
+import { memoryGuardSignal, parseActiveScan, parseRescan, parseSessionLedger, parseTurnBrief, rescanReason } from '../lib/envelopes'
 import type { TurnBrief } from '../lib/envelopes'
 import { ledgerFlashKeys } from '../lib/flash'
 import { changesInput } from '../lib/changes'
@@ -56,6 +56,12 @@ const WATCH_SETTLE_MAX_MS = 20_000
 /** How often a watcher that ended on its own is started again, and the pause before each try (times the try's number). */
 const WATCH_RESTARTS = 3
 const WATCH_RESTART_MS = 30_000
+
+/** While no watcher runs, how often the pane asks which snapshot the graph is at. */
+export const ACTIVE_SCAN_POLL_MS = 15_000
+
+/** The wrapper bounds active-scan at 10 s, plus room for it to exit on its own. */
+const ACTIVE_SCAN_TIMEOUT_MS = 12_000
 
 /** The wrapper bounds session-changes at 15 s. */
 const LEDGER_TIMEOUT_MS = 20_000
@@ -374,6 +380,34 @@ export async function ensureWatcher(io: Port): Promise<void> {
     mod.watch.starting = false
     void runWatcher(io, gen, d.project_root!).catch(() => undefined)
   })
+}
+
+/**
+ * While no watcher runs (none started, one ended, or it is off), asks every
+ * {@link ACTIVE_SCAN_POLL_MS} which snapshot the graph is at, and reloads the
+ * dashboard when a scan run elsewhere (a terminal, another session) moved it:
+ * without a watcher's events, nothing else would. One question at a time;
+ * none while a watcher runs or is starting, whose own events say as much.
+ * Called on every age tick.
+ */
+export async function pollActiveScan(io: Port): Promise<void> {
+  if (mod.session.disabled || mod.watcher.stream !== null || mod.watch.starting || mod.watch.activeScanAsking) return
+  // Claimed before the first await: two ticks close together must not both get past the check above.
+  mod.watch.activeScanAsking = true
+  try {
+    const now = await io.clock.now()
+    if (now < mod.watch.activeScanAt) return
+    const d = await io.state.dashboard.read()
+    if (d?.status !== 'ok' || d.project_root === null) return
+    mod.watch.activeScanAt = now + ACTIVE_SCAN_POLL_MS
+    const answer = parseActiveScan(await wrapper(io, 'active-scan', [], ACTIVE_SCAN_TIMEOUT_MS, d.project_root))
+    if (answer?.status === 'no-binary') return disable(io)
+    if (answer?.status !== 'ok' || answer.snapshot_id === mod.session.snapshot) return
+    mod.session.snapshot = answer.snapshot_id
+    await refreshDashboard(io)
+  } finally {
+    mod.watch.activeScanAsking = false
+  }
 }
 
 /**

@@ -18,7 +18,7 @@ import { failedWhy } from './frame'
 import { endWatcher, placed, wrapper } from './port'
 import type { Port } from './port'
 import { cyclesOf, mod, PANE } from './state'
-import { ensureWatcher, scanSafely } from './watcher'
+import { ensureWatcher, pollActiveScan, scanSafely } from './watcher'
 
 /** What `/knossos` answers to anything it does not take. */
 const USAGE = 'Usage: /knossos to toggle the architecture pane; /knossos inspect <component> to open it on one component; /knossos autostart [on|off] to open it when a session starts in this project.'
@@ -92,6 +92,8 @@ async function tickAge(io: Port): Promise<void> {
   if (mod.session.baselineOf === null && !mod.session.disabled && (await currentSession(io)) !== null) await settleBaseline(io)
   // The watcher is kept running from here, never from what its own events start: no call loops back on itself.
   await ensureWatcher(io)
+  // No watcher to say a scan ran elsewhere: ask, now and then, which snapshot the graph is at (never holding up the tick).
+  void pollActiveScan(io).catch(() => undefined)
   await retryEmpty(io)
   // The footer's word after an action fades once its time is up: a change of state, so the pane redraws without it.
   const said = await io.state.feedback.read()

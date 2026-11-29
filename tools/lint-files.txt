@@ -1547,6 +1547,7 @@ php	workers/php/src/VariableTypeScope.php
 php	workers/php/src/WorkerInputException.php
 php	workers/php/src/WorkerServer.php
 js	eslint.config.js
+js	hooks/__tests__/watcher-port.ts
 js	hooks/__tests__/world.ts
 js	hooks/engine.d.ts
 js	hooks/lib/__tests__/joins.ts
@@ -1730,6 +1731,7 @@ js	hooks/mod/start.spec.ts
 js	hooks/mod/start.ts
 js	hooks/mod/state.spec.ts
 js	hooks/mod/state.ts
+js	hooks/mod/watcher.active-scan.spec.ts
 js	hooks/mod/watcher.rescan.spec.ts
 js	hooks/mod/watcher.scan.spec.ts
 js	hooks/mod/watcher.spec.ts
