@@ -32,7 +32,7 @@ source, never from stale bytecode.
   (`packages[].from`), Hatch (wheel `packages`), PDM (`build.package-dir`) or
   pytest (`[tool.pytest.ini_options] pythonpath` in the root `pyproject.toml`).
   Adding such a root renames the modules under it: with `bin` declared,
-  `bin/pkg/x.py` is `pkg.x`, where it was `bin.pkg.x`
+  `bin/pkg/x.py` is `pkg.x`, where it was `bin.pkg.x`.
 
 A console script such as `shop.cli:main` maps to the exact path `shop/cli.py`,
 and a `.py` file listed in `[tool.vulture] paths` (a whitelist vulture reads as
