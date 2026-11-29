@@ -136,10 +136,11 @@ Some silences cross languages:
   counting each as a module; `use function` and `use const` are not counted.
   Every namespaced class the test names counts, with or without a `use`, and
   an imported class counts even if nothing names it; a global class like
-  `\RuntimeException` does not when named without a `use`. A namespace import, such as `use App\Models;`
-  for `Models\User::class`, counts only for the classes named through it. A
-  PHP suite that imports and names no class has no import edges, so the rule is
-  silent for it, and `by_language` in the result says so.
+  `\RuntimeException` does not when named without a `use`. A namespace import,
+  such as `use App\Models;` for `Models\User::class`, counts only for the
+  classes named through it. A PHP suite that imports and names no class has no
+  import edges, so the rule is silent for it, and `by_language` in the result
+  says so.
 - In PHP, an anonymous subclass is not read as a double, and nothing judges
   constructor drift or whether a final class, final method or static method
   can be doubled at all.
