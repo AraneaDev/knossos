@@ -59,7 +59,15 @@ final class PropertyReachTest extends KnossosTestCase
             $property = self::id($pdo, $projectId, 'App\\Holder::$helper');
             assertNotSame('', $property);
             $found = (new TestReachSearch($pdo))->search($projectId, [$property], 4, AbstractArchitectureQueryService::IMPACT_EDGE_KINDS, 1, hrtime(true) + 5_000_000_000);
-            assertSame(1, count($found['tests']));
+            // The test method, and its file's module, which imports `Holder`.
+            $names = $pdo->prepare('SELECT canonical_name FROM nodes WHERE id = ?');
+            $reached = [];
+            foreach (array_keys($found['tests']) as $id) {
+                $names->execute([$id]);
+                $reached[] = (string) $names->fetchColumn();
+            }
+            sort($reached);
+            assertSame(['App\\Tests\\HolderTest::testRuns', 'tests/HolderTest.php'], $reached);
         } finally {
             $this->removeTempTree($root);
         }

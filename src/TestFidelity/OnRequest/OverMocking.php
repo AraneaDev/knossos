@@ -22,10 +22,10 @@ use Knossos\TestFidelity\OnRequestCategory;
  *   mocked module the file does not import (a `patch("pkg.mod.x")` string).
  *
  * Always a warning at line 1 of the test file: a ratio is a heuristic, and
- * Momus's own severity is `warning`. A language whose worker sends no
- * `imports` edge from any test module (the PHP worker) has no known
- * dependency, so it is silent, and {@see self::languagesWithoutImports()}
- * says which.
+ * Momus's own severity is `warning`. A language whose worker sent no
+ * `imports` edge from any test module in this project (a PHP suite with no
+ * `use` statement) has no known dependency, so it is silent, and
+ * {@see self::languagesWithoutImports()} says which.
  */
 final class OverMocking
 {
