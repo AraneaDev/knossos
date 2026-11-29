@@ -67,8 +67,8 @@ final class TestFidelityCommandContractTest extends KnossosTestCase
     public function testAuditTestsSaysWhatItCouldNotJudge(): void
     {
         $this->withScannedAudit(function (\Closure $run, string $projectId, \PDO $pdo): void {
-            // Made a PHP test file that doubles a class and imports nothing, as the PHP worker
-            // sends it: no `imports` edge from any PHP test module, so OVER_MOCKING says so.
+            // Made a PHP test file that doubles a class and has no `use` statement: no `imports`
+            // edge from any PHP test module, so OVER_MOCKING says so.
             $file = (string) $pdo->query('SELECT file_id FROM nodes WHERE canonical_name = \'tests/ghost.test.ts\' AND kind = \'module\'')->fetchColumn();
             $pdo->exec("UPDATE nodes SET language = 'php' WHERE file_id = '{$file}'");
             $pdo->exec("DELETE FROM edges WHERE kind = 'imports' AND source_id IN (SELECT id FROM nodes WHERE file_id = '{$file}')");

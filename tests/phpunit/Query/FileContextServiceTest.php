@@ -35,7 +35,8 @@ final class FileContextServiceTest extends KnossosTestCase
             $file = $context['file'];
             assertSame(['src/Core/Greeter.php', 'php', 'Core', 2], [$file['path'], $file['language'], $file['boundary'], $file['components']]);
             assertSame(2, $file['dependents']['count']);
-            assertSame(['src/Edge/Caller.php', 'tests/GreeterTest.php'], $file['dependents']['top']);
+            // The test imports the class as well as constructing and calling it, so it is the more connected.
+            assertSame(['tests/GreeterTest.php', 'src/Edge/Caller.php'], $file['dependents']['top']);
             assertSame(['tests/GreeterTest.php'], array_column($file['tests']['items'], 'path'));
             // The class and its method; only the commits that touched the file, newest first.
             assertSame(['first'], array_column($file['commits'], 'subject'));

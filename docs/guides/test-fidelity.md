@@ -115,6 +115,11 @@ be definite in one language and a warning in another:
   call the runtime would refuse is definite. See
   [how the rules judge Python tests](../languages/python.md#how-the-rules-judge-python-tests)
   and [what the Python rules do not see](../languages/python.md#what-the-python-rules-do-not-see).
+  A patch target such as `patch("pkg.mod.x")` resolves against the repo root,
+  `src/`, the package directories a build backend declares and pytest's
+  `pythonpath`. Only the root `pyproject.toml`'s `pythonpath` is read:
+  `pytest.ini`, `setup.cfg`, `tox.ini` and a `sys.path` edit in a conftest are
+  not.
 - **Rust**: mockall and hand-written fakes. The compiler already rejects a
   double that no longer fits its trait, so the drift rules skip Rust doubles,
   and its findings are assertions that cannot fail. See
@@ -127,8 +132,13 @@ Some silences cross languages:
 - `ARITY_MISMATCH/enum_case` judges PHP only.
 - `MOCKS_SUBJECT` is silent for Rust, and for Python until a double names its
   test case.
-- `OVER_MOCKING` is silent for PHP, whose worker sends no import edges;
-  `by_language` in the result says so.
+- `OVER_MOCKING` judges PHP from a test file's `use` statements, counting
+  each imported class as a module; `use function` and `use const` are not
+  counted. Only classes named in a `use` statement count as dependencies: a
+  same-namespace or fully qualified class reference without a `use` is not
+  counted, so a test that mocks only such classes can be reported as
+  over-mocked. A PHP suite with no `use` statement at all has no import edges, so
+  the rule is silent for it, and `by_language` in the result says so.
 - In PHP, an anonymous subclass is not read as a double, and nothing judges
   constructor drift or whether a final class, final method or static method
   can be doubled at all.

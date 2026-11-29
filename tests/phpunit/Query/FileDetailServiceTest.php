@@ -39,11 +39,12 @@ final class FileDetailServiceTest extends KnossosTestCase
             // Its own label, the declared boundary; its dependents' are where a change reaches.
             assertSame('Core', $file['boundary']);
             $dependents = $file['dependents'];
-            assertSame(['src/Edge/Caller.php', 'tests/GreeterTest.php'], array_column($dependents['items'], 'path'));
+            // The test imports the class as well as constructing and calling it, so it is the more connected.
+            assertSame(['tests/GreeterTest.php', 'src/Edge/Caller.php'], array_column($dependents['items'], 'path'));
             assertSame(2, $dependents['count']);
             assertSame(false, $dependents['truncated']);
-            assertSame('Edge', $dependents['items'][0]['boundary']);
-            assertGreaterThanOrEqual(1, $dependents['items'][0]['edges']);
+            assertSame('Edge', $dependents['items'][1]['boundary']);
+            assertGreaterThanOrEqual(1, $dependents['items'][1]['edges']);
             assertSame(true, in_array('Edge', $dependents['boundaries'], true));
             $components = $file['components'];
             assertSame(false, $components['truncated']);

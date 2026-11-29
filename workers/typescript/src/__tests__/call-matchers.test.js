@@ -220,3 +220,97 @@ describe("the member a call matcher is about", () => {
         ).not.toHaveProperty("called_with");
     });
 });
+
+const CLIP = "export function copy(a: string, b: string, c: string) {}\n";
+
+function mockedImport(...lines) {
+    return {
+        "src/clip.ts": CLIP,
+        "tests/clip.test.ts": [
+            "import { expect, it, vi } from 'vitest';",
+            ...lines,
+            "",
+        ].join("\n"),
+    };
+}
+
+const CLIP_TEST = "tests/clip.test.ts";
+
+describe("the member of a mocked module a call matcher is about", () => {
+    it("finds the member of a mocked module a matcher on its import is about", () => {
+        const { nodes } = scan(
+            mockedImport(
+                "import { copy } from '../src/clip';",
+                "vi.mock('../src/clip', () => ({ copy: vi.fn() }));",
+                "it('copies', () => {",
+                "  expect(copy).toHaveBeenCalledWith('x');",
+                "});",
+            ),
+        );
+
+        expect(
+            doubleAt(nodes, CLIP_TEST, 3, "vi.mock").attributes.members[0],
+        ).toMatchObject({
+            name: "copy",
+            called_with: [
+                {
+                    api: "toHaveBeenCalledWith",
+                    line: 5,
+                    count: 1,
+                    spread: false,
+                },
+            ],
+        });
+    });
+
+    it("finds it through an alias, a namespace import, vi.mocked, and a .js specifier", () => {
+        const { nodes } = scan(
+            mockedImport(
+                "import { copy as cp } from '../src/clip';",
+                "import * as clip from '../src/clip';",
+                "import { copy } from '../src/clip.js';",
+                "vi.mock('../src/clip', () => ({ copy: vi.fn() }));",
+                "it('copies', () => {",
+                "  expect(cp).toHaveBeenCalledWith('a');",
+                "  expect(clip.copy).toHaveBeenCalledWith('a', 'b');",
+                "  expect(vi.mocked(copy)).toHaveBeenCalledWith();",
+                "  expect(copy).toHaveBeenCalledWith('a', 'b', 'c', 'd');",
+                "});",
+            ),
+        );
+
+        expect(
+            doubleAt(
+                nodes,
+                CLIP_TEST,
+                5,
+                "vi.mock",
+            ).attributes.members[0].called_with.map(({ line, count }) => [
+                line,
+                count,
+            ]),
+        ).toEqual([
+            [7, 1],
+            [8, 2],
+            [9, 0],
+            [10, 4],
+        ]);
+    });
+
+    it("leaves an import of a module the file does not mock", () => {
+        const { nodes } = scan({
+            ...mockedImport(
+                "import { copy } from '../src/clip';",
+                "vi.mock('../src/other', () => ({ copy: vi.fn() }));",
+                "it('copies', () => {",
+                "  expect(copy).toHaveBeenCalledWith('x');",
+                "});",
+            ),
+            "src/other.ts": "export function copy() {}\n",
+        });
+
+        expect(
+            doubleAt(nodes, CLIP_TEST, 3, "vi.mock").attributes.members[0],
+        ).not.toHaveProperty("called_with");
+    });
+});

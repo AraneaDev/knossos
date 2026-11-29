@@ -1380,6 +1380,7 @@ php	tests/phpunit/TestFidelity/Facts/FieldListTest.php
 php	tests/phpunit/TestFidelity/Facts/FieldListsTest.php
 php	tests/phpunit/TestFidelity/Facts/TestCaseFactTest.php
 php	tests/phpunit/TestFidelity/Facts/TestDoubleTest.php
+php	tests/phpunit/TestFidelity/Facts/TestFileImportsTest.php
 php	tests/phpunit/TestFidelity/Fixtures/DtoMatchTest.php
 php	tests/phpunit/TestFidelity/Fixtures/FixtureDriftTest.php
 php	tests/phpunit/TestFidelity/Fixtures/FixtureFilesTest.php
@@ -1400,6 +1401,7 @@ php	tests/phpunit/TestFidelity/PythonForeignWritesTest.php
 php	tests/phpunit/TestFidelity/PythonHealthyIdiomsTest.php
 php	tests/phpunit/TestFidelity/PythonResidualsTest.php
 php	tests/phpunit/TestFidelity/PythonSelfScanTest.php
+php	tests/phpunit/TestFidelity/PythonSourceRootsTest.php
 php	tests/phpunit/TestFidelity/PythonTypeFitTest.php
 php	tests/phpunit/TestFidelity/PythonUnboundCallsTest.php
 php	tests/phpunit/TestFidelity/PythonUnfollowedWritesTest.php
@@ -1443,6 +1445,7 @@ php	tests/phpunit/TestFidelity/TestRuleCatalogTest.php
 php	tests/phpunit/TestFidelity/TurnTestFindingsTest.php
 php	tests/phpunit/TestFidelity/TypeScriptAcceptanceTest.php
 php	tests/phpunit/TestFidelity/TypeScriptHealthyIdiomsTest.php
+php	tests/phpunit/TestFidelity/TypeScriptModuleMockArityTest.php
 php	tests/phpunit/TestFidelity/TypeScriptStandInFactsTest.php
 php	tests/phpunit/TestFidelity/TypeScriptTestCaseFlowTest.php
 php	tests/phpunit/TestFidelity/TypeScriptTestFactsTest.php
@@ -1540,6 +1543,7 @@ php	workers/php/src/TestFacts/Site.php
 php	workers/php/src/TestFacts/TestCaseCollector.php
 php	workers/php/src/TestFacts/TestDoubleCollector.php
 php	workers/php/src/TestFacts/TestFileFacts.php
+php	workers/php/src/TestFacts/TestFileImports.php
 php	workers/php/src/TestFacts/TestFileIndex.php
 php	workers/php/src/TestFacts/TestModulePath.php
 php	workers/php/src/TraitUseVisibility.php

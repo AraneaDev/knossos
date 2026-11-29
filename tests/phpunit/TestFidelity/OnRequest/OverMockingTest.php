@@ -264,7 +264,7 @@ final class OverMockingTest extends TestCase
 
     public function testALanguageWithoutTestImportsIsSilentAndSaysSo(): void
     {
-        // The PHP worker sends no `imports` edge, so no PHP test file has a known dependency.
+        // No PHP test file here imports a class, so none has a known dependency.
         $files = ['tests/ATest.php' => 'php', 'tests/BTest.php' => 'php', self::FILE => 'typescript'];
         $input = new OnRequestInput(
             $files,

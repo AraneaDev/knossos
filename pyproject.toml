@@ -33,3 +33,6 @@ files = ["workers/python/bin/worker.py", "workers/python/bin/knossos_python"]
 # pytest keeps the tmp_path trees of its last three runs in the temp
 # directory by default; a test's tree is removed once the run is over.
 tmp_path_retention_policy = "none"
+# Puts the worker's package on sys.path for pytest, so a test can import
+# `knossos_python` by name and Knossos resolves its patch targets that way.
+pythonpath = ["workers/python/bin"]
