@@ -29,7 +29,10 @@ source, never from stale bytecode.
 - the source roots your packages live in: `src/` when it holds no
   `__init__.py`, and the directories `pyproject.toml` declares through
   setuptools (`packages.find.where`, the `""` entry of `package-dir`), Poetry
-  (`packages[].from`), Hatch (wheel `packages`) or PDM (`build.package-dir`)
+  (`packages[].from`), Hatch (wheel `packages`), PDM (`build.package-dir`) or
+  pytest (`[tool.pytest.ini_options] pythonpath` in the root `pyproject.toml`).
+  Adding such a root renames the modules under it: with `bin` declared,
+  `bin/pkg/x.py` is `pkg.x`, where it was `bin.pkg.x`
 
 A console script such as `shop.cli:main` maps to the exact path `shop/cli.py`,
 and a `.py` file listed in `[tool.vulture] paths` (a whitelist vulture reads as

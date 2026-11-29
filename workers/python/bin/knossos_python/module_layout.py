@@ -100,10 +100,12 @@ class ModuleLayout:
     def _source_root_prefixes(self) -> list[tuple[str, ...]]:
         """The source roots: the bare root first, then ``src/`` and the pyproject's package directories, sorted.
 
+        The other roots are the directories the build backends and pytest's
+        ``pythonpath`` declare.
+
         ``src/`` is a source root when it is a directory and not a package
         (the src layout). Whether ``src/__init__.py`` is a file decides every
         module id below it, so that probe is recorded (:meth:`_record_probe`).
-        The directories are the build backends' and pytest's ``pythonpath``.
         Any other top-level directory is an ordinary directory, a package or a
         namespace package below the bare root, so ``app/models/user.py`` is
         ``app.models.user``, the name an import of it spells. The pyproject's
