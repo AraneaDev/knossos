@@ -408,8 +408,8 @@ export async function pollActiveScan(io: Port): Promise<void> {
     mod.watch.activeScanAt = now + ACTIVE_SCAN_POLL_MS
     const answer = parseActiveScan(await wrapper(io, 'active-scan', [], ACTIVE_SCAN_TIMEOUT_MS, d.project_root))
     if (answer?.status === 'no-binary') return disable(io)
-    if (answer?.status !== 'ok' || answer.snapshot_id === mod.session.snapshot) return
-    mod.session.snapshot = answer.snapshot_id
+    // Against the snapshot on show, not the session's: a reload that failed is tried again on the next question.
+    if (answer?.status !== 'ok' || answer.snapshot_id === d.snapshot_id) return
     await refreshDashboard(io)
   } finally {
     mod.watch.activeScanAsking = false

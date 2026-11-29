@@ -61,6 +61,9 @@ export function fakePort(initial: Record<string, unknown> = {}, answers: Record<
         flash: null,
         refresh: { fetchedAt: null, failed: false },
         changes: NO_CHANGES,
+        rescan: { phase: 'idle', reason: null },
+        job: { phase: 'idle', lastAttemptAt: 0 },
+        brief: null,
     }
     const values = new Map<string, unknown>(Object.entries({ ...blank, ...initial }))
     const timers: { at: number; run: () => void; cancelled: boolean }[] = []
