@@ -11,6 +11,7 @@
     "register.tsx",
     "register.test.ts",
     "register.test-findings.test.ts",
+    "register.freshness.test.ts",
     "__tests__/world.ts",
     "__tests__/watcher-port.ts",
     "lib/**/*.ts",

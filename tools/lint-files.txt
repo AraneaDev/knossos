@@ -1739,6 +1739,7 @@ js	hooks/mod/watcher.scan.spec.ts
 js	hooks/mod/watcher.spec.ts
 js	hooks/mod/watcher.ts
 js	hooks/mod/wrapper.contract.spec.ts
+js	hooks/register.freshness.test.ts
 js	hooks/register.test-findings.test.ts
 js	hooks/register.test.ts
 js	hooks/register.tsx
