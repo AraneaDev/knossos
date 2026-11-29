@@ -38,6 +38,7 @@ export const BUILT_IN_EXCLUSIONS = Object.freeze({
     sequences: [
         [".vitepress", "cache"],
         [".vitepress", "dist"],
+        [".claude", "worktrees"],
     ],
     suffixes: [".min.js", ".min.mjs", ".min.cjs"],
     path_prefixes: [

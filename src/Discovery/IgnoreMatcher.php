@@ -251,7 +251,9 @@ final readonly class IgnoreMatcher
      *   which enumerate every class and overflow a worker's line limit.
      * - `sequences`, consecutive segments: VitePress's prebundled
      *   dependencies and build below the site, where `cache` or `dist` alone
-     *   says too little.
+     *   says too little, and Claude Code's `.claude/worktrees`, parked
+     *   checkouts usually excluded only by `.git/info/exclude`, which the
+     *   walk does not read.
      * - `suffixes`, minified bundles, with no architecture of their own.
      * - `path_prefixes`: Laravel's build output and writable directories,
      *   which hold uploads, dumps and logs and never source.
