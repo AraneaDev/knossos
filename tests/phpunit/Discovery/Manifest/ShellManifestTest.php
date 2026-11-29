@@ -160,6 +160,61 @@ final class ShellManifestTest extends KnossosTestCase
         self::assertSame(2, $byPath['bin/each'] ?? null);
     }
 
+    /** A variable assigned once at the top level resolves in a later command word, as the mutation gate's test script uses it. */
+    public function testASimpleVariableHoldingAPathResolves(): void
+    {
+        $byPath = self::launches(implode("\n", [
+            'REPO=$(cd "$(dirname "$0")/../.." && pwd)',
+            'CHECK="${MUTATION_GATE_CHECK:-$REPO/tools/mutation-gate}"',
+            'TOOL=bin/plain',
+            'LOCAL=\'bin/quoted\'',
+            'php "$CHECK" --shards=x',
+            'php ${TOOL}',
+            'php "$LOCAL" --y',
+            'php "$UNKNOWN/bin/never"',
+            '',
+        ]));
+
+        self::assertSame(5, $byPath['tools/mutation-gate'] ?? null);
+        self::assertSame(6, $byPath['bin/plain'] ?? null);
+        self::assertSame(7, $byPath['bin/quoted'] ?? null);
+        self::assertArrayNotHasKey('bin/never', $byPath);
+    }
+
+    /** The script directory held through a variable reaches the root-relative path the same way. */
+    public function testARepoRootHeldThroughAnotherVariableResolves(): void
+    {
+        $byPath = array_column((new ShellManifest())->read('tests/shell/t.sh', '/unused', implode("\n", [
+            'HERE="$(CDPATH=\'\' cd -- "$(dirname -- "$0")" && pwd)"',
+            'REPO="$HERE/../.."',
+            'CHECK="${X:-$REPO/tools/mutation-gate}"',
+            'php "$CHECK"',
+            '',
+        ]))['launches'], 'line', 'path');
+
+        self::assertSame(4, $byPath['tools/mutation-gate'] ?? null);
+    }
+
+    /** A variable assigned twice, or inside a branch, names nothing: the value at the command is unknown. */
+    public function testAVariableAssignedTwiceOrConditionallyStaysSilent(): void
+    {
+        $byPath = self::launches(implode("\n", [
+            'TWICE=bin/first',
+            'TWICE=bin/second',
+            'if [ -n "$1" ]; then',
+            '  BRANCH=bin/branch',
+            'fi',
+            'CASED=bin/cased',
+            'case "$1" in a) CASED=bin/other ;; esac',
+            'php "$TWICE"',
+            'php "$BRANCH"',
+            'php "$CASED"',
+            '',
+        ]));
+
+        self::assertSame([], $byPath);
+    }
+
     /** @return array<string, int> each launched path's first line, for a script at the root */
     private static function launches(string $contents): array
     {
