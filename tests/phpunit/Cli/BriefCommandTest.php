@@ -675,8 +675,7 @@ final class BriefCommandTest extends KnossosTestCase
         $root = $this->scannedFixtureOnDisk();
         try {
             [$status, $out] = $this->runJson('file-detail', [$root . '/src/Core/Greeter.php'], []);
-            assertSame(0, $status);
-            assertSame('ok', $out['status']);
+            assertSame([0, 'ok'], [$status, $out['status']]);
             assertSame('src/Core/Greeter.php', $out['file']['path']);
             // The test imports the class as well as constructing and calling it, so it is the more connected.
             assertSame(['tests/GreeterTest.php', 'src/Edge/Caller.php'], array_column($out['file']['dependents']['items'], 'path'));
