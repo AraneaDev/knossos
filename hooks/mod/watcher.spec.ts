@@ -1,159 +1,18 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { Dashboard, SessionLedger } from '../../types'
+import type { SessionLedger } from '../../types'
 import { FOLLOWED_SCAN_MS } from '../lib/activity'
-import { NO_CHANGES } from '../lib/session-changes'
 import { LIVE_OFF } from '../lib/live'
 import { shownChanges } from './port'
-import type { Port } from './port'
 import { mod, reset, stopWatcher } from './state'
 import { ensureWatcher, followHead } from './watcher'
+import { channel, dashboard, fakePort, ROOT, settle } from '../__tests__/watcher-port'
 
-const ROOT = '/work/app'
 const SCRIPT = '/plugin/hooks/scripts/knossos-run.sh'
-const dashboard = (over: Partial<Dashboard> = {}): Dashboard => ({ status: 'ok', path: ROOT, project_root: ROOT, snapshot_id: 's0', ...over }) as Dashboard
 const ledger = (since: string, files: SessionLedger['files'] = {}): SessionLedger => ({ status: 'ok', since, complete: true, files, files_truncated: false, tests: [], tests_truncated: false })
 const options = { fanInThreshold: 20, enforcePolicies: true, agentNotes: true, watch: true, watchPollMs: 1000, notifications: true }
 
 /** The watcher's lookback (poll 1000 + debounce 300 + grace 1500), as `attributeScan` widens a scan's window by. */
 const LOOKBACK_MS = 1_000 + 300 + 1_500
-
-type Piece = { stream: string; text: string }
-
-/**
- * A watcher child's output the test writes piece by piece: `push` hands the
- * loop one piece, `end` ends the stream, `fail` makes the read throw.
- */
-function channel() {
-    const queue: ({ piece: Piece } | { end: true } | { error: unknown })[] = []
-    let wake: (() => void) | null = null
-    const put = (item: (typeof queue)[number]) => {
-        queue.push(item)
-        wake?.()
-        wake = null
-    }
-    async function* read(): AsyncGenerator<Piece, unknown> {
-        for (;;) {
-            while (queue.length === 0) await new Promise<void>(resolve => (wake = resolve))
-            const item = queue.shift()!
-            if ('end' in item) return undefined
-            if ('error' in item) throw item.error
-            yield item.piece
-        }
-    }
-    return {
-        stream: read(),
-        push: (text: string, stream = 'stdout') => put({ piece: { stream, text } }),
-        event: (e: object) => put({ piece: { stream: 'stdout', text: `${JSON.stringify(e)}\n` } }),
-        end: () => put({ end: true }),
-        fail: (error: unknown) => put({ error }),
-    }
-}
-
-/**
- * A port over plain values: the session state as cells, a clock whose timers
- * run only when the test advances it, a wrapper answering each subcommand
- * from `answers` (a string, or a function run when it is asked), and a spawn
- * that hands out the next of `streams` (or throws when given an error).
- */
-function fakePort(initial: Record<string, unknown> = {}, answers: Record<string, string | (() => string)> = {}) {
-    const blank = {
-        dashboard: dashboard(),
-        live: LIVE_OFF,
-        sessionLedger: null,
-        sessionStart: null,
-        sessionScans: [],
-        untestedOnly: false,
-        flash: null,
-        refresh: { fetchedAt: null, failed: false },
-        changes: NO_CHANGES,
-    }
-    const values = new Map<string, unknown>(Object.entries({ ...blank, ...initial }))
-    const timers: { at: number; run: () => void; cancelled: boolean }[] = []
-    const runs: string[][] = []
-    const spawned: string[][] = []
-    const streams: (ReturnType<typeof channel> | Error)[] = []
-    let now = 0
-    const state = new Proxy(
-        {},
-        {
-            get: (_, key: string) => ({
-                read: async () => values.get(key),
-                update: async (change: (v: unknown) => unknown) => {
-                    values.set(key, change(values.get(key)))
-                    return values.get(key)
-                },
-            }),
-        },
-    )
-    const everies: number[] = []
-    const io = {
-        clock: {
-            now: async () => now,
-            after: (ms: number, run: () => void) => {
-                const timer = { at: now + ms, run, cancelled: false }
-                timers.push(timer)
-                return { cancel: () => void (timer.cancelled = true) }
-            },
-            every: () => {
-                everies.push(1)
-                return { cancel: () => undefined }
-            },
-        },
-        ui: { log: () => undefined, invalidate: () => undefined },
-        session: { root: async () => ROOT },
-        plugin: { root: '/plugin' },
-        process: {
-            run: async (argv: string[]) => {
-                runs.push(argv)
-                const answer = answers[argv[2]!]
-                return { exitCode: 0, stdout: typeof answer === 'function' ? answer() : (answer ?? ''), stderr: '' }
-            },
-            spawn: ({ argv }: { argv: string[] }) => {
-                spawned.push(argv)
-                const next = streams.shift()
-                if (next === undefined || next instanceof Error) throw next ?? new Error('no stream')
-                return next.stream
-            },
-        },
-        state,
-    } as unknown as Port
-    /** Runs every timer due within `ms`, then lets what they started settle. */
-    const advance = async (ms = 0) => {
-        now += ms
-        for (let due = timers.find(t => !t.cancelled && t.at <= now); due !== undefined; due = timers.find(t => !t.cancelled && t.at <= now)) {
-            due.cancelled = true
-            due.run()
-            await settle()
-        }
-        await settle()
-    }
-    /** Starts a watcher on `ch` and lets it come to its first read. */
-    const start = async (ch = channel()) => {
-        streams.push(ch)
-        await ensureWatcher(io)
-        await advance(0)
-        return ch
-    }
-    return {
-        io,
-        values,
-        runs,
-        spawned,
-        everies,
-        streams,
-        advance,
-        start,
-        setNow: (ms: number) => void (now = ms),
-        now: () => now,
-        pending: () => timers.filter(t => !t.cancelled).length,
-        ran: (sub: string) => runs.filter(r => r[2] === sub),
-    }
-}
-
-/** Lets the loop's reads and the state writes they start settle. */
-const settle = async () => {
-    for (let i = 0; i < 10; i++) await new Promise(resolve => setTimeout(resolve, 0))
-}
 
 beforeEach(() => reset(options))
 
@@ -386,7 +245,7 @@ describe('the end of the stream', () => {
         await settle()
         expect(mod.watcher.stream).toBeNull()
         expect(mod.watcher.pid).toBeNull()
-        expect(port.values.get('live')).toEqual(LIVE_OFF)
+        expect(port.values.get('live')).toEqual({ phase: 'stopped', retryAt: 30_000, reason: null })
         expect(mod.watch.failures).toBe(1)
     })
 
@@ -411,7 +270,7 @@ describe('the end of the stream', () => {
         expect(port.values.get('live')).toEqual(LIVE_OFF)
     })
 
-    it('a stream that ends after coming up is retried after a growing pause, and never after the third failure', async () => {
+    it('a stream that ends after coming up is retried after a growing pause, then every 10 minutes after the third failure', async () => {
         const port = fakePort()
         port.setNow(1_000)
         const ch = await port.start()
@@ -424,7 +283,7 @@ describe('the end of the stream', () => {
         expect(mod.watch.retryAt).toBe(31_000)
         expect(mod.watcher.stream).toBeNull()
         expect(mod.watcher.pid).toBeNull()
-        expect(port.values.get('live')).toEqual(LIVE_OFF)
+        expect(port.values.get('live')).toEqual({ phase: 'stopped', retryAt: 31_000, reason: null })
         expect(mod.watch.refused).toBe(false)
 
         // Not before the pause is over.
@@ -451,7 +310,7 @@ describe('the end of the stream', () => {
         last.end()
         await settle()
         expect(mod.watch.failures).toBe(4)
-        expect(mod.watch.retryAt).toBe(Number.POSITIVE_INFINITY)
+        expect(mod.watch.retryAt).toBe(port.now() + 600_000)
         expect(port.spawned).toHaveLength(4)
     })
 
@@ -467,7 +326,7 @@ describe('the end of the stream', () => {
         expect(mod.watcher.pid).toBeNull()
         expect(mod.watch.failures).toBe(1)
         expect(mod.watch.retryAt).toBe(35_000)
-        expect(port.values.get('live')).toEqual(LIVE_OFF)
+        expect(port.values.get('live')).toEqual({ phase: 'stopped', retryAt: 35_000, reason: null })
     })
 
     it('stopped from outside, it counts no failure and says nothing is live', async () => {

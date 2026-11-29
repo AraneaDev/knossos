@@ -6,9 +6,10 @@
  * runs on a timer, never inside a render, and stores its answer only while
  * it is still the one wanted.
  */
-import type { BranchState, ChurnState, ComponentDetail, NotesFilter, NotesState, CouplingState, Dashboard, DetailState, DiffState, FileDetail, Inspected, KnossosView, RefreshState, RingsState, RouteState } from '../../types'
+import type { BranchState, ChurnState, ComponentDetail, NotesFilter, NotesState, CouplingState, Dashboard, DetailState, DiffState, FileDetail, Inspected, KnossosView, RefreshState, RescanState, RingsState, RouteState } from '../../types'
 import { alertKeys, freshAlerts, readAgain } from '../lib/alerts'
 import { BASELINES_KEY, baselinesOf, remember } from '../lib/baseline'
+import type { JobState } from '../lib/band'
 import { BOUNDARY_AXES } from '../lib/boundaries'
 import type { Baseline } from '../lib/baseline'
 import { parseBlastRadius, parseBranchDiff, parseChurn, parseComponentDetail, parseCouplings, parseDashboard, parseFileDetail, parseNotes, parsePathBetween, parseSessionDiff } from '../lib/envelopes'
@@ -70,6 +71,19 @@ async function loadDashboard(io: Port): Promise<void> {
   }
 }
 
+/**
+ * A scan that failed (the pane's rescan, the turn's brief job, the brief it
+ * stored) is no longer the news once the graph moved on to a newer snapshot:
+ * some scan succeeded since. Left as they were, the pane and the band said
+ * "scan failed" over figures hours newer than the failure.
+ */
+async function clearSuperseded(io: Port): Promise<void> {
+  // A refused root is not: someone else's scan does not allow it, and the pane keeps offering to.
+  await io.state.rescan.update((r): RescanState => (r.phase === 'failed' && (r.refusedRoot ?? null) === null ? { phase: 'idle', reason: null } : r))
+  await io.state.job.update((j): JobState => (j?.phase === 'failed' ? { ...j, phase: 'idle' } : j))
+  await io.state.brief.update(b => (b?.status === 'scan-failed' ? null : b))
+}
+
 /** The read itself and what it stores; a failed one counts towards how soon the pane with no figures asks again. */
 async function readDashboard(io: Port): Promise<void> {
   // Every boundary, up to the core's cap: an older pane that draws only the heat map does not ask, and gets the twelve it can draw.
@@ -93,7 +107,10 @@ async function readDashboard(io: Port): Promise<void> {
   // The rows the new snapshot changed light up for a moment once it lands, and the pane's motion plays.
   await light(io, flashKeys(before, parsed as Dashboard), now)
   await io.state.dashboard.update(() => parsed)
-  if (parsed.status === 'ok' && before?.status === 'ok' && before.snapshot_id !== parsed.snapshot_id) await startMotion(io, now)
+  if (parsed.status === 'ok' && before?.status === 'ok' && before.snapshot_id !== parsed.snapshot_id) {
+    await startMotion(io, now)
+    await clearSuperseded(io)
+  }
   // A cycle or a policy violation the scan brought: said once, as a toast, unless the person turned that off.
   if (mod.alerts.on) {
     // Policies read again: a later break of them is news once more.

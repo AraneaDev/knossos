@@ -385,3 +385,44 @@ describe('refreshing the dashboard', () => {
         expect(kept.values.get('allow')).toEqual(other)
     })
 })
+
+describe('a newer snapshot and the failures it superseded', () => {
+    const failed = {
+        rescan: { phase: 'failed', reason: 'scan timed out' },
+        job: { phase: 'failed', lastAttemptAt: 7 },
+        brief: { status: 'scan-failed', reason: 'scan timed out' },
+    }
+
+    it('a load that moves the snapshot clears a failed rescan, a failed job and a failed brief', async () => {
+        const { io, values } = fakePort({ dashboard: dashboard('s0'), ...failed }, { dashboard: json(dashboard('s1')) })
+        await refreshDashboard(io)
+        expect(values.get('rescan')).toEqual({ phase: 'idle', reason: null })
+        expect(values.get('job')).toEqual({ phase: 'idle', lastAttemptAt: 7 })
+        expect(values.get('brief')).toBeNull()
+    })
+
+    it('keeps a rescan the root was refused for: a scan elsewhere does not allow it', async () => {
+        const refused = { phase: 'failed', reason: 'not allowed', refusedRoot: '/work/other' }
+        const { io, values } = fakePort({ dashboard: dashboard('s0'), rescan: refused }, { dashboard: json(dashboard('s1')) })
+        await refreshDashboard(io)
+        expect(values.get('rescan')).toEqual(refused)
+    })
+
+    it('a load of the same snapshot keeps them: nothing has succeeded since', async () => {
+        const { io, values } = fakePort({ dashboard: dashboard('s1'), ...failed }, { dashboard: json(dashboard('s1')) })
+        await refreshDashboard(io)
+        expect(values.get('rescan')).toEqual(failed.rescan)
+        expect(values.get('job')).toEqual(failed.job)
+        expect(values.get('brief')).toEqual(failed.brief)
+    })
+
+    it('a load that moves the snapshot leaves a rescan under way, a running job and a good brief alone', async () => {
+        const brief = { status: 'ok', scanned_at: 1 }
+        const running = { rescan: { phase: 'scanning', reason: null }, job: { phase: 'scanning', lastAttemptAt: 7 }, brief }
+        const { io, values } = fakePort({ dashboard: dashboard('s0'), ...running }, { dashboard: json(dashboard('s1')) })
+        await refreshDashboard(io)
+        expect(values.get('rescan')).toEqual(running.rescan)
+        expect(values.get('job')).toEqual(running.job)
+        expect(values.get('brief')).toEqual(brief)
+    })
+})

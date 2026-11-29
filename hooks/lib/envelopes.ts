@@ -28,6 +28,7 @@ const LEDGER_OBJECTS = ['files']
 const RESCAN = new Set(['ok', 'not-allowed', 'missing', 'unscanned', 'scan-failed', 'killed', 'timed-out', 'crashed', 'error', 'no-binary'])
 // `session-head`: a commit, or no git to read one from.
 const HEAD = new Set(['ok', 'no-git'])
+const ACTIVE = new Set(['ok', 'none', 'error', 'no-binary'])
 
 const isObject = (v: unknown): boolean => typeof v === 'object' && v !== null && !Array.isArray(v)
 
@@ -199,6 +200,22 @@ export function parseSessionHead(stdout: string): GitHead | undefined {
   // one would break the line the name is drawn on, so they are refused here.
   const branch = typeof parsed.branch === 'string' && parsed.branch !== '' && !/[\t\n�]/.test(parsed.branch) ? parsed.branch : null
   return { rev: parsed.rev, branch }
+}
+
+/** Which snapshot a project's graph is at, from `active-scan`'s stdout. */
+export type ActiveScan = { status: 'ok'; snapshot_id: string; finished_at: string | null } | { status: 'none' | 'error' | 'no-binary' }
+
+/**
+ * `active-scan`'s answer: the active snapshot (`ok`), no scanned project
+ * (`none`), a failure (`error`), or no binary (`no-binary`); null for silence
+ * or an `ok` that names no snapshot.
+ */
+export function parseActiveScan(stdout: string): ActiveScan | null {
+  const parsed = parse(stdout, ACTIVE, [], []) as { status: ActiveScan['status']; snapshot_id?: unknown; finished_at?: unknown } | null
+  if (parsed === null) return null
+  if (parsed.status !== 'ok') return { status: parsed.status }
+  if (typeof parsed.snapshot_id !== 'string' || parsed.snapshot_id === '') return null
+  return { status: 'ok', snapshot_id: parsed.snapshot_id, finished_at: typeof parsed.finished_at === 'string' ? parsed.finished_at : null }
 }
 
 /** One heat map cell spelled out, from `boundary-couplings`' stdout; null for silence or anything unexpected. */

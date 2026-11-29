@@ -39,6 +39,7 @@ final readonly class CliCommandSet
             new SessionCommand(),
             new BriefCommand(),
             new SessionDiffCommand(),
+            new ActiveScanCommand(),
             new RootsCommand(),
             new ClaimCommand(),
             new RecordScanFailureCommand(),

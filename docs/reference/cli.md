@@ -146,6 +146,7 @@ Usage:
   knossos notes-export [path] [--file=PATH] [--db=FILE] [--json]
   knossos notes-import [path] [--file=PATH] [--execute] [--expect=SHA256] [--db=FILE] [--json]
   knossos session-head [path] [--json]
+  knossos active-scan [path] [--db=FILE] [--json]
   knossos session-diff [path] --rev=SHA --file=PATH [--json]
   knossos install-agent-plugin [--scope=user] [--data-dir=DIR] [--plugin-dir=DIR] [--bin=PATH]
                                [--no-register] [--execute] [--json]

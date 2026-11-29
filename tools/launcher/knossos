@@ -1072,7 +1072,7 @@ case ${1-} in
     scan | rescan | allow-root | claim | autostart | session-brief | brief | watch | record-scan-failure | move-project | \
         turn-brief | dashboard | component-detail | file-detail | file-context | graph-search | branch-diff | churn | \
         blast-radius | path-between | annotate | notes | note-adopt | note-move | note-check | note-confirm | \
-        notes-export | notes-import | session-changes | session-head | session-diff | boundary-couplings | \
+        notes-export | notes-import | session-changes | session-head | session-diff | boundary-couplings | active-scan | \
         list-snapshots | snapshot-diff | quality-gate | architecture-trends | find-component | inspect-component | \
         list-usages | architecture-summary | file-metrics | untested-code | explain-flow | impact-analysis | \
         dependency-cycles | architecture-health | check-architecture | suggest-location | change-impact | \

@@ -829,7 +829,13 @@ export type RescanState = { phase: 'idle' | 'scanning' | 'failed'; reason: strin
  * quiet).
  */
 /** `external`: another process (the model's `scan_project`, `knossos scan`) holds the scan lock; its pid, when its lease names one. */
-export type LiveState = { phase: 'off' | 'starting' | 'live' | 'scanning' | 'following'; stale?: true; external?: { pid: number | null; host?: string } }
+/**
+ * The live watcher as the header shows it. `stopped`: it ended on its own and
+ * is started again at `retryAt` (mod clock, ms); `reason` is the last error it
+ * gave, null when it gave none. `off`: none runs and none will (switched off,
+ * refused, or not started yet).
+ */
+export type LiveState = { phase: 'off' | 'starting' | 'live' | 'scanning' | 'following' | 'stopped'; stale?: true; external?: { pid: number | null; host?: string }; retryAt?: number; reason?: string | null }
 
 /** One event of the live watcher, one JSON object per line on its stdout; `no-binary` comes from the wrapper. */
 export type WatchEvent = {
@@ -860,6 +866,8 @@ export type WatchEvent = {
   retryable?: boolean
   /** On `error`: `scan_timeout` when a scan ran past its time limit (the watcher stops after 3 in a row). */
   code?: string
+  /** On `error`: what went wrong, in words. */
+  message?: string
   reason?: string
   /** The watcher's own process id (on `ready`, `leading`, `following`): what a session end signals. */
   pid?: number
