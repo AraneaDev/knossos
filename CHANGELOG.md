@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.52.2](https://github.com/AraneaDev/knossos/compare/v0.52.1...v0.52.2) (2026-11-29)
+
+
+### Fixes
+
+* **test-fidelity:** close the gaps a self-audit found in Python, PHP and TypeScript ([#543](https://github.com/AraneaDev/knossos/issues/543)) ([11f248b](https://github.com/AraneaDev/knossos/commit/11f248b1779bdfa727bc920cd8f5c6b732bb5424))
+
 ## [0.52.1](https://github.com/AraneaDev/knossos/compare/v0.52.0...v0.52.1) (2026-11-29)
 
 
