@@ -1445,6 +1445,7 @@ php	tests/phpunit/TestFidelity/TestRuleCatalogTest.php
 php	tests/phpunit/TestFidelity/TurnTestFindingsTest.php
 php	tests/phpunit/TestFidelity/TypeScriptAcceptanceTest.php
 php	tests/phpunit/TestFidelity/TypeScriptHealthyIdiomsTest.php
+php	tests/phpunit/TestFidelity/TypeScriptModuleMockArityTest.php
 php	tests/phpunit/TestFidelity/TypeScriptStandInFactsTest.php
 php	tests/phpunit/TestFidelity/TypeScriptTestCaseFlowTest.php
 php	tests/phpunit/TestFidelity/TypeScriptTestFactsTest.php
