@@ -65,7 +65,7 @@
 # download cut off anywhere, even between main and its arguments, runs nothing.
 # Keep `main "$@"` inside the group. The group is not indented, to keep the
 # file short.
-# shellcheck disable=SC2317 # cleanup runs from a trap, which the `; exit` below hides from the check.
+# shellcheck disable=SC2317,SC2329 # cleanup (and the rollbacks it calls) runs from a trap, which the `; exit` below hides from the check; ShellCheck 0.11 reports it as SC2329, older ones as SC2317.
 {
 set -eu
 
@@ -828,26 +828,6 @@ LIST
         if [ "$known" = no ]; then printf '%s' "$name"; break; fi
     done)
     [ -z "$odd" ] || die "the install directory $1 holds $odd, which is not something Knossos keeps there, and every container would be given it read-only; choose an empty or new directory with --install-dir. Nothing was changed."
-}
-
-# dir_id DIR: "<device>:<inode>" of DIR itself, or ":<inode>", as the
-# launcher reads it (a symlink is not followed).
-dir_id() {
-    # GNU coreutils (Linux) and BusyBox: stat -c.
-    id=$(stat -c '%d:%i' -- "$1" 2>/dev/null) || id=''
-    case $id in [0-9]*:[0-9]*) case $id in *[!0-9:]*) ;; *) printf '%s' "$id"; return 0 ;; esac ;; esac
-    # BSD stat (macOS, FreeBSD, OpenBSD, NetBSD): stat -f, where %d is the
-    # device and %i the inode, as with -c above.
-    id=$(stat -f '%d:%i' -- "$1" 2>/dev/null) || id=''
-    case $id in [0-9]*:[0-9]*) case $id in *[!0-9:]*) ;; *) printf '%s' "$id"; return 0 ;; esac ;; esac
-    # Neither (a system without a stat command): POSIX ls -di gives the inode
-    # alone; the device is left out of the comparison.
-    id=$(ls -di -- "$1" 2>/dev/null) || id=''
-    id=${id#"${id%%[! ]*}"}
-    id=${id%%[! 0-9]*}
-    id=${id%% *}
-    case $id in '' | *[!0-9]*) return 1 ;; esac
-    printf ':%s' "$id"
 }
 
 # physical_of PATH: the physical form of a path that may not exist yet: its
