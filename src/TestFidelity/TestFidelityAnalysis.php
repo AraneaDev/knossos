@@ -41,20 +41,9 @@ final readonly class TestFidelityAnalysis
     }
 
     /**
-     * Every finding of every rule, sorted by file, line, then rule id, so an
-     * identical workspace gives the same list in the same order.
-     *
-     * @param list<ScanContribution> $contributions
-     * @return list<TestFinding>
-     * @throws LogicException when a rule reports a finding under another rule's id
-     */
-    public function analyze(array $contributions): array
-    {
-        return $this->report($contributions)->findings;
-    }
-
-    /**
-     * The findings, less what names nodes no contribution emitted.
+     * The findings, less what names nodes no contribution emitted, sorted by
+     * file, line, then rule id, so an identical workspace gives the same list
+     * in the same order.
      *
      * A finding about a double or test case the scan does not hold is
      * dropped; one whose target the scan does not hold is kept without it.
