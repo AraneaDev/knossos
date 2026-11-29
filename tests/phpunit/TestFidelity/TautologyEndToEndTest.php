@@ -79,7 +79,7 @@ final class TautologyEndToEndTest extends KnossosTestCase
     /** @return list<string> */
     private function findings(): array
     {
-        $findings = (new TestFidelityAnalysis(new TautologyRule(), new MocksSubjectRule()))->analyze($this->scanTypeScript(self::FILES));
+        $findings = (new TestFidelityAnalysis(new TautologyRule(), new MocksSubjectRule()))->report($this->scanTypeScript(self::FILES))->findings;
 
         return array_map(static fn(TestFinding $finding): string => sprintf('%s:%d %s %s', $finding->evidence->relativePath, $finding->evidence->startLine, $finding->subRule, $finding->confidence->value), $findings);
     }
@@ -108,6 +108,6 @@ final class TautologyEndToEndTest extends KnossosTestCase
                 TS,
         ]);
 
-        assertSame([], (new TestFidelityAnalysis(new TautologyRule()))->analyze($contributions));
+        assertSame([], (new TestFidelityAnalysis(new TautologyRule()))->report($contributions)->findings);
     }
 }

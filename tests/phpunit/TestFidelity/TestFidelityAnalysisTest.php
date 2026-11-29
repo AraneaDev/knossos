@@ -91,12 +91,12 @@ final class TestFidelityAnalysisTest extends KnossosTestCase
 
         $order = array_map(
             static fn(TestFinding $finding): string => $finding->evidence->relativePath . ':' . $finding->evidence->startLine . ' ' . $finding->ruleId,
-            $analysis->analyze(self::emitting(
+            $analysis->report(self::emitting(
                 'ts:test_double:b.test.ts#double:3:1',
                 'ts:test_double:a.test.ts#double:9:1',
                 'ts:test_double:a.test.ts#double:10:1',
                 'ts:test_double:a.test.ts#double:2:1',
-            )),
+            ))->findings,
         );
 
         // Line 10 after line 9: numeric, not string, order.
@@ -199,7 +199,7 @@ final class TestFidelityAnalysisTest extends KnossosTestCase
 
     public function testNoRulesFindNothing(): void
     {
-        assertSame([], (new TestFidelityAnalysis())->analyze([]));
+        assertSame([], (new TestFidelityAnalysis())->report([])->findings);
     }
 
     public function testAFindingNamesARuleOfTheConvention(): void
