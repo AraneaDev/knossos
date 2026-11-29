@@ -56,6 +56,112 @@ final class TestFileImportsTest extends KnossosTestCase
         assertSame(5, $byTarget['php:class:App\Clock']['evidence']['start_line'], 'A group use is evidenced by its own line.');
     }
 
+    public function testATestFileDependsOnClassesItNamesWithoutAUse(): void
+    {
+        $scan = $this->scan('tests/RepoTest.php', <<<'PHP'
+            <?php
+            namespace App\Tests;
+
+            use PHPUnit\Framework\TestCase;
+
+            final class RepoTest extends TestCase
+            {
+                public function testFinds(): void
+                {
+                    $repo = $this->createStub(\App\Repo::class);
+                    $clock = new \App\Clock();
+                    $again = new \App\Clock();
+                    $failure = new \RuntimeException('x');
+                    \PHPUnit\Framework\Assert::assertTrue(true);
+                }
+            }
+            PHP);
+
+        $imports = self::imports($scan);
+        // A global class like \RuntimeException is no dependency; a framework class is, until the core excludes it.
+        assertSame(['php:class:App\Clock', 'php:class:App\Repo', 'php:class:PHPUnit\Framework\Assert', 'php:class:PHPUnit\Framework\TestCase'], array_keys($imports));
+        assertSame(
+            ['php:class:App\Clock' => 11, 'php:class:App\Repo' => 10, 'php:class:PHPUnit\Framework\Assert' => 14, 'php:class:PHPUnit\Framework\TestCase' => 4],
+            array_map(static fn(array $edge): int => $edge['evidence']['start_line'], $imports),
+            'Each edge is evidenced by its first site.',
+        );
+    }
+
+    public function testASameNamespaceClassIsADependency(): void
+    {
+        $scan = $this->scan('tests/MailerTest.php', <<<'PHP'
+            <?php
+            namespace App;
+
+            final class MailerTest extends \PHPUnit\Framework\TestCase
+            {
+                public function testSends(): void
+                {
+                    $mailer = $this->createMock(Mailer::class);
+                    self::assertNotNull($mailer);
+                }
+            }
+            PHP);
+
+        assertSame(['php:class:App\Mailer', 'php:class:PHPUnit\Framework\TestCase'], array_keys(self::imports($scan)));
+    }
+
+    public function testANamespaceImportIsNoClass(): void
+    {
+        $prefixOnly = $this->scan('tests/UserTest.php', <<<'PHP'
+            <?php
+            namespace App\Tests;
+
+            use App\Models;
+
+            final class UserTest extends \PHPUnit\Framework\TestCase
+            {
+                public function testMakes(): void
+                {
+                    self::assertNotNull($this->createStub(Models\User::class));
+                }
+            }
+            PHP);
+        assertSame(['php:class:App\Models\User', 'php:class:PHPUnit\Framework\TestCase'], array_keys(self::imports($prefixOnly)));
+
+        $bareToo = $this->scan('tests/UserTest.php', <<<'PHP'
+            <?php
+            namespace App\Tests;
+
+            use App\Models;
+
+            final class UserTest extends \PHPUnit\Framework\TestCase
+            {
+                public function testMakes(): void
+                {
+                    self::assertNotNull(new Models());
+                    self::assertNotNull($this->createStub(Models\User::class));
+                }
+            }
+            PHP);
+        assertSame(['php:class:App\Models', 'php:class:App\Models\User', 'php:class:PHPUnit\Framework\TestCase'], array_keys(self::imports($bareToo)));
+    }
+
+    public function testAnUnusedUseStillCounts(): void
+    {
+        $scan = $this->scan('tests/UnusedTest.php', <<<'PHP'
+            <?php
+            namespace App\Tests;
+
+            use App\Unused;
+
+            final class UnusedTest extends \PHPUnit\Framework\TestCase
+            {
+                public function testNothing(): void
+                {
+                    self::assertTrue(true);
+                }
+            }
+            PHP);
+
+        assertSame(['php:class:App\Unused', 'php:class:PHPUnit\Framework\TestCase'], array_keys(self::imports($scan)));
+    }
+
     public function testAFileWithNoDoublesOrTestsSendsNoImports(): void
     {
         $scan = $this->scan('src/Service.php', <<<'PHP'
@@ -73,6 +179,26 @@ final class TestFileImportsTest extends KnossosTestCase
 
         assertSame([], array_values(array_filter($scan['edges'], static fn(array $edge): bool => $edge['kind'] === 'imports')));
         assertSame([], array_values(array_filter($scan['nodes'], static fn(array $node): bool => $node['kind'] === 'module')));
+    }
+
+    /**
+     * A scan's `imports` edges, keyed and sorted by target.
+     *
+     * @param array{nodes: list<array<string, mixed>>, edges: list<array<string, mixed>>} $scan
+     * @return array<string, array<string, mixed>>
+     */
+    private static function imports(array $scan): array
+    {
+        $imports = [];
+        foreach ($scan['edges'] as $edge) {
+            if ($edge['kind'] === 'imports') {
+                assertSame(false, isset($imports[$edge['target']]), 'An edge to ' . $edge['target'] . ' is sent once.');
+                $imports[$edge['target']] = $edge;
+            }
+        }
+        ksort($imports);
+
+        return $imports;
     }
 
     /**

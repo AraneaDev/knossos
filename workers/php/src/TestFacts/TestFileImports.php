@@ -8,33 +8,67 @@ use PhpParser\Node;
 use PhpParser\Node\Stmt;
 
 /**
- * A test file's class imports, as `imports` edges from its module: what the
- * over-mocking rule weighs the classes the file mocks against.
+ * The classes a test file depends on, as `imports` edges from its module:
+ * what the over-mocking rule weighs the classes the file mocks against.
  *
- * Function and constant imports name no class, so they send no edge.
+ * A class counts when the file imports it with `use`, even if nothing names
+ * it, or names it in class position with or without a `use` (see
+ * TestFileClassNames). A `use` alias the file names only as the first part
+ * of longer names, as `Models` in `Models\User::class`, imports a namespace,
+ * not a class, and sends no edge of its own. Function and constant imports
+ * name no class, so they send no edge.
  */
 final class TestFileImports
 {
     private function __construct() {}
 
     /**
-     * One edge per class the file's top-level statements and namespace bodies
-     * import, a group use expanded to each class it names. A class imported
-     * twice is sent once, evidenced by its first `use`.
+     * One edge per class the file depends on, a group use expanded to each
+     * class it names. A class imported or named twice is sent once, evidenced
+     * by its first site.
      *
-     * @param list<Node> $ast the file's syntax tree
+     * @param list<Node> $ast the file's syntax tree, its names resolved
      * @return list<array<string, mixed>>
      */
     public static function edges(array $ast, string $moduleId, string $relativePath): array
     {
-        $edges = [];
+        $named = TestFileClassNames::inClassPosition($ast);
+        $whole = array_flip(array_column($named, 0));
+        $qualified = TestFileClassNames::qualified($ast);
+        $firstLines = [];
         foreach (self::statements($ast) as $statement) {
             foreach (self::classes($statement) as [$class, $line]) {
-                $edges['php:class:' . $class] ??= TestDoubleCollector::edge('imports', $moduleId, 'php:class:' . $class, ['path' => $relativePath, 'start_line' => $line, 'end_line' => $line]);
+                if (isset($whole[$class]) || !self::isPrefix($class, $qualified)) {
+                    $firstLines[$class] = min($firstLines[$class] ?? $line, $line);
+                }
+            }
+        }
+        foreach ($named as [$class, $line]) {
+            $firstLines[$class] = min($firstLines[$class] ?? $line, $line);
+        }
+
+        $edges = [];
+        foreach ($firstLines as $class => $line) {
+            $edges[] = TestDoubleCollector::edge('imports', $moduleId, 'php:class:' . $class, ['path' => $relativePath, 'start_line' => $line, 'end_line' => $line]);
+        }
+
+        return $edges;
+    }
+
+    /**
+     * Whether an imported name is the first part of a longer name the file uses.
+     *
+     * @param list<string> $qualified
+     */
+    private static function isPrefix(string $import, array $qualified): bool
+    {
+        foreach ($qualified as $name) {
+            if (str_starts_with($name, $import . '\\')) {
+                return true;
             }
         }
 
-        return array_values($edges);
+        return false;
     }
 
     /**
