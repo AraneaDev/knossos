@@ -19,7 +19,7 @@ final readonly class OnRequestInput
 {
     /**
      * @param array<string, string> $testFiles every test file => its language (`typescript`, `php`, `python`, `rust`, or a third-party worker's label), in file order
-     * @param array<string, list<array{module: string, name: string, local: bool}>> $imports test file => each import of its modules: the module imported, its name, and whether the import sits inside a function or class rather than at module level (read for Python only)
+     * @param array<string, list<array{module: string, name: string, local: bool, line: ?int}>> $imports test file => each import of its modules: the module imported, its name, and whether the import sits inside a function or class rather than at module level (read for Python only), and the line of its statement
      * @param array<string, list<array{module: ?string, name: ?string}>> $doubles test file => each double's target: the module declaring it and its name; both null when the double has no target in the graph
      * @param array<string, list<Assertion>> $assertions test file => every assertion of its test cases
      * @param bool $partial true when a bound (`timeout_ms`, a row cap) cut the load short; nothing is then loaded, so no rule judges half a file
