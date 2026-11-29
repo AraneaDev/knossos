@@ -103,6 +103,7 @@ class ModuleLayout:
         ``src/`` is a source root when it is a directory and not a package
         (the src layout). Whether ``src/__init__.py`` is a file decides every
         module id below it, so that probe is recorded (:meth:`_record_probe`).
+        The directories are the build backends' and pytest's ``pythonpath``.
         Any other top-level directory is an ordinary directory, a package or a
         namespace package below the bare root, so ``app/models/user.py`` is
         ``app.models.user``, the name an import of it spells. The pyproject's
@@ -127,7 +128,8 @@ class ModuleLayout:
 
         Read from setuptools (``packages.find.where``, the ``""`` entry of
         ``package-dir``), Poetry (``packages[].from``), Hatch (the parent of
-        each wheel ``packages`` path) and PDM (``build.package-dir``). A file
+        each wheel ``packages`` path), PDM (``build.package-dir``) and pytest
+        (``ini_options.pythonpath``, a list or one whitespace-separated string). A file
         that is missing, excluded, outside the root, over the byte cap or not
         TOML declares none, and so does a path that is absolute or climbs out.
 
@@ -160,6 +162,10 @@ class ModuleLayout:
             PurePosixPath(item).parent.as_posix() for item in _list(wheel, "packages") if isinstance(item, str)
         )
         declared.append(_table(_table(tool, "pdm"), "build").get("package-dir"))
+        pythonpath = _table(_table(tool, "pytest"), "ini_options").get("pythonpath")
+        if isinstance(pythonpath, str):
+            pythonpath = pythonpath.split()
+        declared.extend(pythonpath if isinstance(pythonpath, list) else [])
         return {prefix for prefix in map(_project_directory, declared) if prefix}
 
     def module_for(self, relative: str) -> str:

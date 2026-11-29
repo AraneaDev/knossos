@@ -47,6 +47,13 @@ def _edges(contribution: dict[str, Any]) -> set[tuple[str, str, str]]:
         ('[tool.poetry]\npackages = [{ include = "a", from = "code" }, { include = "b" }, "c"]\n', [(), ("code",)]),
         ('[tool.hatch.build.targets.wheel]\npackages = ["code/a", "b", 3]\n', [(), ("code",)]),
         ('[tool.pdm.build]\npackage-dir = "code/py"\n', [(), ("code", "py")]),
+        ('[tool.pytest.ini_options]\npythonpath = ["bin", "./lib/py"]\n', [(), ("bin",), ("lib", "py")]),
+        ('[tool.pytest.ini_options]\npythonpath = "bin lib"\n', [(), ("bin",), ("lib",)]),
+        ('[tool.pytest.ini_options]\npythonpath = [".", "../up", "/abs", 3]\n', [()]),
+        (
+            '[tool.pytest.ini_options]\npythonpath = ["code"]\n[tool.setuptools.packages.find]\nwhere = ["code"]\n',
+            [(), ("code",)],
+        ),
         ('[tool.setuptools.packages.find]\nwhere = ["../up", "/abs", "a\\\\b", "x\\u0001", "", 4]\n', [()]),
         ("[tool.setuptools\n", [()]),
         ("tool = 1\n", [()]),
@@ -56,6 +63,20 @@ def test_the_pyproject_declares_source_roots(worker: ModuleType, project: Any, p
     """Each build backend's package directory is a source root; nothing unsafe or unparsable is."""
     root = project({"pyproject.toml": pyproject})
     assert worker.ProjectModuleIndex(root, 2_000_000).layout.prefixes == roots
+
+
+def test_a_pytest_pythonpath_root_names_its_modules(worker: ModuleType, project: Any) -> None:
+    """A module under a pytest pythonpath directory is named as the test's import spells it."""
+    root = project(
+        {
+            "pyproject.toml": '[tool.pytest.ini_options]\npythonpath = ["bin"]\n',
+            "bin/pkg/__init__.py": "",
+            "bin/pkg/mod.py": "",
+        }
+    )
+    layout = worker.ProjectModuleIndex(root, 2_000_000).layout
+    assert layout.module_for("bin/pkg/mod.py") == "pkg.mod"
+    assert layout.module_file("pkg.mod") == root / "bin" / "pkg" / "mod.py"
 
 
 def test_src_is_a_source_root_only_without_a_marker(worker: ModuleType, project: Any) -> None:

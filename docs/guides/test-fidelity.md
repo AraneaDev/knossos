@@ -115,6 +115,9 @@ be definite in one language and a warning in another:
   call the runtime would refuse is definite. See
   [how the rules judge Python tests](../languages/python.md#how-the-rules-judge-python-tests)
   and [what the Python rules do not see](../languages/python.md#what-the-python-rules-do-not-see).
+  A patch target such as `patch("pkg.mod.x")` resolves against the repo root,
+  `src/`, the package directories a build backend declares and pytest's
+  `pythonpath`; a `sys.path` edit in a conftest is not read.
 - **Rust**: mockall and hand-written fakes. The compiler already rejects a
   double that no longer fits its trait, so the drift rules skip Rust doubles,
   and its findings are assertions that cannot fail. See
