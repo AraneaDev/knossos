@@ -77,15 +77,16 @@ that breathes for a few seconds when a scan lands and then sits still; while a
 scan runs, a spinner turns in its place. Nothing in the pane moves while the
 graph is idle.
 
-| pill                  | meaning                                                                         |
-| --------------------- | ------------------------------------------------------------------------------- |
-| `● fresh 4s`          | the snapshot matches the files; the age is the snapshot's                       |
-| `● stale 38m`         | files changed since the snapshot                                                |
-| `● live · 7s`         | the live watcher keeps the graph current; the age is since the graph last moved |
-| `● following · 7s`    | another session's watcher leads for this project                                |
-| `● scanning…`         | a scan is under way                                                             |
-| `● refresh failed 2m` | a reload failed; the figures on show are the ones from before                   |
-| `● scan failed`       | a rescan failed; the reason stands beside the pill                              |
+| pill                            | meaning                                                                               |
+| ------------------------------- | ------------------------------------------------------------------------------------- |
+| `● fresh 4s`                    | the snapshot matches the files; the age is the snapshot's                             |
+| `● stale 38m`                   | files changed since the snapshot                                                      |
+| `● live · 7s`                   | the live watcher keeps the graph current; the age is since the graph last moved       |
+| `● following · 7s`              | another session's watcher leads for this project                                      |
+| `● scanning…`                   | a scan is under way                                                                   |
+| `● refresh failed 2m`           | a reload failed; the figures on show are the ones from before                         |
+| `● scan failed`                 | a rescan failed; the reason stands beside the pill                                    |
+| `● watch stopped · retry in 8m` | the live watcher ended and is tried again then; its last error stands beside the pill |
 
 When the leading watcher stops answering, the pill says
 `another session's watcher is stuck` beside it. While another process holds the
