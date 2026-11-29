@@ -64,6 +64,29 @@ describe('a watcher that ended on its own', () => {
         expect(port.values.get('live')).toEqual({ phase: 'stopped', retryAt: mod.watch.retryAt, reason: null })
     })
 
+    it('an error it recovered from is not given as the reason it stopped', async () => {
+        const port = fakePort()
+        const ch = await port.start(channel())
+        ch.event({ event: 'ready', pid: 7 })
+        ch.event({ event: 'error', retryable: true, message: 'database is locked' })
+        ch.event({ event: 'scan_completed', snapshot_id: 's0' })
+        ch.end()
+        await settle()
+        expect(port.values.get('live')).toMatchObject({ phase: 'stopped', reason: null })
+    })
+
+    it('a retry whose start throws leaves the header off, not stopped with a retry that never comes', async () => {
+        const port = fakePort()
+        port.setNow(1_000)
+        await failTimes(port, 1)
+        expect(port.values.get('live')).toMatchObject({ phase: 'stopped' })
+        port.setNow(mod.watch.retryAt)
+        port.streams.push(new Error('spawn failed'))
+        await ensureWatcher(port.io)
+        await port.advance(0)
+        expect(port.values.get('live')).toEqual(LIVE_OFF)
+    })
+
     it('stays off, never stopped or retried, when it was refused', async () => {
         const port = fakePort()
         const ch = await port.start(channel())

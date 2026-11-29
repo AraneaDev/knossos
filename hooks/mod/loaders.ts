@@ -78,7 +78,8 @@ async function loadDashboard(io: Port): Promise<void> {
  * "scan failed" over figures hours newer than the failure.
  */
 async function clearSuperseded(io: Port): Promise<void> {
-  await io.state.rescan.update((r): RescanState => (r.phase === 'failed' ? { phase: 'idle', reason: null } : r))
+  // A refused root is not: someone else's scan does not allow it, and the pane keeps offering to.
+  await io.state.rescan.update((r): RescanState => (r.phase === 'failed' && (r.refusedRoot ?? null) === null ? { phase: 'idle', reason: null } : r))
   await io.state.job.update((j): JobState => (j?.phase === 'failed' ? { ...j, phase: 'idle' } : j))
   await io.state.brief.update(b => (b?.status === 'scan-failed' ? null : b))
 }

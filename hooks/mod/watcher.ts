@@ -430,6 +430,8 @@ async function runWatcher(io: Port, gen: number, root: string): Promise<void> {
     stream = io.process.spawn({ argv: ['sh', `${io.plugin.root}/hooks/scripts/knossos-run.sh`, 'watch', root, ...watchArgs(mod.watch.pollMs)] })
   } catch {
     mod.watch.refused = true
+    // No retry follows a refusal: a header left at `stopped` would count down to a start that never comes.
+    await io.state.live.update(() => LIVE_OFF)
     return
   }
   mod.watcher.stream = stream
@@ -487,6 +489,8 @@ async function onWatchEvent(io: Port, event: WatchEvent): Promise<void> {
   }
   if (event.event === 'refused') mod.watch.refused = true
   if (event.event === 'error' && typeof event.message === 'string' && event.message !== '') mod.watch.lastError = event.message
+  // Watching again after it: that error is not why it might stop later.
+  if (event.event === 'ready' || event.event === 'leading' || event.event === 'following' || event.event === 'scan_completed') mod.watch.lastError = null
   if (event.event === 'ready' || event.event === 'following') mod.watch.failures = 0
   if (event.event === 'changes') mod.watcher.pending = true
   // Noticed while a shell command ran, or a moment after: the command's.
