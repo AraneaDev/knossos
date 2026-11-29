@@ -130,8 +130,10 @@ Some silences cross languages:
 - `ARITY_MISMATCH/enum_case` judges PHP only.
 - `MOCKS_SUBJECT` is silent for Rust, and for Python until a double names its
   test case.
-- `OVER_MOCKING` is silent for PHP, whose worker sends no import edges;
-  `by_language` in the result says so.
+- `OVER_MOCKING` judges PHP from a test file's `use` statements, counting
+  each imported class as a module; `use function` and `use const` are not
+  counted. A PHP suite with no `use` statement at all has no import edges, so
+  the rule is silent for it, and `by_language` in the result says so.
 - In PHP, an anonymous subclass is not read as a double, and nothing judges
   constructor drift or whether a final class, final method or static method
   can be doubled at all.

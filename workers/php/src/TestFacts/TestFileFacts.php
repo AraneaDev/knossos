@@ -9,7 +9,8 @@ use PhpParser\Node;
 /**
  * A test file's test facts, added to its other facts: its doubles, as
  * `test_double` nodes, and its tests, as `test_case` nodes, each double
- * made in a test naming that test.
+ * made in a test naming that test, and the classes it imports, as `imports`
+ * edges from its module.
  */
 final class TestFileFacts
 {
@@ -56,6 +57,8 @@ final class TestFileFacts
                 'evidence' => ['path' => $relativePath, 'start_line' => 1, 'end_line' => 1], 'attributes' => (object) []];
         }
 
-        return [[...$nodes, ...$doubleNodes, ...$caseNodes], [...$edges, ...$doubleEdges, ...$caseEdges], $diagnostics];
+        $importEdges = TestFileImports::edges($ast, $moduleId, $relativePath);
+
+        return [[...$nodes, ...$doubleNodes, ...$caseNodes], [...$edges, ...$doubleEdges, ...$caseEdges, ...$importEdges], $diagnostics];
     }
 }

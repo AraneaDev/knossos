@@ -1380,6 +1380,7 @@ php	tests/phpunit/TestFidelity/Facts/FieldListTest.php
 php	tests/phpunit/TestFidelity/Facts/FieldListsTest.php
 php	tests/phpunit/TestFidelity/Facts/TestCaseFactTest.php
 php	tests/phpunit/TestFidelity/Facts/TestDoubleTest.php
+php	tests/phpunit/TestFidelity/Facts/TestFileImportsTest.php
 php	tests/phpunit/TestFidelity/Fixtures/DtoMatchTest.php
 php	tests/phpunit/TestFidelity/Fixtures/FixtureDriftTest.php
 php	tests/phpunit/TestFidelity/Fixtures/FixtureFilesTest.php
@@ -1541,6 +1542,7 @@ php	workers/php/src/TestFacts/Site.php
 php	workers/php/src/TestFacts/TestCaseCollector.php
 php	workers/php/src/TestFacts/TestDoubleCollector.php
 php	workers/php/src/TestFacts/TestFileFacts.php
+php	workers/php/src/TestFacts/TestFileImports.php
 php	workers/php/src/TestFacts/TestFileIndex.php
 php	workers/php/src/TestFacts/TestModulePath.php
 php	workers/php/src/TraitUseVisibility.php

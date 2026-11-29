@@ -66,8 +66,15 @@ use PHPUnit\Framework\Attributes\Group;
  *    `kwargs`, `patch`, `property` and `spec` experiments.
  * 3. Deliberate: a Python import inside a function, method or class is no dependency, as Momus reads only
  *    module-level imports; this keeps `test_patch_imports.py` at 1/1.
- * 4. A gap (G6-02): silent for PHP, whose worker sends no `imports` edge; `by_language` says so. Momus fires
- *    at `php/nemesis-experiments/pest` `tests/FeatureFlagTest.php:1`.
+ * 4. Fixed (G6-02), deliberate: PHP is judged from a test file's `use` statements, each imported class a
+ *    dependency counted by the module declaring it, so both fire at `php/nemesis-experiments/pest`
+ *    `tests/FeatureFlagTest.php:1` (1/1). Momus counts every `use`, `PHPUnit\Framework\TestCase` and
+ *    `Mockery` included (`parser-php/src/index.ts:122-125`); as item 2, Knossos does not, so where those
+ *    keep Momus below 0.7 and the assertions read only doubles and literals, Knossos fires: `momus`
+ *    `AbstractMockTest`, `ConstructorTest` (2/2), `Drift003Test` (2/2), `EdgeCasesTest` (1 production
+ *    assertion), `MockeryPestTest`, `PartialMockTest` and `SetUpMockTest`, `nemesis` `BillingServiceTest`,
+ *    `nemesis-magic` `BagTest`, and the `callback`, `enum-value`, `final`, `fluent`, `mockery`,
+ *    `partial-mock` and `phpunit-stub` experiments (each 1/1 but where marked).
  * 5. Deliberate (preflight F1): `rust/nemesis-experiments/automock-drift` `tests/gateway_mock.rs:1` holds no
  *    double: no `#[automock]` or `mock!` makes `MockGateway`, so the file does not compile and nothing is
  *    mocked. The F1 probe is `rust/tautology` `tests/mock_echo.rs`, where both fire.
@@ -207,12 +214,27 @@ final class OnRequestAcceptanceTest extends KnossosTestCase
 
     /** Where Knossos is silent and Momus fires: suite:fixture:file => departure. */
     private const MOMUS_ONLY = [
-        'php:nemesis-experiments/pest:tests/FeatureFlagTest.php' => 4,
         'rust:nemesis-experiments/automock-drift:tests/gateway_mock.rs' => 5,
     ];
 
     /** Where Knossos fires and Momus is silent: suite:fixture:file => departure. */
     private const KNOSSOS_ONLY = [
+        'php:momus:tests/AbstractMockTest.php' => 4,
+        'php:momus:tests/ConstructorTest.php' => 4,
+        'php:momus:tests/Drift003Test.php' => 4,
+        'php:momus:tests/EdgeCasesTest.php' => 4,
+        'php:momus:tests/MockeryPestTest.php' => 4,
+        'php:momus:tests/PartialMockTest.php' => 4,
+        'php:momus:tests/SetUpMockTest.php' => 4,
+        'php:nemesis-experiments/callback:tests/CourierTest.php' => 4,
+        'php:nemesis-experiments/enum-value:tests/ShipmentTest.php' => 4,
+        'php:nemesis-experiments/final:tests/SealedTest.php' => 4,
+        'php:nemesis-experiments/fluent:tests/QueryTest.php' => 4,
+        'php:nemesis-experiments/mockery:tests/NotifierTest.php' => 4,
+        'php:nemesis-experiments/partial-mock:tests/LedgerTest.php' => 4,
+        'php:nemesis-experiments/phpunit-stub:tests/InvoiceGatewayTest.php' => 4,
+        'php:nemesis-magic:tests/BagTest.php' => 4,
+        'php:nemesis:tests/BillingServiceTest.php' => 4,
         'python:momus-drift:drift_test.py' => 2,
         'python:momus-drift:healthy_test.py' => 2,
         'python:momus-spec:tests/test_spec_echo.py' => 2,
