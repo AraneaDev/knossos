@@ -118,11 +118,87 @@ final class UntestedQueryTest extends KnossosTestCase
         }
     }
 
+    /**
+     * syn's default `Visit` methods dispatch to a type's overriding hooks,
+     * which leaves no edge to them: a test that reaches the type reaches its
+     * impl of the external trait, and what only those hooks call. Its impl
+     * of a project trait is still reached only through that trait.
+     */
+    #[Group('query')]
+    public function testAReachedRustTypeReachesItsImplOfAnExternalTrait(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanRust('let _ = fixture::Calls::new();');
+        try {
+            $files = array_column($this->queries($pdo)->untested($projectId)->data['files'], 'path');
+
+            self::assertNotContains('src/helper.rs', $files);
+            self::assertNotContains('src/calls.rs', $files);
+            // A project trait's impl is reached through the trait's method, which no test reaches.
+            self::assertContains('src/lonely.rs', $files);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /** A visitor impl on a type no test reaches stays unreached, and so does what only it calls. */
+    #[Group('query')]
+    public function testAnUnreachedRustTypesImplOfAnExternalTraitStaysUnreached(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanRust('fixture::other::touch();');
+        try {
+            $files = array_column($this->queries($pdo)->untested($projectId)->data['files'], 'path');
+
+            self::assertContains('src/helper.rs', $files);
+            self::assertContains('src/calls.rs', $files);
+            self::assertNotContains('src/other.rs', $files);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
     /** @return array{0: PDO, 1: string, 2: string} */
     private function scan(): array
     {
+        return $this->scanFiles(self::FILES);
+    }
+
+    /**
+     * A Rust crate whose `Calls` visits through an impl of syn's `Visit`, the
+     * hook calling a helper nothing else calls, and implements the project's
+     * `Hook` the same way, with one test doing `$test`.
+     * The test names `Calls` through the crate's re-export: a path through
+     * `calls` itself would reach that module, and its import of the helper.
+     *
+     * @return array{0: PDO, 1: string, 2: string}
+     */
+    private function scanRust(string $test): array
+    {
+        if (!is_file(self::rustWorkerBinary())) {
+            self::markTestSkipped('The Rust worker binary is not built.');
+        }
+
+        return $this->scanFiles([
+            'Cargo.toml' => "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n",
+            'src/lib.rs' => "pub mod calls;\npub mod helper;\npub mod hook;\npub mod lonely;\npub mod other;\n\npub use calls::Calls;\n",
+            'src/calls.rs' => "pub struct Calls;\n\nimpl Calls {\n    pub fn new() -> Self {\n        Calls\n    }\n}\n\n"
+                . "impl syn::visit::Visit<'_> for Calls {\n    fn visit_expr_call(&mut self, node: &syn::ExprCall) {\n        crate::helper::helper();\n        syn::visit::visit_expr_call(self, node);\n    }\n}\n\n"
+                . "impl crate::hook::Hook for Calls {\n    fn hook(&self) {\n        crate::lonely::lonely();\n    }\n}\n",
+            'src/helper.rs' => "pub fn helper() {}\n",
+            'src/hook.rs' => "pub trait Hook {\n    fn hook(&self);\n}\n",
+            'src/lonely.rs' => "pub fn lonely() {}\n",
+            'src/other.rs' => "pub fn touch() {}\n",
+            'tests/visit.rs' => "#[test]\nfn visits() {\n    {$test}\n}\n",
+        ]);
+    }
+
+    /**
+     * @param array<string, string> $files
+     * @return array{0: PDO, 1: string, 2: string}
+     */
+    private function scanFiles(array $files): array
+    {
         $root = self::scratchPath('knossos-stale-untested');
-        foreach (self::FILES as $path => $contents) {
+        foreach ($files as $path => $contents) {
             @mkdir(dirname($root . '/' . $path), 0o777, true);
             file_put_contents($root . '/' . $path, $contents);
         }

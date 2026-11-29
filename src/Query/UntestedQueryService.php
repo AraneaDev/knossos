@@ -18,7 +18,9 @@ use PDO;
  * far as the edges go, marks what the tests reach; what is left unmarked is
  * untested. The walk mirrors the two stand-ins {@see TestReachSearch} reads
  * in the other direction: a method whose supertype method a test reaches may
- * be the one that runs, and constructing a class runs its constructor. A
+ * be the one that runs, and constructing a class runs its constructor. It
+ * adds one of its own: a reached type reaches its impls of traits outside the
+ * project, whose default methods dispatch to them unseen. A
  * {@see CompositionRoots composition root} is reached but never walked out of:
  * a test that builds the application would otherwise reach every service
  * without using one.
@@ -203,8 +205,9 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
 
     /**
      * The methods not reached yet that a reached node stands in for: an
-     * override or implementation of a reached supertype method, and a
-     * constructor of a reached class.
+     * override or implementation of a reached supertype method, a
+     * constructor of a reached class, and a method of a reached type's impl
+     * of a trait outside the project.
      *
      * @param array<string, true> $reached
      * @return list<string>
@@ -218,7 +221,12 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
             static fn(string $id): bool => !isset($reached[$id]),
         ));
         $found = [];
-        foreach ([SupertypeMethods::of($this->pdo, $projectId, $methods), ConstructedClasses::of($this->pdo, $projectId, $methods)] as $standIns) {
+        $sources = [
+            SupertypeMethods::of($this->pdo, $projectId, $methods),
+            ConstructedClasses::of($this->pdo, $projectId, $methods),
+            $this->externalTraitImpls($projectId, $methods),
+        ];
+        foreach ($sources as $standIns) {
             foreach ($standIns as $method => $stand) {
                 foreach ($stand as $id) {
                     if (isset($reached[$id])) {
@@ -232,6 +240,71 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
         sort($found, SORT_STRING);
 
         return array_map('strval', $found);
+    }
+
+    /**
+     * For each of `$methods` in a project type's impl of a trait that is no
+     * project node (`impl syn::visit::Visit<'_> for Calls`, the trait a
+     * dependency's or unresolved), the type and its inherent methods: the
+     * stand-ins whose reach reaches the impl. The trait's default methods,
+     * which the graph cannot see, dispatch to the impl's overrides, so
+     * `visitor.visit_expr(e)` leaves no edge to the `visit_expr_call` it
+     * runs. A type a test never reaches credits none of its impls.
+     *
+     * Read from the type's `contains` edges to its methods, the `impl_trait`
+     * attribute each trait impl's method carries (the trait as written), and
+     * the type's `implements` edges to project traits: an impl whose trait
+     * is named like one of those is a project trait's, left to
+     * {@see SupertypeMethods}.
+     *
+     * @param list<string> $methods
+     * @return array<string, list<string>> method id => type id and inherent method ids
+     */
+    private function externalTraitImpls(string $projectId, array $methods): array
+    {
+        $statement = $this->pdo->prepare(
+            "SELECT e.source_id, m.id, json_extract(m.attributes_json, '$.impl_trait') FROM edges e JOIN nodes c ON c.id = e.source_id JOIN nodes m ON m.id = e.target_id "
+            . "WHERE e.project_id = :project AND e.kind = 'contains' AND m.kind = 'method' AND c.kind IN ('class', 'enum')",
+        );
+        $statement->execute(['project' => $projectId]);
+        $inherent = [];
+        $impls = [];
+        foreach ($statement->fetchAll(PDO::FETCH_NUM) as [$type, $method, $trait]) {
+            if ($trait === null) {
+                $inherent[(string) $type][] = (string) $method;
+            } else {
+                $impls[(string) $method] = [(string) $type, self::traitName((string) $trait)];
+            }
+        }
+        if ($impls === []) {
+            return [];
+        }
+        $statement = $this->pdo->prepare(
+            "SELECT e.source_id, t.canonical_name FROM edges e JOIN nodes t ON t.id = e.target_id WHERE e.project_id = :project AND e.kind = 'implements' AND t.origin = 'ast'",
+        );
+        $statement->execute(['project' => $projectId]);
+        $projectTraits = [];
+        foreach ($statement->fetchAll(PDO::FETCH_NUM) as [$type, $trait]) {
+            $projectTraits[(string) $type][self::traitName((string) $trait)] = true;
+        }
+        $found = [];
+        foreach ($methods as $method) {
+            [$type, $trait] = $impls[$method] ?? [null, null];
+            if ($type !== null && !isset($projectTraits[$type][$trait])) {
+                $found[$method] = [$type, ...($inherent[$type] ?? [])];
+            }
+        }
+
+        return $found;
+    }
+
+    /** A trait's last path segment without its arguments: `syn::visit::Visit<'_>` is `Visit`. */
+    private static function traitName(string $path): string
+    {
+        $path = (string) preg_replace('/<.*$/s', '', $path);
+        $at = strrpos($path, '::');
+
+        return trim($at === false ? $path : substr($path, $at + 2));
     }
 
     /**
