@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.52.1](https://github.com/AraneaDev/knossos/compare/v0.52.0...v0.52.1) (2026-11-29)
+
+
+### Fixes
+
+* **discovery:** exclude Claude Code's .claude/worktrees; drop an unused method ([#541](https://github.com/AraneaDev/knossos/issues/541)) ([6d3226d](https://github.com/AraneaDev/knossos/commit/6d3226d6fdf9f76af6a9b7b45b8c737042eddc3f))
+
 ## [0.52.0](https://github.com/AraneaDev/knossos/compare/v0.51.0...v0.52.0) (2026-11-29)
 
 
