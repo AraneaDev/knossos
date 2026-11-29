@@ -165,7 +165,7 @@ final class ShellManifest implements ManifestReader
      * project root and every `cd` anchor of the line.
      *
      * @param list<string> $anchors
-     * @param array<string, string> $variables
+     * @param array<string, ?string> $variables
      * @return list<string>
      */
     private static function commandPaths(string $line, string $configPath, array $anchors, array $variables): array
@@ -198,14 +198,18 @@ final class ShellManifest implements ManifestReader
                 $word = $candidate;
                 break;
             }
+            $anchored = false;
             if ($word !== null) {
-                $word = self::expand($word, $variables);
+                $resolved = self::expand($word, $variables, ManifestPaths::manifestDirectory($configPath));
+                [$word, $anchored] = $resolved ?? [null, false];
             }
             if ($word === null || !str_contains($word, '/') || preg_match('/[$*?~\\\\]/', $word) === 1 || str_starts_with($word, '/')) {
                 continue;
             }
             $word = RelativePathRule::withoutDotSlash($word);
-            foreach (array_unique([ManifestPaths::manifestDirectory($configPath), '', ...$anchors]) as $anchor) {
+            // A word led by a computed directory is already read from the project root.
+            $bases = $anchored ? [''] : array_unique([ManifestPaths::manifestDirectory($configPath), '', ...$anchors]);
+            foreach ($bases as $anchor) {
                 $path = ManifestPaths::withinProject(ManifestPaths::joinPath($anchor, $word));
                 if ($path !== null && $path !== '' && !str_starts_with($path, 'node_modules/') && !str_starts_with($path, 'vendor/')) {
                     $paths[$path] = true;
@@ -217,15 +221,16 @@ final class ShellManifest implements ManifestReader
     }
 
     /**
-     * The variables the script assigns exactly once, at the top level and
-     * unconditionally (`NAME=word`, `NAME="…"`, `NAME='…'`), by name. A value
-     * that holds a command substitution is kept as written, for `expand()` to
-     * recognise the `$(cd … && pwd)` idiom. A variable assigned again, in a
-     * branch, a loop or a function, or one with a value it cannot read, is
-     * left out: the value at the command is unknown.
+     * Every variable the script assigns, by name: its value when it is
+     * assigned exactly once, at the top level and unconditionally
+     * (`NAME=word`, `NAME="…"`, `NAME='…'`), else null, as the value at the
+     * command is unknown after a second assignment, one in a branch, loop or
+     * function, or one this cannot read. A value holding a command
+     * substitution is kept as written, for `expand()` to recognise the
+     * script-directory idiom. A name absent from the map is never assigned.
      *
      * @param array<int, array{0: string, 1: list<string>}> $lines
-     * @return array<string, string>
+     * @return array<string, ?string>
      */
     private static function variables(array $lines): array
     {
@@ -240,16 +245,17 @@ final class ShellManifest implements ManifestReader
             $closers = preg_match_all('/(?:^|[;&|]|\bthen|\bdo|\belse)\s*(?:fi|esac|done)\b|^\s*\}/', $line);
             $depth -= $closers;
             if ($depth === 0 && preg_match('/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/', $line, $match) === 1) {
-                $value = self::assignedValue($match[2]);
-                if ($value !== null) {
-                    $found[$match[1]] = $value;
-                }
+                $found[$match[1]] = self::assignedValue($match[2]);
             }
-            $depth += preg_match_all('/(?:^|[;&|]|\bthen|\bdo|\belse)\s*(?:if|case|for|while|until|select)\b|\)\s*\{\s*$|^\s*\{\s*$/', $line);
+            $depth += preg_match_all('/(?:^|[;&|]|\bthen|\bdo|\belse)\s*(?:if|case|for|while|until|select)\b|\)\s*\{\s*$|^\s*function\s+\S.*\{\s*$|^\s*\{\s*$/', $line);
             $depth = max(0, $depth);
         }
+        $variables = [];
+        foreach ($count as $name => $assignments) {
+            $variables[$name] = $assignments === 1 ? ($found[$name] ?? null) : null;
+        }
 
-        return array_filter($found, static fn(string $name): bool => ($count[$name] ?? 0) === 1, ARRAY_FILTER_USE_KEY);
+        return $variables;
     }
 
     /** The value of one `NAME=` right-hand side, unquoted; null when it is not one plain word or substitution. */
@@ -270,61 +276,92 @@ final class ShellManifest implements ManifestReader
     }
 
     /**
-     * A command word with its simple variables replaced by their values. A
-     * `${X:-default}` or `${X-default}` is its default, and a leading
-     * `$ROOT/` is dropped when ROOT holds the `$(cd … && pwd)` idiom, so the
-     * path is read from the project root and the script directory like any
-     * other. Null when a `$` is left that no assigned value answers.
+     * A command word with its simple variables replaced by their values, and
+     * whether a computed directory led it. `${X:-default}` and `${X-default}`
+     * are X's value when the script assigns X, else the default (an
+     * environment variable). `$(cd "$(dirname "$0")…" && pwd)` is the script's
+     * directory with that `cd` path applied; a path built on it is folded
+     * against the project root and read from there alone. Null when a `$` is
+     * left that no assigned value answers, or a directory cannot be computed.
      *
-     * @param array<string, string> $variables
+     * @param array<string, ?string> $variables
+     * @return array{0: string, 1: bool}|null
      */
-    private static function expand(string $word, array $variables, int $depth = 0): ?string
+    private static function expand(string $word, array $variables, string $scriptDirectory, int $depth = 0): ?array
     {
         if (!str_contains($word, '$')) {
-            return $word;
+            return [$word, false];
         }
         if ($depth > 5) {
             return null;
         }
-        if (preg_match('/^\$\{[A-Za-z_][A-Za-z0-9_]*:?-(.*)\}$/', $word, $match) === 1) {
-            return self::expand($match[1], $variables, $depth + 1);
+        if (preg_match('/^\$\{([A-Za-z_][A-Za-z0-9_]*):?-(.*)\}$/', $word, $match) === 1) {
+            return array_key_exists($match[1], $variables)
+                ? self::expand('$' . $match[1], $variables, $scriptDirectory, $depth + 1)
+                : self::expand($match[2], $variables, $scriptDirectory, $depth + 1);
         }
-        if (preg_match('/^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))\/(.*)$/', $word, $match) === 1
-            && self::isRoot($match[1] . $match[2], $variables, $depth)) {
-            return self::expand($match[3], $variables, $depth + 1);
-        }
+        $anchored = false;
         $failed = false;
         $expanded = preg_replace_callback(
             '/\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/',
-            static function (array $match) use ($variables, $depth, &$failed): string {
-                $name = $match[1] . ($match[2] ?? '');
-                $value = isset($variables[$name]) && !self::isRoot($name, $variables, $depth)
-                    ? self::expand($variables[$name], $variables, $depth + 1)
-                    : null;
-                $failed = $failed || $value === null;
+            static function (array $match) use ($variables, $scriptDirectory, $depth, &$anchored, &$failed): string {
+                $value = $variables[$match[1] . ($match[2] ?? '')] ?? null;
+                $resolved = $value === null ? null : self::variableValue($value, $variables, $scriptDirectory, $depth + 1);
+                $failed = $failed || $resolved === null;
+                $anchored = $anchored || ($resolved[1] ?? false);
 
-                return $value ?? '';
+                return ($resolved[0] ?? '') === '' ? '.' : ($resolved[0] ?? '');
             },
             $word,
         );
+        if ($failed || $expanded === null || str_contains($expanded, '$')) {
+            return null;
+        }
+        if (!$anchored) {
+            return [$expanded, false];
+        }
+        $folded = self::fold($expanded);
 
-        return $failed || $expanded === null || str_contains($expanded, '$') ? null : $expanded;
+        return $folded === null ? null : [$folded, true];
     }
 
     /**
-     * Whether a variable holds a directory, the `$(cd … && pwd)` idiom or a path under one.
+     * One variable's value: the script directory when it is the `cd`/`dirname`
+     * idiom, else the value expanded in turn.
      *
-     * @param array<string, string> $variables
+     * @param array<string, ?string> $variables
+     * @return array{0: string, 1: bool}|null
      */
-    private static function isRoot(string $name, array $variables, int $depth): bool
+    private static function variableValue(string $value, array $variables, string $scriptDirectory, int $depth): ?array
     {
-        $value = $variables[$name] ?? '';
-        if (preg_match('/^\$\(\s*(?:\w+=\S*\s+)?cd\s.*&&\s*pwd\s*\)$/', $value) === 1) {
-            return true;
+        if (!str_starts_with($value, '$(')) {
+            return self::expand($value, $variables, $scriptDirectory, $depth);
+        }
+        $idiom = '/^\$\(\s*(?:\w+=\S*\s+)?cd\s+(?:--\s+)?"?\$\(\s*dirname\s+(?:--\s+)?"?(?:\$0|\$\{BASH_SOURCE(?:\[0\])?\})"?\s*\)(\/[^"\s&;|$]*)?"?\s*&&\s*pwd\s*\)$/';
+        if (preg_match($idiom, $value, $match) !== 1) {
+            return null;
+        }
+        $directory = self::fold(ManifestPaths::joinPath($scriptDirectory, ltrim($match[1] ?? '', '/')));
+
+        return $directory === null ? null : [$directory, true];
+    }
+
+    /** `$path` with its `.` and `..` segments folded; '' for the project root, null when it climbs above it. */
+    private static function fold(string $path): ?string
+    {
+        $segments = [];
+        foreach (explode('/', $path) as $segment) {
+            if ($segment === '..') {
+                if ($segments === []) {
+                    return null;
+                }
+                array_pop($segments);
+            } elseif ($segment !== '' && $segment !== '.') {
+                $segments[] = $segment;
+            }
         }
 
-        return $depth <= 5 && preg_match('/^\$(?:\{(\w+)\}|(\w+))\//', $value, $match) === 1
-            && self::isRoot($match[1] . ($match[2] ?? ''), $variables, $depth + 1);
+        return implode('/', $segments);
     }
 
     /**

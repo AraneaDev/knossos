@@ -163,7 +163,7 @@ final class ShellManifestTest extends KnossosTestCase
     /** A variable assigned once at the top level resolves in a later command word, as the mutation gate's test script uses it. */
     public function testASimpleVariableHoldingAPathResolves(): void
     {
-        $byPath = self::launches(implode("\n", [
+        $byPath = array_column((new ShellManifest())->read('tests/shell/run.sh', '/unused', implode("\n", [
             'REPO=$(cd "$(dirname "$0")/../.." && pwd)',
             'CHECK="${MUTATION_GATE_CHECK:-$REPO/tools/mutation-gate}"',
             'TOOL=bin/plain',
@@ -173,7 +173,7 @@ final class ShellManifestTest extends KnossosTestCase
             'php "$LOCAL" --y',
             'php "$UNKNOWN/bin/never"',
             '',
-        ]));
+        ]))['launches'], 'line', 'path');
 
         self::assertSame(5, $byPath['tools/mutation-gate'] ?? null);
         self::assertSame(6, $byPath['bin/plain'] ?? null);
@@ -209,6 +209,66 @@ final class ShellManifestTest extends KnossosTestCase
             'php "$TWICE"',
             'php "$BRANCH"',
             'php "$CASED"',
+            '',
+        ]));
+
+        self::assertSame([], $byPath);
+    }
+
+    /** The real mutation-gate.sh shape, at its real depth, reads the tool from the project root and nowhere else. */
+    public function testTheMutationGateScriptShapeResolvesAtItsDepth(): void
+    {
+        $byPath = array_column((new ShellManifest())->read('tests/shell/mutation-gate.sh', '/unused', implode("\n", [
+            'HERE="$(CDPATH=\'\' cd -- "$(dirname -- "$0")" && pwd)"',
+            'REPO="$HERE/../.."',
+            'CHECK="${MUTATION_GATE_CHECK:-$REPO/tools/mutation-gate}"',
+            'php "$CHECK" --shards=x',
+            '',
+        ]))['launches'], 'line', 'path');
+
+        self::assertSame(['tools/mutation-gate' => 4], $byPath);
+    }
+
+    /** `$HERE/..` is one directory above the script's, counted from where the script is. */
+    public function testADirectoryVariableIsFoldedAtTheScriptsDepth(): void
+    {
+        $byPath = array_column((new ShellManifest())->read('a/b/c.sh', '/unused', implode("\n", [
+            'HERE=$(cd "$(dirname "$0")" && pwd)',
+            'REPO="$HERE/.."',
+            'php "$REPO/tools/x"',
+            'php "$HERE/../../../escapes"',
+            'X=$(cd "$(pwd)" && pwd)',
+            'php "$X/never"',
+            '',
+        ]))['launches'], 'line', 'path');
+
+        self::assertSame(['a/tools/x' => 3], $byPath);
+    }
+
+    /** `${X:-d}` is X's own value when the script assigns X once, and the default when X comes from the environment. */
+    public function testADefaultYieldsToTheScriptsOwnAssignment(): void
+    {
+        $byPath = self::launches(implode("\n", [
+            'X=bin/real',
+            'php "${X:-bin/dflt}"',
+            'php "${ENVIRONMENT:-bin/fallback}"',
+            'Y=bin/a',
+            'Y=bin/b',
+            'php "${Y-bin/unsure}"',
+            '',
+        ]));
+
+        self::assertSame(['bin/fallback' => 3, 'bin/real' => 2], $byPath);
+    }
+
+    /** `function name {` opens a block as `name() {` does, so its assignments are no top-level ones. */
+    public function testAnAssignmentInAKeywordFunctionStaysSilent(): void
+    {
+        $byPath = self::launches(implode("\n", [
+            'function setup {',
+            'INNER=bin/inner',
+            '}',
+            'php "$INNER"',
             '',
         ]));
 
