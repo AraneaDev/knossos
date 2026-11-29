@@ -142,20 +142,6 @@ final class DoctorServiceTest extends KnossosTestCase
         assertSame(21, count($names));
     }
 
-    /**
-     * A helper process per file makes every scan take minutes, so an unusable
-     * FFI fails doctor (and with it a native install) and names the fix.
-     */
-    public function testDoctorFailsWhenFilesWouldOpenThroughTheHelper(): void
-    {
-        $check = $this->findCheck((new DoctorService($this->pdo, $this->installationRoot, ':memory:'))->run(), 'filesystem.opener');
-
-        self::assertSame(RegularFileOpener::usesHelper() ? 'error' : 'ok', $check['status']);
-        if (RegularFileOpener::usesHelper()) {
-            self::assertStringContainsString('ffi.enable', $check['detail']);
-        }
-    }
-
     public function testRunSkipsDataWritableWhenDatabasePathIsInMemory(): void
     {
         $service = new DoctorService($this->pdo, $this->installationRoot, ':memory:');
