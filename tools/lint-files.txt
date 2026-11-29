@@ -780,6 +780,7 @@ php	tests/phpunit/Discovery/Manifest/TomlTest.php
 php	tests/phpunit/Discovery/ManifestRootDocumentationTest.php
 php	tests/phpunit/Discovery/ProjectDiscovererTest.php
 php	tests/phpunit/Discovery/ProjectUnitTest.php
+php	tests/phpunit/Discovery/RegularFileOpenerFlagsTest.php
 php	tests/phpunit/Discovery/RegularFileOpenerHelperTest.php
 php	tests/phpunit/Discovery/ShebangDiscoveryTest.php
 php	tests/phpunit/Discovery/SourceClassifierTest.php
