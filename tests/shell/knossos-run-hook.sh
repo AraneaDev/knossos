@@ -397,6 +397,10 @@ expect_refused 'boundary-couplings refuses a third argument' env KNOSSOS_BIN="$S
 expect_output 'session-head asks for the project alone' "session-head|$ABS_PROJ|--json|" \
     env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" session-head "$STUBS/proj"
 expect_refused 'session-head refuses an option' env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" session-head "$STUBS/proj" --db=/tmp/other.sqlite
+# active-scan: which snapshot the graph is at, asked while no watcher runs, with nothing but the project.
+expect_output 'active-scan asks for the project alone' "active-scan|$ABS_PROJ|--json|" \
+    env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" active-scan "$STUBS/proj"
+expect_refused 'active-scan refuses an option' env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" active-scan "$STUBS/proj" --db=/tmp/other.sqlite
 # session-diff: one file's change since that commit, a hex id and a file inside the project, in that order.
 REV=0123456789abcdef0123456789abcdef01234567
 expect_output 'session-diff passes the commit and the file' "session-diff|$ABS_PROJ|--rev=$REV|--file=src/a b.php|--json|" \
@@ -420,6 +424,8 @@ if command -v git >/dev/null 2>&1 && command -v php >/dev/null 2>&1; then
     REAL_REPO=$(CDPATH='' cd -- "$REPO" && pwd -P)
     expect_output 'session-head names the commit and the branch the project is at' "{\"status\":\"ok\",\"path\":\"$REAL_REPO\",\"rev\":\"$HEAD_REV\",\"branch\":\"$HEAD_BRANCH\"}" \
         env KNOSSOS_BIN="$HERE/../../bin/knossos" /bin/sh "$RUN" session-head "$REPO"
+    expect_output 'active-scan says a repository no graph scanned is none' '{"status":"none"}' \
+        env KNOSSOS_BIN="$HERE/../../bin/knossos" /bin/sh "$RUN" active-scan "$REPO"
     printf 'two\n' >> "$REPO/a.txt"
     out=$(env KNOSSOS_BIN="$HERE/../../bin/knossos" /bin/sh "$RUN" session-diff "$REPO" "--rev=$HEAD_REV" --file=a.txt)
     case "$out" in

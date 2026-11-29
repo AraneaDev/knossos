@@ -60,6 +60,8 @@ case "$SUBCOMMAND" in
     # The folder Knossos was started in (roots file), and the per-project pane setting (its own small file).
     claim|autostart) LIMIT=${KNOSSOS_RUN_TIMEOUT:-15} ;;
     session-changes|session-head|session-diff|boundary-couplings) LIMIT=${KNOSSOS_RUN_TIMEOUT:-15} ;;
+    # One row read, asked every few seconds while no watcher runs.
+    active-scan) LIMIT=${KNOSSOS_RUN_TIMEOUT:-10} ;;
     watch) LIMIT=0 ;;
     *) refuse 'unknown subcommand' ;;
 esac
@@ -303,6 +305,10 @@ if [ "$SUBCOMMAND" = session-changes ]; then
 fi
 # session-head takes nothing but the project.
 if [ "$SUBCOMMAND" = session-head ]; then
+    [ "$#" -eq 0 ] || refuse
+fi
+# active-scan takes nothing but the project: any option (`--db=...`) would read another graph.
+if [ "$SUBCOMMAND" = active-scan ]; then
     [ "$#" -eq 0 ] || refuse
 fi
 # session-diff takes exactly the commit the session began at (a hex id) and one
