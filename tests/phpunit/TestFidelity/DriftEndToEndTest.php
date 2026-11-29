@@ -70,7 +70,7 @@ final class DriftEndToEndTest extends KnossosTestCase
     /** @return list<TestFinding> */
     private function findings(): array
     {
-        return (new TestFidelityAnalysis(new GhostMemberRule(), new ArityMismatchRule(), new ReturnDriftRule(), new VisibilityBreachRule()))->analyze($this->scanTypeScript(self::FILES));
+        return (new TestFidelityAnalysis(new GhostMemberRule(), new ArityMismatchRule(), new ReturnDriftRule(), new VisibilityBreachRule()))->report($this->scanTypeScript(self::FILES))->findings;
     }
 
     public function testHealthyStubsOfNamesWithoutNodesGiveNoFinding(): void
