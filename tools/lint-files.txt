@@ -103,6 +103,7 @@ php	src/Cli/CliErrorRenderer.php
 php	src/Cli/CliHelpRenderer.php
 php	src/Cli/CliInputLoader.php
 php	src/Cli/CliOptionParser.php
+php	src/Cli/Command/ActiveScanCommand.php
 php	src/Cli/Command/AutostartCommand.php
 php	src/Cli/Command/BriefCommand.php
 php	src/Cli/Command/BundleCommand.php
@@ -688,6 +689,7 @@ php	tests/phpunit/Classification/TestModuleRuleTest.php
 php	tests/phpunit/Classification/ToolConfigModuleRuleTest.php
 php	tests/phpunit/Classification/TypeScriptFrameworkRoleRuleTest.php
 php	tests/phpunit/ClaudeCodeTypesTest.php
+php	tests/phpunit/Cli/ActiveScanCommandTest.php
 php	tests/phpunit/Cli/AutostartCommandTest.php
 php	tests/phpunit/Cli/BriefCommandTest.php
 php	tests/phpunit/Cli/ClaimCommandTest.php
@@ -1545,6 +1547,7 @@ php	workers/php/src/VariableTypeScope.php
 php	workers/php/src/WorkerInputException.php
 php	workers/php/src/WorkerServer.php
 js	eslint.config.js
+js	hooks/__tests__/watcher-port.ts
 js	hooks/__tests__/world.ts
 js	hooks/engine.d.ts
 js	hooks/lib/__tests__/joins.ts
@@ -1630,6 +1633,7 @@ js	hooks/lib/palette.spec.ts
 js	hooks/lib/palette.ts
 js	hooks/lib/pane-input.ts
 js	hooks/lib/pane-list.ts
+js	hooks/lib/pane-status.spec.ts
 js	hooks/lib/pane-status.ts
 js	hooks/lib/pane-types.ts
 js	hooks/lib/paths.spec.ts
@@ -1728,11 +1732,14 @@ js	hooks/mod/start.spec.ts
 js	hooks/mod/start.ts
 js	hooks/mod/state.spec.ts
 js	hooks/mod/state.ts
+js	hooks/mod/watcher.active-scan.spec.ts
 js	hooks/mod/watcher.rescan.spec.ts
+js	hooks/mod/watcher.restart.spec.ts
 js	hooks/mod/watcher.scan.spec.ts
 js	hooks/mod/watcher.spec.ts
 js	hooks/mod/watcher.ts
 js	hooks/mod/wrapper.contract.spec.ts
+js	hooks/register.freshness.test.ts
 js	hooks/register.test-findings.test.ts
 js	hooks/register.test.ts
 js	hooks/register.tsx

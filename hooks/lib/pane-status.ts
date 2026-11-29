@@ -36,6 +36,11 @@ export function paneStatus(d: Dashboard, refresh: RefreshState, rescan: RescanSt
   if (rescan.phase === 'scanning') return { tone: 'warn', text: refresh.failed ? aged('scanning… · refresh failed') : state === 'fresh' ? 'scanning…' : aged(`scanning… · ${state}`) }
   if (rescan.phase === 'failed') return { tone: 'alert', text: 'scan failed', ...(rescan.reason ? { note: rescan.reason } : {}) }
   if (refresh.failed) return { tone: 'alert', text: aged('refresh failed') }
+  // No watcher keeps the graph current until it is tried again: say so, not only how old the figures are.
+  if (live.phase === 'stopped') {
+    const wait = formatAge(Math.max(0, (live.retryAt ?? now) - now))
+    return { tone: 'warn', text: `watch stopped · retry in ${wait}`, note: live.reason ?? 'the live watcher ended' }
+  }
   if (live.phase === 'scanning') return { tone: 'warn', text: state === 'fresh' ? 'scanning…' : aged(`scanning… · ${state}`) }
   // Another process holds the scan lock: a rescan from here would only wait for it.
   if (live.external !== undefined) {

@@ -199,6 +199,12 @@ export function initialWatch(options: PluginOptions) {
     retryAt: 0,
     /** Set between deciding to start the watcher and the timer that starts it: one start at a time. */
     starting: false,
+    /** The last error the running (or last) watcher gave, in words: the header's reason once it stopped. */
+    lastError: null as string | null,
+    /** While no watcher runs: not asked which snapshot the graph is at before this (mod clock, ms). */
+    activeScanAt: 0,
+    /** Set while an `active-scan` question is out: the tick asks no second one. */
+    activeScanAsking: false,
   }
 }
 

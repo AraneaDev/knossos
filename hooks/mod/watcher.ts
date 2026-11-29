@@ -7,7 +7,7 @@
 import type { LiveState, RescanState, WatchEvent } from '../../types'
 import { activeBetween, FOLLOWED_SCAN_MS, lookbackMs, scanWindow } from '../lib/activity'
 import type { JobState } from '../lib/band'
-import { memoryGuardSignal, parseRescan, parseSessionLedger, parseTurnBrief, rescanReason } from '../lib/envelopes'
+import { memoryGuardSignal, parseActiveScan, parseRescan, parseSessionLedger, parseTurnBrief, rescanReason } from '../lib/envelopes'
 import type { TurnBrief } from '../lib/envelopes'
 import { ledgerFlashKeys } from '../lib/flash'
 import { changesInput } from '../lib/changes'
@@ -53,9 +53,21 @@ const WATCH_DEBOUNCE_MS = 300
 /** The longest a turn's brief waits for the watcher to take the turn's edits in before it scans them itself. */
 const WATCH_SETTLE_MAX_MS = 20_000
 
-/** How often a watcher that ended on its own is started again, and the pause before each try (times the try's number). */
+/**
+ * How often a watcher that ended on its own is started again quickly, and the
+ * pause before each quick try (times the try's number); past those, it is
+ * tried every {@link WATCH_SLOW_RETRY_MS}, so one that ended while scans were
+ * slow comes back once they are not.
+ */
 const WATCH_RESTARTS = 3
 const WATCH_RESTART_MS = 30_000
+export const WATCH_SLOW_RETRY_MS = 600_000
+
+/** While no watcher runs, how often the pane asks which snapshot the graph is at. */
+export const ACTIVE_SCAN_POLL_MS = 15_000
+
+/** The wrapper bounds active-scan at 10 s, plus room for it to exit on its own. */
+const ACTIVE_SCAN_TIMEOUT_MS = 12_000
 
 /** The wrapper bounds session-changes at 15 s. */
 const LEDGER_TIMEOUT_MS = 20_000
@@ -377,6 +389,34 @@ export async function ensureWatcher(io: Port): Promise<void> {
 }
 
 /**
+ * While no watcher runs (none started, one ended, or it is off), asks every
+ * {@link ACTIVE_SCAN_POLL_MS} which snapshot the graph is at, and reloads the
+ * dashboard when a scan run elsewhere (a terminal, another session) moved it:
+ * without a watcher's events, nothing else would. One question at a time;
+ * none while a watcher runs or is starting, whose own events say as much.
+ * Called on every age tick.
+ */
+export async function pollActiveScan(io: Port): Promise<void> {
+  if (mod.session.disabled || mod.watcher.stream !== null || mod.watch.starting || mod.watch.activeScanAsking) return
+  // Claimed before the first await: two ticks close together must not both get past the check above.
+  mod.watch.activeScanAsking = true
+  try {
+    const now = await io.clock.now()
+    if (now < mod.watch.activeScanAt) return
+    const d = await io.state.dashboard.read()
+    if (d?.status !== 'ok' || d.project_root === null) return
+    mod.watch.activeScanAt = now + ACTIVE_SCAN_POLL_MS
+    const answer = parseActiveScan(await wrapper(io, 'active-scan', [], ACTIVE_SCAN_TIMEOUT_MS, d.project_root))
+    if (answer?.status === 'no-binary') return disable(io)
+    // Against the snapshot on show, not the session's: a reload that failed is tried again on the next question.
+    if (answer?.status !== 'ok' || answer.snapshot_id === d.snapshot_id) return
+    await refreshDashboard(io)
+  } finally {
+    mod.watch.activeScanAsking = false
+  }
+}
+
+/**
  * One watcher child, `knossos watch --shared` through the wrapper, read to
  * its end. Each event moves the header's phase; one that names a newer
  * snapshot reloads the dashboard (one load at a time). A watcher that ends
@@ -390,9 +430,12 @@ async function runWatcher(io: Port, gen: number, root: string): Promise<void> {
     stream = io.process.spawn({ argv: ['sh', `${io.plugin.root}/hooks/scripts/knossos-run.sh`, 'watch', root, ...watchArgs(mod.watch.pollMs)] })
   } catch {
     mod.watch.refused = true
+    // No retry follows a refusal: a header left at `stopped` would count down to a start that never comes.
+    await io.state.live.update(() => LIVE_OFF)
     return
   }
   mod.watcher.stream = stream
+  mod.watch.lastError = null
   await io.state.live.update((): LiveState => ({ phase: 'starting' }))
   let rest = ''
   let heard = false
@@ -423,12 +466,16 @@ async function runWatcher(io: Port, gen: number, root: string): Promise<void> {
     return
   }
   mod.watcher.pending = false
-  await io.state.live.update(() => LIVE_OFF)
   if (!heard) mod.watch.refused = true
-  if (mod.watch.refused || mod.session.disabled) return
-  // Started again by the age tick once the pause is over; past the last try, not at all.
+  if (mod.watch.refused || mod.session.disabled) {
+    await io.state.live.update(() => LIVE_OFF)
+    return
+  }
+  // Started again by the age tick once the pause is over: quickly a few times, then every ten minutes.
   mod.watch.failures++
-  mod.watch.retryAt = mod.watch.failures > WATCH_RESTARTS ? Number.POSITIVE_INFINITY : (await io.clock.now()) + WATCH_RESTART_MS * mod.watch.failures
+  mod.watch.retryAt = (await io.clock.now()) + (mod.watch.failures > WATCH_RESTARTS ? WATCH_SLOW_RETRY_MS : WATCH_RESTART_MS * mod.watch.failures)
+  // The header says nothing is watching, until when, and why, rather than showing old figures as current.
+  await io.state.live.update((): LiveState => ({ phase: 'stopped', retryAt: mod.watch.retryAt, reason: mod.watch.lastError }))
 }
 
 /** What one watcher event changes: the phase, whether changes wait, and the dashboard when the snapshot moved. */
@@ -441,6 +488,9 @@ async function onWatchEvent(io: Port, event: WatchEvent): Promise<void> {
     return
   }
   if (event.event === 'refused') mod.watch.refused = true
+  if (event.event === 'error' && typeof event.message === 'string' && event.message !== '') mod.watch.lastError = event.message
+  // Watching again after it: that error is not why it might stop later.
+  if (event.event === 'ready' || event.event === 'leading' || event.event === 'following' || event.event === 'scan_completed') mod.watch.lastError = null
   if (event.event === 'ready' || event.event === 'following') mod.watch.failures = 0
   if (event.event === 'changes') mod.watcher.pending = true
   // Noticed while a shell command ran, or a moment after: the command's.

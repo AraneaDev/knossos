@@ -10,6 +10,7 @@
 #        knossos-run.sh session-changes <project-dir> --since=<snapshot>
 #        knossos-run.sh session-changes <project-dir> --working-tree
 #        knossos-run.sh session-head <project-dir>
+#        knossos-run.sh active-scan <project-dir>
 #        knossos-run.sh session-diff <project-dir> --rev=<commit> --file=<file>
 #        knossos-run.sh boundary-couplings <project-dir> --from=<boundary> --to=<boundary>
 #        knossos-run.sh graph-search <project-dir> --query=<text>

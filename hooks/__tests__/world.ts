@@ -68,6 +68,8 @@ export function world(
     ledger?: Answer[]
     /** What `session-head` answers (the commit the session begins at), and `session-diff` (a file's change since it). */
     head?: Answer[]
+    /** `active-scan`: which snapshot the graph is at, asked while no watcher runs; silence by default. */
+    activeScan?: Answer[]
     diff?: Answer[]
     /** What `boundary-couplings` answers: one heat map cell spelled out. */
     couplings?: Answer[]
@@ -148,6 +150,7 @@ export function world(
     autostart: answers.autostart ?? [{ stdout: '{"status":"ok","autostart":false,"root":"/repo"}' }],
     ledger: answers.ledger ?? [{ stdout: '' }],
     head: answers.head ?? [{ stdout: '' }],
+    activeScan: answers.activeScan ?? [{ stdout: '' }],
     diff: answers.diff ?? [{ stdout: '' }],
     couplings: answers.couplings ?? [{ stdout: '' }],
     search: answers.search ?? [{ stdout: '' }],
@@ -174,6 +177,7 @@ export function world(
     ['autostart', queues.autostart],
     ['session-changes', queues.ledger],
     ['session-head', queues.head],
+    ['active-scan', queues.activeScan],
     ['session-diff', queues.diff],
     ['boundary-couplings', queues.couplings],
     ['graph-search', queues.search],

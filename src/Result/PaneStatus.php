@@ -44,6 +44,9 @@ final class PaneStatus
     /** The commit and branch the session began at (`session-head`). */
     public const HEAD = ['ok', 'no-git'];
 
+    /** Which snapshot the graph is at (`active-scan`), asked while no live watcher runs; `none` for a path no graph scanned. */
+    public const ACTIVE = ['ok', 'none', 'error', 'no-binary'];
+
     /** The Branch tab's comparison (`knossos branch-diff`). */
     public const BRANCH = ['ok', 'no-snapshot', 'on-default', 'no-git', 'no-default', 'unscanned', 'error', 'no-binary'];
 

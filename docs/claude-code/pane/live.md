@@ -95,11 +95,19 @@ scan it finishes reloads the pane.
   allowed root, and never creates a database.
 - **Stopping.** The watcher ends with the session and with a reload of the
   mod, and stops itself once the process that started it is gone. One that
-  ends on its own is started again after 30 seconds, then 60, then 90. After
-  three restarts in a row it stays off; the count starts over once a watcher
-  comes up and leads or follows. A container install runs the watcher in a
+  ends on its own is started again after 30 seconds, then 60, then 90, and
+  after that every 10 minutes; the count starts over once a watcher comes up
+  and leads or follows, and when a session starts. Until it is back, the pill
+  says `watch stopped · retry in 8m`, with the last error the watcher gave
+  beside it. A container install runs the watcher in a
   container of its own, attached to the docker client, so it stops when the
   client is stopped or goes away.
+- **Without a watcher.** While no watcher runs (switched off, refused, or
+  stopped until its next try), the pane asks `knossos active-scan` every 15
+  seconds which snapshot the graph is at, and reloads when a scan run
+  elsewhere moved it: a `knossos scan` from a shell or another session
+  reaches the pane within seconds. A newer snapshot also clears a `scan
+failed` it superseded, in the pane and in the band.
 - **Stuck scans.** Each scan may run five minutes. Past that it is stopped,
   and killed three seconds later. A follower reports the leader as stuck when
   its heartbeat is more than a minute old.
