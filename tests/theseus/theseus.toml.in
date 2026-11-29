@@ -36,7 +36,7 @@ script = "php -r 'exit(PHP_VERSION_ID >= 80300 ? 0 : 1);'"
 
 [[requires]]
 id = "php-extensions"
-script = """php -r 'foreach (["json", "mbstring", "pdo", "pdo_sqlite", "tokenizer"] as $e) { if (!extension_loaded($e)) { fwrite(STDERR, "missing $e\n"); exit(1); } }'"""
+script = """php -r 'foreach (["json", "mbstring", "pdo", "pdo_sqlite", "tokenizer", "ffi"] as $e) { if (!extension_loaded($e)) { fwrite(STDERR, "missing $e\n"); exit(1); } } FFI::cdef("int close(int fd);");'"""
 
 [[requires]]
 id = "node-24"

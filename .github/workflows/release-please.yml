@@ -249,6 +249,12 @@ jobs:
               exit 1
             fi
           fi
+          # Native mode requires a usable FFI (doctor fails without it); say so here,
+          # before composer refuses the missing ext-ffi less plainly.
+          if ! php -r 'FFI::cdef("int close(int fd);");' >/dev/null 2>&1; then
+            echo '::error::PHP on this runner has no usable FFI (ext-ffi with FFI::cdef allowed)'
+            exit 1
+          fi
           rustup toolchain install stable --profile minimal --no-self-update
           rustup default stable
           php --version
