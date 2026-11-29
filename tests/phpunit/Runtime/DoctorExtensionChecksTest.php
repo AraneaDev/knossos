@@ -14,7 +14,8 @@ use PHPUnit\Framework\Attributes\Group;
  * The `php.extension.<name>` checks of `knossos doctor`, one per extension the release needs.
  *
  * Every extension in {@see DoctorService::REQUIRED_EXTENSIONS} is loaded where
- * the suite runs (the rest of it needs them), so each check answers `loaded`.
+ * the suite runs (the rest of it needs them), so each check answers `loaded`;
+ * ffi alone may be missing on a developer host, where its row is skipped.
  * install.sh asks a host's PHP for the same list before it chooses native mode
  * (InstallDetectionTest ties the two).
  */
@@ -31,12 +32,16 @@ final class DoctorExtensionChecksTest extends KnossosTestCase
 
     public function testTheListNamesWhatTheReleaseNeeds(): void
     {
-        assertSame(['json', 'mbstring', 'pdo', 'pdo_sqlite', 'tokenizer'], DoctorService::REQUIRED_EXTENSIONS);
+        assertSame(['json', 'mbstring', 'pdo', 'pdo_sqlite', 'tokenizer', 'ffi'], DoctorService::REQUIRED_EXTENSIONS);
     }
 
     #[DataProvider('requiredExtensions')]
     public function testEachRequiredExtensionIsACheckThatIsOkWhenLoaded(string $extension): void
     {
+        if ($extension === 'ffi' && !extension_loaded('ffi')) {
+            // Only the file opener needs it, and it falls back without: the suite runs, slowly.
+            self::markTestSkipped('ext-ffi is not loaded in this PHP.');
+        }
         assertSame(true, extension_loaded($extension), $extension . ' is required for the rest of the suite');
         $root = self::scratchPath('knossos-doctor-extensions');
         mkdir($root, 0o700, true);

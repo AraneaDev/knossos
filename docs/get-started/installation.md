@@ -18,7 +18,10 @@ curl -fsSL https://github.com/AraneaDev/knossos/releases/latest/download/install
 It needs `curl` and `sh`, and installs in one of two modes:
 
 - **Native mode**, the default: PHP 8.3 or newer with the JSON, mbstring, PDO,
-  PDO SQLite and tokenizer extensions (the PHP worker parses with tokenizer),
+  PDO SQLite, tokenizer and FFI extensions (the PHP worker parses with
+  tokenizer; Knossos reads files through FFI, and without it every file read
+  starts a process and a scan takes minutes, so `FFI::cdef` must be allowed:
+  the CLI default `ffi.enable=preload` does, `ffi.enable=false` does not),
   Node 24 or newer, Python 3.11 or newer and Git, which is what
   `knossos doctor` checks, and `tar` and `sha256sum` or `shasum` to unpack and
   check the release. The release runs on the host. Release tarballs exist for
@@ -488,7 +491,7 @@ never given to a container read-write.
 
 ## Native runtimes
 
-You need PHP 8.3 or newer with JSON, mbstring, PDO, PDO SQLite and tokenizer, Node 24 or newer,
+You need PHP 8.3 or newer with JSON, mbstring, PDO, PDO SQLite, tokenizer and FFI, Node 24 or newer,
 Python 3.11 or newer, Composer 2 and Git. Each is a floor. `doctor` reports a
 version below it and does not cap the ones above. Install the locked
 dependencies without running project scripts:

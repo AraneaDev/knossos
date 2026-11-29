@@ -99,7 +99,7 @@ curl -fsSL https://github.com/AraneaDev/knossos/releases/latest/download/install
 Run it from the project you want to scan first. It downloads the latest release, checks it
 against the release's `SHA256SUMS`, writes a `knossos` launcher to `~/.local/bin`, allows the
 current project, installs the Claude Code plugin and registers the MCP server. It runs Knossos
-natively, which needs PHP 8.3 or newer with the mbstring, PDO, PDO SQLite and tokenizer extensions,
+natively, which needs PHP 8.3 or newer with the mbstring, PDO, PDO SQLite, tokenizer and FFI extensions,
 Node 24 or newer, Python 3.11 or newer, Git, `tar` and `sha256sum` or `shasum`. When something is
 missing, it stops before it writes anything, lists what is missing, and names the two ways out:
 install it, or run the installer with `--mode=container`, which is experimental and needs Docker
@@ -112,7 +112,7 @@ Start a new session. The brief appears at its start, and `/knossos` opens the pa
 ### From a checkout
 
 To develop Knossos, or to run it from source, you need PHP 8.3 or newer with JSON, mbstring, PDO
-PDO SQLite and tokenizer, Node 24 or newer, Python 3.11 or newer, Composer 2 and Git. Cargo 1.82 or newer is
+PDO SQLite, tokenizer and FFI, Node 24 or newer, Python 3.11 or newer, Composer 2 and Git. Cargo 1.82 or newer is
 optional and adds Rust scanning. Clone the repository, then run the installer from the project
 you want to scan first:
 

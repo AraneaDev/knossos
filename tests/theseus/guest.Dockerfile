@@ -8,8 +8,14 @@ FROM node:26-trixie-slim AS node_runtime
 
 FROM php:8.5-cli-trixie
 
+# ffi as the runtime image builds it (../../Dockerfile, runtime_deps): native
+# mode requires it, and the base image does not carry it. Its build headers go
+# again; libffi8 stays for the extension to load.
 RUN apt-get update \
-    && apt-get install --no-install-recommends -y docker-cli git libatomic1 python3 \
+    && apt-get install --no-install-recommends -y docker-cli git libatomic1 libffi-dev python3 \
+    && docker-php-ext-install ffi \
+    && apt-get purge -y --auto-remove libffi-dev \
+    && apt-get install --no-install-recommends -y libffi8 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=node_runtime /usr/local/bin/node /usr/local/bin/node
