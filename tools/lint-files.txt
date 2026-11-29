@@ -103,6 +103,7 @@ php	src/Cli/CliErrorRenderer.php
 php	src/Cli/CliHelpRenderer.php
 php	src/Cli/CliInputLoader.php
 php	src/Cli/CliOptionParser.php
+php	src/Cli/Command/ActiveScanCommand.php
 php	src/Cli/Command/AutostartCommand.php
 php	src/Cli/Command/BriefCommand.php
 php	src/Cli/Command/BundleCommand.php
@@ -688,6 +689,7 @@ php	tests/phpunit/Classification/TestModuleRuleTest.php
 php	tests/phpunit/Classification/ToolConfigModuleRuleTest.php
 php	tests/phpunit/Classification/TypeScriptFrameworkRoleRuleTest.php
 php	tests/phpunit/ClaudeCodeTypesTest.php
+php	tests/phpunit/Cli/ActiveScanCommandTest.php
 php	tests/phpunit/Cli/AutostartCommandTest.php
 php	tests/phpunit/Cli/BriefCommandTest.php
 php	tests/phpunit/Cli/ClaimCommandTest.php
