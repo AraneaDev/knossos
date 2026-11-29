@@ -10,7 +10,7 @@ declare(strict_types=1);
  *   php tools/worker-constants.php [--check] [--root=DIR]
  *
  * The core reads what the workers produce as one protocol, so a launch
- * interpreter, an ignore rule, a symlink hop limit, a refusal or a part size
+ * interpreter or prefix, an ignore rule, a symlink hop limit, a refusal or a part size
  * one worker has and another lacks is a disagreement nothing at run time
  * notices. Each copy sits between a `BEGIN GENERATED worker-constants:<key>`
  * and an `END GENERATED worker-constants:<key>` comment, written in the shape
@@ -142,7 +142,7 @@ function wellFormed(string $key, mixed $value): bool
     $names = static fn(mixed $list): bool => is_array($list) && array_is_list($list) && array_filter($list, static fn(mixed $item): bool => !is_string($item)) === [];
 
     return match ($key) {
-        'launch_interpreters' => $names($value) && $value !== [],
+        'launch_interpreters', 'launch_prefixes' => $names($value) && $value !== [],
         'built_in_exclusions' => is_array($value)
             && array_keys($value) === ['segments', 'anchored_segments', 'anchor_roots', 'prefixes', 'sequences', 'suffixes', 'path_prefixes', 'patterns']
             && array_filter($value, static fn(mixed $list, string $rule): bool => $rule === 'sequences'
@@ -163,8 +163,9 @@ function wellFormed(string $key, mixed $value): bool
 function targets(): array
 {
     return [
-        'workers/php/src/FactCollector.php' => ['//', [
+        'workers/php/src/LaunchArgv.php' => ['//', [
             'launch_interpreters' => static fn(array $value): string => '    private const INTERPRETERS = [' . implode(', ', array_map(phpString(...), $value)) . '];',
+            'launch_prefixes' => static fn(array $value): string => '    private const PREFIXES = [' . implode(', ', array_map(phpString(...), $value)) . '];',
         ]],
         'workers/php/src/WorkerServer.php' => ['//', [
             'invalid_limits' => static fn(string $value): string => '    public const INVALID_LIMITS = ' . phpString($value) . ';',
@@ -175,6 +176,7 @@ function targets(): array
         ]],
         'workers/typescript/src/launch-facts.js' => ['//', [
             'launch_interpreters' => static fn(array $value): string => 'const INTERPRETERS = new Set(' . jsArray($value, 0, strlen('const INTERPRETERS = new Set(') + 1) . ');',
+            'launch_prefixes' => static fn(array $value): string => 'export const PREFIXES = new Set(' . jsArray($value, 0, strlen('export const PREFIXES = new Set(') + 1) . ');',
         ]],
         'workers/typescript/src/exclusions.js' => ['//', [
             'built_in_exclusions' => static function (array $value): string {
@@ -242,7 +244,7 @@ foreach (array_unique(array_merge(...array_map(static fn(array $target): array =
     }
     if (!wellFormed($key, $constants[$key])) {
         fwrite(STDERR, sprintf("%s: %s must be %s.\n", CONSTANTS_SOURCE, $key, match ($key) {
-            'launch_interpreters' => 'a list of names, at least one',
+            'launch_interpreters', 'launch_prefixes' => 'a list of names, at least one',
             'built_in_exclusions' => 'an object of the eight IgnoreMatcher::workerRules() lists, in their order',
             'max_symlink_hops', 'input_hashes_part_bytes' => 'a positive integer',
             default => 'a sentence',

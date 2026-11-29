@@ -1517,6 +1517,7 @@ php	workers/php/src/LaravelRouteFactCollector.php
 php	workers/php/src/LaravelRouteNameFactCollector.php
 php	workers/php/src/LaravelTestRequestFactCollector.php
 php	workers/php/src/LaravelTraversalContext.php
+php	workers/php/src/LaunchArgv.php
 php	workers/php/src/LivewireBladeFactCollector.php
 php	workers/php/src/MemberNames.php
 php	workers/php/src/MethodConventions.php

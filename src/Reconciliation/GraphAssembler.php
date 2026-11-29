@@ -317,7 +317,8 @@ final readonly class GraphAssembler
                 // receiver's type but not whether that type declares the member
                 // (it may be a trait's or a base's): kept only when it resolves.
                 $deferred = $returned || ($edge->attributes['speculative'] ?? false) === true;
-                [$reference, $targetId] = $targets->resolve($edge->targetReference, $returned);
+                // A launch known only by its path's tail binds to the one file ending with it.
+                [$reference, $targetId] = $targets->resolve($edge->targetReference, $returned, ($edge->attributes['suffix'] ?? false) === true);
                 if ($targetId === null && $deferred) {
                     // A speculative reference the graph cannot confirm. Dropping
                     // it keeps an inference that did not pay off out of the

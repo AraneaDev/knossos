@@ -19,6 +19,11 @@ const INTERPRETERS = new Set([
 ]);
 // END GENERATED worker-constants:launch_interpreters
 
+/** Programs that run the command after them, by basename: `env A=1 node x.js` launches what `node x.js` does. */
+// BEGIN GENERATED worker-constants:launch_prefixes
+export const PREFIXES = new Set(["env", "nice", "timeout", "exec", "nohup"]);
+// END GENERATED worker-constants:launch_prefixes
+
 /** A file name a script is run by, so a path without a directory still names a file. */
 const SCRIPT = /\.(?:py|js|mjs|cjs|ts|php|rb|pl|sh)$/;
 

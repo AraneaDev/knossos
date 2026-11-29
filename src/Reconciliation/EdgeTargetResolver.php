@@ -143,9 +143,9 @@ final class EdgeTargetResolver
      *
      * @return array{0: ?string, 1: ?string}
      */
-    public function resolve(string $targetReference, bool $returned): array
+    public function resolve(string $targetReference, bool $returned, bool $suffix = false): array
     {
-        [$reference, $targetId] = $this->target($targetReference, $returned);
+        [$reference, $targetId] = $this->target($targetReference, $returned, $suffix);
         if ($targetId === null && CaseInsensitiveReferences::applies($targetReference)) {
             $caseless = $this->caseless();
             // Only target() is used on this instance, so it needs no contributions.
@@ -155,7 +155,7 @@ final class EdgeTargetResolver
                 $caseless->inheritanceSources(),
                 [],
             );
-            $targetId = $this->caselessTargets->target(CaseInsensitiveReferences::fold($targetReference), $returned)[1];
+            $targetId = $this->caselessTargets->target(CaseInsensitiveReferences::fold($targetReference), $returned, $suffix)[1];
         }
 
         return [$reference, $targetId];
@@ -183,7 +183,7 @@ final class EdgeTargetResolver
      *
      * @return array{0: ?string, 1: ?string}
      */
-    private function target(string $targetReference, bool $returned): array
+    private function target(string $targetReference, bool $returned, bool $suffix = false): array
     {
         $reference = match (true) {
             $returned => $this->returnedMemberReference($targetReference),
@@ -198,16 +198,16 @@ final class EdgeTargetResolver
             ?? $this->inheritedMemberTarget($reference)
             ?? $this->localScopeTarget($reference)
             ?? $this->artisanCommandTarget($reference)
-            ?? $this->launchedFileTarget($reference))];
+            ?? $this->launchedFileTarget($reference, $suffix))];
     }
 
     /**
      * The module of the file a launched process runs: `<lang>:launched_file:bin/worker` reaches
      * the module node of the project file at that path, or of the one file whose path ends with
-     * it (an argv joins the path to a root the scanner cannot read). Null when no file, or more
-     * than one, matches, so the speculative edge is dropped.
+     * it (an argv joins the path to a root the scanner cannot read); a `$suffix` launch, known
+     * only by its tail, the one file at or ending with it. Null when none, or several, match.
      */
-    private function launchedFileTarget(string $reference): ?string
+    private function launchedFileTarget(string $reference, bool $suffix): ?string
     {
         $parts = explode(':', $reference, 3);
         if (count($parts) !== 3 || $parts[1] !== 'launched_file') {
@@ -215,9 +215,9 @@ final class EdgeTargetResolver
         }
         $this->modulesByPath ??= self::modulesByPath($this->contributions);
         $path = $parts[2];
-        $module = $this->modulesByPath[$path] ?? null;
+        $module = $suffix ? null : $this->modulesByPath[$path] ?? null;
         if ($module === null) {
-            $endings = array_values(array_filter(array_keys($this->modulesByPath), static fn(string $known): bool => str_ends_with($known, '/' . $path)));
+            $endings = array_values(array_filter(array_keys($this->modulesByPath), static fn(string $known): bool => ($suffix && $known === $path) || str_ends_with($known, '/' . $path)));
             $module = count($endings) === 1 ? $this->modulesByPath[$endings[0]] : null;
         }
 
