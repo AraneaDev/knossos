@@ -10,15 +10,14 @@ namespace Knossos\Filesystem;
  *
  * PHP's file wrapper does not expose O_NONBLOCK for filesystem opens, and
  * stream_set_blocking() is too late because fopen() has already happened. On
- * Linux, FFI supplies the libc open call and the resulting descriptor is
- * wrapped as a PHP stream. Other platforms, or PHP builds without usable FFI,
- * use a short-lived PHP helper whose open is bounded while the parent drains
- * its output.
+ * Linux and macOS, FFI supplies the libc open call and the resulting
+ * descriptor is wrapped as a PHP stream. Without a usable FFI (which
+ * `knossos doctor` reports as an error), or on an OS whose flag values are
+ * not known here, a short-lived PHP helper opens each file instead, its open
+ * bounded while the parent drains its output; that costs a process per file.
  */
 final class RegularFileOpener
 {
-    private const O_NONBLOCK = 0x800;
-    private const O_CLOEXEC = 0x80000;
     private const OPEN_DEADLINE_NS = 250_000_000;
 
     /**
@@ -46,7 +45,7 @@ final class RegularFileOpener
             return null;
         }
 
-        $handle = PHP_OS_FAMILY === 'Linux' ? self::openWithFfi($path) : null;
+        $handle = self::openWithFfi($path);
         $handle ??= self::openWithHelper($path, self::OPEN_DEADLINE_NS, $maxBytes);
         if (!is_resource($handle)) {
             return null;
@@ -72,18 +71,19 @@ final class RegularFileOpener
     }
 
     /**
-     * Open a path with non-blocking libc flags when Linux FFI is available.
+     * Open a path with non-blocking libc flags when FFI is usable and this OS's flags are known.
      *
      * @return resource|null
      */
     private static function openWithFfi(string $path): mixed
     {
-        $libc = self::libc();
-        if ($libc === null) {
+        $flags = self::openFlags(PHP_OS_FAMILY, php_uname('m'));
+        $libc = $flags === null ? null : self::libc();
+        if ($libc === null || $flags === null) {
             return null;
         }
 
-        $descriptor = $libc->open($path, self::O_NONBLOCK | self::O_CLOEXEC);
+        $descriptor = $libc->open($path, $flags);
         if (!is_int($descriptor) || $descriptor < 0) {
             return null;
         }
@@ -105,13 +105,51 @@ final class RegularFileOpener
         return $handle;
     }
 
+    /**
+     * O_NONBLOCK | O_CLOEXEC as open(2) takes them on an OS family (PHP_OS_FAMILY)
+     * and machine (`uname -m`); null where they are not known, so no system is
+     * handed another's bits. Linux's are the generic ones; MIPS, SPARC, Alpha
+     * and PA-RISC number them their own way.
+     */
+    public static function openFlags(string $osFamily, string $machine): ?int
+    {
+        return match (true) {
+            $osFamily === 'Linux' => preg_match('/^(mips|sparc|alpha|parisc|hppa)/', $machine) === 1 ? null : 0x800 | 0x80000,
+            $osFamily === 'Darwin' => 0x4 | 0x1000000,
+            default => null,
+        };
+    }
+
+    /**
+     * Why files open through a helper process on a system, in words for doctor;
+     * null when they open through FFI. Each argument left out is this host's:
+     * its OS family, its machine, and whether its PHP can bind libc through FFI.
+     */
+    public static function whyHelper(?string $osFamily = null, ?string $machine = null, ?bool $ffiUsable = null): ?string
+    {
+        $osFamily ??= PHP_OS_FAMILY;
+        $machine ??= php_uname('m');
+        if (self::openFlags($osFamily, $machine) === null) {
+            return "open(2) flag values for {$osFamily} on {$machine} are not known here, so every file read starts a helper process; run Knossos in container mode";
+        }
+        if (!($ffiUsable ?? self::libc() !== null)) {
+            return 'FFI is unusable, so every file read starts a helper process; load ext-ffi and allow FFI::cdef (ffi.enable=true)';
+        }
+
+        return null;
+    }
+
     /** Whether this host opens files through a helper process instead of libc via FFI. */
     public static function usesHelper(): bool
     {
-        return PHP_OS_FAMILY !== 'Linux' || self::libc() === null;
+        return self::whyHelper() !== null;
     }
 
-    /** Resolve the libc FFI binding once, if this PHP build permits it. */
+    /**
+     * Resolve the open/close FFI binding once, if this PHP build permits it. No
+     * library is named: the symbols resolve from the running process, which
+     * links libc on glibc, musl and macOS alike.
+     */
     private static function libc(): ?object
     {
         if (self::$ffiAttempted) {
@@ -125,7 +163,6 @@ final class RegularFileOpener
         try {
             self::$libc = \FFI::cdef(
                 'int open(const char *pathname, int flags, ...); int close(int fd);',
-                'libc.so.6',
             );
         } catch (\Throwable) {
             self::$libc = null;

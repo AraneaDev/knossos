@@ -5,9 +5,9 @@
 #              [--install-dir=DIR] [--bin-dir=DIR] [--no-plugin] [--no-roots]
 #              [--dry-run] [--force-clean]
 #
-# Native mode needs PHP 8.3+ with the json, mbstring, pdo, pdo_sqlite and
-# tokenizer extensions, Node 24+, Python 3.11+, git, tar and sha256sum or
-# shasum on the host: what the release's `knossos doctor` checks, and what
+# Native mode needs PHP 8.3+ with the json, mbstring, pdo, pdo_sqlite,
+# tokenizer and ffi extensions (FFI::cdef allowed), Node 24+, Python 3.11+,
+# git, tar and sha256sum or shasum on the host: what the release's `knossos doctor` checks, and what
 # this script unpacks and checks a release with. It downloads the release
 # tarball for this platform, checks it against the release's SHA256SUMS, unpacks it under <data dir>/versions/<version>, points
 # <data dir>/current at it and writes one launcher, <bin dir>/knossos, that the
@@ -65,7 +65,7 @@
 # download cut off anywhere, even between main and its arguments, runs nothing.
 # Keep `main "$@"` inside the group. The group is not indented, to keep the
 # file short.
-# shellcheck disable=SC2317 # cleanup runs from a trap, which the `; exit` below hides from the check.
+# shellcheck disable=SC2317,SC2329 # cleanup (and the rollbacks it calls) runs from a trap, which the `; exit` below hides from the check; ShellCheck 0.11 reports it as SC2329, older ones as SC2317.
 {
 set -eu
 
@@ -830,26 +830,6 @@ LIST
     [ -z "$odd" ] || die "the install directory $1 holds $odd, which is not something Knossos keeps there, and every container would be given it read-only; choose an empty or new directory with --install-dir. Nothing was changed."
 }
 
-# dir_id DIR: "<device>:<inode>" of DIR itself, or ":<inode>", as the
-# launcher reads it (a symlink is not followed).
-dir_id() {
-    # GNU coreutils (Linux) and BusyBox: stat -c.
-    id=$(stat -c '%d:%i' -- "$1" 2>/dev/null) || id=''
-    case $id in [0-9]*:[0-9]*) case $id in *[!0-9:]*) ;; *) printf '%s' "$id"; return 0 ;; esac ;; esac
-    # BSD stat (macOS, FreeBSD, OpenBSD, NetBSD): stat -f, where %d is the
-    # device and %i the inode, as with -c above.
-    id=$(stat -f '%d:%i' -- "$1" 2>/dev/null) || id=''
-    case $id in [0-9]*:[0-9]*) case $id in *[!0-9:]*) ;; *) printf '%s' "$id"; return 0 ;; esac ;; esac
-    # Neither (a system without a stat command): POSIX ls -di gives the inode
-    # alone; the device is left out of the comparison.
-    id=$(ls -di -- "$1" 2>/dev/null) || id=''
-    id=${id#"${id%%[! ]*}"}
-    id=${id%%[! 0-9]*}
-    id=${id%% *}
-    case $id in '' | *[!0-9]*) return 1 ;; esac
-    printf ':%s' "$id"
-}
-
 # physical_of PATH: the physical form of a path that may not exist yet: its
 # deepest existing ancestor resolved, the rest appended as written. Fails for a
 # missing part spelled `.` or `..`, which mkdir -p would resolve differently.
@@ -1305,13 +1285,19 @@ main() {
         # warnings go to stderr: a stale extension= line in php.ini prints one
         # on stdout by default, which must never read as a missing extension.
         # shellcheck disable=SC2016 # the $-prefixed names in this php -r program are PHP variables.
-        probe=$(php -d display_errors=stderr -d display_startup_errors=0 -r '$missing = []; foreach (["json", "mbstring", "pdo", "pdo_sqlite", "tokenizer"] as $e) { if (!extension_loaded($e)) { $missing[] = $e; } } echo "\n", "KNOSSOS-MISSING-EXTENSIONS:", implode(" ", $missing), "\n";' 2>/dev/null </dev/null) || probe=''
+        probe=$(php -d display_errors=stderr -d display_startup_errors=0 -r '$missing = []; foreach (["json", "mbstring", "pdo", "pdo_sqlite", "tokenizer", "ffi"] as $e) { if (!extension_loaded($e)) { $missing[] = $e; } } echo "\n", "KNOSSOS-MISSING-EXTENSIONS:", implode(" ", $missing), "\n"; if (extension_loaded("ffi")) { try { FFI::cdef("int close(int fd);"); } catch (Throwable $t) { echo "KNOSSOS-FFI-REFUSED:1\n"; } }' 2>/dev/null </dev/null) || probe=''
         lacking=$(printf '%s\n' "$probe" | sed -n 's/^KNOSSOS-MISSING-EXTENSIONS://p' | head -n 1)
         if ! printf '%s\n' "$probe" | grep -q '^KNOSSOS-MISSING-EXTENSIONS:'; then
-            add_missing 'the PHP extensions json, mbstring, pdo, pdo_sqlite and tokenizer (php could not be asked which are loaded)'
-        elif [ -n "$lacking" ]; then
-            lacking=$(printf '%s' "$lacking" | sed 's/ /, /g')
-            add_missing "the PHP extension(s) $lacking (not loaded by php)"
+            add_missing 'the PHP extensions json, mbstring, pdo, pdo_sqlite, tokenizer and ffi (php could not be asked which are loaded)'
+        else
+            if [ -n "$lacking" ]; then
+                lacking=$(printf '%s' "$lacking" | sed 's/ /, /g')
+                add_missing "the PHP extension(s) $lacking (not loaded by php)"
+            fi
+            # Loaded but refusing FFI::cdef: Knossos would open every file through a helper process.
+            if printf '%s\n' "$probe" | grep -q '^KNOSSOS-FFI-REFUSED:1'; then
+                add_missing 'a usable FFI (ext-ffi is loaded but refuses FFI::cdef; set ffi.enable=true)'
+            fi
         fi
     fi
     if ! command -v node >/dev/null 2>&1; then

@@ -780,6 +780,7 @@ php	tests/phpunit/Discovery/Manifest/TomlTest.php
 php	tests/phpunit/Discovery/ManifestRootDocumentationTest.php
 php	tests/phpunit/Discovery/ProjectDiscovererTest.php
 php	tests/phpunit/Discovery/ProjectUnitTest.php
+php	tests/phpunit/Discovery/RegularFileOpenerFlagsTest.php
 php	tests/phpunit/Discovery/RegularFileOpenerHelperTest.php
 php	tests/phpunit/Discovery/ShebangDiscoveryTest.php
 php	tests/phpunit/Discovery/SourceClassifierTest.php
@@ -1121,6 +1122,7 @@ php	tests/phpunit/Roots/StartClaimTest.php
 php	tests/phpunit/Runtime/DataDirectoryTest.php
 php	tests/phpunit/Runtime/DefaultDatabasePathTest.php
 php	tests/phpunit/Runtime/DoctorExtensionChecksTest.php
+php	tests/phpunit/Runtime/DoctorFileOpenerCheckTest.php
 php	tests/phpunit/Runtime/DoctorInstallation.php
 php	tests/phpunit/Runtime/DoctorInstallationTest.php
 php	tests/phpunit/Runtime/DoctorServiceTest.php

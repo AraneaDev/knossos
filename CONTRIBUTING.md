@@ -12,7 +12,8 @@ the host:
 - **Git**
 
 Running the tooling directly on the host additionally needs PHP 8.3 or newer
-with `ext-json`, `ext-mbstring`, `ext-pdo`, and `ext-pdo_sqlite`, Node 24 or newer, Python
+with `ext-json`, `ext-mbstring`, `ext-pdo`, `ext-pdo_sqlite`, `ext-tokenizer` and `ext-ffi`
+(with `FFI::cdef` allowed, which the default `ffi.enable=preload` does), Node 24 or newer, Python
 3.11 or newer, and Composer. Those are minimums, not ranges.
 
 ### Setup

@@ -797,7 +797,8 @@ fi
 # ---- native mode is chosen only on a host that passes doctor ---------------------------------
 
 # Stand-ins answering as a host with PHP 8.3, Node 24, Python 3.11 and git
-# would; STUB_PHP_LACKS names the extensions php says are not loaded.
+# would; STUB_PHP_LACKS names the extensions php says are not loaded, and
+# STUB_PHP_FFI_REFUSED makes a loaded ext-ffi refuse FFI::cdef.
 STUB="$WORK/stub runtimes"
 mkdir -p "$STUB"
 cat > "$STUB/php" <<'PHP'
@@ -809,6 +810,7 @@ case "$*" in
         [ -z "${STUB_PHP_WARN:-}" ] || printf 'PHP Warning:  Module "pdo_sqlite" is already loaded in Unknown on line 0\n'
         lacks=${STUB_PHP_LACKS:-}
         printf '\nKNOSSOS-MISSING-EXTENSIONS:%s\n' "${lacks% }"
+        [ -z "${STUB_PHP_FFI_REFUSED:-}" ] || printf 'KNOSSOS-FFI-REFUSED:1\n'
         ;;
     *PHP_VERSION_ID*) exit 0 ;;
     *) echo 8.3.0 ;;
@@ -913,6 +915,11 @@ out=$(STUB_PHP_LACKS='tokenizer ' detect "$STUB:$BARE" "$WORK/no tokenizer"); st
 expected="$(missing_out 'the PHP extension(s) tokenizer (not loaded by php)')
 $RUNTIME_ANSWERS"
 if [ "$status" -ne 0 ] && [ "$out" = "$expected" ] && [ ! -e "$WORK/no tokenizer" ]; then pass 'a PHP without tokenizer, which the PHP worker needs, is not given native mode'; else fail "no tokenizer: $status, $out"; fi
+reset_docker
+out=$(STUB_PHP_FFI_REFUSED=1 detect "$STUB:$BARE" "$WORK/ffi refused"); status=$?
+expected="$(missing_out 'a usable FFI (ext-ffi is loaded but refuses FFI::cdef; set ffi.enable=true)')
+$RUNTIME_ANSWERS"
+if [ "$status" -ne 0 ] && [ "$out" = "$expected" ] && [ ! -e "$WORK/ffi refused" ]; then pass 'a PHP whose ext-ffi refuses FFI::cdef, so every file read would start a process, is not given native mode'; else fail "ffi refused: $status, $out"; fi
 # A container install stays one: on a host that passes native mode's checks,
 # a reinstall without --mode keeps container mode rather than refusing.
 reset_docker
