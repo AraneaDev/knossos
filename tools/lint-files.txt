@@ -767,6 +767,7 @@ php	tests/phpunit/Discovery/EntryPointResolverTest.php
 php	tests/phpunit/Discovery/FileFingerprintTest.php
 php	tests/phpunit/Discovery/GitIgnoreRulesTest.php
 php	tests/phpunit/Discovery/HtmlScriptResolverTest.php
+php	tests/phpunit/Discovery/IgnoreMatcherClaudeWorktreesTest.php
 php	tests/phpunit/Discovery/IgnoreMatcherTest.php
 php	tests/phpunit/Discovery/JsonConfigStripperTest.php
 php	tests/phpunit/Discovery/JsonConfigTest.php
