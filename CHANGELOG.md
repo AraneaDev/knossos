@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.52.3](https://github.com/AraneaDev/knossos/compare/v0.52.2...v0.52.3) (2026-11-29)
+
+
+### Fixes
+
+* **test-fidelity:** count every class a PHP test names; one dependency per Python package import ([#545](https://github.com/AraneaDev/knossos/issues/545)) ([3e01d0d](https://github.com/AraneaDev/knossos/commit/3e01d0da9eda55c6675220cea87286fcd0750cc9))
+
 ## [0.52.2](https://github.com/AraneaDev/knossos/compare/v0.52.1...v0.52.2) (2026-11-29)
 
 
