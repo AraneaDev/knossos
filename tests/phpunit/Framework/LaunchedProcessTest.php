@@ -174,6 +174,8 @@ final class LaunchedProcessTest extends KnossosTestCase
                 '    run(TWICE, []);',
                 "    execFile('env', []);",
                 '}',
+                // A joined tail with a directory binds the file at exactly that path, though another ends with it.
+                "export function joined() { execFile(path.join(REPO, 'tools/j.mjs'), []); }",
                 '',
             ]),
             'tools/eval/annotations.php' => $script('0'),
@@ -186,6 +188,8 @@ final class LaunchedProcessTest extends KnossosTestCase
             'tools/boxrun.php' => $script('5'),
             'tools/dup.php' => $script('6'),
             'other/dup.php' => $script('7'),
+            'tools/j.mjs' => "export const j = 1;\n",
+            'pkg/tools/j.mjs' => "export const j = 2;\n",
         ]);
         try {
             $launched = $pdo->query("SELECT s.canonical_name, t.canonical_name FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id WHERE e.kind = 'launches' ORDER BY s.canonical_name, t.canonical_name")->fetchAll(PDO::FETCH_NUM);
@@ -194,6 +198,7 @@ final class LaunchedProcessTest extends KnossosTestCase
                 ['src/runner.mjs#go', 'tools/s.mjs'],
                 ['src/runner.mjs#go', 'tools/t.php'],
                 ['src/runner.mjs#go', 'tools/x.mjs'],
+                ['src/runner.mjs#joined', 'tools/j.mjs'],
             ], $launched);
         } finally {
             unset($pdo);

@@ -205,7 +205,8 @@ final class EdgeTargetResolver
      * The module of the file a launched process runs: `<lang>:launched_file:bin/worker` reaches
      * the module node of the project file at that path, or of the one file whose path ends with
      * it (an argv joins the path to a root the scanner cannot read); a `$suffix` launch, known
-     * only by its tail, the one file at or ending with it. Null when none, or several, match.
+     * only by its tail, the file at exactly that tail when it has a directory, else the one file
+     * at or ending with it. Null when none, or several, match.
      */
     private function launchedFileTarget(string $reference, bool $suffix): ?string
     {
@@ -215,7 +216,7 @@ final class EdgeTargetResolver
         }
         $this->modulesByPath ??= self::modulesByPath($this->contributions);
         $path = $parts[2];
-        $module = $suffix ? null : $this->modulesByPath[$path] ?? null;
+        $module = $suffix && !str_contains($path, '/') ? null : $this->modulesByPath[$path] ?? null;
         if ($module === null) {
             // A suffix counts every scanned file, so one with no module still makes the tail ambiguous.
             $endings = array_values(array_filter(array_keys($this->modulesByPath), fn(string $known): bool => ($suffix || $this->modulesByPath[$known] !== null) && (($suffix && $known === $path) || str_ends_with($known, '/' . $path))));
