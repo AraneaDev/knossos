@@ -314,3 +314,85 @@ describe("the member of a mocked module a call matcher is about", () => {
         ).not.toHaveProperty("called_with");
     });
 });
+
+function calledWithIn(nodes) {
+    return nodes
+        .flatMap((node) => node.attributes?.members ?? [])
+        .filter((member) => "called_with" in member);
+}
+
+describe("the mocks a call matcher is not bound through", () => {
+    const EXPECT_COPY = [
+        "it('copies', () => {",
+        "  expect(copy).toHaveBeenCalledWith('x');",
+        "});",
+    ];
+
+    it("binds nothing for a virtual mock", () => {
+        const { nodes } = scan(
+            mockedImport(
+                "import { copy } from '../src/clip';",
+                "vi.mock('../src/clip', () => ({ copy: vi.fn() }), { virtual: true });",
+                ...EXPECT_COPY,
+            ),
+        );
+
+        expect(calledWithIn(nodes)).toEqual([]);
+    });
+
+    it("binds nothing for a mock with a non-literal specifier", () => {
+        const { nodes } = scan(
+            mockedImport(
+                "import { copy } from '../src/clip';",
+                "const path = '../src/clip';",
+                "vi.mock(path, () => ({ copy: vi.fn() }));",
+                ...EXPECT_COPY,
+            ),
+        );
+
+        expect(calledWithIn(nodes)).toEqual([]);
+    });
+
+    it("binds nothing for an automock", () => {
+        const { nodes } = scan(
+            mockedImport(
+                "import { copy } from '../src/clip';",
+                "vi.mock('../src/clip');",
+                ...EXPECT_COPY,
+            ),
+        );
+
+        expect(calledWithIn(nodes)).toEqual([]);
+    });
+
+    it("binds nothing for an import that resolves to no file", () => {
+        const { nodes } = scan(
+            mockedImport(
+                "import { copy } from '../src/missing';",
+                "vi.mock('../src/missing', () => ({ copy: vi.fn() }));",
+                ...EXPECT_COPY,
+            ),
+        );
+
+        expect(calledWithIn(nodes)).toEqual([]);
+    });
+
+    it("binds a matcher through jest.mock and jest.mocked", () => {
+        const { nodes } = scan(
+            mockedImport(
+                "import { copy } from '../src/clip';",
+                "jest.mock('../src/clip', () => ({ copy: jest.fn() }));",
+                "it('copies', () => {",
+                "  expect(jest.mocked(copy)).toHaveBeenCalledWith('x');",
+                "});",
+            ),
+        );
+
+        expect(
+            doubleAt(nodes, CLIP_TEST, 3, "jest.mock").attributes.members[0],
+        ).toMatchObject({
+            name: "copy",
+            called_with: [{ api: "toHaveBeenCalledWith", line: 5, count: 1 }],
+        });
+    });
+});
