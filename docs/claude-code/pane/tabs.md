@@ -217,7 +217,7 @@ cycle.
 
 ## Issues
 
-![The Issues tab on this repository: the policy violation, diagnostic and dead-code cards, each headed by its count of zero, the complexity hotspots ranked by lines times dependents, and the line budget with no function over 205 lines](../../images/claude-code/issues.png)
+![The Issues tab on this repository: the policy violation, diagnostic and dead-code cards, each headed by its count of zero, the complexity hotspots ranked by lines times dependents, and the line budget with no function over 199 lines](../../images/claude-code/issues.png)
 
 The Issues tab on this repository: a card per kind of finding, each headed by its count, and the complexity hotspots below them.
 
@@ -245,7 +245,7 @@ Issues gathers what needs fixing, one card each, in the order a pane this wide s
 - **Over budget**: files with a PHP function longer than the
   `max_php_function_lines` budget in `maintainability-budgets.json`, with how
   many functions are over and the longest. Its note names the rule
-  (`functions over 205 lines` in this repository) and reads `✓ 0` when no file breaks it, and
+  (`functions over 199 lines` in this repository) and reads `✓ 0` when no file breaks it, and
   `no maintainability-budgets.json` without the file.
 - **Dead code**: the first fifty dead-code candidates. `◇` marks one only tests
   reach. See [dead-code candidates](../../guides/dead-code-candidates.md).
