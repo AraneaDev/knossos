@@ -73,6 +73,24 @@ final class NamedFileComponentsTest extends KnossosTestCase
         assertSame('scripts/deploy.sh', $result->evidence[0]['path'] ?? null);
     }
 
+    /**
+     * A shell script under a test directory gets the test role a test module
+     * does; the same script outside one does not.
+     */
+    #[Group('scan')]
+    public function testAShellScriptUnderATestDirectoryIsATest(): void
+    {
+        foreach (['tests/shell/x.sh' => "#!/bin/sh\nexit 0\n", 'tools/x.sh' => "#!/bin/sh\nexit 0\n"] as $path => $contents) {
+            @mkdir(dirname($this->root . '/' . $path), 0o700, true);
+            file_put_contents($this->root . '/' . $path, $contents);
+        }
+        $pdo = $this->freshTestDatabase();
+        (new ProjectScanService($pdo, self::repositoryRoot(), [$this->root]))->scan($this->root);
+
+        $roles = $pdo->query("SELECT n.canonical_name, c.role FROM nodes n LEFT JOIN classifications c ON c.node_id = n.id WHERE n.kind = 'file' AND n.canonical_name IN ('tests/shell/x.sh', 'tools/x.sh') ORDER BY n.canonical_name")->fetchAll(PDO::FETCH_NUM);
+        assertSame([['tests/shell/x.sh', 'quality.test_module'], ['tools/x.sh', null]], $roles);
+    }
+
     #[Group('scan')]
     public function testANoteOnAProjectFileMakesItAComponentUntilTheNoteGoes(): void
     {

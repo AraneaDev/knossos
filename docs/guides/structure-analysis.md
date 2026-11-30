@@ -240,16 +240,21 @@ default, largest first, or each class, function and method with
 along the same edges impact analysis reads, so a helper three calls below a
 tested function counts as tested. An implementation a test reaches through its
 interface counts too, and so does a constructor whose class a test constructs.
-A composition root that builds the application is reached but never walked
-out of, or every service would read as tested by a test that only boots the
-app. A program a test runs as a process is reached when the test names the
+A Rust type a test reaches reaches its impls of traits from outside the
+project, such as a `syn` visitor's overrides, which the trait's default methods
+call. A composition root that builds the application is reached but never
+walked out of, or every service would read as tested by a test that only boots
+the app. Test code is never taken for a composition root, however much it
+builds. A program a test runs as a process is reached when the test names the
 file it runs (a `launches` edge), which for Rust includes a binary named
 through `env!("CARGO_BIN_EXE_<name>")`; one whose path comes from an
 environment variable a script sets cannot be seen, and the result says so in
 its `warnings`.
 
-Test files, tool configs (`vitest.config.ts`, `conftest.py`) and TypeScript
-declaration files are left out: none holds code a test would reach. A
+Test files, tool configs (`vitest.config.ts`, `conftest.py`), TypeScript
+declaration files, Rust files of only `mod` declarations, and support files
+that only a test-runner config names (a vitest or jest alias target or setup
+file) are left out: none holds code a test would reach. A
 component with `no_inbound_edge` has no inbound edge at all; whether that makes
 it dead is for [the dead-code report](dead-code-candidates.md) to say, since it
 knows the entry points and framework conventions.

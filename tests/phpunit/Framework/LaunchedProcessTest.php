@@ -25,7 +25,6 @@ final class LaunchedProcessTest extends KnossosTestCase
     /** @return array{0: PDO, 1: string, 2: string} */
     private function scanned(): array
     {
-        $root = self::scratchPath('knossos-stale-launches');
         $files = [
             'composer.json' => "{\"name\": \"demo/launcher\", \"autoload\": {\"psr-4\": {\"App\\\\\": \"src/\"}}}\n",
             'src/Workers.php' => "<?php\n\nnamespace App;\n\nfinal class Workers\n{\n"
@@ -39,6 +38,19 @@ final class LaunchedProcessTest extends KnossosTestCase
             'js/package.json' => "{\"name\": \"js\", \"private\": true}\n",
             'js/worker.js' => "export function main() { return 1; }\nmain();\n",
         ];
+
+        return $this->scannedTree('knossos-stale-launches', $files);
+    }
+
+    /**
+     * The project the files make, scanned into a fresh database.
+     *
+     * @param array<string, string> $files contents by project-relative path
+     * @return array{0: PDO, 1: string, 2: string}
+     */
+    private function scannedTree(string $prefix, array $files): array
+    {
+        $root = self::scratchPath($prefix);
         foreach ($files as $path => $contents) {
             if (!is_dir(dirname($root . '/' . $path))) {
                 mkdir(dirname($root . '/' . $path), 0o700, true);
@@ -49,6 +61,151 @@ final class LaunchedProcessTest extends KnossosTestCase
         (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root);
 
         return [$pdo, (string) $pdo->query('SELECT id FROM projects')->fetchColumn(), $root];
+    }
+
+    /**
+     * A test names the script it runs through a path helper of another file
+     * (`self::guardTool('x.php')`), or behind `env` and `sh -c`, or loads a
+     * file before it with `-d auto_prepend_file=`: each still launches the
+     * project file it runs. Where the facts run out, nothing is launched: a
+     * helper's tail two files end with, a bare `env`, a helper given no literal.
+     */
+    #[Group('scan')]
+    public function testAnArgvLaunchesThroughPathHelpersPrefixesAndPrependedFiles(): void
+    {
+        $php = static fn(string $body): string => "<?php\n\n" . $body . "\n";
+        $script = static fn(string $out): string => "<?php\n\nfwrite(STDOUT, '" . $out . "');\n";
+        [$pdo, , $root] = $this->scannedTree('knossos-stale-launches-forms', [
+            'composer.json' => "{\"name\": \"demo/forms\", \"autoload\": {\"psr-4\": {\"App\\\\\": \"src/\"}}}\n",
+            'src/Base.php' => $php("namespace App;\n\nabstract class Base\n{\n    protected static function guardTool(string \$relative): string\n    {\n"
+                . "        return dirname(__DIR__) . '/tools/' . \$relative;\n    }\n}"),
+            'src/Launches.php' => $php("namespace App;\n\nfinal class Launches extends Base\n{\n"
+                . "    public function guarded(): array { return [PHP_BINARY, self::guardTool('worker-constants.php'), '--check']; }\n"
+                . "    public function served(): array { return [PHP_BINARY, static::guardTool('serve.php')]; }\n"
+                . "    public function ruby(): array { return ['ruby', self::guardTool('job.rb')]; }\n"
+                . "    public function twoRubies(): array { return ['ruby', self::guardTool('dup.rb')]; }\n"
+                . "    public function debugged(): array { return ['ruby', '-d', 'tools/debug.rb']; }\n"
+                . "    public function classOnly(): array { return [PHP_BINARY, self::guardTool('only.php')]; }\n"
+                . "    public function wrapped(): array { return [PHP_BINARY, \$this->tool()]; }\n"
+                . "    public function ambiguous(): array { return [PHP_BINARY, self::guardTool('x.php')]; }\n"
+                . "    public function env(): array { return ['env', '-i', 'A=1', 'B=2', PHP_BINARY, 'tools/x.php']; }\n"
+                . "    public function shell(): array { return ['sh', '-c', 'exec sh \"\$1\"', 'sh', 'tools/run.sh']; }\n"
+                . "    public function prepended(string \$root): array { return [PHP_BINARY, '-d', 'auto_prepend_file=' . \$root . '/tools/prepend.php', 'tools/x.php']; }\n"
+                . "    public function inline(string \$root): array { return [PHP_BINARY, '-dauto_prepend_file=' . \$root . '/tools/prepend.php', 'tools/run.php']; }\n"
+                . "    public function envAlone(): array { return ['env']; }\n"
+                . "    public function dynamic(string \$name): array { return [PHP_BINARY, self::guardTool(\$name)]; }\n"
+                . "    public function headed(): array { return [self::guardTool('worker-constants.php'), 'x']; }\n"
+                . "    public function nested(): array { return ['k' => [self::guardTool('worker-constants.php'), \$this->tool()]]; }\n"
+                . "    private function tool(): string\n    {\n        return self::guardTool('lint-files.php');\n    }\n}"),
+            'src/bin/serve.php' => $script('0'),
+            'tools/worker-constants.php' => $script('1'),
+            'tools/lint-files.php' => $script('2'),
+            'tools/x.php' => $script('3'),
+            'tools/run.php' => $script('4'),
+            'tools/prepend.php' => $script('5'),
+            'other/x.php' => $script('6'),
+            'tools/run.sh' => "#!/bin/sh\necho run\n",
+            'tools/job.rb' => "puts 1\n",
+            'tools/debug.rb' => "puts 4\n",
+            // A script and a class-only file share the tail: the class's file has no module node.
+            'tools/only.php' => $script('7'),
+            'src/only.php' => $php("namespace App;\n\nfinal class Only\n{\n}"),
+            'tools/dup.rb' => "puts 2\n",
+            'other/dup.rb' => "puts 3\n",
+        ]);
+        try {
+            $launched = $pdo->query("SELECT s.canonical_name, t.canonical_name FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id WHERE e.kind = 'launches' ORDER BY s.canonical_name, t.canonical_name")->fetchAll(PDO::FETCH_NUM);
+            assertSame([
+                ['App\\Launches::debugged', 'tools/debug.rb'],
+                ['App\\Launches::env', 'tools/x.php'],
+                ['App\\Launches::guarded', 'tools/worker-constants.php'],
+                ['App\\Launches::inline', 'tools/prepend.php'],
+                ['App\\Launches::inline', 'tools/run.php'],
+                ['App\\Launches::prepended', 'tools/prepend.php'],
+                ['App\\Launches::prepended', 'tools/x.php'],
+                ['App\\Launches::ruby', 'tools/job.rb'],
+                ['App\\Launches::served', 'src/bin/serve.php'],
+                ['App\\Launches::shell', 'tools/run.sh'],
+                ['App\\Launches::wrapped', 'tools/lint-files.php'],
+            ], $launched);
+            // A tail two files end with names neither: no component is made for it.
+            assertSame('0', (string) $pdo->query("SELECT COUNT(*) FROM nodes WHERE canonical_name LIKE '%dup.rb'")->fetchColumn());
+        } finally {
+            unset($pdo);
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * A TypeScript test runs a script through a promisified starter, its path held
+     * in a module-scope `const` (`const run = promisify(execFile); run(HELPER, …)`),
+     * or behind `env`: each launches the file it runs, the joined path by its tail.
+     * Where the facts run out nothing is launched: a `let`, a property of an
+     * object, `promisify` of something else, a tail two files end with.
+     */
+    #[Group('scan')]
+    public function testATypescriptLaunchFollowsPromisifiedStartersConstProgramsAndPrefixes(): void
+    {
+        $script = static fn(string $out): string => "<?php\n\nfwrite(STDOUT, '" . $out . "');\n";
+        [$pdo, , $root] = $this->scannedTree('knossos-stale-launches-ts-forms', [
+            'package.json' => "{\"name\": \"forms\", \"private\": true, \"type\": \"module\"}\n",
+            'src/runner.mjs' => implode("\n", [
+                "import { execFile, spawn } from 'node:child_process';",
+                "import path from 'node:path';",
+                "import util, { promisify } from 'node:util';",
+                'const REPO = process.cwd();',
+                'const run = promisify(execFile);',
+                'const start = util.promisify(spawn);',
+                'const wait = promisify(setTimeout);',
+                "const HELPER = path.join(REPO, 'tools', 'eval', 'annotations.php');",
+                "const SCRIPT = 'tools/s.mjs';",
+                "const TWICE = path.join(REPO, 'dup.php');",
+                "let LATER = path.join(REPO, 'tools', 'later.php');",
+                'let runLater = promisify(execFile);',
+                "const box = { program: path.join(REPO, 'tools', 'boxed.php'), run };",
+                'export async function go() {',
+                "    await run(HELPER, ['export']);",
+                '    start(\'node\', [SCRIPT]);',
+                "    execFile('env', ['A=1', 'node', 'tools/x.mjs']);",
+                "    spawn('env', ['-i', 'A=1', 'B=2', 'timeout', '5', 'nice', 'php', 'tools/t.php']);",
+                "    wait(HELPER, ['x']);",
+                '    run(LATER, []);',
+                "    runLater(path.join(REPO, 'tools', 'direct.php'), []);",
+                '    run(box.program, []);',
+                "    box.run(path.join(REPO, 'tools', 'boxrun.php'), []);",
+                '    run(TWICE, []);',
+                "    execFile('env', []);",
+                '}',
+                // A joined tail with a directory binds the file at exactly that path, though another ends with it.
+                "export function joined() { execFile(path.join(REPO, 'tools/j.mjs'), []); }",
+                '',
+            ]),
+            'tools/eval/annotations.php' => $script('0'),
+            'tools/s.mjs' => "export const s = 1;\n",
+            'tools/x.mjs' => "export const x = 1;\n",
+            'tools/t.php' => $script('1'),
+            'tools/later.php' => $script('2'),
+            'tools/direct.php' => $script('3'),
+            'tools/boxed.php' => $script('4'),
+            'tools/boxrun.php' => $script('5'),
+            'tools/dup.php' => $script('6'),
+            'other/dup.php' => $script('7'),
+            'tools/j.mjs' => "export const j = 1;\n",
+            'pkg/tools/j.mjs' => "export const j = 2;\n",
+        ]);
+        try {
+            $launched = $pdo->query("SELECT s.canonical_name, t.canonical_name FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id WHERE e.kind = 'launches' ORDER BY s.canonical_name, t.canonical_name")->fetchAll(PDO::FETCH_NUM);
+            assertSame([
+                ['src/runner.mjs#go', 'tools/eval/annotations.php'],
+                ['src/runner.mjs#go', 'tools/s.mjs'],
+                ['src/runner.mjs#go', 'tools/t.php'],
+                ['src/runner.mjs#go', 'tools/x.mjs'],
+                ['src/runner.mjs#joined', 'tools/j.mjs'],
+            ], $launched);
+        } finally {
+            unset($pdo);
+            $this->removeTempTree($root);
+        }
     }
 
     #[Group('scan')]

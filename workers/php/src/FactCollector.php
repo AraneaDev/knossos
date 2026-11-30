@@ -24,11 +24,6 @@ final class FactCollector extends NodeVisitorAbstract
     use ResolvesClassName;
     use ResolvesDeclarationName;
 
-    /** Programs that run the script named after them, by basename: an argv starting with one launches that script. */
-    // BEGIN GENERATED worker-constants:launch_interpreters
-    private const INTERPRETERS = ['php', 'node', 'nodejs', 'bun', 'deno', 'python', 'python3', 'ruby', 'perl', 'bash', 'sh', 'zsh'];
-    // END GENERATED worker-constants:launch_interpreters
-
     /** The PhpParser traversers that call a visitor's hooks. */
     private const TRAVERSERS = ['PhpParser\\NodeTraverser', 'PhpParser\\NodeTraverserInterface'];
 
@@ -88,12 +83,16 @@ final class FactCollector extends NodeVisitorAbstract
     /** Eloquent query builders and factories, and the relations they name. */
     private readonly LaravelEloquentFactCollector $eloquent;
 
+    /** What the argvs the code builds launch. */
+    private readonly LaunchArgv $launchArgv;
+
     public function __construct(private readonly string $relativePath)
     {
         $this->docblocks = new DocblockTypes();
         $this->variables = new VariableTypeScope();
         $this->receivers = new ReceiverTypeInference($this->variables, $this->docblocks);
         $this->eloquent = new LaravelEloquentFactCollector($this->variables, $this->resolvedClassName(...));
+        $this->launchArgv = new LaunchArgv();
     }
 
     /**
@@ -238,51 +237,18 @@ final class FactCollector extends NodeVisitorAbstract
     }
 
     /**
-     * An argv the code builds to start a process: `[PHP_BINARY, ..., $root . '/bin/worker']`,
-     * `['node', 'js/worker.js']`, or `[$root . '/target/release/tool', ...]`. Its script (the
-     * first path after an interpreter) or its program (a path in first place) is a file the
-     * process runs, so a speculative `launches` edge names it by path; the core resolves the
-     * path to that file's module, and drops the edge when the project holds no such file.
-     * Where the process is started does not matter: the code that names what runs is what a
-     * change to that file affects.
+     * The files an argv the code builds runs ({@see LaunchArgv}). Each is a speculative
+     * `launches` edge naming the file by path, which the core resolves to that file's module
+     * and drops when the project holds no such file; a path known only by its tail is marked
+     * `suffix`, for the one project file ending with it. Where the process is started does
+     * not matter: the code that names what runs is what a change to that file affects.
      */
     private function launchedFile(Expr\Array_ $array): void
     {
-        $values = [];
-        // Values that follow a spread: what comes right after the spread is unknown.
-        $afterSpread = [];
-        $spread = false;
-        foreach ($array->items as $item) {
-            if ($item === null || $item->key !== null) {
-                return;
-            }
-            if ($item->unpack) {
-                $spread = true;
-
-                continue;
-            }
-            $afterSpread[count($values)] = $spread;
-            $spread = false;
-            $values[] = $item->value;
-        }
-        if ($values === []) {
-            return;
-        }
-        $first = $values[0];
-        $interpreter = ($first instanceof Expr\ConstFetch && $first->name->toString() === 'PHP_BINARY')
-            || ($first instanceof Node\Scalar\String_ && in_array(basename($first->value), self::INTERPRETERS, true));
-        $offset = $interpreter ? 1 : 0;
-        $candidates = $interpreter ? array_slice($values, 1) : [$first];
-        foreach ($candidates as $index => $value) {
-            $path = self::argvPath($value, !$interpreter);
-            if ($path !== null) {
-                $this->addEdge('launches', $this->currentSource(), self::reference('launched_file', $path), $array, 'probable', ['speculative' => true]);
-                $next = $index + 1;
-                $named = ($afterSpread[$next + $offset] ?? true) ? null : $candidates[$next] ?? null;
-                $this->launchedCommand($path, $named, $array);
-
-                return;
-            }
+        foreach ($this->launchArgv->launches($array) as [$path, $suffix, $named]) {
+            $attributes = $suffix ? ['speculative' => true, 'suffix' => true] : ['speculative' => true];
+            $this->addEdge('launches', $this->currentSource(), self::reference('launched_file', $path), $array, 'probable', $attributes);
+            $this->launchedCommand($path, $named, $array);
         }
     }
 
@@ -309,34 +275,6 @@ final class FactCollector extends NodeVisitorAbstract
         }
     }
 
-    /**
-     * The project-relative path an argv element names: a string literal, or the literal a
-     * concatenation ends with (`$root . '/bin/worker'`), when it reads as a path to a file.
-     * A program in first place must be joined to something, since a bare literal there is a
-     * command looked up on PATH; an option (`-d`, `--flag`) is never a path, and a name with no
-     * directory is one only with a script's extension (`run.py`).
-     */
-    private static function argvPath(Expr $value, bool $program): ?string
-    {
-        if ($value instanceof Expr\BinaryOp\Concat && $value->right instanceof Node\Scalar\String_) {
-            $literal = $value->right->value;
-        } elseif (!$program && $value instanceof Node\Scalar\String_) {
-            $literal = $value->value;
-        } else {
-            return null;
-        }
-        $path = ltrim(preg_replace('#^\./#', '', $literal) ?? $literal, '/');
-        // `artisan` is a script by name: Laravel's entry point has no extension
-        // and sits at the root, where a bare word would otherwise be taken for
-        // an argument rather than a file.
-        $script = preg_match('#\.(?:py|js|mjs|cjs|ts|php|rb|pl|sh)$#', $path) === 1 || $path === 'artisan';
-        if (str_starts_with($path, '-') || (!str_contains($path, '/') && !$script) || str_ends_with($path, '/') || preg_match('#[\s=:]#', $path) === 1) {
-            return null;
-        }
-
-        return $path;
-    }
-
     /** Unwind scope on the way out, keeping enclosing-class attribution correct. */
     #[\Override]
     public function leaveNode(Node $node): ?int
@@ -349,6 +287,7 @@ final class FactCollector extends NodeVisitorAbstract
             array_pop($this->callables);
         } elseif ($node instanceof Stmt\ClassLike) {
             array_pop($this->classes);
+            $this->launchArgv->leaveClass();
         }
 
         return null;
@@ -449,6 +388,7 @@ final class FactCollector extends NodeVisitorAbstract
         }
 
         $this->classes[] = ['id' => $id, 'name' => $name, 'parent' => $parent, 'interfaces' => $interfaces, 'properties' => []];
+        $this->launchArgv->enterClass($node);
     }
 
     /** Emit a method node, its edge to the declaring class, and its signature types. */

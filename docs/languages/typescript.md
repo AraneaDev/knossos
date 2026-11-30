@@ -468,6 +468,14 @@ and an array that reads as an argv link the code to the file the process runs,
 with a probable `launches` edge to that file's module. A path is a string
 literal or the literal it is joined from (a template literal, `+`,
 `path.join`/`path.resolve`, `new URL("./a.js", import.meta.url)`); a name with no
-directory counts only with a script's extension. The core resolves the path to
-the module of the project file at that path, or of the one file whose path ends
-with it, and drops the edge when there is none.
+directory counts only with a script's extension. A starter held in a
+module-scope `const run = promisify(execFile)` starts a process as `execFile`
+does, and a module-scope `const` stands for its value, so a program or path
+held in one is read. A leading `env`, `nice`, `timeout`, `exec` or `nohup` runs
+the command after it. A program in first place that is a path joined to a root
+(`path.join(root, "target/release/tool")`) is launched as well. A path joined
+to something unknown (`path.join(root, "x.php")`) is known only by its tail.
+The core resolves the path to the module of the project file at that path. A
+tail with a `/` binds first to the file at exactly that path; failing that, a
+tail binds to the one project file whose path ends with it, and when none or
+two files do, there is no edge.
