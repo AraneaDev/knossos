@@ -31,13 +31,24 @@ final class ExternalTraitImpls
 
     public function __construct(private readonly PDO $pdo) {}
 
-    /** @return array<string, list<string>> method id => type id and inherent method ids */
+    /**
+     * Each external-trait impl method of the project, with the type that
+     * holds it and that type's inherent methods: the stand-ins whose reach
+     * credits the method. Read on first ask and kept for the instance.
+     *
+     * @return array<string, list<string>> method id => type id and inherent method ids
+     */
     public function of(string $projectId): array
     {
         return $this->read[$projectId] ??= $this->read($projectId);
     }
 
-    /** @return array<string, list<string>> */
+    /**
+     * Read the impls from the graph: the methods carrying `impl_trait`, less
+     * those whose trait the type implements as a project trait.
+     *
+     * @return array<string, list<string>> method id => type id and inherent method ids
+     */
     private function read(string $projectId): array
     {
         $pdo = $this->pdo;
