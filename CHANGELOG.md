@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.53.0](https://github.com/AraneaDev/knossos/compare/v0.52.7...v0.53.0) (2026-11-30)
+
+
+### Features
+
+* type PHP receivers from docblock lists and nullsafe calls; link trait implementations; split capped files and the Python collector ([#556](https://github.com/AraneaDev/knossos/issues/556)) ([8ce398b](https://github.com/AraneaDev/knossos/commit/8ce398b6c366119f9b930dbb43552e912f72bf12))
+
 ## [0.52.7](https://github.com/AraneaDev/knossos/compare/v0.52.6...v0.52.7) (2026-11-30)
 
 
