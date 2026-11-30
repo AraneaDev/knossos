@@ -77,6 +77,10 @@ function templateHeadCandidates(head) {
 
 /** Adds the edges of imports no static import declaration names. */
 export class DynamicImportCollector {
+    /**
+     * @param {import("./language-fact-collector.js").TypeScriptLanguageFactCollector} context
+     *     The file's collector, whose checker, nodes and edges these are.
+     */
     constructor(context) {
         this.context = context;
     }

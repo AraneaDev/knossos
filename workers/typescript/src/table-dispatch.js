@@ -22,6 +22,10 @@ import {
  * and the methods called on `tape` read as unused.
  */
 export class TableDispatch {
+    /**
+     * @param {import("./language-fact-collector.js").TypeScriptLanguageFactCollector} context
+     *     The file's collector, whose checker, nodes and edges these are.
+     */
     constructor(context) {
         this.context = context;
         // Each method call on a destructured binding, to each node reference

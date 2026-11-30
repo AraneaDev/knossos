@@ -61,7 +61,6 @@
     "tools/eval/run.spec.mjs": 1184,
     "tools/pane-preview.mjs": 942,
     "tui/client.spec.ts": 648,
-    "workers/php/src/FactCollector.php": 1202,
     "workers/php/src/ReceiverTypeInference.php": 652,
     "workers/python/bin/knossos_python/collector.py": 912,
     "workers/python/bin/knossos_python/frameworks.py": 754,
@@ -71,7 +70,6 @@
     "workers/typescript/src/__tests__/scanner.test.js": 2137,
     "workers/typescript/src/component-source.js": 821,
     "workers/typescript/src/input-reads.js": 775,
-    "workers/typescript/src/language-fact-collector.js": 1212,
     "workers/typescript/src/scanner.js": 794
   }
 }

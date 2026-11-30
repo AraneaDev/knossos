@@ -68,6 +68,10 @@ export function collectTestDoubles(sourceFile, checker, emit) {
 }
 
 class TestDoubleFile {
+    /**
+     * @param {import("./language-fact-collector.js").TypeScriptLanguageFactCollector} emit
+     *     The file's collector, whose nodes and edges the doubles are.
+     */
     constructor(sourceFile, checker, emit) {
         this.sourceFile = sourceFile;
         this.checker = checker;
