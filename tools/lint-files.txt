@@ -333,6 +333,7 @@ php	src/Query/InheritanceGraph.php
 php	src/Query/JsTestRunner.php
 php	src/Query/LedgeredScanner.php
 php	src/Query/LocationSuggestionService.php
+php	src/Query/NoTestNeeded.php
 php	src/Query/NoteMoveSearchStopped.php
 php	src/Query/NoteMoveSuggestions.php
 php	src/Query/NotesService.php

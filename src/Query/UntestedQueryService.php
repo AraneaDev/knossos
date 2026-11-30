@@ -117,7 +117,7 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
      * Every node a test reaches, the test nodes themselves among them.
      *
      * @return array{reached: array<string, true>, tests: array<string, true>, left_out: array<string, true>, truncation_reasons: list<string>}
-     *         left_out: the test code and tool configs, which are never listed
+     *         left_out: the test code, tool configs and {@see NoTestNeeded files needing no test}, which are never listed
      */
     private function reached(string $projectId, int $maxNodes, int $deadline): array
     {
@@ -156,7 +156,10 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
         }
 
         // A tool's config is left out with the tests: its tool runs it, no test would.
-        return ['reached' => $reached, 'tests' => $tests, 'left_out' => $tests + $configs, 'truncation_reasons' => $reason === null ? [] : [$reason]];
+        // So is a file that needs no test of its own.
+        $leftOut = $tests + $configs + NoTestNeeded::of($this->pdo, $projectId);
+
+        return ['reached' => $reached, 'tests' => $tests, 'left_out' => $leftOut, 'truncation_reasons' => $reason === null ? [] : [$reason]];
     }
 
     /**
@@ -313,7 +316,8 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
      * The source files none of whose components a test reaches, largest
      * first, and how many source files were in scope. A file holding test
      * code or a tool's config is not a source file here, and neither is a
-     * TypeScript declaration file, which holds no code to run.
+     * TypeScript declaration file, which holds no code to run, nor a file
+     * {@see NoTestNeeded needing no test}.
      *
      * @param array<string, true> $reached
      * @param array<string, true> $leftOut

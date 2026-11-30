@@ -156,6 +156,68 @@ final class UntestedQueryTest extends KnossosTestCase
         }
     }
 
+    /**
+     * A crate root of only `mod` declarations and crate attributes holds no
+     * code a test could reach, so it is out of scope; an untested module
+     * beside it is still listed.
+     */
+    #[Group('query')]
+    public function testACrateRootOfModDeclarationsIsNotListed(): void
+    {
+        if (!is_file(self::rustWorkerBinary())) {
+            self::markTestSkipped('The Rust worker binary is not built.');
+        }
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'Cargo.toml' => "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n",
+            'src/lib.rs' => "//! The crate.\n\n#![warn(missing_docs)]\n\npub mod a;\nmod b;\n",
+            'src/a.rs' => "pub fn a() {}\n",
+            'src/b.rs' => "pub fn b() {}\n",
+            'tests/a.rs' => "#[test]\nfn reaches() {\n    fixture::a::a();\n}\n",
+        ]);
+        try {
+            $result = $this->queries($pdo)->untested($projectId);
+
+            self::assertSame(['src/b.rs'], array_column($result->data['files'], 'path'));
+            self::assertSame(2, $result->data['scope']);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * A file a vitest config aliases a module to is the suite's own support,
+     * out of scope with its components. One that production code also
+     * imports is not only the suite's, and is still listed, as is an
+     * untested file beside them.
+     */
+    #[Group('query')]
+    public function testAFileOnlyATestRunnerConfigNamesIsNotListed(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'package.json' => "{\"name\":\"fixture\",\"type\":\"module\"}\n",
+            'vitest.config.mjs' => "import { fileURLToPath } from 'node:url';\nimport { defineConfig } from 'vitest/config';\n"
+                . "const stub = fileURLToPath(new URL('./tools/stub.mjs', import.meta.url));\n"
+                . "const shared = fileURLToPath(new URL('./tools/shared.mjs', import.meta.url));\n"
+                . "export default defineConfig({ resolve: { alias: { 'react/jsx-runtime': stub } }, test: { setupFiles: [shared] } });\n",
+            'tools/stub.mjs' => "export function jsx(type, props) { return { type, props }; }\n",
+            'tools/shared.mjs' => "export function shared() { return 1; }\n",
+            'tools/other.mjs' => "export function other() { return 2; }\n",
+            'src/app.mjs' => "import { shared } from '../tools/shared.mjs';\nexport function app() { return shared(); }\n",
+        ]);
+        try {
+            $files = array_column($this->queries($pdo)->untested($projectId)->data['files'], 'path');
+
+            self::assertNotContains('tools/stub.mjs', $files);
+            self::assertContains('tools/shared.mjs', $files);
+            self::assertContains('tools/other.mjs', $files);
+            $names = array_column($this->queries($pdo)->untested($projectId, granularity: 'components', limit: 100)->data['components'], 'canonical_name');
+            self::assertNotContains('tools/stub.mjs#jsx', $names);
+            self::assertContains('tools/other.mjs#other', $names);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
     /** @return array{0: PDO, 1: string, 2: string} */
     private function scan(): array
     {
