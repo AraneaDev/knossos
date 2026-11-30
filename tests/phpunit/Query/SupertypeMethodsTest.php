@@ -90,4 +90,67 @@ final class SupertypeMethodsTest extends KnossosTestCase
         assertSame([$classStep => [$traitStep]], SupertypeMethods::of($pdo, $ids['project'], [$classStep]));
         assertSame([$traitStep => [$classStep]], SupertypeMethods::implementationsOf($pdo, $ids['project'], [$traitStep]));
     }
+
+    /**
+     * A call to an abstract method may run the implementation a subclass takes
+     * from a trait: that trait method fulfils the abstract one, through a trait
+     * of a trait too. A subclass declaring its own method runs that one, not
+     * its trait's, and a trait only an unrelated class uses fulfils nothing.
+     */
+    #[Group('query')]
+    public function testATraitMethodASubclassTakesFulfilsTheAbstractMethodItImplements(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $owner = 'php:file:src/Checkout.php';
+        $node = function (string $kind, string $name, string $display) use ($repository, $ids, $owner): string {
+            $id = StableId::symbol($ids['project'], 'php', $kind, $name);
+            $repository->saveNode($id, $ids['project'], 'php', $kind, $name, $display, null, $ids['file'], 1, 1, 'ast', 'certain', [], $owner, $ids['scan']);
+            return $id;
+        };
+        $edge = function (string $kind, string $from, string $to) use ($repository, $ids, $owner): void {
+            $repository->saveEdge(StableId::edge($ids['project'], $kind, $from, $to, 'x'), $ids['project'], $kind, $from, $to, $ids['file'], 1, 1, 'ast', 'certain', [], $owner, $ids['scan']);
+        };
+        $class = function (string $kind, string $name, array $methods) use ($node, $edge): array {
+            $id = $node($kind, $name, $name);
+            $members = [];
+            foreach ($methods as $method) {
+                $members[$method] = $node('method', "{$name}::{$method}", $method);
+                $edge('contains', $id, $members[$method]);
+            }
+            return [$id, $members];
+        };
+        [$base, $baseM] = $class('class', 'App\\Rule', ['confidence']);
+        [$certain, $certainM] = $class('trait', 'App\\Certain', ['confidence']);
+        [$outer] = $class('trait', 'App\\Outer', []);
+        [$inner, $innerM] = $class('trait', 'App\\Inner', ['confidence']);
+        [$own, $ownM] = $class('trait', 'App\\Own', ['confidence']);
+        [$loose, $looseM] = $class('trait', 'App\\Loose', ['confidence']);
+        [$mid] = $class('class', 'App\\Mid', []);
+        [$sub] = $class('class', 'App\\Sub', []);
+        [$nested] = $class('class', 'App\\Nested', []);
+        [$sub2, $sub2M] = $class('class', 'App\\Sub2', ['confidence']);
+        [$other] = $class('class', 'App\\Other', []);
+        // Sub takes Certain's through Mid, below Rule; Nested takes Inner's through Outer.
+        $edge('extends', $mid, $base);
+        $edge('uses_trait', $mid, $certain);
+        $edge('extends', $sub, $mid);
+        $edge('extends', $nested, $base);
+        $edge('uses_trait', $nested, $outer);
+        $edge('uses_trait', $outer, $inner);
+        // Sub2 overrides the method its trait brings; Other is outside the hierarchy.
+        $edge('extends', $sub2, $base);
+        $edge('uses_trait', $sub2, $own);
+        $edge('uses_trait', $other, $loose);
+        $repository->completeScan($ids['project'], $ids['scan']);
+
+        $of = SupertypeMethods::of($pdo, $ids['project'], [$certainM['confidence'], $innerM['confidence'], $ownM['confidence'], $looseM['confidence'], $sub2M['confidence']]);
+
+        assertSame([$baseM['confidence']], $of[$certainM['confidence']]);
+        assertSame([$baseM['confidence']], $of[$innerM['confidence']]);
+        assertEqualsCanonicalizing([$baseM['confidence'], $ownM['confidence']], $of[$sub2M['confidence']]);
+        assertArrayNotHasKey($ownM['confidence'], $of);
+        assertArrayNotHasKey($looseM['confidence'], $of);
+        $implementations = SupertypeMethods::implementationsOf($pdo, $ids['project'], [$baseM['confidence']]);
+        assertEqualsCanonicalizing([$certainM['confidence'], $innerM['confidence'], $sub2M['confidence']], $implementations[$baseM['confidence']]);
+    }
 }
