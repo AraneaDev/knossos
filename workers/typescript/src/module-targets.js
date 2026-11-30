@@ -21,6 +21,10 @@ import { REQUIRE_SUFFIXES, TYPESCRIPT_SOURCES } from "./syntax-predicates.js";
 import { reference } from "./typescript-fact-utils.js";
 
 export class ModuleTargets {
+    /**
+     * @param {import("./language-fact-collector.js").TypeScriptLanguageFactCollector} context
+     *     The file's collector, whose checker, nodes and edges these are.
+     */
     constructor(context) {
         this.context = context;
     }

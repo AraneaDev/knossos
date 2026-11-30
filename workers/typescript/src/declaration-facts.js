@@ -26,6 +26,10 @@ import {
 } from "./typescript-fact-utils.js";
 
 export class DeclarationFacts {
+    /**
+     * @param {import("./language-fact-collector.js").TypeScriptLanguageFactCollector} context
+     *     The file's collector, whose checker, nodes and edges these are.
+     */
     constructor(context) {
         this.context = context;
     }

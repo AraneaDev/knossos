@@ -44,7 +44,15 @@ export class TypeScriptLanguageFactCollector {
             evidence,
             this.moduleId,
         );
-        createEnrichers(this);
+        // Assigned one by one, so the checker knows each enricher's class
+        // and every call into one is an edge of the graph.
+        const enrichers = createEnrichers(this);
+        this.application = enrichers.application;
+        this.nest = enrichers.nest;
+        this.launches = enrichers.launches;
+        this.tables = enrichers.tables;
+        this.frameworks = enrichers.frameworks;
+        this.dynamicImports = enrichers.dynamicImports;
         this.modules = new ModuleTargets(this);
         this.references = new CallReferences(this);
         this.declarations = new DeclarationFacts(this);
