@@ -10,6 +10,7 @@
 import path from "node:path";
 import ts from "typescript";
 import { importIsTypeOnly, unalias } from "./declaration-kinds.js";
+import { moduleAttributes } from "./module-entry.js";
 import { nodeBuiltinPackage } from "./node-builtins.js";
 import {
     allowedCompilerPath,
@@ -27,6 +28,18 @@ export class ModuleTargets {
      */
     constructor(context) {
         this.context = context;
+    }
+
+    /** Adds the node of the file's own module. */
+    initialize() {
+        this.context.addNode(
+            this.context.moduleId,
+            "module",
+            this.context.relative,
+            path.basename(this.context.relative),
+            this.context.sourceFile,
+            moduleAttributes(this.context.sourceFile, this.context.checker),
+        );
     }
 
     importDeclaration(node) {

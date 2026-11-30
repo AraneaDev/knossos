@@ -1959,7 +1959,6 @@ js	workers/typescript/src/bundler-aliases.js
 js	workers/typescript/src/byte-caps.js
 js	workers/typescript/src/call-argument-sites.js
 js	workers/typescript/src/call-references.js
-js	workers/typescript/src/collector-enrichers.js
 js	workers/typescript/src/component-framework-enricher.js
 js	workers/typescript/src/component-resolution.js
 js	workers/typescript/src/component-source.js

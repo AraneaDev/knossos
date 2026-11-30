@@ -8,10 +8,9 @@
  * creates, each handed the collector as its context.
  */
 
-import path from "node:path";
 import ts from "typescript";
 import { CallReferences } from "./call-references.js";
-import { createEnrichers } from "./collector-enrichers.js";
+import { ComponentFrameworkEnricher } from "./component-framework-enricher.js";
 import { DeclarationFacts } from "./declaration-facts.js";
 import {
     externalName,
@@ -21,10 +20,14 @@ import {
     isTypeOnlyDeclaration,
     unalias,
 } from "./declaration-kinds.js";
+import { DynamicImportCollector } from "./dynamic-import-collector.js";
 import { FactAccumulator } from "./fact-accumulator.js";
-import { moduleAttributes } from "./module-entry.js";
+import { LaunchFacts } from "./launch-facts.js";
 import { ModuleTargets } from "./module-targets.js";
+import { NestJsFactEnricher } from "./nestjs-fact-enricher.js";
 import { belowNodeModules, relativeInside } from "./project-paths.js";
+import { TableDispatch } from "./table-dispatch.js";
+import { TypeScriptApplicationEnricher } from "./typescript-application-enricher.js";
 import { functionBindingOf, reference } from "./typescript-fact-utils.js";
 
 export class TypeScriptLanguageFactCollector {
@@ -44,15 +47,12 @@ export class TypeScriptLanguageFactCollector {
             evidence,
             this.moduleId,
         );
-        // Assigned one by one, so the checker knows each enricher's class
-        // and every call into one is an edge of the graph.
-        const enrichers = createEnrichers(this);
-        this.application = enrichers.application;
-        this.nest = enrichers.nest;
-        this.launches = enrichers.launches;
-        this.tables = enrichers.tables;
-        this.frameworks = enrichers.frameworks;
-        this.dynamicImports = enrichers.dynamicImports;
+        this.application = new TypeScriptApplicationEnricher(this);
+        this.nest = new NestJsFactEnricher(this);
+        this.launches = new LaunchFacts(this);
+        this.tables = new TableDispatch(this);
+        this.frameworks = new ComponentFrameworkEnricher(this);
+        this.dynamicImports = new DynamicImportCollector(this);
         this.modules = new ModuleTargets(this);
         this.references = new CallReferences(this);
         this.declarations = new DeclarationFacts(this);
@@ -69,14 +69,7 @@ export class TypeScriptLanguageFactCollector {
     }
 
     initialize() {
-        this.addNode(
-            this.moduleId,
-            "module",
-            this.relative,
-            path.basename(this.relative),
-            this.sourceFile,
-            moduleAttributes(this.sourceFile, this.checker),
-        );
+        this.modules.initialize();
     }
 
     /**
