@@ -33,21 +33,34 @@ final class ShellManifest implements ManifestReader
         $variables = self::variables($lines);
         // A line after one ending in `\` continues that command: the words are read as one command from its first line.
         $pending = null;
-        foreach ($lines as $number => [$line, $anchors]) {
-            $named = YamlPaths::entryPoints(self::withoutPrinted($line), $relative, $anchors);
-            foreach ($named as $path) {
+        $scrape = static function (string $text, int $first, array $anchors) use (&$entryPoints, &$launches, $relative): void {
+            foreach (YamlPaths::entryPoints(self::withoutPrinted($text), $relative, $anchors) as $path) {
                 $entryPoints[$path] = true;
-                $launches[$path] ??= $number;
+                $launches[$path] ??= $first;
             }
-            $command = $pending !== null && $pending[1] === $number - 1 ? [$pending[0] . ' ' . $line, $pending[2]] : [$line, $number];
+        };
+        foreach ($lines as $number => [$line, $anchors]) {
+            if ($pending !== null && $pending[1] !== $number - 1) {
+                // A heredoc body between the lines broke the continuation: the command so far is complete.
+                $scrape($pending[0], $pending[2], $pending[3]);
+                $pending = null;
+            }
+            // The anchors of every physical line of a joined command apply to it.
+            $command = $pending !== null
+                ? [$pending[0] . ' ' . $line, $pending[2], array_values(array_unique([...$pending[3], ...$anchors]))]
+                : [$line, $number, $anchors];
             if (str_ends_with(rtrim($line), '\\')) {
-                $pending = [substr(rtrim($command[0]), 0, -1), $number, $command[1]];
+                $pending = [substr(rtrim($command[0]), 0, -1), $number, $command[1], $command[2]];
                 continue;
             }
             $pending = null;
-            foreach (self::commandPaths($command[0], $relative, $anchors, $variables) as $path) {
+            $scrape($command[0], $command[1], $command[2]);
+            foreach (self::commandPaths($command[0], $relative, $command[2], $variables) as $path) {
                 $launches[$path] ??= $command[1];
             }
+        }
+        if ($pending !== null) {
+            $scrape($pending[0], $pending[2], $pending[3]);
         }
         ksort($launches, SORT_STRING);
 

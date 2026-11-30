@@ -195,6 +195,7 @@ php	src/Enrichment/EnrichmentValidator.php
 php	src/Enrichment/NativeNodeIndex.php
 php	src/Enrichment/Profiles.php
 php	src/Enrichment/ValidatedEnrichment.php
+php	src/Filesystem/AnalysisHash.php
 php	src/Filesystem/AtomicFile.php
 php	src/Filesystem/JsonFile.php
 php	src/Filesystem/RegularFileOpener.php
@@ -436,7 +437,6 @@ php	src/Runtime/RuntimeFactory.php
 php	src/Runtime/RuntimeVersionRequirement.php
 php	src/Runtime/ServerEnvironment.php
 php	src/Runtime/Version.php
-php	src/Scan/AnalysisHash.php
 php	src/Scan/CachedReads.php
 php	src/Scan/ContributionCacheService.php
 php	src/Scan/ContributionPartition.php
@@ -799,6 +799,7 @@ php	tests/phpunit/Enrichment/NativeNodeIndexTest.php
 php	tests/phpunit/ExceptionsTest.php
 php	tests/phpunit/FailOnWarningTest.php
 php	tests/phpunit/FileLengthCheckTest.php
+php	tests/phpunit/Filesystem/AnalysisHashTest.php
 php	tests/phpunit/Filesystem/AtomicFileTest.php
 php	tests/phpunit/Filesystem/RelativePathRuleTest.php
 php	tests/phpunit/Framework/ClassificationTest.php
@@ -1141,7 +1142,6 @@ php	tests/phpunit/Runtime/PaneAutostartTest.php
 php	tests/phpunit/Runtime/RuntimeFactoryTest.php
 php	tests/phpunit/Runtime/RuntimeVersionRequirementTest.php
 php	tests/phpunit/Runtime/WorkerSourceHashTest.php
-php	tests/phpunit/Scan/AnalysisHashTest.php
 php	tests/phpunit/Scan/AnchoredBuildOutputScanTest.php
 php	tests/phpunit/Scan/ConfigurationCacheKeyTest.php
 php	tests/phpunit/Scan/ContributionCacheDiagnosticsTest.php

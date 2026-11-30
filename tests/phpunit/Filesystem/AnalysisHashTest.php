@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Knossos\Tests\Phpunit\Scan;
+namespace Knossos\Tests\Phpunit\Filesystem;
 
-use Knossos\Scan\AnalysisHash;
+use Knossos\Filesystem\AnalysisHash;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
  * The cache key follows the bytes of the worker's own files.
  */
-#[Group('scan')]
+#[Group('filesystem')]
 final class AnalysisHashTest extends KnossosTestCase
 {
     private string $root;
@@ -34,7 +34,7 @@ final class AnalysisHashTest extends KnossosTestCase
         exec('rm -rf ' . escapeshellarg($this->root));
     }
 
-    #[Group('scan')]
+    #[Group('filesystem')]
     public function testTheSameFilesGiveTheSameHashAndAnEditChangesIt(): void
     {
         $before = AnalysisHash::of($this->root, ['src/**', 'bin/worker']);
@@ -46,7 +46,7 @@ final class AnalysisHashTest extends KnossosTestCase
         self::assertNotSame($before, AnalysisHash::of($this->root, ['src/**', 'bin/worker']));
     }
 
-    #[Group('scan')]
+    #[Group('filesystem')]
     public function testTestAndDependencyDirectoriesDoNotAffectIt(): void
     {
         $before = AnalysisHash::of($this->root, ['src/**']);
@@ -58,7 +58,7 @@ final class AnalysisHashTest extends KnossosTestCase
         assertSame($before, AnalysisHash::of($this->root, ['src/**']));
     }
 
-    #[Group('scan')]
+    #[Group('filesystem')]
     public function testANestedFileCountsAndAMissingPathIsStableAndDiffersFromAnEmptyFile(): void
     {
         $tree = AnalysisHash::of($this->root, ['src/**']);
@@ -74,7 +74,7 @@ final class AnalysisHashTest extends KnossosTestCase
     }
 
     /** A long-running process sees a worker file edited between two calls. */
-    #[Group('scan')]
+    #[Group('filesystem')]
     public function testAnEditBetweenTwoCallsInOneProcessChangesTheHash(): void
     {
         $first = AnalysisHash::of($this->root, ['src/**']);
@@ -83,7 +83,7 @@ final class AnalysisHashTest extends KnossosTestCase
         self::assertNotSame($first, AnalysisHash::of($this->root, ['src/**']));
     }
 
-    #[Group('scan')]
+    #[Group('filesystem')]
     public function testPatternsWithoutAnInstallationRootAreRefused(): void
     {
         self::assertThrowsWith(fn() => AnalysisHash::of('', ['src/**']), \InvalidArgumentException::class);

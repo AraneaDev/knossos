@@ -144,6 +144,8 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
     private function searchDependants(string $projectId, array $target, int $maxDepth, int $limit, array $edgeKinds, int $minimumRank, int $deadline, Truncation $truncation, bool $seedMembers, bool $frameworkHooks): array
     {
         [$queue, $seen, $bestRank, $throughMember] = $this->seedQueue($projectId, $target, $seedMembers);
+        // Read at most once per walk, and only once it meets a trait impl's method.
+        $traitImpls = new ExternalTraitImpls($this->pdo);
         // A head index instead of array_shift, which re-indexes the whole queue
         // on every pop; the visit order is the same first-in, first-out order.
         $head = 0;
@@ -169,7 +171,9 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
             if ($distance >= $maxDepth) {
                 continue;
             }
-            foreach ($this->dependantEdges($projectId, $current, $edgeKinds, $minimumRank, $frameworkHooks, $edgePageTruncation) as $edge) {
+            // The trait's default methods call the hook: the crossing stands in for calls, so it needs them selected.
+            $hookOf = in_array('calls', $edgeKinds, true) ? self::hookOf($projectId, $current, $traitImpls) : [];
+            foreach ($this->dependantEdges($projectId, $current, $edgeKinds, $minimumRank, $frameworkHooks, $hookOf, $edgePageTruncation) as $edge) {
                 if ($edge['source_id'] !== $target['id']) {
                     $links[$edge['source_id'] . '>' . $current['id']] = [(string) $edge['source_id'], (string) $current['id']];
                 }
@@ -199,6 +203,23 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
         $truncation->add(...$edgePageTruncation->reasons());
 
         return ['dependants' => $dependants, 'visited' => $visited, 'links' => array_values($links)];
+    }
+
+    /**
+     * For a method of a type's impl of a trait outside the project, the type and its inherent methods
+     * ({@see ExternalTraitImpls}), else none. Only a trait impl's method is named with its impl (`Calls::<impl
+     * Visit<'_>>::visit_expr_call`), so a walk that meets none, as in a project with no Rust, reads no impls.
+     *
+     * @param array<string, mixed> $node
+     * @return list<string>
+     */
+    private static function hookOf(string $projectId, array $node, ExternalTraitImpls $traitImpls): array
+    {
+        if ($node['kind'] !== 'method' || !str_contains((string) $node['canonical_name'], '<impl ')) {
+            return [];
+        }
+
+        return $traitImpls->of($projectId)[(string) $node['id']] ?? [];
     }
 
     /**
@@ -241,9 +262,11 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
      *
      * @param array<string, mixed> $current
      * @param list<string> $edgeKinds
+     * @param list<string> $hookOf when `$current` is a method of a type's impl of a trait outside the project,
+     *                             the type and its inherent methods ({@see ExternalTraitImpls}), else none
      * @return list<array<string, mixed>>
      */
-    private function dependantEdges(string $projectId, array $current, array $edgeKinds, int $minimumRank, bool $frameworkHooks, Truncation $edgePageTruncation): array
+    private function dependantEdges(string $projectId, array $current, array $edgeKinds, int $minimumRank, bool $frameworkHooks, array $hookOf, Truncation $edgePageTruncation): array
     {
         // A call through an interface or a parent goes to the supertype's method, so what calls that may
         // run this one: its edges count as this node's, the supertype method itself never listed for it.
@@ -253,8 +276,18 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
         // probable at best.
         $edges = $this->impactEdges($projectId, $current['id'], $edgeKinds, $minimumRank, $edgePageTruncation);
         $standIns = StandInExpansion::of($this->pdo, $projectId, [(string) $current['id']], $edgeKinds);
-        foreach ($standIns['through'] as [$standIn]) {
-            foreach ($this->impactEdges($projectId, $standIn, $edgeKinds, $minimumRank, $edgePageTruncation) as $edge) {
+        // A trait outside the project (syn's `Visit`) runs the type's hook from its default methods, which the
+        // graph cannot see: the type depends on the hook, through the impl it holds, and what uses the type or
+        // one of its inherent methods may run it. Which use runs it is a guess.
+        if ($hookOf !== []) {
+            foreach ($this->impactEdges($projectId, (string) $current['id'], ['contains'], $minimumRank, $edgePageTruncation) as $edge) {
+                if ($edge['source_id'] === $hookOf[0]) {
+                    $edges[] = StandInExpansion::downgradeCertain($edge);
+                }
+            }
+        }
+        foreach ([...array_column($standIns['through'], 0), ...$hookOf] as $standIn) {
+            foreach ($this->impactEdges($projectId, (string) $standIn, $edgeKinds, $minimumRank, $edgePageTruncation) as $edge) {
                 $edges[] = StandInExpansion::downgradeCertain($edge);
             }
         }

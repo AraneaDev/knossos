@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Reconciliation;
 
 use Knossos\Configuration\EnricherDefinition;
-use Knossos\Scan\AnalysisHash;
+use Knossos\Filesystem\AnalysisHash;
 use Knossos\Scanner\Protocol\ScannerManifest;
 
 /**
@@ -29,6 +29,7 @@ final class ScannerSetHash
         'src/Configuration/**',
         'src/Discovery/**',
         'src/Enrichment/**',
+        'src/Filesystem/AnalysisHash.php',
         'src/Filesystem/RelativePathRule.php',
         'src/Reconciliation/**',
         'src/Scan/**',

@@ -19,7 +19,7 @@ final readonly class PartitionContext
      * @param array<string, array<string, mixed>> $cache metadata rows keyed by scanner id and path;
      *        a row may carry `payload_json` itself, which is used when no PDO is given
      * @param bool $force whether every file is rescanned whatever the cache holds (a full scan)
-     * @param string $analysisHash see {@see AnalysisHash}
+     * @param string $analysisHash see {@see \Knossos\Filesystem\AnalysisHash}
      * @param ?string $leftOutConfigurationHash see {@see ContributionCacheService::leftOutConfigurationHash()};
      *        a row stored under it is reused too, and counted as left out
      * @param array<string, true> $invalidatedOwners owners a change reached ({@see ReadSetInvalidator}), counted as changed
