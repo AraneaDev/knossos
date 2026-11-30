@@ -62,11 +62,17 @@ as `'node'`, `'python3'` or `'/usr/bin/php'`) followed by the script's path, or
 starts with a path joined to a root (`$root . '/target/release/tool'`). A path
 is a string literal, or the literal a concatenation ends with, so
 `$root . '/workers/run.js'` names `workers/run.js`; a name with no directory
-counts only with a script's extension. The core resolves it to the
-module of the project file at that path, or of the one file whose path ends
-with it, and drops the edge when there is none. Where the process is started
-does not matter: impact on a worker reaches the code that names it, in any
-language.
+counts only with a script's extension. A path a call builds, such as
+`self::helper('x.php')`, is known only by its tail, the literal the call is
+given last, and a method of the class that only returns such a call
+(`$this->tool()`) is read through it. A leading `env`, `nice`, `timeout`,
+`exec` or `nohup` runs the command after it, `sh -c SCRIPT NAME ARGS` runs the
+files its ARGS name, and `-d auto_prepend_file=` names a file PHP loads before
+the script. The core resolves a path to the module of the project file at that
+path. A tail with a `/` binds first to the file at exactly that path; failing
+that, a tail binds to the one project file whose path ends with it, and when
+none or two files do, there is no edge. Where the process is started does not
+matter: impact on a worker reaches the code that names it, in any language.
 
 Items spread into the array (`...$args`) are skipped, so the rest of the array
 is still read. A command name such as `'orders:poll'` is read only when it

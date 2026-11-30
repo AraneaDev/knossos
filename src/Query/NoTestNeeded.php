@@ -1,0 +1,115 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Knossos\Query;
+
+use Knossos\Classification\ToolConfigModuleRule;
+use Knossos\Store\ChunkedInQuery;
+use PDO;
+
+/**
+ * The files that need no test of their own, which {@see UntestedQueryService}
+ * leaves out of scope with the test code:
+ *
+ * - a Rust crate root (or any Rust file) of only `mod` declarations and crate
+ *   attributes: its nodes are modules and the package, and nothing in it has
+ *   an edge out but `contains`, so there is no code in it to run;
+ * - a test-runner config's support file: one a `vitest.config.*` or
+ *   `jest.config.*` names (an alias target, a setup file, a
+ *   `new URL("./x", import.meta.url)` path) and nothing outside that config
+ *   and the file itself refers to. It is the suite's own double or hook. A
+ *   file production code also imports is not only the suite's, and stays.
+ *
+ * The config's reference is whatever edge the scan gives it, today an
+ * `imports`; the classification rules see one node at a time and cannot
+ * tell what a config names, so the rule is read here, from the graph.
+ */
+final class NoTestNeeded
+{
+    /** A test runner's config by filename: `vitest.config.mjs`, `jest.config.ts`. */
+    private const RUNNER_CONFIG = '/^(?:vitest|jest)\.config\.[a-z]+$/i';
+
+    /**
+     * Every node in a file that needs no test.
+     *
+     * @return array<string, true>
+     */
+    public static function of(PDO $pdo, string $projectId): array
+    {
+        $files = [...self::modDeclarationsOnly($pdo, $projectId), ...self::runnerSupport($pdo, $projectId)];
+        $nodes = [];
+        $sql = 'SELECT id FROM nodes WHERE project_id = ? AND file_id IN (%s)';
+        foreach (ChunkedInQuery::rows($pdo, $sql, array_values(array_unique($files)), [$projectId], [], PDO::FETCH_COLUMN) as $id) {
+            $nodes[(string) $id] = true;
+        }
+
+        return $nodes;
+    }
+
+    /**
+     * The Rust files holding only modules and the package, with no edge out
+     * of them but `contains`.
+     *
+     * @return list<string> file ids
+     */
+    private static function modDeclarationsOnly(PDO $pdo, string $projectId): array
+    {
+        $statement = $pdo->prepare(
+            "SELECT f.id FROM files f WHERE f.project_id = :project AND f.language = 'rust' "
+            . 'AND EXISTS (SELECT 1 FROM nodes n WHERE n.project_id = f.project_id AND n.file_id = f.id) '
+            . "AND NOT EXISTS (SELECT 1 FROM nodes n WHERE n.project_id = f.project_id AND n.file_id = f.id AND n.kind NOT IN ('module', 'package')) "
+            . "AND NOT EXISTS (SELECT 1 FROM nodes n JOIN edges e ON e.source_id = n.id AND e.project_id = n.project_id WHERE n.project_id = f.project_id AND n.file_id = f.id AND e.kind != 'contains')",
+        );
+        $statement->execute(['project' => $projectId]);
+
+        return array_map('strval', $statement->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /**
+     * The files a test-runner config refers to that nothing else outside
+     * them refers to.
+     *
+     * @return list<string> file ids
+     */
+    private static function runnerSupport(PDO $pdo, string $projectId): array
+    {
+        $statement = $pdo->prepare(
+            'SELECT DISTINCT s.id, sf.relative_path FROM classifications c JOIN nodes s ON s.id = c.node_id JOIN files sf ON sf.id = s.file_id WHERE c.project_id = :project AND c.role = :role',
+        );
+        $statement->execute(['project' => $projectId, 'role' => ToolConfigModuleRule::ROLE]);
+        $configs = [];
+        foreach ($statement->fetchAll(PDO::FETCH_NUM) as [$id, $path]) {
+            if (self::isRunnerConfig((string) $path)) {
+                $configs[] = (string) $id;
+            }
+        }
+        // Sought by source: joined from the classifications, SQLite read the
+        // project's whole edge index instead, 1.5 s on this repository.
+        $sql = 'SELECT DISTINCT t.file_id FROM edges e INDEXED BY edges_project_source_idx JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id '
+            . "WHERE e.project_id = ? AND e.source_id IN (%s) AND e.kind != 'contains' AND t.file_id IS NOT NULL AND t.file_id != s.file_id";
+        $candidates = [];
+        foreach (ChunkedInQuery::rows($pdo, $sql, $configs, [$projectId], [], PDO::FETCH_COLUMN) as $file) {
+            $candidates[(string) $file] = true;
+        }
+        if ($candidates === []) {
+            return [];
+        }
+        // Any other referrer, a node in no file among them, keeps the file listed.
+        $sql = 'SELECT t.file_id, sf.relative_path FROM nodes t JOIN edges e ON e.target_id = t.id AND e.project_id = t.project_id JOIN nodes s ON s.id = e.source_id '
+            . "LEFT JOIN files sf ON sf.id = s.file_id WHERE t.project_id = ? AND t.file_id IN (%s) AND e.kind != 'contains' AND (s.file_id IS NULL OR s.file_id != t.file_id)";
+        foreach (ChunkedInQuery::rows($pdo, $sql, array_keys($candidates), [$projectId], [], PDO::FETCH_NUM) as [$file, $path]) {
+            if ($path === null || !self::isRunnerConfig((string) $path)) {
+                unset($candidates[(string) $file]);
+            }
+        }
+
+        return array_map('strval', array_keys($candidates));
+    }
+
+    /** Whether a path is a test runner's config file. */
+    private static function isRunnerConfig(string $path): bool
+    {
+        return preg_match(self::RUNNER_CONFIG, basename($path)) === 1;
+    }
+}

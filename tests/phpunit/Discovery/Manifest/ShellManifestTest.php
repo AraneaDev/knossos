@@ -160,6 +160,151 @@ final class ShellManifestTest extends KnossosTestCase
         self::assertSame(2, $byPath['bin/each'] ?? null);
     }
 
+    /** A variable assigned once at the top level resolves in a later command word, as the mutation gate's test script uses it. */
+    public function testASimpleVariableHoldingAPathResolves(): void
+    {
+        $byPath = array_column((new ShellManifest())->read('tests/shell/run.sh', '/unused', implode("\n", [
+            'REPO=$(cd "$(dirname "$0")/../.." && pwd)',
+            'CHECK="${MUTATION_GATE_CHECK:-$REPO/tools/mutation-gate}"',
+            'TOOL=bin/plain',
+            'LOCAL=\'bin/quoted\'',
+            'php "$CHECK" --shards=x',
+            'php ${TOOL}',
+            'php "$LOCAL" --y',
+            'php "$UNKNOWN/bin/never"',
+            '',
+        ]))['launches'], 'line', 'path');
+
+        self::assertSame(5, $byPath['tools/mutation-gate'] ?? null);
+        self::assertSame(6, $byPath['bin/plain'] ?? null);
+        self::assertSame(7, $byPath['bin/quoted'] ?? null);
+        self::assertArrayNotHasKey('bin/never', $byPath);
+    }
+
+    /** The script directory held through a variable reaches the root-relative path the same way. */
+    public function testARepoRootHeldThroughAnotherVariableResolves(): void
+    {
+        $byPath = array_column((new ShellManifest())->read('tests/shell/t.sh', '/unused', implode("\n", [
+            'HERE="$(CDPATH=\'\' cd -- "$(dirname -- "$0")" && pwd)"',
+            'REPO="$HERE/../.."',
+            'CHECK="${X:-$REPO/tools/mutation-gate}"',
+            'php "$CHECK"',
+            '',
+        ]))['launches'], 'line', 'path');
+
+        self::assertSame(4, $byPath['tools/mutation-gate'] ?? null);
+    }
+
+    /** A variable assigned twice, or inside a branch, names nothing: the value at the command is unknown. */
+    public function testAVariableAssignedTwiceOrConditionallyStaysSilent(): void
+    {
+        $byPath = self::launches(implode("\n", [
+            'TWICE=bin/first',
+            'TWICE=bin/second',
+            'if [ -n "$1" ]; then',
+            '  BRANCH=bin/branch',
+            'fi',
+            'CASED=bin/cased',
+            'case "$1" in a) CASED=bin/other ;; esac',
+            'php "$TWICE"',
+            'php "$BRANCH"',
+            'php "$CASED"',
+            '',
+        ]));
+
+        self::assertSame([], $byPath);
+    }
+
+    /** The real mutation-gate.sh shape, at its real depth, reads the tool from the project root and nowhere else. */
+    public function testTheMutationGateScriptShapeResolvesAtItsDepth(): void
+    {
+        $byPath = array_column((new ShellManifest())->read('tests/shell/mutation-gate.sh', '/unused', implode("\n", [
+            'HERE="$(CDPATH=\'\' cd -- "$(dirname -- "$0")" && pwd)"',
+            'REPO="$HERE/../.."',
+            'CHECK="${MUTATION_GATE_CHECK:-$REPO/tools/mutation-gate}"',
+            'php "$CHECK" --shards=x',
+            '',
+        ]))['launches'], 'line', 'path');
+
+        self::assertSame(['tools/mutation-gate' => 4], $byPath);
+    }
+
+    /** `$HERE/..` is one directory above the script's, counted from where the script is. */
+    public function testADirectoryVariableIsFoldedAtTheScriptsDepth(): void
+    {
+        $byPath = array_column((new ShellManifest())->read('a/b/c.sh', '/unused', implode("\n", [
+            'HERE=$(cd "$(dirname "$0")" && pwd)',
+            'REPO="$HERE/.."',
+            'php "$REPO/tools/x"',
+            'php "$HERE/../../../escapes"',
+            'X=$(cd "$(pwd)" && pwd)',
+            'php "$X/never"',
+            '',
+        ]))['launches'], 'line', 'path');
+
+        self::assertSame(['a/tools/x' => 3], $byPath);
+    }
+
+    /** `${X:-d}` is X's own value when the script assigns X once, and the default when X comes from the environment. */
+    public function testADefaultYieldsToTheScriptsOwnAssignment(): void
+    {
+        $byPath = self::launches(implode("\n", [
+            'X=bin/real',
+            'php "${X:-bin/dflt}"',
+            'php "${ENVIRONMENT:-bin/fallback}"',
+            'Y=bin/a',
+            'Y=bin/b',
+            'php "${Y-bin/unsure}"',
+            '',
+        ]));
+
+        self::assertSame(['bin/fallback' => 3, 'bin/real' => 2], $byPath);
+    }
+
+    /** `function name {` opens a block as `name() {` does, so its assignments are no top-level ones. */
+    public function testAnAssignmentInAKeywordFunctionStaysSilent(): void
+    {
+        $byPath = self::launches(implode("\n", [
+            'function setup {',
+            'INNER=bin/inner',
+            '}',
+            'php "$INNER"',
+            '',
+        ]));
+
+        self::assertSame([], $byPath);
+    }
+
+    /** A line after one ending in `\` is the same command's argument, not a command of its own. */
+    public function testAContinuationLineIsNoNewCommand(): void
+    {
+        $byPath = self::launches(implode("\n", [
+            'FIX=tests/fixtures',
+            "awk '{ print }' \\",
+            '    "$FIX/pr-362.diff" >out',
+            'sudo \\',
+            '    php bin/continued',
+            '"$FIX/run.sh"',
+            '',
+        ]));
+
+        self::assertSame(['bin/continued' => 4, 'tests/fixtures/run.sh' => 6], $byPath);
+    }
+
+    /** A variable holding several words (`exec $infection`) names no single path. */
+    public function testAVariableHoldingSeveralWordsNamesNothing(): void
+    {
+        $byPath = self::launches(implode("\n", [
+            'infection="bin/infection --threads=4"',
+            'exec $infection',
+            'single="bin/single"',
+            'exec $single',
+            '',
+        ]));
+
+        self::assertSame(['bin/single' => 4], $byPath);
+    }
+
     /** @return array<string, int> each launched path's first line, for a script at the root */
     private static function launches(string $contents): array
     {

@@ -118,11 +118,207 @@ final class UntestedQueryTest extends KnossosTestCase
         }
     }
 
+    /**
+     * syn's default `Visit` methods dispatch to a type's overriding hooks,
+     * which leaves no edge to them: a test that reaches the type reaches its
+     * impl of the external trait, and what only those hooks call. Its impl
+     * of a project trait is still reached only through that trait.
+     */
+    #[Group('query')]
+    public function testAReachedRustTypeReachesItsImplOfAnExternalTrait(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanRust('let _ = fixture::Calls::new();');
+        try {
+            $files = array_column($this->queries($pdo)->untested($projectId)->data['files'], 'path');
+
+            self::assertNotContains('src/helper.rs', $files);
+            self::assertNotContains('src/calls.rs', $files);
+            // A project trait's impl is reached through the trait's method, which no test reaches.
+            self::assertContains('src/lonely.rs', $files);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /** A visitor impl on a type no test reaches stays unreached, and so does what only it calls. */
+    #[Group('query')]
+    public function testAnUnreachedRustTypesImplOfAnExternalTraitStaysUnreached(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanRust('fixture::other::touch();');
+        try {
+            $files = array_column($this->queries($pdo)->untested($projectId)->data['files'], 'path');
+
+            self::assertContains('src/helper.rs', $files);
+            self::assertContains('src/calls.rs', $files);
+            self::assertNotContains('src/other.rs', $files);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * A crate root of only `mod` declarations and crate attributes holds no
+     * code a test could reach, so it is out of scope; an untested module
+     * beside it is still listed.
+     */
+    #[Group('query')]
+    public function testACrateRootOfModDeclarationsIsNotListed(): void
+    {
+        if (!is_file(self::rustWorkerBinary())) {
+            self::markTestSkipped('The Rust worker binary is not built.');
+        }
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'Cargo.toml' => "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n",
+            'src/lib.rs' => "//! The crate.\n\n#![warn(missing_docs)]\n\npub mod a;\nmod b;\n",
+            'src/a.rs' => "pub fn a() {}\n",
+            'src/b.rs' => "pub fn b() {}\n",
+            'tests/a.rs' => "#[test]\nfn reaches() {\n    fixture::a::a();\n}\n",
+        ]);
+        try {
+            $result = $this->queries($pdo)->untested($projectId);
+
+            self::assertSame(['src/b.rs'], array_column($result->data['files'], 'path'));
+            self::assertSame(2, $result->data['scope']);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * A file a vitest config aliases a module to is the suite's own support,
+     * out of scope with its components. One that production code also
+     * imports is not only the suite's, and is still listed, as is an
+     * untested file beside them.
+     */
+    #[Group('query')]
+    public function testAFileOnlyATestRunnerConfigNamesIsNotListed(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'package.json' => "{\"name\":\"fixture\",\"type\":\"module\"}\n",
+            'vitest.config.mjs' => "import { fileURLToPath } from 'node:url';\nimport { defineConfig } from 'vitest/config';\n"
+                . "const stub = fileURLToPath(new URL('./tools/stub.mjs', import.meta.url));\n"
+                . "const shared = fileURLToPath(new URL('./tools/shared.mjs', import.meta.url));\n"
+                . "export default defineConfig({ resolve: { alias: { 'react/jsx-runtime': stub } }, test: { setupFiles: [shared] } });\n",
+            'tools/stub.mjs' => "export function jsx(type, props) { return { type, props }; }\n",
+            'tools/shared.mjs' => "export function shared() { return 1; }\n",
+            'tools/other.mjs' => "export function other() { return 2; }\n",
+            'src/app.mjs' => "import { shared } from '../tools/shared.mjs';\nexport function app() { return shared(); }\n",
+        ]);
+        try {
+            $files = array_column($this->queries($pdo)->untested($projectId)->data['files'], 'path');
+
+            self::assertNotContains('tools/stub.mjs', $files);
+            self::assertContains('tools/shared.mjs', $files);
+            self::assertContains('tools/other.mjs', $files);
+            $names = array_column($this->queries($pdo)->untested($projectId, granularity: 'components', limit: 100)->data['components'], 'canonical_name');
+            self::assertNotContains('tools/stub.mjs#jsx', $names);
+            self::assertContains('tools/other.mjs#other', $names);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * A shell script under the tests directory is a test like any test module,
+     * so a program it runs by path is reached, and one nothing runs is not.
+     */
+    #[Group('query')]
+    public function testAProgramATestShellScriptRunsIsReached(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'tools/x.mjs' => "export function x() { return 1; }\n",
+            'tools/y.mjs' => "export function y() { return 2; }\n",
+            'tests/shell/check.sh' => "#!/bin/sh\nset -e\nnode tools/x.mjs\n",
+        ]);
+        try {
+            $files = array_column($this->queries($pdo)->untested($projectId)->data['files'], 'path');
+
+            self::assertNotContains('tools/x.mjs', $files);
+            self::assertContains('tools/y.mjs', $files);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
     /** @return array{0: PDO, 1: string, 2: string} */
     private function scan(): array
     {
+        return $this->scanFiles(self::FILES);
+    }
+
+    /**
+     * A Rust crate whose `Calls` visits through an impl of syn's `Visit`, the
+     * hook calling a helper nothing else calls, and implements the project's
+     * `Hook` the same way, with one test doing `$test`.
+     * The test names `Calls` through the crate's re-export: a path through
+     * `calls` itself would reach that module, and its import of the helper.
+     *
+     * @return array{0: PDO, 1: string, 2: string}
+     */
+    private function scanRust(string $test): array
+    {
+        if (!is_file(self::rustWorkerBinary())) {
+            self::markTestSkipped('The Rust worker binary is not built.');
+        }
+
+        return $this->scanFiles([
+            'Cargo.toml' => "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n",
+            'src/lib.rs' => "pub mod calls;\npub mod helper;\npub mod hook;\npub mod lonely;\npub mod other;\n\npub use calls::Calls;\n",
+            'src/calls.rs' => "pub struct Calls;\n\nimpl Calls {\n    pub fn new() -> Self {\n        Calls\n    }\n}\n\n"
+                . "impl syn::visit::Visit<'_> for Calls {\n    fn visit_expr_call(&mut self, node: &syn::ExprCall) {\n        crate::helper::helper();\n        syn::visit::visit_expr_call(self, node);\n    }\n}\n\n"
+                . "impl crate::hook::Hook for Calls {\n    fn hook(&self) {\n        crate::lonely::lonely();\n    }\n}\n",
+            'src/helper.rs' => "pub fn helper() {}\n",
+            'src/hook.rs' => "pub trait Hook {\n    fn hook(&self);\n}\n",
+            'src/lonely.rs' => "pub fn lonely() {}\n",
+            'src/other.rs' => "pub fn touch() {}\n",
+            'tests/visit.rs' => "#[test]\nfn visits() {\n    {$test}\n}\n",
+        ]);
+    }
+
+    /**
+     * A spec module that builds six built-ins is no wiring: its edges are the
+     * union of its tests' bodies, so the helper it imports and calls is reached.
+     * An app bootstrap constructing six project services still is wiring, and
+     * reaches none of them.
+     */
+    #[Group('query')]
+    public function testASpecModuleOfBuiltInsIsNoCompositionRoot(): void
+    {
+        $services = '';
+        $built = [];
+        foreach (range(1, 6) as $n) {
+            $services .= "export class Service{$n} { run() { return {$n}; } }\n";
+            $built[] = "new Service{$n}()";
+        }
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'package.json' => "{\"name\":\"fixture\",\"type\":\"module\"}\n",
+            'src/helper.mjs' => "export function helper() { return 1; }\n",
+            'src/services.mjs' => $services,
+            'src/boot.mjs' => 'import { ' . implode(', ', array_map(static fn(int $n): string => "Service{$n}", range(1, 6))) . " } from './services.mjs';\nexport function boot() { return [" . implode(', ', $built) . "]; }\n",
+            'src/app.spec.mjs' => "import { test } from 'vitest';\nimport { helper } from './helper.mjs';\nimport { boot } from './boot.mjs';\n"
+                . "test('builds', () => {\n  helper();\n  boot();\n  return [new URL('http://x'), new Date(), new RegExp('a'), new Set(), new Map(), new Error('e')];\n});\n",
+        ]);
+        try {
+            $files = array_column($this->queries($pdo)->untested($projectId)->data['files'], 'path');
+
+            self::assertNotContains('src/helper.mjs', $files);
+            self::assertNotContains('src/boot.mjs', $files);
+            // The bootstrap is reached, and what it builds is not walked into.
+            $names = array_column($this->queries($pdo)->untested($projectId, granularity: 'components', limit: 100)->data['components'], 'canonical_name');
+            self::assertContains('src/services.mjs#Service1::run', $names);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * @param array<string, string> $files
+     * @return array{0: PDO, 1: string, 2: string}
+     */
+    private function scanFiles(array $files): array
+    {
         $root = self::scratchPath('knossos-stale-untested');
-        foreach (self::FILES as $path => $contents) {
+        foreach ($files as $path => $contents) {
             @mkdir(dirname($root . '/' . $path), 0o777, true);
             file_put_contents($root . '/' . $path, $contents);
         }

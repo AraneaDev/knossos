@@ -68,7 +68,7 @@ final readonly class GraphAssembler
             $fileIds,
             $nodes,
             $edges,
-            $this->resolveClassifications($projectId, $request->classifications, $nodeMap, $fileIds),
+            $this->resolveClassifications($projectId, $request->classifications, $nodeMap, $fileIds, $nodes),
             $this->resolveBoundaries($projectId, $request->boundaries, $nodeMap),
             [...$nodeWarnings, ...$edgeWarnings, ...$binding->warnings, ...$findingWarnings],
             count($externalNodes),
@@ -143,9 +143,10 @@ final readonly class GraphAssembler
      * @param list<\Knossos\Classification\ClassificationFact> $facts
      * @param array<string, string> $nodeMap
      * @param array<string, string> $fileIds
+     * @param array<string, array<string, mixed>> $nodes the prepared nodes by id, to tell a file component, which has no file row
      * @return list<array<string, mixed>>
      */
-    private function resolveClassifications(string $projectId, array $facts, array $nodeMap, array $fileIds): array
+    private function resolveClassifications(string $projectId, array $facts, array $nodeMap, array $fileIds, array $nodes): array
     {
         $resolved = [];
         foreach ($facts as $fact) {
@@ -154,7 +155,7 @@ final readonly class GraphAssembler
                 throw new ReconciliationException(sprintf('Classification target was not emitted: %s', $fact->nodeReference));
             }
             $fileId = $fileIds[$fact->evidence->relativePath] ?? null;
-            if ($fileId === null) {
+            if ($fileId === null && ($nodes[$nodeId]['owner_key'] ?? null) !== NamedFiles::OWNER) {
                 throw new ReconciliationException(sprintf('Classification evidence file was not discovered: %s', $fact->evidence->relativePath));
             }
             $resolved[] = [
@@ -317,7 +318,8 @@ final readonly class GraphAssembler
                 // receiver's type but not whether that type declares the member
                 // (it may be a trait's or a base's): kept only when it resolves.
                 $deferred = $returned || ($edge->attributes['speculative'] ?? false) === true;
-                [$reference, $targetId] = $targets->resolve($edge->targetReference, $returned);
+                // A launch known only by its path's tail binds to the one file ending with it.
+                [$reference, $targetId] = $targets->resolve($edge->targetReference, $returned, ($edge->attributes['suffix'] ?? false) === true);
                 if ($targetId === null && $deferred) {
                     // A speculative reference the graph cannot confirm. Dropping
                     // it keeps an inference that did not pay off out of the

@@ -13,6 +13,7 @@
     "sh",
     "zsh"
   ],
+  "launch_prefixes": ["env", "nice", "timeout", "exec", "nohup"],
   "built_in_exclusions": {
     "segments": [
       ".git",

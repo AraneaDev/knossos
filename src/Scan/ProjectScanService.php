@@ -185,7 +185,7 @@ final class ProjectScanService implements ProjectScanner
 
                     return $this->resultFactory->create($plan, $language, $fastPath, $startedAt, $clock->stages(), 'no_change', $analysis->warnings);
                 }
-                $result = $this->reconcileFull($preparation, $plan, $language, $analysis, $projectConfig, $named, $options, $cancellation, $lease, $repository, $clock);
+                $result = $this->reconcileFull($preparation, $plan, $language, $this->analysisPipeline->withNamedFiles($analysis, $plan, $named), $projectConfig, $named, $options, $cancellation, $lease, $repository, $clock);
                 $clock->record('reconciliation', Milliseconds::since($reconciliationStarted));
                 $this->folderFacts->refresh($projectId, $preparation->discovery->rootRealpath, $preparation->gitHead, $clock);
                 // What rebuilding this graph cost, end to end, recorded here

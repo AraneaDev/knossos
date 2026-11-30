@@ -34,7 +34,9 @@ use PDO;
  * The scan makes them itself, as one contribution, recomputed every scan: a
  * file that is gone, excluded, or no longer named leaves the graph with it.
  * A named path counts only as written from the project root, inside it, and
- * as a regular file discovery did not already take as source.
+ * as a regular file discovery did not already take as source. A launch that
+ * knows only its path's tail (`suffix`) names the one project file whose path
+ * ends with it, and no file when two do.
  */
 final readonly class NamedFiles
 {
@@ -91,8 +93,22 @@ final readonly class NamedFiles
                 );
             }
         }
-        foreach ($this->namedPaths($projectId, [...$contributions, new ScanContribution(self::OWNER, edges: $edges)]) as $path) {
+        [$named, $tails] = $this->namedPaths($projectId, [...$contributions, new ScanContribution(self::OWNER, edges: $edges)]);
+        foreach ($named as $path) {
             if ($component($path)) {
+                $paths[$path] = true;
+            }
+        }
+        $directories = ['', ...$discovery->directories];
+        $scannedByTail = $tails === [] ? [] : self::byTail(array_keys($scanned), $directories);
+        foreach ($tails as $tail) {
+            // A scanned file with the tail is the launch's own or makes it ambiguous: either way no
+            // component comes of it, and no directory needs a look.
+            if (array_filter($scannedByTail[$tail] ?? [], static fn(string $path): bool => self::isProjectFile($root, $path)) !== []) {
+                continue;
+            }
+            $path = self::suffixFile($root, $tail, $directories, static fn(string $path): bool => isset($scanned[$path]) || $component($path));
+            if ($path !== null && !isset($scanned[$path])) {
                 $paths[$path] = true;
             }
         }
@@ -154,19 +170,26 @@ final readonly class NamedFiles
     }
 
     /**
-     * The paths a launch or a note names, each once, sorted.
+     * The paths a launch or a note names, each once, sorted; and apart from them, the
+     * tails a launch knows only the end of its path by (a `suffix` launch), each once.
      *
      * @param list<ScanContribution> $contributions
-     * @return list<string>
+     * @return array{0: list<string>, 1: list<string>}
      */
     private function namedPaths(string $projectId, array $contributions): array
     {
         $paths = [];
+        $tails = [];
         foreach ($contributions as $contribution) {
             foreach ($contribution->edges as $edge) {
                 $at = strpos($edge->targetReference, self::LAUNCHED);
                 if ($edge->kind === 'launches' && $at !== false) {
-                    $paths[substr($edge->targetReference, $at + strlen(self::LAUNCHED))] = true;
+                    $path = substr($edge->targetReference, $at + strlen(self::LAUNCHED));
+                    if (($edge->attributes['suffix'] ?? false) === true) {
+                        $tails[$path] = true;
+                    } else {
+                        $paths[$path] = true;
+                    }
                 }
             }
         }
@@ -178,7 +201,52 @@ final readonly class NamedFiles
         $paths = array_keys($paths);
         sort($paths, SORT_STRING);
 
-        return array_map('strval', $paths);
+        return [array_map('strval', $paths), array_map('strval', array_keys($tails))];
+    }
+
+    /**
+     * The scanned paths by each tail a suffix launch could know them by: every
+     * ending that starts below one of `$directories`, the whole path among them.
+     *
+     * @param list<int|string> $paths
+     * @param list<string> $directories project-relative, `''` for the root
+     * @return array<string, list<string>> tail => the scanned paths ending with it
+     */
+    private static function byTail(array $paths, array $directories): array
+    {
+        $known = array_fill_keys($directories, true);
+        $byTail = [];
+        foreach ($paths as $path) {
+            $path = (string) $path;
+            for ($at = -1; $at !== false; $at = strpos($path, '/', $at + 1)) {
+                if (isset($known[$at < 0 ? '' : substr($path, 0, $at)])) {
+                    $byTail[substr($path, $at + 1)][] = $path;
+                }
+            }
+        }
+
+        return $byTail;
+    }
+
+    /**
+     * The one project file a launch known only by its tail runs: the file at the tail, or
+     * below any directory the walk opened, that `$counts` accepts. Null when none is, or
+     * when more than one is, since the launch names no file then.
+     *
+     * @param list<string> $directories project-relative, `''` for the root
+     * @param callable(string): bool $counts
+     */
+    private static function suffixFile(string $root, string $tail, array $directories, callable $counts): ?string
+    {
+        $found = [];
+        foreach ($directories as $directory) {
+            $path = $directory === '' ? $tail : $directory . '/' . $tail;
+            if (self::isProjectFile($root, $path) && $counts($path)) {
+                $found[$path] = true;
+            }
+        }
+
+        return count($found) === 1 ? (string) array_key_first($found) : null;
     }
 
     /**
