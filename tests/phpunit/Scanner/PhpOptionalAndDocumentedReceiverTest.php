@@ -464,6 +464,53 @@ final class PhpOptionalAndDocumentedReceiverTest extends KnossosTestCase
     }
 
     /**
+     * An assignment binds its variables after its value is read, so a value
+     * computed from the variable it replaces calls on the old one:
+     * `[$x, $y] = $x->split()` and `$x = $x->next()` both call `Foo`.
+     */
+    public function testAnAssignmentRebindsAfterItsValueIsRead(): void
+    {
+        $scan = $this->scan(<<<'PHP'
+            <?php
+            namespace App;
+
+            final class Foo
+            {
+                public function split(): array { return []; }
+                public function next(): Foo { return $this; }
+            }
+
+            final class Probe
+            {
+                public function destructured(): void
+                {
+                    $x = new Foo();
+                    [$x, $y] = $x->split();
+                    $x->afterSelf();
+                }
+
+                public function plain(): void
+                {
+                    $x = new Foo();
+                    $x = $x->next();
+                    $x->afterNext();
+                }
+            }
+            PHP);
+
+        assertArrayContains(['calls', 'php:method:App\Probe::destructured', 'php:method:App\Foo::split'], $scan['edges']);
+        assertArrayContains(['calls', 'php:method:App\Probe::plain', 'php:method:App\Foo::next'], $scan['edges']);
+        // The new `$x` is what `next()` returns, for the reconciler to resolve.
+        assertArrayContains(['calls', 'php:method:App\Probe::plain', 'php:method_of_return:App\Foo::next::afterNext'], $scan['edges']);
+        // `split` declares no shape, so its destructured result is untyped.
+        assertArrayContains('afterSelf', $scan['untyped']);
+        self::assertSame([], array_values(array_filter(
+            $scan['edges'],
+            static fn(array $edge): bool => $edge[0] === 'calls' && preg_match('/(::next::next|::split::split|::afterSelf)$/', $edge[2]) === 1,
+        )));
+    }
+
+    /**
      * `($this->service ?? new Service())->run()` calls whichever operand is
      * set, so it is typed when both operands are the same class, and untyped
      * when they differ or one is unknown.
