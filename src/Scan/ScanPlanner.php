@@ -400,7 +400,7 @@ final readonly class ScanPlanner
      * Identity of the project's configuration, so a change invalidates incremental reuse.
      *
      * The worker's own files are not part of it: the cache version follows them
-     * ({@see AnalysisHash}). The project's knossos.json counts by its scan
+     * ({@see \Knossos\Filesystem\AnalysisHash}). The project's knossos.json counts by its scan
      * settings ({@see self::scanSettingsHash()}); every other unit by its bytes.
      *
      * @param list<object> $units @param list<string> $kinds

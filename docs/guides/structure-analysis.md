@@ -72,6 +72,13 @@ through and never listed. Which use touches the property is a guess, so such a
 hop is `probable` at best. Test reach and the pane's blast radius walk the same
 way.
 
+A method of a Rust type's `impl` of a trait from outside the project (a `syn`
+visitor's override) is run by the trait's default methods. So the walk lists the
+type (reached by `contains`) and takes what uses the type or its inherent
+methods, `probable` at best. The crossing stands in for the trait's calls, so a
+walk takes it only when `calls` is among the edge kinds, as it is by default.
+Test reach and the pane's blast radius walk the same way.
+
 ```sh
 knossos impact-analysis project_... 'Knossos\Scanner\ScannerClient' --json
 ```

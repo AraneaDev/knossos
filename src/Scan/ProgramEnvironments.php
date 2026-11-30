@@ -30,7 +30,7 @@ use Knossos\Store\ContributionCacheEntry;
  * being the source roots its imports searched: a new top-level directory is
  * a source root no read could have named.
  * Contributions cached by a worker from before these fields are never reused:
- * the cache key follows the worker's own files ({@see AnalysisHash}).
+ * the cache key follows the worker's own files ({@see \Knossos\Filesystem\AnalysisHash}).
  *
  * A file no config lists has no program of its own: whichever program reaches
  * it first through imports emits it, and the fallback program of its group

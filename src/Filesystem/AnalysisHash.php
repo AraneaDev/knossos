@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Knossos\Scan;
+namespace Knossos\Filesystem;
 
 /**
  * A fingerprint of the files that decide what a worker emits.

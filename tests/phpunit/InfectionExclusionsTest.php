@@ -53,7 +53,7 @@ final class InfectionExclusionsTest extends KnossosTestCase
                 'src/Query/AbstractArchitectureQueryService.php:391',
                 'src/Query/FlowQuery.php:248',
                 'src/Query/FlowQuery.php:277',
-                'src/Query/ImpactAnalysisQuery.php:191',
+                'src/Query/ImpactAnalysisQuery.php:195',
                 'src/Query/InheritanceGraph.php:186',
             ],
             '.*\\(int\\) \\(\\(hrtime\\(true\\) - \\$\\w+\\) / 1_000_000\\);' => [

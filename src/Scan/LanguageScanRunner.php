@@ -7,6 +7,7 @@ namespace Knossos\Scan;
 use Knossos\Cancellation\CancellationToken;
 use Knossos\Cancellation\ScanCancelledException;
 use Knossos\Discovery\SourceClassifier;
+use Knossos\Filesystem\AnalysisHash;
 use Knossos\Reconciliation\Milliseconds;
 use Knossos\Scanner\Protocol\ScanContribution;
 use Knossos\Scanner\Protocol\ScannerManifest;
@@ -340,9 +341,8 @@ final readonly class LanguageScanRunner
     ): array {
         $started = hrtime(true);
         $cancellation->throwIfCancelled();
-        // The key follows the worker's own files, so editing one invalidates
-        // what it produced without a number to bump; a worker started from
-        // other code is replaced first, or it would fill the new key with old facts.
+        // The key follows the worker's own files, so editing one invalidates what it produced;
+        // a worker started from other code is replaced first, or it would fill the new key with old facts.
         $analysisHash = AnalysisHash::of($this->installationRoot, $descriptor->analysisInputs);
         $client = $this->pool->client($descriptor, $plan->preparation->executionPolicy, $analysisHash);
         $manifest = $client->initialize();

@@ -35,6 +35,7 @@ final class ScannerSetHashTest extends KnossosTestCase
         yield 'stable ids' => ['src/Store/StableId.php'];
         yield 'relative path rule' => ['src/Filesystem/RelativePathRule.php'];
         yield 'shared node kinds' => ['src/Store/SharedNodeKinds.php'];
+        yield 'analysis hash' => ['src/Filesystem/AnalysisHash.php'];
     }
 
     #[DataProvider('coreSources')]
