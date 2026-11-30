@@ -20,10 +20,15 @@ use PDO;
  * in the other direction: a method whose supertype method a test reaches may
  * be the one that runs, constructing a class runs its constructor, and a
  * reached type reaches its {@see ExternalTraitImpls impls of traits outside
- * the project}, whose default methods dispatch to them unseen. A
+ * the project}, whose default methods dispatch to them unseen, and its
+ * {@see MagicMethods PHP magic methods}, which PHP runs unnamed. A
  * {@see CompositionRoots composition root} is reached but never walked out of:
  * a test that builds the application would otherwise reach every service
  * without using one.
+ *
+ * A type is reached when a test reaches one of its members, and a method
+ * declared without a body (in an interface, or abstract) is never listed:
+ * there is nothing in it to run.
  *
  * Static, like every other answer here: a test that reaches code through a
  * framework, a callback or an untyped receiver is not seen, so "untested"
@@ -143,11 +148,11 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
             $reached[(string) $id] = true;
             $frontier[] = (string) $id;
         }
-        // Read once: the impls do not change between rounds.
-        $traitImpls = (new ExternalTraitImpls($this->pdo))->of($projectId);
+        // Read once: the impls and magic methods do not change between rounds.
+        $hidden = (new ExternalTraitImpls($this->pdo))->of($projectId) + MagicMethods::of($this->pdo, $projectId);
         for ($round = 0; $reason === null && $frontier !== [] && $round < self::MAX_ROUNDS; ++$round) {
             $reason = $this->walk($projectId, $frontier, $reached, $tests, $maxNodes, $deadline);
-            $frontier = $reason === null ? $this->standIns($projectId, $reached, $traitImpls) : [];
+            $frontier = $reason === null ? $this->standIns($projectId, $reached, $hidden) : [];
             foreach ($frontier as $id) {
                 if (count($reached) >= $maxNodes) {
                     $reason = 'visit_limit';
@@ -214,13 +219,13 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
      * The methods not reached yet that a reached node stands in for: an
      * override or implementation of a reached supertype method, a
      * constructor of a reached class, and a method of a reached type's impl
-     * of a trait outside the project.
+     * of a trait outside the project or a reached PHP type's magic method.
      *
      * @param array<string, true> $reached
-     * @param array<string, list<string>> $traitImpls {@see ExternalTraitImpls}
+     * @param array<string, list<string>> $hidden {@see ExternalTraitImpls} and {@see MagicMethods}
      * @return list<string>
      */
-    private function standIns(string $projectId, array $reached, array $traitImpls): array
+    private function standIns(string $projectId, array $reached, array $hidden): array
     {
         $statement = $this->pdo->prepare("SELECT id FROM nodes WHERE project_id = :project AND kind = 'method'");
         $statement->execute(['project' => $projectId]);
@@ -232,7 +237,7 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
         $sources = [
             SupertypeMethods::of($this->pdo, $projectId, $methods),
             ConstructedClasses::of($this->pdo, $projectId, $methods),
-            array_intersect_key($traitImpls, array_flip($methods)),
+            array_intersect_key($hidden, array_flip($methods)),
         ];
         foreach ($sources as $standIns) {
             foreach ($standIns as $method => $stand) {
@@ -295,7 +300,8 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
     /**
      * The components no test reaches, by file then line, and how many were
      * in scope: declared in a scanned file, of a listed kind, neither test
-     * code nor a tool's config. Each says whether it has no inbound edge at
+     * code nor a tool's config, nor a {@see self::bodiless() bodiless
+     * declaration}. Each says whether it has no inbound edge at
      * all; whether that makes it dead is the dead-code report's call, which
      * knows the entry points and the framework conventions.
      *
@@ -312,15 +318,8 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
         );
         $statement->execute(['project' => $projectId]);
         $rows = $statement->fetchAll();
-        // A type is reached when a test reaches one of its members: a static
-        // call reaches the method and constructs nothing.
-        $members = $this->pdo->prepare('SELECT id, parent_id FROM nodes WHERE project_id = :project AND parent_id IS NOT NULL');
-        $members->execute(['project' => $projectId]);
-        foreach ($members->fetchAll(PDO::FETCH_KEY_PAIR) as $member => $parent) {
-            if (isset($reached[(string) $member])) {
-                $reached[(string) $parent] = true;
-            }
-        }
+        $reached += $this->typesOfMembers($projectId, $reached);
+        $leftOut += $this->bodiless($projectId);
         $scope = 0;
         $untested = [];
         foreach ($rows as $row) {
@@ -343,5 +342,49 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
         }
 
         return [$untested, $scope];
+    }
+
+    /**
+     * The types holding a reached member: a static call reaches the method
+     * and constructs nothing, and a service only a composition root builds
+     * is reached through the methods tests call on it. A member is what the
+     * type `contains`, or names it as its parent.
+     *
+     * @param array<string, true> $reached
+     * @return array<string, true>
+     */
+    private function typesOfMembers(string $projectId, array $reached): array
+    {
+        $members = $this->pdo->prepare(
+            'SELECT id, parent_id FROM nodes WHERE project_id = ? AND parent_id IS NOT NULL UNION '
+            . "SELECT e.target_id, e.source_id FROM edges e JOIN nodes t ON t.id = e.source_id WHERE e.project_id = ? AND e.kind = 'contains' AND t.kind IN ('class', 'interface', 'trait', 'enum')",
+        );
+        $members->execute([$projectId, $projectId]);
+        $types = [];
+        foreach ($members->fetchAll(PDO::FETCH_NUM) as [$member, $type]) {
+            if (isset($reached[(string) $member])) {
+                $types[(string) $type] = true;
+            }
+        }
+
+        return $types;
+    }
+
+    /**
+     * The methods declared without a body: an interface's, and one marked
+     * abstract. Nothing in them runs, so no test could reach them; they
+     * stay in the graph for usages, impact and dead code.
+     *
+     * @return array<string, true>
+     */
+    private function bodiless(string $projectId): array
+    {
+        $statement = $this->pdo->prepare(
+            "SELECT m.id FROM nodes m WHERE m.project_id = :project AND m.kind = 'method' AND (json_extract(m.attributes_json, '$.abstract') = 1 "
+            . "OR EXISTS (SELECT 1 FROM edges e JOIN nodes i ON i.id = e.source_id WHERE e.project_id = m.project_id AND e.target_id = m.id AND e.kind = 'contains' AND i.kind = 'interface'))",
+        );
+        $statement->execute(['project' => $projectId]);
+
+        return array_fill_keys(array_map('strval', $statement->fetchAll(PDO::FETCH_COLUMN)), true);
     }
 }
