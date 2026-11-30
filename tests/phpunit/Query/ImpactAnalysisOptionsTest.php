@@ -197,6 +197,86 @@ final class ImpactAnalysisOptionsTest extends KnossosTestCase
     }
 
     /**
+     * syn's default `Visit` methods dispatch to a type's overriding hooks,
+     * which leaves no edge to them: what depends on a helper only a hook
+     * calls goes on through the hook's type, to what constructs that type.
+     */
+    public function testAHelperOnlyAnExternalTraitHookCallsIsDependedOnThroughTheHooksType(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanRustVisitors('let _ = crate::calls::Calls::new();');
+        try {
+            $rows = self::byName((new ImpactAnalysisQuery($pdo))->impactAnalysis($projectId, 'crate::helper::helper')->data['dependants']);
+
+            assertContains('crate::calls::Calls::<impl Visit<\'_>>::visit_expr_call', array_keys($rows));
+            assertContains('crate::calls::Calls', array_keys($rows));
+            assertContains('crate::user::make', array_keys($rows));
+            assertSame('probable', $rows['crate::user::make']['path_confidence']);
+            assertNotContains('crate::other::Other', array_keys($rows));
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * A hook's type that nothing uses is still listed, the hook running
+     * whenever the type is visited with, but no other type's hooks are, nor
+     * what uses that other type.
+     */
+    public function testAHookOfATypeNothingUsesListsTheTypeAndNoUnrelatedType(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanRustVisitors('let _ = crate::other::Other::new();');
+        try {
+            $names = array_keys(self::byName((new ImpactAnalysisQuery($pdo))->impactAnalysis($projectId, 'crate::helper::helper')->data['dependants']));
+
+            assertContains('crate::calls::Calls', $names);
+            assertNotContains('crate::other::Other', $names);
+            assertNotContains('crate::other::Other::new', $names);
+            assertNotContains('crate::other::Other::<impl Visit<\'_>>::visit_expr_call', $names);
+            assertNotContains('crate::user::make', $names);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * A crate where `Calls` and `Other` each visit through an impl of syn's
+     * `Visit`, only `Calls`'s hook calling the helper, and `user::make`
+     * doing `$make`.
+     *
+     * @return array{0: \PDO, 1: string, 2: string}
+     */
+    private function scanRustVisitors(string $make): array
+    {
+        if (!is_file(self::rustWorkerBinary())) {
+            self::markTestSkipped('The Rust worker binary is not built.');
+        }
+        $visitor = static fn(string $type, string $call): string => "pub struct {$type};\n\nimpl {$type} {\n    pub fn new() -> Self {\n        {$type}\n    }\n}\n\n"
+            . "impl syn::visit::Visit<'_> for {$type} {\n    fn visit_expr_call(&mut self, node: &syn::ExprCall) {\n        {$call};\n        syn::visit::visit_expr_call(self, node);\n    }\n}\n";
+        $files = [
+            'Cargo.toml' => "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n",
+            'src/lib.rs' => "pub mod calls;\npub mod helper;\npub mod other;\npub mod user;\n",
+            'src/calls.rs' => $visitor('Calls', 'crate::helper::helper()'),
+            'src/other.rs' => $visitor('Other', 'crate::helper::unrelated()'),
+            'src/helper.rs' => "pub fn helper() {}\n\npub fn unrelated() {}\n",
+            'src/user.rs' => "pub fn make() {\n    {$make}\n}\n",
+        ];
+        $root = self::scratchPath('knossos-stale-impact-visit');
+        foreach ($files as $path => $contents) {
+            @mkdir(dirname($root . '/' . $path), 0o777, true);
+            file_put_contents($root . '/' . $path, $contents);
+        }
+        $pdo = $this->freshTestDatabase();
+        try {
+            $result = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root);
+        } catch (\Throwable $error) {
+            $this->removeTempTree($root);
+            throw $error;
+        }
+
+        return [$pdo, $result->projectId, $root];
+    }
+
+    /**
      * @param list<array<string, mixed>> $dependants
      * @return array<string, array<string, mixed>>
      */
