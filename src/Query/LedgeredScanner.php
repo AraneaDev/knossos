@@ -41,9 +41,6 @@ use Throwable;
  */
 final readonly class LedgeredScanner implements ProjectScanner
 {
-    /** Files whose violations are read before a scan; past it, that scan records none ({@see ScanLedgerEntry}). */
-    public const MAX_CHECKED = ScanLedgerEntry::MAX_CHECKED;
-
     /** How long a scan waits for another writer's lease before it reports the project busy, in milliseconds. */
     public const LEASE_WAIT_MS = 30_000;
 
