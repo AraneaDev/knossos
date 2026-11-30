@@ -99,8 +99,17 @@ final readonly class NamedFiles
                 $paths[$path] = true;
             }
         }
+        $directories = ['', ...$discovery->directories];
+        $scannedByTail = $tails === [] ? [] : self::byTail(array_keys($scanned), $directories);
         foreach ($tails as $tail) {
-            $path = self::suffixFile($root, $tail, ['', ...$discovery->directories], static fn(string $path): bool => isset($scanned[$path]) || $component($path));
+            // A scanned file with the tail is the launch's own or makes it ambiguous: either way no
+            // component comes of it, and no directory needs a look.
+            foreach ($scannedByTail[$tail] ?? [] as $path) {
+                if (self::isProjectFile($root, $path)) {
+                    continue 2;
+                }
+            }
+            $path = self::suffixFile($root, $tail, $directories, static fn(string $path): bool => isset($scanned[$path]) || $component($path));
             if ($path !== null && !isset($scanned[$path])) {
                 $paths[$path] = true;
             }
@@ -195,6 +204,30 @@ final readonly class NamedFiles
         sort($paths, SORT_STRING);
 
         return [array_map('strval', $paths), array_map('strval', array_keys($tails))];
+    }
+
+    /**
+     * The scanned paths by each tail a suffix launch could know them by: every
+     * ending that starts below one of `$directories`, the whole path among them.
+     *
+     * @param list<int|string> $paths
+     * @param list<string> $directories project-relative, `''` for the root
+     * @return array<string, list<string>> tail => the scanned paths ending with it
+     */
+    private static function byTail(array $paths, array $directories): array
+    {
+        $known = array_fill_keys($directories, true);
+        $byTail = [];
+        foreach ($paths as $path) {
+            $path = (string) $path;
+            for ($at = -1; $at !== false; $at = strpos($path, '/', $at + 1)) {
+                if (isset($known[$at < 0 ? '' : substr($path, 0, $at)])) {
+                    $byTail[substr($path, $at + 1)][] = $path;
+                }
+            }
+        }
+
+        return $byTail;
     }
 
     /**
