@@ -195,14 +195,17 @@ final class DeclarationFacts
      * Remember the element type a parameter's docblock gives an array or
      * iterable parameter (`@param list<Fact> $facts`), so a loop over it types
      * its value. The native type says only `array`, and a loop over a list of
-     * collaborators is how most of them are reached.
+     * collaborators is how most of them are reached. A promoted constructor
+     * parameter is also the property it declares, so a loop over
+     * `$this->rules` reads the same element type.
      */
     private function documentedElementTypes(Stmt\ClassMethod|Stmt\Function_ $node): void
     {
+        // Each parameter by name, and whether it is a property the constructor promotes.
         $parameters = [];
         foreach ($node->params as $param) {
             if ($param->var instanceof Expr\Variable && is_string($param->var->name)) {
-                $parameters[$param->var->name] = true;
+                $parameters[$param->var->name] = $param->isPromoted();
             }
         }
         $class = $this->scope->currentClass()['name'] ?? null;
@@ -214,6 +217,9 @@ final class DeclarationFacts
             $resolved = $element === null ? null : $this->docblocks->documentedClass($element, $this->scope->namespaceScope(), $this->scope->namespaceName(), $class);
             if ($resolved !== null) {
                 $this->variables->setElement($name, $resolved);
+                if ($parameters[$name]) {
+                    $this->scope->setPropertyElement($name, $resolved);
+                }
             }
             // `@param array{template: X} $candidate`: what `$candidate['template']` holds.
             $keys = [];

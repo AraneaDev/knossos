@@ -106,12 +106,12 @@ final class ReceiverTypeInference
                 continue;
             }
             foreach ($class->getMethods() as $method) {
-                // Only a single named type is usable: a union or an intersection
-                // does not name one receiver, and a nullable one is dereferenced
-                // at the caller's risk rather than ours.
-                if ($method->returnType instanceof Name) {
+                // Only one named type is usable: a union or an intersection names
+                // no one receiver. `?Reader` names Reader, as the reconciler reads it.
+                $type = OptionalValue::namedType($method->returnType);
+                if ($type !== null) {
                     // `self` and `static` name the declaring class itself.
-                    $returned = $method->returnType->toString();
+                    $returned = $type->toString();
                     $this->returnTypes[strtolower($className . '::' . $method->name->toString())] = in_array(strtolower($returned), ['self', 'static'], true) ? $className : $returned;
                 }
             }
@@ -144,7 +144,7 @@ final class ReceiverTypeInference
             $copied = $this->variables->type($node->expr->name);
             if ($copied !== null) {
                 // `$handler = $candidate`: the copy holds what the original holds.
-                $this->variables->set($node->var->name, $copied, 'probable');
+                $this->variables->set($node->var->name, $copied, 'probable', $this->variables->documented($node->expr->name));
 
                 return;
             }
@@ -153,7 +153,7 @@ final class ReceiverTypeInference
         if ($read !== null) {
             // `$route = $candidate['template']`, `$first = self::own()[0]`: what
             // a docblock says the array holds there.
-            $this->variables->set($node->var->name, $read, 'probable');
+            $this->variables->set($node->var->name, $read, 'probable', true);
 
             return;
         }
@@ -198,7 +198,7 @@ final class ReceiverTypeInference
         if ($this->propertyAssignment($node->var->name, $node->expr, $class)) {
             return;
         }
-        $callee = $this->calleeReference($node->expr, $class);
+        $callee = $this->calleeReference(OptionalValue::withoutNull($node->expr), $class);
         if ($callee !== null) {
             // The receiver is whatever that call returns, and the declaration
             // that would say what is in another file. Record the call so a
@@ -279,7 +279,7 @@ final class ReceiverTypeInference
         if ($element !== null) {
             // A parameter whose docblock names its element type, or a call to
             // a method of this file whose docblock returns a list of one.
-            $this->variables->set($node->valueVar->name, $element, 'probable');
+            $this->variables->set($node->valueVar->name, $element, 'probable', true);
 
             return;
         }
@@ -611,7 +611,7 @@ final class ReceiverTypeInference
         }
         $types = [];
         foreach ([$expression->if ?? $expression->cond, $expression->else] as $branch) {
-            if ($branch instanceof Expr\ConstFetch && strtolower($branch->name->toString()) === 'null') {
+            if (OptionalValue::isNull($branch)) {
                 continue;
             }
             $type = $branch instanceof Expr\New_ && $branch->class instanceof Name

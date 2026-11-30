@@ -264,6 +264,93 @@ final class ReturnedReceiverTest extends KnossosTestCase
         }
     }
 
+    /**
+     * A loop over a promoted parameter documented `list<Rule>` and a nullsafe
+     * call on what a `?Reader` factory in another file returns both reach the
+     * declared member. A docblock naming a class nothing declares leaves no
+     * edge and invents no node.
+     */
+    #[Group('php-scanner')]
+    public function testADocumentedLoopAndANullsafeCallReachTheDeclaredMember(): void
+    {
+        $root = self::scratchPath('knossos-incremental-optional');
+        if (!mkdir($root . '/src', 0o755, true)) {
+            throw new \RuntimeException('Unable to create fixture tree.');
+        }
+        try {
+            file_put_contents($root . '/composer.json', json_encode(['name' => 'fixture/optional'], JSON_THROW_ON_ERROR));
+            file_put_contents($root . '/src/Rule.php', <<<'PHP'
+                <?php
+
+                namespace Fixture;
+
+                interface Rule
+                {
+                    public function classify(): array;
+                }
+
+                interface Reader
+                {
+                    public function read(): array;
+                }
+
+                final class Readers
+                {
+                    public static function json(string $kind): ?Reader
+                    {
+                        return null;
+                    }
+                }
+                PHP);
+            file_put_contents($root . '/src/Engine.php', <<<'PHP'
+                <?php
+
+                namespace Fixture;
+
+                final class Engine
+                {
+                    /**
+                     * @param list<Rule> $rules
+                     * @param list<Missing> $missing
+                     */
+                    public function __construct(private array $rules, private array $missing) {}
+
+                    public function run(?string $kind): void
+                    {
+                        foreach ($this->rules as $rule) {
+                            $rule->classify();
+                        }
+                        foreach ($this->missing as $absent) {
+                            $absent->vanish();
+                        }
+                        ($kind === null ? null : Readers::json($kind))?->read();
+                    }
+                }
+                PHP);
+            $pdo = SqliteConnection::open($root . '/graph.sqlite');
+            (new MigrationRunner($pdo, self::repositoryRoot() . '/migrations'))->migrate();
+
+            (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root, new ScanOptions(mode: 'full'));
+
+            $calls = $pdo->query(
+                'SELECT s.canonical_name AS source, t.canonical_name AS target FROM edges e ' .
+                'JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id ' .
+                "WHERE e.kind = 'calls' AND t.display_name IN ('classify', 'read', 'vanish') ORDER BY t.canonical_name",
+            )->fetchAll();
+
+            assertSame(
+                [
+                    ['source' => 'Fixture\\Engine::run', 'target' => 'Fixture\\Reader::read'],
+                    ['source' => 'Fixture\\Engine::run', 'target' => 'Fixture\\Rule::classify'],
+                ],
+                array_map(static fn(array $row): array => ['source' => $row['source'], 'target' => $row['target']], $calls),
+            );
+            assertSame(0, (int) $pdo->query("SELECT COUNT(*) FROM nodes WHERE display_name = 'vanish' OR canonical_name GLOB '*Missing*'")->fetchColumn());
+        } finally {
+            unset($pdo);
+            $this->removeFixtureTree($root);
+        }
+    }
 
     /**
      * Rust: `make().check()` calls a method on what a free function in another

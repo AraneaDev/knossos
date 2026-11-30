@@ -1240,6 +1240,7 @@ php	tests/phpunit/Scanner/PhpCommandDispatchFactsTest.php
 php	tests/phpunit/Scanner/PhpFieldsTest.php
 php	tests/phpunit/Scanner/PhpLivewireBladeTest.php
 php	tests/phpunit/Scanner/PhpMemberNamesTest.php
+php	tests/phpunit/Scanner/PhpOptionalAndDocumentedReceiverTest.php
 php	tests/phpunit/Scanner/PhpScannerReceiverFactsTest.php
 php	tests/phpunit/Scanner/PhpScannerTest.php
 php	tests/phpunit/Scanner/PhpSignaturesTest.php
@@ -1536,6 +1537,7 @@ php	workers/php/src/LaunchArgv.php
 php	workers/php/src/LivewireBladeFactCollector.php
 php	workers/php/src/MemberNames.php
 php	workers/php/src/MethodConventions.php
+php	workers/php/src/OptionalValue.php
 php	workers/php/src/PhpScanner.php
 php	workers/php/src/PropertyAccessFacts.php
 php	workers/php/src/ReceiverTypeInference.php

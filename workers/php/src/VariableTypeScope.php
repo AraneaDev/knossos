@@ -28,14 +28,14 @@ final class VariableTypeScope
      * last: their variables, the bindings a closure captured by reference, and
      * the namespace prefixes held in their variables.
      *
-     * @var list<array{variables: array<string, array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, invokes?: string}>, by_reference: array<string, ?array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, invokes?: string}>, prefixes: array<string, string>}>
+     * @var list<array{variables: array<string, array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, invokes?: string, documented?: true}>, by_reference: array<string, ?array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, invokes?: string, documented?: true}>, prefixes: array<string, string>}>
      */
     private array $scopes = [];
 
     /**
      * The variables of code no callable encloses.
      *
-     * @var array<string, array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, invokes?: string}>
+     * @var array<string, array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, invokes?: string, documented?: true}>
      */
     private array $fileVariables = [];
 
@@ -103,11 +103,16 @@ final class VariableTypeScope
         }
     }
 
-    /** Remember a variable's inferred class so later calls on it can be resolved. */
-    public function set(string $variable, string $type, string $confidence = 'certain'): void
+    /**
+     * Remember a variable's inferred class so later calls on it can be resolved.
+     *
+     * $documented marks a class only a docblock names, which may name a
+     * template parameter or a class nothing declares.
+     */
+    public function set(string $variable, string $type, string $confidence = 'certain', bool $documented = false): void
     {
         $variables = &$this->variables();
-        $variables[$variable] = ['type' => $type, 'confidence' => $confidence];
+        $variables[$variable] = $documented ? ['type' => $type, 'confidence' => $confidence, 'documented' => true] : ['type' => $type, 'confidence' => $confidence];
     }
 
     /**
@@ -185,6 +190,12 @@ final class VariableTypeScope
         return $this->variables()[$variable]['confidence'] ?? 'certain';
     }
 
+    /** Whether only a docblock names the variable's class ({@see self::set()}). */
+    public function documented(string $variable): bool
+    {
+        return isset($this->variables()[$variable]['documented']);
+    }
+
     /** The call a variable's value came from, when its type was not resolvable here. */
     public function returnSource(string $variable): ?string
     {
@@ -245,7 +256,7 @@ final class VariableTypeScope
      * A function does not see the file's variables, which is why each
      * callable keeps its own.
      *
-     * @return array<string, array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, invokes?: string}>
+     * @return array<string, array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, invokes?: string, documented?: true}>
      */
     private function &variables(): array
     {

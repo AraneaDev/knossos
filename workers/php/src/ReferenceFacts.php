@@ -256,7 +256,8 @@ final class ReferenceFacts
         // variable may be conditional or reassigned before the call). In
         // `$this->make()->use()` the receiver is the inner call itself, so its
         // declared return type names it with nothing in between to reassign it.
-        $receiver = $node->var;
+        // `($k === null ? null : Readers::json($k))?->read()` calls on the non-null branch.
+        $receiver = OptionalValue::withoutNull($node->var);
         $class = $receiver instanceof Expr\MethodCall || $receiver instanceof Expr\StaticCall
             ? $this->receivers->returnedType($receiver, $this->scope->currentClass())
             : $this->valueClass($receiver);
@@ -267,11 +268,16 @@ final class ReferenceFacts
         }
 
         if ($class !== null) {
-            $this->facts->addEdge('calls', $source, CollectedFacts::reference('method', $class . '::' . $node->name->toString()), $node, $confidence, $node->isFirstClassCallable() ? ['callable' => true] : []);
+            // A class only a docblock names (`@param list<T> $rules`) may be a
+            // template parameter or a class nothing declares: kept only when
+            // the reconciler finds the member.
+            $documented = $receiver instanceof Expr\Variable && is_string($receiver->name) && $this->variables->documented($receiver->name);
+            $attributes = ($node->isFirstClassCallable() ? ['callable' => true] : []) + ($documented ? ['speculative' => true] : []);
+            $this->facts->addEdge('calls', $source, CollectedFacts::reference('method', $class . '::' . $node->name->toString()), $node, $confidence, $attributes);
 
             return;
         }
-        $path = $this->receivers->propertyPath($node->var, $this->scope->currentClass());
+        $path = $this->receivers->propertyPath($receiver, $this->scope->currentClass());
         if ($path !== null) {
             // A property of a typed receiver (`$context->options->flag()`),
             // declared in whatever file declares that type, often as a
@@ -288,7 +294,7 @@ final class ReferenceFacts
 
             return;
         }
-        $returnedBy = $this->receiverReturnSource($node->var);
+        $returnedBy = $this->receiverReturnSource($receiver);
         if ($returnedBy !== null) {
             // Named indirectly: the member, and the call whose result it is on.
             // Resolved by the reconciler once every file's return types are known,
