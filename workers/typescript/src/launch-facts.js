@@ -59,7 +59,7 @@ export class LaunchFacts {
 
     array(node) {
         if (this.read.has(node)) return;
-        this.emit(this.launched(node.elements), node);
+        this.emit(this.launched(node.elements, false), node);
     }
 
     call(node) {
@@ -76,17 +76,21 @@ export class LaunchFacts {
             !ts.isArrayLiteralExpression(args)
         )
             return;
-        const launch = this.launched([program, ...args.elements]);
+        const launch = this.launched([program, ...args.elements], true);
         if (launch !== null) this.read.add(args);
         this.emit(launch, node);
     }
 
     /**
      * What an argv runs once its leading prefixes are skipped: the first path
-     * after an interpreter, or the program itself when it is a path.
+     * after an interpreter, or the program itself when it is a path. A const
+     * resolves only as a starter's argument: at the head of any other array
+     * it stays unresolved, so a plain list of paths is no launch.
      */
-    launched(elements) {
-        const values = elements.map((value) => this.resolved(value));
+    launched(elements, starter) {
+        const values = elements.map((value, at) =>
+            at === 0 && !starter ? value : this.resolved(value),
+        );
         const start = afterPrefixes(values);
         const first = values[start];
         if (first === undefined) return null;
