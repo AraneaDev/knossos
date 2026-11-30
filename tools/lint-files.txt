@@ -271,6 +271,7 @@ php	src/Query/AbstractArchitectureQueryService.php
 php	src/Query/AgentBriefService.php
 php	src/Query/AnnotationNotes.php
 php	src/Query/AnnotationService.php
+php	src/Query/AnonymousVendorOverrides.php
 php	src/Query/ArchitectureContextService.php
 php	src/Query/ArchitectureHealthQuery.php
 php	src/Query/ArchitecturePolicyQueryService.php
@@ -343,6 +344,7 @@ php	src/Query/NoTestNeeded.php
 php	src/Query/NoteMoveSearchStopped.php
 php	src/Query/NoteMoveSuggestions.php
 php	src/Query/NotesService.php
+php	src/Query/ObjectLiteralContracts.php
 php	src/Query/OneTypeCycles.php
 php	src/Query/Page.php
 php	src/Query/PaneCommands.php
@@ -404,6 +406,7 @@ php	src/Query/TestFindingsDiff.php
 php	src/Query/TestReachSearch.php
 php	src/Query/Truncation.php
 php	src/Query/TurnBriefService.php
+php	src/Query/UnseenDispatch.php
 php	src/Query/UntestedQueryService.php
 php	src/Reconciliation/CaseInsensitiveReferences.php
 php	src/Reconciliation/EdgeCollapse.php
@@ -1095,6 +1098,7 @@ php	tests/phpunit/Query/TypescriptContractCandidatesTest.php
 php	tests/phpunit/Query/UnreadablePolicyConfigTest.php
 php	tests/phpunit/Query/UnscannedProjectFileTest.php
 php	tests/phpunit/Query/UntestedQueryTest.php
+php	tests/phpunit/Query/UntestedUnseenDispatchTest.php
 php	tests/phpunit/Query/UntestedWalkPlanTest.php
 php	tests/phpunit/Query/UntypedReceiverTest.php
 php	tests/phpunit/Query/ViteGlobImportTest.php
@@ -1938,6 +1942,7 @@ js	workers/typescript/src/__tests__/module-mock-options.test.js
 js	workers/typescript/src/__tests__/module-mock-specifiers.test.js
 js	workers/typescript/src/__tests__/nestjs-handlers.test.js
 js	workers/typescript/src/__tests__/nestjs-routes.test.js
+js	workers/typescript/src/__tests__/object-literal-contracts.test.js
 js	workers/typescript/src/__tests__/overloads.test.js
 js	workers/typescript/src/__tests__/path-literals.test.js
 js	workers/typescript/src/__tests__/program-environment.test.js
@@ -1993,6 +1998,7 @@ js	workers/typescript/src/input-hashes-parts.js
 js	workers/typescript/src/input-reads.js
 js	workers/typescript/src/language-fact-collector.js
 js	workers/typescript/src/launch-facts.js
+js	workers/typescript/src/literal-contracts.js
 js	workers/typescript/src/location-keys.js
 js	workers/typescript/src/module-entry.js
 js	workers/typescript/src/module-targets.js

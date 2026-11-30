@@ -17,6 +17,7 @@ import {
     memberDeclaration,
     objectLiteralContract,
 } from "./declaration-kinds.js";
+import { declaredContract } from "./literal-contracts.js";
 import {
     builderOf,
     isFunctionBinding,
@@ -145,7 +146,13 @@ export class DeclarationFacts {
                 if (!symbol || symbol.getName().startsWith("__")) continue;
                 const target = this.context.symbolReference(symbol, "class");
                 if (target !== null && target !== id)
-                    this.context.addEdge("implements", id, target, node);
+                    this.context.addEdge(
+                        "implements",
+                        id,
+                        target,
+                        node,
+                        declaredContract(this.context, node, part, target),
+                    );
             }
         }
 

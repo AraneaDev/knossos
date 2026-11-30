@@ -1,0 +1,220 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Knossos\Tests\Phpunit\Query;
+
+use Knossos\Query\ArchitectureQueryService;
+use Knossos\Query\TestReachSearch;
+use Knossos\Scan\ProjectScanService;
+use Knossos\Tests\Phpunit\KnossosTestCase;
+use PDO;
+use PHPUnit\Framework\Attributes\Group;
+
+/**
+ * Code that runs although no code in the graph names it: the methods of an
+ * object literal handed out as a declared type, an anonymous PHP class's
+ * overrides of a vendor supertype, and Rust's `fn main`; and declarations
+ * with no code in them to run, in a `.d.ts` or a `declare module` block.
+ */
+final class UntestedUnseenDispatchTest extends KnossosTestCase
+{
+    /** Literals of declared types: built by a test, untyped, and built by code no test reaches. */
+    private const LITERALS = [
+        'package.json' => "{\"name\":\"fixture\",\"type\":\"module\"}\n",
+        'tsconfig.json' => "{\"compilerOptions\":{\"strict\":true,\"lib\":[\"ES2022\"]},\"include\":[\"src/**/*.ts\"]}\n",
+        'src/types.ts' => "export type Client = { input(chunk: string): void; close(): void }\nexport interface Ending { exit(code: number): void }\n",
+        'src/helper.ts' => "export function helper(): number { return 1 }\n",
+        'src/other.ts' => "export function other(): number { return 2 }\n",
+        'src/client.ts' => "import type { Client, Ending } from './types'\nimport { helper } from './helper'\nimport { other } from './other'\n"
+            . "export function start(): Client {\n  return { input(chunk) { void chunk; helper() }, close() {}, extra() {} }\n}\n"
+            . "export function loose() {\n  return { input(chunk: string) { void chunk } }\n}\n"
+            . "export function orphan(): Client {\n  return { input(chunk) { void chunk; other() }, close() {} }\n}\n"
+            . "export function ending(o: Ending): number { return 0 }\n"
+            . "export function run(): number {\n  return ending({ exit(code) { void code } })\n}\n",
+        'src/client.spec.ts' => "import { test } from 'vitest'\nimport { start, loose, run } from './client'\n"
+            . "test('starts', () => { start().close(); loose(); run() })\n",
+    ];
+
+    /**
+     * An object literal returned from a function that declares its return
+     * type, or passed at a parameter that declares its type, is called
+     * through that type, which leaves no edge to its methods: they are
+     * reached when the literal is built, with what they call. A method the
+     * type does not declare, a literal an untyped function returns and one
+     * built by code no test reaches stay listed.
+     */
+    #[Group('query')]
+    public function testAnObjectLiteralOfADeclaredTypeIsReachedWhereItIsBuilt(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanFiles(self::LITERALS);
+        try {
+            $names = $this->untestedNames($pdo, $projectId);
+
+            foreach (['src/client.ts#start.{object}@5:10::input', 'src/client.ts#start.{object}@5:10::close', 'src/helper.ts#helper', 'src/client.ts#run.{object}@14:17::exit'] as $tested) {
+                self::assertNotContains($tested, $names);
+            }
+            foreach (['src/client.ts#start.{object}@5:10::extra', 'src/client.ts#loose.{object}@8:10::input', 'src/client.ts#orphan.{object}@11:10::input', 'src/other.ts#other'] as $untested) {
+                self::assertContains($untested, $names);
+            }
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * The search behind test_impact reads the same stand-in backward: what
+     * only a literal's method calls is reached by the test that builds the
+     * literal, and what only an unbuilt literal calls by none. Over calls
+     * alone, so the modules' imports do not reach it first.
+     */
+    #[Group('query')]
+    public function testAChangeOnlyAnObjectLiteralsMethodReachesHasTheTestsThatBuildIt(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanFiles(self::LITERALS);
+        try {
+            $idOf = $pdo->prepare('SELECT id FROM nodes WHERE project_id = ? AND canonical_name = ?');
+            $reaching = static function (string $component) use ($pdo, $projectId, $idOf): array {
+                $idOf->execute([$projectId, $component]);
+                $found = (new TestReachSearch($pdo))->search($projectId, [(string) $idOf->fetchColumn()], 6, ['calls'], 1, PHP_INT_MAX);
+
+                return array_keys($found['tests']);
+            };
+
+            self::assertNotSame([], $reaching('src/helper.ts#helper'));
+            self::assertSame([], $reaching('src/other.ts#other'));
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * A function declared in a `.d.ts` or a `declare module` block has no
+     * code a test could run, so it is out of scope; a function with a body
+     * beside it is still listed.
+     */
+    #[Group('query')]
+    public function testAnAmbientDeclarationIsNotListed(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'package.json' => "{\"name\":\"fixture\",\"type\":\"module\"}\n",
+            'tsconfig.json' => "{\"compilerOptions\":{\"strict\":true,\"lib\":[\"ES2022\"]},\"include\":[\"src/**/*.ts\"]}\n",
+            'src/engine.d.ts' => "declare module 'engine' {\n  export function read(key: string): number\n}\nexport declare class Store { save(): void }\n",
+            'src/globals.ts' => "declare global {\n  function announce(text: string): void\n}\nexport function spoken(): number { return 1 }\n",
+        ]);
+        try {
+            $names = $this->untestedNames($pdo, $projectId);
+
+            self::assertSame([], array_values(array_filter($names, static fn(string $name): bool => str_starts_with($name, 'src/engine.d.ts'))));
+            self::assertContains('src/globals.ts#spoken', $names);
+            self::assertSame(['src/globals.ts#spoken'], array_values(array_filter($names, static fn(string $name): bool => str_starts_with($name, 'src/globals.ts'))));
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * An anonymous class is declared where it is constructed: what reaches
+     * that construction reaches its overrides of a vendor supertype's
+     * members, which the vendor's code calls unseen, and what they call. A
+     * method overriding nothing, an override of a project supertype's member
+     * (reached through that member, beside a vendor parent or not) and an
+     * anonymous class built by code no test reaches stay listed.
+     */
+    #[Group('query')]
+    public function testAnAnonymousClassReachesItsVendorOverridesWhereItIsBuilt(): void
+    {
+        $visitor = static fn(string $call): string => "new class extends \\PhpParser\\NodeVisitorAbstract {\n"
+            . "            #[\\Override]\n            public function enterNode(\\PhpParser\\Node \$node): ?int { {$call}; return null; }\n"
+            . "            public function extra(): void {}\n        }";
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'src/Helper.php' => "<?php\nnamespace App;\nfinal class Helper\n{\n    public static function help(): void {}\n    public static function other(): void {}\n}\n",
+            'src/Base.php' => "<?php\nnamespace App;\nabstract class Base\n{\n    abstract public function go(): void;\n}\n",
+            'src/Runner.php' => "<?php\nnamespace App;\ninterface Runner\n{\n    public function run(): void;\n}\n",
+            'src/Collector.php' => "<?php\nnamespace App;\nfinal class Collector\n{\n"
+                . "    public function collect(): array\n    {\n        return [" . $visitor('Helper::help()') . ", new class extends Base {\n"
+                . "            #[\\Override]\n            public function go(): void {}\n        }, new class extends \\Vendor\\Task implements Runner {\n"
+                . "            #[\\Override]\n            public function run(): void {}\n        }];\n    }\n\n"
+                . "    public function unused(): object\n    {\n        return " . $visitor('Helper::other()') . ";\n    }\n}\n",
+            'tests/CollectorTest.php' => "<?php\nnamespace App\\Tests;\nuse App\\Collector;\nuse PHPUnit\\Framework\\TestCase;\n"
+                . "final class CollectorTest extends TestCase\n{\n    public function testCollect(): void { self::assertCount(2, (new Collector())->collect()); }\n}\n",
+        ]);
+        try {
+            $names = $this->untestedNames($pdo, $projectId);
+            $anonymous = array_values(array_filter($names, static fn(string $name): bool => str_starts_with($name, '{anonymous}@src/Collector.php')));
+
+            self::assertNotContains('App\\Helper::help', $names);
+            self::assertContains('App\\Helper::other', $names);
+            self::assertEqualsCanonicalizing([
+                '{anonymous}@src/Collector.php:7::extra',
+                '{anonymous}@src/Collector.php:11::go',
+                '{anonymous}@src/Collector.php:14::run',
+                '{anonymous}@src/Collector.php:22',
+                '{anonymous}@src/Collector.php:22::enterNode',
+                '{anonymous}@src/Collector.php:22::extra',
+            ], $anonymous);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * A binary's `fn main` and a build script's are run by Cargo, never by a
+     * test: they are entry points, out of scope. What main calls is not
+     * reached through it, and a `main` in a library module is still listed.
+     */
+    #[Group('query')]
+    public function testARustEntryPointIsNotListed(): void
+    {
+        if (!is_file(self::rustWorkerBinary())) {
+            self::markTestSkipped('The Rust worker binary is not built.');
+        }
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'Cargo.toml' => "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n",
+            'build.rs' => "fn main() {\n    println!(\"cargo:rerun-if-changed=build.rs\");\n}\n",
+            'src/main.rs' => "fn main() {\n    fixture::run();\n}\n",
+            'src/bin/tool.rs' => "fn main() {}\n",
+            'src/lib.rs' => "pub mod other;\n\npub fn run() {}\n",
+            'src/other.rs' => "pub struct Other;\n\nimpl Other {\n    pub fn main(&self) {}\n}\n\npub fn main() {}\n",
+        ]);
+        try {
+            $names = $this->untestedNames($pdo, $projectId);
+            $mains = array_values(array_filter($names, static fn(string $name): bool => str_ends_with($name, '::main')));
+
+            self::assertSame(['crate::other::Other::main', 'crate::other::main'], $mains);
+            self::assertContains('crate::run', $names);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /** @return list<string> */
+    private function untestedNames(PDO $pdo, string $projectId): array
+    {
+        $result = ArchitectureQueryService::forDatabase($pdo)->services()->untestedQueries->untested($projectId, granularity: 'components', limit: 100);
+
+        return array_column($result->data['components'], 'canonical_name');
+    }
+
+    /**
+     * @param array<string, string> $files
+     * @return array{0: PDO, 1: string, 2: string}
+     */
+    private function scanFiles(array $files): array
+    {
+        $root = self::scratchPath('knossos-stale-unseen-dispatch');
+        foreach ($files as $path => $contents) {
+            @mkdir(dirname($root . '/' . $path), 0o777, true);
+            file_put_contents($root . '/' . $path, $contents);
+        }
+        $pdo = $this->freshTestDatabase();
+        try {
+            $result = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root);
+        } catch (\Throwable $error) {
+            $this->removeTempTree($root);
+            throw $error;
+        }
+
+        return [$pdo, $result->projectId, $root];
+    }
+}
