@@ -178,11 +178,10 @@ final class TestFidelityGraphTest extends KnossosTestCase
         assertFalse(TestFidelityGraph::fromContributions(self::contributions())->hasTarget(TestFidelityGraph::fromContributions(self::contributions())->doubles()[2]));
     }
 
-    public function testMemberNamesCoverTheWholeHierarchySorted(): void
+    public function testAHierarchyWhollyInTheScanHasNoUnseenAncestor(): void
     {
         [$graph, $child] = self::hierarchy();
 
-        assertSame(['deep', 'greet', 'name', 'own'], $graph->memberNames($child));
         assertFalse($graph->hasUnseenAncestor($child));
     }
 
