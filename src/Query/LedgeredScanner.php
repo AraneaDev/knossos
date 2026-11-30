@@ -12,19 +12,16 @@ use Knossos\Scan\ProjectScanService;
 use Knossos\Scan\ProjectWriterLease;
 use Knossos\Scan\ProjectWriterLock;
 use Knossos\Scan\ScanFailureLog;
-use Knossos\Scan\ScanLedger;
 use Knossos\Scan\ScanOptions;
-use Knossos\Scan\TreeFingerprint;
 use Knossos\Store\ProjectRepository;
-use Knossos\TestFidelity\TurnTestFindings;
 use PDO;
 use Throwable;
 
 /**
- * A scanner that records each scan of an existing project in the
- * {@see ScanLedger}: what every file it changed held before it, the
+ * A scanner that records each scan of an existing project in the scan
+ * ledger ({@see ScanLedgerEntry}): what every file it changed held before it, the
  * policy violations those files held before it, and the keys of the
- * definite test findings they touched before it ({@see TurnTestFindings::held()}). Every writer the Claude
+ * definite test findings they touched before it. Every writer the Claude
  * Code mod can meet scans through it: the pane's rescan, `knossos scan`
  * (and so the live watcher's scan processes), plain `knossos watch`,
  * `knossos move-project` and the MCP `scan_project`.
@@ -44,9 +41,6 @@ use Throwable;
  */
 final readonly class LedgeredScanner implements ProjectScanner
 {
-    /** Files whose violations are read before a scan; past it, that scan records none. */
-    public const MAX_CHECKED = 20;
-
     /** How long a scan waits for another writer's lease before it reports the project busy, in milliseconds. */
     public const LEASE_WAIT_MS = 30_000;
 
@@ -103,14 +97,10 @@ final readonly class LedgeredScanner implements ProjectScanner
         // Another writer's scan is mostly about to end: wait for it (unless the scan is cancelled), and scan what it left.
         $lease = $this->acquire($projectId, $real, $options, $startedAt);
         try {
-            $ledger = new ScanLedger($this->pdo);
-            $from = $ledger->activeSnapshot($projectId);
-            $before = $ledger->hashes($projectId);
-            $baselines = $this->baselines($projectId, $real, $before);
-            $tests = TurnTestFindings::baselinesOf($this->pdo, $projectId, $real);
+            $entry = ScanLedgerEntry::before($this->pdo, $projectId, $real, $this->roots, $this->policies);
             $result = $this->service->scan($root, $options->withLease($lease));
             try {
-                $ledger->record($projectId, $from, $result->snapshotId, $before, $ledger->hashes($projectId), $baselines, $tests);
+                $entry->record($result->snapshotId);
             } catch (Throwable $failure) {
                 // The scan itself kept its own account; this failure came after it.
                 $this->failures?->recordThrowable($real, $options->startedBy, $failure, $startedAt);
@@ -135,40 +125,5 @@ final readonly class LedgeredScanner implements ProjectScanner
             $this->failures?->recordThrowable($root, $options->startedBy, $failure, $startedAt);
             throw $failure;
         }
-    }
-
-    /**
-     * The violations each file about to change holds now, by path; null when
-     * the project declares no policies (or its `knossos.json` cannot be read,
-     * which the brief reports itself), the tree cannot be read, or more than
-     * {@see self::MAX_CHECKED} files are about to change.
-     *
-     * @param array<string, string> $graph the hashes the graph holds
-     * @return array<string, array{violations: array<string, array<string, mixed>>, truncated: bool}>|null
-     */
-    private function baselines(string $projectId, string $root, array $graph): ?array
-    {
-        $policies = FileViolationQuery::policies($root, $this->policies)['policies'];
-        if ($policies === []) {
-            return null;
-        }
-        try {
-            $tree = TreeFingerprint::of($root, $this->roots, false);
-        } catch (Throwable) {
-            return null;
-        }
-        $changing = array_keys(TreeFingerprint::changes($graph, $tree));
-        if (count($changing) > self::MAX_CHECKED) {
-            return null;
-        }
-        $query = new FileViolationQuery($this->pdo);
-        $baselines = [];
-        foreach ($changing as $path) {
-            $found = $query->inFiles($projectId, $policies, [(string) $path]);
-            if ($found !== null) {
-                $baselines[(string) $path] = $found;
-            }
-        }
-        return $baselines;
     }
 }

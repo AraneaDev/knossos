@@ -4,11 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Reconciliation;
 
-use InvalidArgumentException;
 use Knossos\Discovery\DiscoveryResult;
-use Knossos\Discovery\FilesystemContentReader;
-use Knossos\Discovery\GitIgnoreRules;
-use Knossos\Discovery\IgnoreMatcher;
 use Knossos\Discovery\Manifest\ShellManifest;
 use Knossos\Discovery\UnitKind;
 use Knossos\Scanner\Protocol\Confidence;
@@ -16,7 +12,6 @@ use Knossos\Scanner\Protocol\EdgeFact;
 use Knossos\Scanner\Protocol\Evidence;
 use Knossos\Scanner\Protocol\NodeFact;
 use Knossos\Scanner\Protocol\Origin;
-use Knossos\Scanner\Protocol\RelativePath;
 use Knossos\Scanner\Protocol\ScanContribution;
 use PDO;
 
@@ -46,9 +41,6 @@ final readonly class NamedFiles
      */
     public const OWNER = 'knossos.files:named';
 
-    /** The most of one `.gitignore` read. */
-    private const GITIGNORE_MAX_BYTES = 2_000_000;
-
     /** The reference a launch names its file by, after the language prefix. */
     private const LAUNCHED = ':launched_file:';
 
@@ -64,25 +56,17 @@ final readonly class NamedFiles
     {
         $root = $discovery->rootRealpath;
         $scanned = array_fill_keys(array_map(static fn($file): string => $file->relativePath, $discovery->files), true);
-        $matcher = new IgnoreMatcher($ignores);
-        // What discovery leaves out the project's `.gitignore` files leave out here too.
-        $gitIgnore = new GitIgnoreRules(static function (string $directory) use ($root): ?string {
-            $path = $root . ($directory === '' ? '' : '/' . $directory) . '/.gitignore';
-
-            return is_file($path) && !is_link($path) ? (new FilesystemContentReader())->read($path, self::GITIGNORE_MAX_BYTES)->bytes : null;
-        });
-        $component = static fn(string $path): bool => !isset($scanned[$path]) && self::isProjectFile($root, $path)
-            && !$matcher->matchesWithAncestors($path) && !$gitIgnore->ignoresWithAncestors($path, false);
+        $filter = new NamedFileFilter($root, $scanned, $ignores);
         $edges = [];
         $paths = [];
         foreach ($discovery->units as $unit) {
-            if ($unit->kind !== UnitKind::Shell->value || !$component($unit->configPath)) {
+            if ($unit->kind !== UnitKind::Shell->value || !$filter->admits($unit->configPath)) {
                 continue;
             }
             $paths[$unit->configPath] = true;
             foreach (self::launches($unit->metadata) as [$path, $line]) {
                 // Only a file there is launched: the other readings of the path name nothing.
-                if ($path === $unit->configPath || !self::isProjectFile($root, $path)) {
+                if ($path === $unit->configPath || !NamedFileFilter::isProjectFile($root, $path)) {
                     continue;
                 }
                 $edges[] = new EdgeFact(
@@ -98,7 +82,7 @@ final readonly class NamedFiles
         }
         [$named, $tails] = $this->namedPaths($projectId, [...$contributions, new ScanContribution(self::OWNER, edges: $edges)]);
         foreach ($named as $path) {
-            if ($component($path)) {
+            if ($filter->admits($path)) {
                 $paths[$path] = true;
             }
         }
@@ -107,10 +91,10 @@ final readonly class NamedFiles
         foreach ($tails as $tail) {
             // A scanned file with the tail is the launch's own or makes it ambiguous: either way no
             // component comes of it, and no directory needs a look.
-            if (array_filter($scannedByTail[$tail] ?? [], static fn(string $path): bool => self::isProjectFile($root, $path)) !== []) {
+            if (array_filter($scannedByTail[$tail] ?? [], static fn(string $path): bool => NamedFileFilter::isProjectFile($root, $path)) !== []) {
                 continue;
             }
-            $path = self::suffixFile($root, $tail, $directories, static fn(string $path): bool => isset($scanned[$path]) || $component($path));
+            $path = self::suffixFile($root, $tail, $directories, static fn(string $path): bool => isset($scanned[$path]) || $filter->admits($path));
             if ($path !== null && !isset($scanned[$path])) {
                 $paths[$path] = true;
             }
@@ -244,35 +228,11 @@ final readonly class NamedFiles
         $found = [];
         foreach ($directories as $directory) {
             $path = $directory === '' ? $tail : $directory . '/' . $tail;
-            if (self::isProjectFile($root, $path) && $counts($path)) {
+            if (NamedFileFilter::isProjectFile($root, $path) && $counts($path)) {
                 $found[$path] = true;
             }
         }
 
         return count($found) === 1 ? (string) array_key_first($found) : null;
-    }
-
-    /**
-     * Whether `$path`, as written from the root, is a regular file inside it.
-     *
-     * The path becomes the component's evidence, so it is held to the strict,
-     * normalised form evidence requires: a looser check let a backslash or a
-     * drive letter through to {@see Evidence}, which then refused it and
-     * aborted the scan.
-     */
-    private static function isProjectFile(string $root, string $path): bool
-    {
-        try {
-            RelativePath::assertValid($path);
-        } catch (InvalidArgumentException) {
-            return false;
-        }
-        $absolute = $root . '/' . $path;
-        if (!is_file($absolute)) {
-            return false;
-        }
-        $real = realpath($absolute);
-
-        return $real !== false && str_starts_with($real, rtrim($root, '/') . '/');
     }
 }

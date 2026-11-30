@@ -42,6 +42,15 @@ final class DocblockTypes
     private array $imports = [];
 
     /**
+     * The classes {@see self::documentedClass()} read from a `@template`
+     * parameter the enclosing class or callable declares, as the namespace
+     * would read the name: `list<T>` in `App` is `App\T`.
+     *
+     * @var array<string, true>
+     */
+    private array $templates = [];
+
+    /**
      * Record the class imports one namespace block's statements declare.
      *
      * Function and constant imports are skipped: a docblock type names a class.
@@ -87,8 +96,14 @@ final class DocblockTypes
      * The class a docblock names, read the way the code would read it: fully
      * qualified, through the namespace block's imports, or in its namespace.
      * Null for a scalar or pseudo type, or for anything that is not one name.
+     *
+     * $templates are the `@template` parameters the enclosing class and
+     * callable declare ({@see self::templates()}): a name that is one of
+     * them is read in the namespace and remembered as a template.
+     *
+     * @param list<string> $templates
      */
-    public function documentedClass(string $written, int $scope, string $namespace, ?string $class): ?string
+    public function documentedClass(string $written, int $scope, string $namespace, ?string $class, array $templates = []): ?string
     {
         $written = ltrim($written, '?');
         if (preg_match('/^\\\\?[A-Za-z_][A-Za-z0-9_]*(?:\\\\[A-Za-z_][A-Za-z0-9_]*)*$/', $written) !== 1) {
@@ -104,12 +119,40 @@ final class DocblockTypes
         if (in_array($lower, self::DOC_PSEUDO_TYPES, true)) {
             return null;
         }
-        $imported = $this->imported($scope, $written);
-        if ($imported !== null) {
-            return $imported;
+        $resolved = $namespace === '' ? $written : $namespace . '\\' . $written;
+        if (in_array($written, $templates, true)) {
+            // A template parameter shadows any class of that name.
+            $this->templates[$resolved] = true;
+
+            return $resolved;
         }
 
-        return $namespace === '' ? $written : $namespace . '\\' . $written;
+        return $this->imported($scope, $written) ?? $resolved;
+    }
+
+    /**
+     * Whether a class {@see self::documentedClass()} returned is a `@template`
+     * parameter: it names no class, so a call on it is only as good as the
+     * member the reconciler finds. Any other name, one nothing declares or
+     * one whose member a vendor parent supplies included, is read as written.
+     */
+    public function isTemplate(string $class): bool
+    {
+        return isset($this->templates[$class]);
+    }
+
+    /**
+     * The `@template` parameters a class or callable docblock declares
+     * (`@template T`, `@template T of X`, `@psalm-template`,
+     * `@phpstan-template`, and their covariant and contravariant forms).
+     *
+     * @return list<string>
+     */
+    public static function templates(string $docComment): array
+    {
+        preg_match_all('/@(?:phpstan-|psalm-)?template(?:-covariant|-contravariant)?\s+([A-Za-z_][A-Za-z0-9_]*)/', $docComment, $matches);
+
+        return $matches[1];
     }
 
     /**
