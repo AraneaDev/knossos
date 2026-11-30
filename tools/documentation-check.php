@@ -224,7 +224,7 @@ function headingSlugs(string $contents): array
             $text,
         );
         $text = strtolower(str_replace('`', '', $text));
-        $slug = str_replace(' ', '-', (string) preg_replace('/[^\p{L}\p{N}_ -]/u', '', $text));
+        $slug = str_replace(' ', '-', (string) preg_replace('/[^\p{L}\p{M}\p{N}_ -]/u', '', $text));
         $count = $seen[$slug] ?? 0;
         $seen[$slug] = $count + 1;
         $slugs[$count === 0 ? $slug : $slug . '-' . $count] = true;

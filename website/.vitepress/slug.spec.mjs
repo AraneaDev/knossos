@@ -30,13 +30,15 @@ describe("githubSlug", () => {
         expect(githubSlug("Hello 🚀 World")).toBe("hello--world");
     });
 
-    // tools/documentation-check.php applies the same rule; these are shared cases.
+    // tools/documentation-check.php applies the same rule (letters, combining
+    // marks, numbers, `_`, space, `-`); these are shared cases.
     it.each([
         ["Get started", "get-started"],
         ["What's new?", "whats-new"],
         ["snake_case_name", "snake_case_name"],
         ["A & B", "a--b"],
         ["Über", "über"],
+        ["Cafe\u0301 Guide", "cafe\u0301-guide"],
     ])("agrees with the PHP rule on %s", (text, slug) => {
         expect(githubSlug(text)).toBe(slug);
     });
