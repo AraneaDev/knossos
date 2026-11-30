@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Knossos\Store;
 
-use Knossos\Reconciliation\NamedFiles;
 use PDO;
 
 /**
@@ -63,7 +62,7 @@ final class NodeQueries
     public static function paths(PDO $pdo, array $ids, ?string $projectId = null): array
     {
         // A file component the scan names itself has no file row; its canonical name is its path.
-        $sql = "SELECT n.id, COALESCE(f.relative_path, n.canonical_name) FROM nodes n LEFT JOIN files f ON f.id = n.file_id WHERE (n.file_id IS NOT NULL OR (n.kind = 'file' AND n.owner_key = '" . NamedFiles::OWNER . "')) AND "
+        $sql = "SELECT n.id, COALESCE(f.relative_path, n.canonical_name) FROM nodes n LEFT JOIN files f ON f.id = n.file_id WHERE (n.file_id IS NOT NULL OR (n.kind = 'file' AND n.owner_key = '" . NamedFileOwner::KEY . "')) AND "
             . ($projectId === null ? '' : 'n.project_id = ? AND ') . 'n.id IN (%s) ORDER BY n.id';
         $paths = [];
         foreach (ChunkedInQuery::rows($pdo, $sql, $ids, $projectId === null ? [] : [$projectId], mode: PDO::FETCH_NUM) as [$id, $path]) {

@@ -533,6 +533,7 @@ php	src/Store/EnrichedFacts.php
 php	src/Store/FolderFactsStore.php
 php	src/Store/GraphRepository.php
 php	src/Store/MigrationRunner.php
+php	src/Store/NamedFileOwner.php
 php	src/Store/NodeQueries.php
 php	src/Store/ProjectRepository.php
 php	src/Store/ScanBusyException.php

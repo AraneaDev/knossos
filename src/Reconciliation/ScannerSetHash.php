@@ -18,9 +18,10 @@ final class ScannerSetHash
      * the installation root: discovery and manifest parsing, the contribution
      * protocol, classification, boundary inference, test fidelity, enrichment,
      * reconciliation, the scan pipeline that drives them, the configuration
-     * they read, and the stable ids every stored row is keyed by. Query, store
-     * and transport code is left out: it reads or writes what these produce,
-     * so a change there does not make a stored graph wrong.
+     * they read, the owner key named file components are stored under, and
+     * the stable ids every stored row is keyed by. Query, store and transport
+     * code is left out: it reads or writes what these produce, so a change
+     * there does not make a stored graph wrong.
      */
     public const CORE_SOURCES = [
         'src/Boundary/**',
@@ -31,6 +32,7 @@ final class ScannerSetHash
         'src/Reconciliation/**',
         'src/Scan/**',
         'src/Scanner/**',
+        'src/Store/NamedFileOwner.php',
         'src/Store/StableId.php',
         'src/TestFidelity/**',
     ];
