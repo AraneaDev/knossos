@@ -1551,6 +1551,7 @@ php	workers/php/src/ReferenceFacts.php
 php	workers/php/src/RefusedAfterReadException.php
 php	workers/php/src/ResolvesClassName.php
 php	workers/php/src/ResolvesDeclarationName.php
+php	workers/php/src/ShapeReturns.php
 php	workers/php/src/Signature.php
 php	workers/php/src/SymfonyFactCollector.php
 php	workers/php/src/TestFacts/AssertionSyntax.php
