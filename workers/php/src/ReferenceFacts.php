@@ -273,11 +273,10 @@ final class ReferenceFacts
         }
 
         if ($class !== null) {
-            // A class a docblock names only through its namespace (`@param
-            // list<T> $rules`) may be a template parameter or a class nothing
-            // declares: kept only when the reconciler finds the member.
-            $guessed = $receiver instanceof Expr\Variable && is_string($receiver->name) && $this->variables->guessed($receiver->name);
-            $attributes = ($node->isFirstClassCallable() ? ['callable' => true] : []) + ($guessed ? ['speculative' => true] : []);
+            // A docblock's `@template` parameter (`@param list<T> $rules`)
+            // names no class: kept only when the reconciler finds the member.
+            $template = $receiver instanceof Expr\Variable && is_string($receiver->name) && $this->variables->template($receiver->name);
+            $attributes = ($node->isFirstClassCallable() ? ['callable' => true] : []) + ($template ? ['speculative' => true] : []);
             $this->facts->addEdge('calls', $source, CollectedFacts::reference('method', $class . '::' . $node->name->toString()), $node, $confidence, $attributes);
 
             return;

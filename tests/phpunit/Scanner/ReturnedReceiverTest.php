@@ -267,9 +267,9 @@ final class ReturnedReceiverTest extends KnossosTestCase
     /**
      * A loop over a promoted parameter documented `list<Rule>` and a nullsafe
      * call on what a `?Reader` factory in another file returns both reach the
-     * declared member. A docblock naming a class nothing declares, or a
-     * template parameter, leaves no edge and invents no node; an imported
-     * vendor class keeps its external edge.
+     * declared member. A docblock naming a template parameter leaves no
+     * edge and invents no node; a class nothing here declares, or an
+     * imported vendor class, keeps its external edge, as it would anywhere.
      */
     #[Group('php-scanner')]
     public function testADocumentedLoopAndANullsafeCallReachTheDeclaredMember(): void
@@ -352,6 +352,8 @@ final class ReturnedReceiverTest extends KnossosTestCase
 
             assertSame(
                 [
+                    // Read in the namespace, as on a vendor parent's member.
+                    ['source' => 'Fixture\\Engine::run', 'target' => 'Fixture\\Missing::vanish'],
                     ['source' => 'Fixture\\Engine::run', 'target' => 'Fixture\\Reader::read'],
                     ['source' => 'Fixture\\Engine::run', 'target' => 'Fixture\\Rule::classify'],
                     // An imported vendor class keeps its external edge.
@@ -359,7 +361,7 @@ final class ReturnedReceiverTest extends KnossosTestCase
                 ],
                 array_map(static fn(array $row): array => ['source' => $row['source'], 'target' => $row['target']], $calls),
             );
-            assertSame(0, (int) $pdo->query("SELECT COUNT(*) FROM nodes WHERE display_name = 'vanish' OR canonical_name GLOB '*Missing*' OR canonical_name GLOB 'Fixture\\T::*'")->fetchColumn());
+            assertSame(0, (int) $pdo->query("SELECT COUNT(*) FROM nodes WHERE canonical_name GLOB 'Fixture\\T*'")->fetchColumn());
         } finally {
             unset($pdo);
             $this->removeFixtureTree($root);

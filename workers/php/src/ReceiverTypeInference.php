@@ -78,17 +78,19 @@ final class ReceiverTypeInference
     {
         foreach ((new NodeFinder())->findInstanceOf($statements, Stmt\ClassLike::class) as $class) {
             $className = $class->namespacedName?->toString();
+            $classTemplates = DocblockTypes::templates($class->getDocComment()?->getText() ?? '');
             foreach ($className === null ? [] : $class->getMethods() as $method) {
                 $docComment = $method->getDocComment()?->getText() ?? '';
+                $templates = [...$classTemplates, ...DocblockTypes::templates($docComment)];
                 $key = strtolower($className . '::' . $method->name->toString());
                 $yielded = DocblockTypes::documentedClosureResult($docComment);
-                $resolved = $yielded === null ? null : $this->docblocks->documentedClass($yielded, $scope, $namespace, $className);
+                $resolved = $yielded === null ? null : $this->docblocks->documentedClass($yielded, $scope, $namespace, $className, $templates);
                 if ($resolved !== null) {
                     $this->closureReturns[$key] = $resolved;
                 }
                 $returned = DocblockTypes::documentedReturn($docComment);
                 $element = $returned === null ? null : DocblockTypes::elementType($returned);
-                $elementClass = $element === null ? null : $this->docblocks->documentedClass($element, $scope, $namespace, $className);
+                $elementClass = $element === null ? null : $this->docblocks->documentedClass($element, $scope, $namespace, $className, $templates);
                 if ($elementClass !== null) {
                     $this->elementReturns[$key] = $elementClass;
                 }
@@ -151,7 +153,7 @@ final class ReceiverTypeInference
             $copied = $this->variables->type($node->expr->name);
             if ($copied !== null) {
                 // `$handler = $candidate`: the copy holds what the original holds.
-                $this->variables->set($node->var->name, $copied, 'probable', $this->variables->guessed($node->expr->name));
+                $this->variables->set($node->var->name, $copied, 'probable', $this->variables->template($node->expr->name));
 
                 return;
             }
@@ -160,7 +162,7 @@ final class ReceiverTypeInference
         if ($read !== null) {
             // `$route = $candidate['template']`, `$first = self::own()[0]`: what
             // a docblock says the array holds there.
-            $this->variables->set($node->var->name, $read, 'probable', $this->docblocks->guessed($read));
+            $this->variables->set($node->var->name, $read, 'probable', $this->docblocks->isTemplate($read));
 
             return;
         }
@@ -286,7 +288,7 @@ final class ReceiverTypeInference
         if ($element !== null) {
             // A parameter whose docblock names its element type, or a call to
             // a method of this file whose docblock returns a list of one.
-            $this->variables->set($node->valueVar->name, $element, 'probable', $this->docblocks->guessed($element));
+            $this->variables->set($node->valueVar->name, $element, 'probable', $this->docblocks->isTemplate($element));
 
             return;
         }

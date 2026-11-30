@@ -28,14 +28,14 @@ final class VariableTypeScope
      * last: their variables, the bindings a closure captured by reference, and
      * the namespace prefixes held in their variables.
      *
-     * @var list<array{variables: array<string, array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, invokes?: string, guessed?: true}>, by_reference: array<string, ?array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, invokes?: string, guessed?: true}>, prefixes: array<string, string>}>
+     * @var list<array{variables: array<string, array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, invokes?: string, template?: true}>, by_reference: array<string, ?array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, invokes?: string, template?: true}>, prefixes: array<string, string>}>
      */
     private array $scopes = [];
 
     /**
      * The variables of code no callable encloses.
      *
-     * @var array<string, array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, invokes?: string, guessed?: true}>
+     * @var array<string, array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, invokes?: string, template?: true}>
      */
     private array $fileVariables = [];
 
@@ -106,14 +106,13 @@ final class VariableTypeScope
     /**
      * Remember a variable's inferred class so later calls on it can be resolved.
      *
-     * $guessed marks a class a docblock names only through its namespace
-     * ({@see DocblockTypes::guessed()}), which may be a template parameter
-     * or a class nothing declares.
+     * $template marks a class a docblock names by a `@template` parameter
+     * ({@see DocblockTypes::isTemplate()}), which names no class.
      */
-    public function set(string $variable, string $type, string $confidence = 'certain', bool $guessed = false): void
+    public function set(string $variable, string $type, string $confidence = 'certain', bool $template = false): void
     {
         $variables = &$this->variables();
-        $variables[$variable] = $guessed ? ['type' => $type, 'confidence' => $confidence, 'guessed' => true] : ['type' => $type, 'confidence' => $confidence];
+        $variables[$variable] = $template ? ['type' => $type, 'confidence' => $confidence, 'template' => true] : ['type' => $type, 'confidence' => $confidence];
     }
 
     /**
@@ -191,10 +190,10 @@ final class VariableTypeScope
         return $this->variables()[$variable]['confidence'] ?? 'certain';
     }
 
-    /** Whether the variable's class is one a docblock only guessed ({@see self::set()}). */
-    public function guessed(string $variable): bool
+    /** Whether the variable's class is a docblock's `@template` parameter ({@see self::set()}). */
+    public function template(string $variable): bool
     {
-        return isset($this->variables()[$variable]['guessed']);
+        return isset($this->variables()[$variable]['template']);
     }
 
     /** The call a variable's value came from, when its type was not resolvable here. */
@@ -257,7 +256,7 @@ final class VariableTypeScope
      * A function does not see the file's variables, which is why each
      * callable keeps its own.
      *
-     * @return array<string, array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, invokes?: string, guessed?: true}>
+     * @return array<string, array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, invokes?: string, template?: true}>
      */
     private function &variables(): array
     {

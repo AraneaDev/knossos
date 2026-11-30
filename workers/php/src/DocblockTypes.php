@@ -42,13 +42,13 @@ final class DocblockTypes
     private array $imports = [];
 
     /**
-     * The classes {@see self::documentedClass()} named only by reading a
-     * name in its namespace, and those it named through an import, a fully
-     * qualified name or `self`, which the code itself spells out.
+     * The classes {@see self::documentedClass()} read from a `@template`
+     * parameter the enclosing class or callable declares, as the namespace
+     * would read the name: `list<T>` in `App` is `App\T`.
      *
-     * @var array{guessed: array<string, true>, named: array<string, true>}
+     * @var array<string, true>
      */
-    private array $resolutions = ['guessed' => [], 'named' => []];
+    private array $templates = [];
 
     /**
      * Record the class imports one namespace block's statements declare.
@@ -96,42 +96,63 @@ final class DocblockTypes
      * The class a docblock names, read the way the code would read it: fully
      * qualified, through the namespace block's imports, or in its namespace.
      * Null for a scalar or pseudo type, or for anything that is not one name.
+     *
+     * $templates are the `@template` parameters the enclosing class and
+     * callable declare ({@see self::templates()}): a name that is one of
+     * them is read in the namespace and remembered as a template.
+     *
+     * @param list<string> $templates
      */
-    public function documentedClass(string $written, int $scope, string $namespace, ?string $class): ?string
+    public function documentedClass(string $written, int $scope, string $namespace, ?string $class, array $templates = []): ?string
     {
         $written = ltrim($written, '?');
         if (preg_match('/^\\\\?[A-Za-z_][A-Za-z0-9_]*(?:\\\\[A-Za-z_][A-Za-z0-9_]*)*$/', $written) !== 1) {
             return null;
         }
+        if (str_starts_with($written, '\\')) {
+            return substr($written, 1);
+        }
         $lower = strtolower($written);
+        if ($lower === 'self' || $lower === 'static') {
+            return $class;
+        }
         if (in_array($lower, self::DOC_PSEUDO_TYPES, true)) {
             return null;
         }
-        $named = match (true) {
-            str_starts_with($written, '\\') => substr($written, 1),
-            $lower === 'self' || $lower === 'static' => $class,
-            default => $this->imported($scope, $written),
-        };
-        if ($named !== null) {
-            $this->resolutions['named'][$named] = true;
+        $resolved = $namespace === '' ? $written : $namespace . '\\' . $written;
+        if (in_array($written, $templates, true)) {
+            // A template parameter shadows any class of that name.
+            $this->templates[$resolved] = true;
 
-            return $named;
+            return $resolved;
         }
-        $guessed = $namespace === '' ? $written : $namespace . '\\' . $written;
-        $this->resolutions['guessed'][$guessed] = true;
 
-        return $guessed;
+        return $this->imported($scope, $written) ?? $resolved;
     }
 
     /**
-     * Whether a class came only from {@see self::documentedClass()} reading a
-     * name in its namespace: a template parameter (`list<T>`) or a class
-     * nothing declares reads the same, so a call on it is only as good as the
-     * member the reconciler finds. An imported or qualified name is not.
+     * Whether a class {@see self::documentedClass()} returned is a `@template`
+     * parameter: it names no class, so a call on it is only as good as the
+     * member the reconciler finds. Any other name, one nothing declares or
+     * one whose member a vendor parent supplies included, is read as written.
      */
-    public function guessed(string $class): bool
+    public function isTemplate(string $class): bool
     {
-        return isset($this->resolutions['guessed'][$class]) && !isset($this->resolutions['named'][$class]);
+        return isset($this->templates[$class]);
+    }
+
+    /**
+     * The `@template` parameters a class or callable docblock declares
+     * (`@template T`, `@template T of X`, `@psalm-template`,
+     * `@phpstan-template`, and their covariant and contravariant forms).
+     *
+     * @return list<string>
+     */
+    public static function templates(string $docComment): array
+    {
+        preg_match_all('/@(?:phpstan-|psalm-)?template(?:-covariant|-contravariant)?\s+([A-Za-z_][A-Za-z0-9_]*)/', $docComment, $matches);
+
+        return $matches[1];
     }
 
     /**

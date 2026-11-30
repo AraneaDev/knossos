@@ -133,7 +133,7 @@ final class DeclarationFacts
             }
         }
 
-        $this->scope->enterClass($id, $name, $parent, $interfaces);
+        $this->scope->enterClass($id, $name, $parent, $interfaces, DocblockTypes::templates($node->getDocComment()?->getText() ?? ''));
         $this->launchArgv->enterClass($node);
     }
 
@@ -208,13 +208,16 @@ final class DeclarationFacts
                 $parameters[$param->var->name] = $param->isPromoted();
             }
         }
-        $class = $this->scope->currentClass()['name'] ?? null;
-        foreach (DocblockTypes::documentedParameters($node->getDocComment()?->getText() ?? '') as $name => $type) {
+        $class = $this->scope->currentClass();
+        $docComment = $node->getDocComment()?->getText() ?? '';
+        // A name the class or the callable declares `@template` names no class.
+        $templates = [...$class['templates'] ?? [], ...DocblockTypes::templates($docComment)];
+        foreach (DocblockTypes::documentedParameters($docComment) as $name => $type) {
             if (!isset($parameters[$name])) {
                 continue;
             }
             $element = DocblockTypes::elementType($type);
-            $resolved = $element === null ? null : $this->docblocks->documentedClass($element, $this->scope->namespaceScope(), $this->scope->namespaceName(), $class);
+            $resolved = $element === null ? null : $this->docblocks->documentedClass($element, $this->scope->namespaceScope(), $this->scope->namespaceName(), $class['name'] ?? null, $templates);
             if ($resolved !== null) {
                 $this->variables->setElement($name, $resolved);
                 if ($parameters[$name]) {
@@ -224,7 +227,7 @@ final class DeclarationFacts
             // `@param array{template: X} $candidate`: what `$candidate['template']` holds.
             $keys = [];
             foreach (DocblockTypes::shapeTypes($type) as $key => $keyType) {
-                $keyClass = $this->docblocks->documentedClass($keyType, $this->scope->namespaceScope(), $this->scope->namespaceName(), $class);
+                $keyClass = $this->docblocks->documentedClass($keyType, $this->scope->namespaceScope(), $this->scope->namespaceName(), $class['name'] ?? null, $templates);
                 if ($keyClass !== null) {
                     $keys[$key] = $keyClass;
                 }
@@ -322,7 +325,7 @@ final class DeclarationFacts
         // `/** @var list<Command> */ private array $commands`: what a loop over it holds.
         $documented = DocblockTypes::documentedVar($node->getDocComment()?->getText() ?? '');
         $element = $documented === null ? null : DocblockTypes::elementType($documented);
-        $resolved = $element === null ? null : $this->docblocks->documentedClass($element, $this->scope->namespaceScope(), $this->scope->namespaceName(), $class['name']);
+        $resolved = $element === null ? null : $this->docblocks->documentedClass($element, $this->scope->namespaceScope(), $this->scope->namespaceName(), $class['name'], $class['templates']);
         if ($resolved !== null) {
             foreach ($node->props as $property) {
                 $this->scope->setPropertyElement($property->name->toString(), $resolved);

@@ -105,13 +105,14 @@ final class PhpOptionalAndDocumentedReceiverTest extends KnossosTestCase
     }
 
     /**
-     * A docblock name read in its namespace (`list<T>`, `list<Sibling>`) may
-     * be a template parameter or a class nothing declares, so a call on it is
-     * speculative, kept only when the reconciler finds the member. An
-     * imported, fully qualified or `self` name is spelled out, as the code
-     * spells it, and keeps a plain edge, into a vendor class too.
+     * A docblock name that is a `@template` parameter of the enclosing class
+     * or callable names no class, so a call on it is speculative, kept only
+     * when the reconciler finds the member. Every other name keeps a plain
+     * edge: one read in the namespace (a class nothing here declares, or one
+     * whose member a vendor parent supplies), an imported, fully qualified
+     * or `self` one.
      */
-    public function testOnlyANameReadInItsNamespaceMakesADocumentedReceiverSpeculative(): void
+    public function testOnlyATemplateParameterMakesADocumentedReceiverSpeculative(): void
     {
         $scan = $this->scan(<<<'PHP'
             <?php
@@ -119,9 +120,15 @@ final class PhpOptionalAndDocumentedReceiverTest extends KnossosTestCase
 
             use Vendor\Orm\Model;
 
-            /** @template T */
+            /**
+             * @template T
+             * @psalm-template K of Key
+             */
             final class Batch
             {
+                /** @var list<K> */
+                private array $keys = [];
+
                 /**
                  * @param list<T> $items
                  * @param list<Sibling> $siblings
@@ -137,19 +144,25 @@ final class PhpOptionalAndDocumentedReceiverTest extends KnossosTestCase
                     private array $batches,
                 ) {}
 
-                /** @param array<string, Sibling> $byName */
+                /** @param array<string, T> $byName */
                 public function run(array $byName): void
                 {
                     foreach ($this->items as $item) {
                         $item->handle();
                     }
-                    foreach ($this->siblings as $sibling) {
-                        $sibling->check();
-                    }
-                    $copy = $sibling;
+                    $copy = $item;
                     $copy->again();
                     $one = $byName['k'];
                     $one->single();
+                    foreach ($this->keys as $key) {
+                        $key->hash();
+                    }
+                    foreach ($this->own() as $owned) {
+                        $owned->owned();
+                    }
+                    foreach ($this->siblings as $sibling) {
+                        $sibling->check();
+                    }
                     foreach ($this->models as $model) {
                         $model->save();
                     }
@@ -160,18 +173,105 @@ final class PhpOptionalAndDocumentedReceiverTest extends KnossosTestCase
                         $batch->run([]);
                     }
                 }
+
+                /**
+                 * @phpstan-template U of Unit
+                 * @param list<U> $units
+                 * @param array{unit: U} $pair
+                 */
+                public function each(array $units, array $pair): void
+                {
+                    foreach ($units as $unit) {
+                        $unit->tick();
+                    }
+                    $paired = $pair['unit'];
+                    $paired->paired();
+                }
+
+                /** @return list<T> */
+                private function own(): array
+                {
+                    return $this->items;
+                }
+            }
+
+            final class Other
+            {
+                /** @param list<T> $named */
+                public function plain(array $named): void
+                {
+                    foreach ($named as $value) {
+                        $value->spelled();
+                    }
+                }
             }
             PHP);
 
         self::assertSame([
             'php:method:App\T::handle',
-            'php:method:App\Sibling::check',
-            'php:method:App\Sibling::again',
-            'php:method:App\Sibling::single',
+            'php:method:App\T::again',
+            'php:method:App\T::single',
+            'php:method:App\K::hash',
+            'php:method:App\T::owned',
+            'php:method:App\U::tick',
+            'php:method:App\U::paired',
+            // A template is remembered by the name it reads as, so another
+            // class's `T` in that namespace reads as one too.
+            'php:method:App\T::spelled',
         ], $scan['speculative']);
+        assertArrayContains(['calls', 'php:method:App\Batch::run', 'php:method:App\Sibling::check'], $scan['edges']);
         assertArrayContains(['calls', 'php:method:App\Batch::run', 'php:method:Vendor\Orm\Model::save'], $scan['edges']);
         assertArrayContains(['calls', 'php:method:App\Batch::run', 'php:method:Vendor\Queue\Job::fire'], $scan['edges']);
         assertArrayContains(['calls', 'php:method:App\Batch::run', 'php:method:App\Batch::run'], $scan['edges']);
+    }
+
+    /**
+     * A name read in the namespace keeps the plain, probable edge it had
+     * before templates were told apart: a global class in code without a
+     * namespace, and a same-namespace class whose member a vendor parent
+     * supplies, which the worker cannot tell from a class nothing declares.
+     */
+    public function testANameReadInItsNamespaceKeepsAPlainEdge(): void
+    {
+        $global = $this->scan(<<<'PHP'
+            <?php
+            final class Dates
+            {
+                /** @param list<DateTimeImmutable> $dates */
+                public function show(array $dates): void
+                {
+                    foreach ($dates as $d) {
+                        $d->format('Y');
+                    }
+                }
+            }
+            PHP);
+        $inherited = $this->scan(<<<'PHP'
+            <?php
+            namespace App;
+
+            class User extends \Vendor\Orm\Model
+            {
+            }
+
+            final class Users
+            {
+                /** @param list<User> $users */
+                public function persist(array $users): void
+                {
+                    foreach ($users as $u) {
+                        $u->save();
+                    }
+                }
+            }
+            PHP);
+
+        assertArrayContains(['calls', 'php:method:Dates::show', 'php:method:DateTimeImmutable::format'], $global['edges']);
+        self::assertSame('probable', $global['confidence']['php:method:Dates::show php:method:DateTimeImmutable::format']);
+        self::assertSame([], $global['speculative']);
+        assertArrayContains(['calls', 'php:method:App\Users::persist', 'php:method:App\User::save'], $inherited['edges']);
+        self::assertSame('probable', $inherited['confidence']['php:method:App\Users::persist php:method:App\User::save']);
+        self::assertSame([], $inherited['speculative']);
     }
 
     public function testANullsafeCallOnADeclaredOptionalValueTypesItsReceiver(): void
