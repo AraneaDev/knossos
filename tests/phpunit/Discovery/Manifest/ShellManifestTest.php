@@ -336,6 +336,44 @@ final class ShellManifestTest extends KnossosTestCase
         self::assertSame(['tools/b.php'], $result['entry_points']);
     }
 
+    /** An inline `cd` on the first line of a continued command anchors the paths on its later lines too. */
+    public function testAJoinedCommandKeepsTheAnchorsOfItsFirstLine(): void
+    {
+        $result = (new ShellManifest())->read('run.sh', '/unused', implode("\n", [
+            'cd server && npx tsx src/scripts/reset.ts \\',
+            '  --force',
+            '',
+        ]));
+
+        self::assertContains('server/src/scripts/reset.ts', array_column($result['launches'], 'path'));
+        self::assertContains('server/src/scripts/reset.ts', $result['entry_points']);
+        self::assertSame(1, $result['launches'][array_search('server/src/scripts/reset.ts', array_column($result['launches'], 'path'), true)]['line']);
+    }
+
+    /** A continuation broken by a heredoc body still names its path at its first line. */
+    public function testAContinuationBrokenByAHeredocKeepsItsFirstLine(): void
+    {
+        $result = (new ShellManifest())->read('run.sh', '/unused', implode("\n", [
+            'php tools/a.php <<EOF \\',
+            'body',
+            'EOF',
+            'php tools/b.php',
+            '',
+        ]));
+
+        self::assertContains(['path' => 'tools/a.php', 'line' => 1], $result['launches']);
+        self::assertContains(['path' => 'tools/b.php', 'line' => 4], $result['launches']);
+    }
+
+    /** A continuation at the end of the file still names its path. */
+    public function testAContinuationAtTheEndOfTheFileStillLaunches(): void
+    {
+        $result = (new ShellManifest())->read('run.sh', '/unused', "echo hi\nphp tools/x.php \\");
+
+        self::assertContains(['path' => 'tools/x.php', 'line' => 2], $result['launches']);
+        self::assertContains('tools/x.php', $result['entry_points']);
+    }
+
     /** A variable holding several words (`exec $infection`) names no single path. */
     public function testAVariableHoldingSeveralWordsNamesNothing(): void
     {
