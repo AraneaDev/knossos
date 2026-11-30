@@ -316,6 +316,7 @@ php	src/Query/EdgeEvidencePath.php
 php	src/Query/EdgePage.php
 php	src/Query/EdgeWalk.php
 php	src/Query/EntryPointCriteria.php
+php	src/Query/ExternalTraitImpls.php
 php	src/Query/FileContextQueryService.php
 php	src/Query/FileContextService.php
 php	src/Query/FileDetailService.php
