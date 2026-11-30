@@ -21,7 +21,7 @@ final readonly class LanguageDescriptor
      * @param int $scanBatchSourceBytes most source bytes in one scan request, guarding the output-byte cap
      * @param bool $optional whether a missing worker binary is tolerated
      * @param list<string> $analysisInputs paths under the installation root, `dir/**` for a tree,
-     *                                     whose bytes decide what the worker emits; see {@see AnalysisHash}
+     *                                     whose bytes decide what the worker emits; see {@see \Knossos\Filesystem\AnalysisHash}
      * @param ?int $workerMemoryMb heap/memory cap in mebibytes, or null when the runtime decides.
      *                             It caps a heap, not the process: the TypeScript worker runs a
      *                             second V8 isolate (the scan thread) that mirrors the same heap

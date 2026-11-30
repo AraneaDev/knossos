@@ -10,7 +10,7 @@ use Knossos\Configuration\ProjectConfiguration;
 use Knossos\Discovery\DiscoveryResult;
 use Knossos\Discovery\IgnoreMatcher;
 use Knossos\Discovery\ProjectUnit;
-use Knossos\Scan\AnalysisHash;
+use Knossos\Filesystem\AnalysisHash;
 use Knossos\Scan\CachedReads;
 use Knossos\Scan\ContributionCacheService;
 use Knossos\Scan\LanguageDescriptor;

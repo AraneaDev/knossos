@@ -231,7 +231,7 @@
   "tests/phpunit/Runtime/MemoryLimitTest.php": 0.5,
   "tests/phpunit/Runtime/RuntimeFactoryTest.php": 0.1,
   "tests/phpunit/Runtime/RuntimeVersionRequirementTest.php": 0.1,
-  "tests/phpunit/Scan/AnalysisHashTest.php": 0.1,
+  "tests/phpunit/Filesystem/AnalysisHashTest.php": 0.1,
   "tests/phpunit/Scan/ContributionCacheDiagnosticsTest.php": 0.1,
   "tests/phpunit/Scan/ContributionCacheServiceTest.php": 0.1,
   "tests/phpunit/Scan/ContributionOrderTest.php": 0.1,
