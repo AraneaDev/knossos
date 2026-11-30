@@ -35,7 +35,9 @@ script assigns X, else the default, and `$(cd "$(dirname "$0")/.." && pwd)` is
 the script's directory with that `cd` applied, read at the script's depth. Any
 other variable, a value of several words, a glob or `~` names nothing, and
 neither does a line inside a heredoc (`<<EOF` to `EOF`), which is text handed to
-a command, nor a line continuing the one before it after a `\`. A shell script
+a command, nor a line continuing the one before it after a `\`. The arguments
+of a `printf` or `echo` command name nothing, but a command after a `|`, `;` or
+`&` still counts. A shell script
 under a test path, such as `tests/shell/run.sh`, takes the test role.
 
 A project file no worker reads, such as a CI tool, is a
