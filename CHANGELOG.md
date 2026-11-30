@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.52.7](https://github.com/AraneaDev/knossos/compare/v0.52.6...v0.52.7) (2026-11-30)
+
+
+### Refactoring
+
+* split the complexity hotspots (TS collector, PHP FactCollector, ShellManifest) and fold duplicates ([#554](https://github.com/AraneaDev/knossos/issues/554)) ([748a0e7](https://github.com/AraneaDev/knossos/commit/748a0e7fa1f1409fffd5fa618ad21d1f12d017aa))
+
 ## [0.52.6](https://github.com/AraneaDev/knossos/compare/v0.52.5...v0.52.6) (2026-11-30)
 
 
