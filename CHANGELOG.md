@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.52.4](https://github.com/AraneaDev/knossos/compare/v0.52.3...v0.52.4) (2026-11-30)
+
+
+### Fixes
+
+* make untested_code see the tests it missed (launch helpers, prefixes, shell vars, Rust visitors, spec roots) ([#549](https://github.com/AraneaDev/knossos/issues/549)) ([c1608c1](https://github.com/AraneaDev/knossos/commit/c1608c199120a70b3ba257a33855c22cdbe65d2b))
+
+
+### Refactoring
+
+* **test-fidelity:** drop TestFidelityAnalysis::analyze, a test-only wrapper of report() ([#547](https://github.com/AraneaDev/knossos/issues/547)) ([d9527f7](https://github.com/AraneaDev/knossos/commit/d9527f75df694353dad9fe3fbd2be3caf3ae1f14))
+
 ## [0.52.3](https://github.com/AraneaDev/knossos/compare/v0.52.2...v0.52.3) (2026-11-29)
 
 
