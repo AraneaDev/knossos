@@ -26,6 +26,7 @@ use Knossos\Classification\{
     ToolConfigModuleRule,
     TypeScriptFrameworkRoleRule
 };
+use Knossos\Discovery\UnitKind;
 use Knossos\Scanner\Protocol\Confidence;
 use Knossos\Scanner\Protocol\ScanContribution;
 use Knossos\TestFidelity\Rules\{ArityMismatchRule, GhostMemberRule, MocksSubjectRule, ReturnDriftRule, TautologyRule, VisibilityBreachRule};
@@ -115,6 +116,41 @@ final readonly class ScanAnalysisPipeline
             [...$warnings, ...$testFidelity->warnings],
             $testFidelity->findings,
             $this->testFidelity->ruleIds(),
+        );
+    }
+
+    /**
+     * The analysis with the test role added to the shell scripts that are tests.
+     *
+     * The file components are made after analysis (they need the launches the
+     * workers found), so the rules never see them. A shell script discovery
+     * found takes the role under the same paths a test module does.
+     */
+    public function withNamedFiles(ScanAnalysis $analysis, ScanPlan $plan, ScanContribution $named): ScanAnalysis
+    {
+        $scripts = [];
+        foreach ($plan->preparation->discovery->units as $unit) {
+            if ($unit->kind === UnitKind::Shell->value) {
+                $scripts[$unit->configPath] = true;
+            }
+        }
+        $rule = new TestModuleRule();
+        $facts = [];
+        foreach ($named->nodes as $node) {
+            if ($node->kind === 'file' && isset($scripts[$node->evidence->relativePath])) {
+                array_push($facts, ...$rule->classify($node));
+            }
+        }
+        if ($facts === []) {
+            return $analysis;
+        }
+
+        return new ScanAnalysis(
+            [...$analysis->classifications, ...$facts],
+            $analysis->boundaries,
+            $analysis->warnings,
+            $analysis->testFindings,
+            $analysis->testFidelityRules,
         );
     }
 

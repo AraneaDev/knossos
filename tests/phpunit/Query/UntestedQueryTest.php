@@ -218,6 +218,28 @@ final class UntestedQueryTest extends KnossosTestCase
         }
     }
 
+    /**
+     * A shell script under the tests directory is a test like any test module,
+     * so a program it runs by path is reached, and one nothing runs is not.
+     */
+    #[Group('query')]
+    public function testAProgramATestShellScriptRunsIsReached(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'tools/x.mjs' => "export function x() { return 1; }\n",
+            'tools/y.mjs' => "export function y() { return 2; }\n",
+            'tests/shell/check.sh' => "#!/bin/sh\nset -e\nnode tools/x.mjs\n",
+        ]);
+        try {
+            $files = array_column($this->queries($pdo)->untested($projectId)->data['files'], 'path');
+
+            self::assertNotContains('tools/x.mjs', $files);
+            self::assertContains('tools/y.mjs', $files);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
     /** @return array{0: PDO, 1: string, 2: string} */
     private function scan(): array
     {
