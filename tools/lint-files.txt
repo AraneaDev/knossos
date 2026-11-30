@@ -364,6 +364,7 @@ php	src/Query/ReportableComponent.php
 php	src/Query/RescanService.php
 php	src/Query/ReviewDiffService.php
 php	src/Query/ReviewSection.php
+php	src/Query/ScanLedgerEntry.php
 php	src/Query/ScannerFactory.php
 php	src/Query/SearchExclusions.php
 php	src/Query/SemanticRanker.php
@@ -412,6 +413,7 @@ php	src/Reconciliation/FullScanRequest.php
 php	src/Reconciliation/GraphAssembler.php
 php	src/Reconciliation/GraphReconciler.php
 php	src/Reconciliation/Milliseconds.php
+php	src/Reconciliation/NamedFileFilter.php
 php	src/Reconciliation/NamedFiles.php
 php	src/Reconciliation/NodeIdentity.php
 php	src/Reconciliation/NodeReferenceIndex.php
@@ -477,6 +479,7 @@ php	src/Scan/ScanAnalysisPipeline.php
 php	src/Scan/ScanBatchQueue.php
 php	src/Scan/ScanFailureClass.php
 php	src/Scan/ScanFailureLog.php
+php	src/Scan/ScanGraphWriter.php
 php	src/Scan/ScanInputHashes.php
 php	src/Scan/ScanLedger.php
 php	src/Scan/ScanLedgerSpan.php

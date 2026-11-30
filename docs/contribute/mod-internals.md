@@ -155,7 +155,7 @@ the scan, so each entry's starting snapshot is the one it really started from.
 changed file's content hash before it, and the policy violations each changed
 file held before it. Those baselines are kept only when the project declares
 policies, the tree can be read and at most 20 files changed
-(`LedgeredScanner::MAX_CHECKED`); otherwise `LedgeredScanner::baselines` returns
+(`LedgeredScanner::MAX_CHECKED`); otherwise `ScanLedgerEntry::baselines` returns
 null and the entry has none.
 An entry also keeps `test_baselines`: for each changed file, the keys of the
 definite, unsuppressed test findings whose double or target was in that file
