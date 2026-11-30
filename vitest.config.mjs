@@ -29,6 +29,7 @@ export default defineConfig({
             "hooks/lib/**/*.spec.ts",
             "hooks/mod/**/*.spec.ts",
             "tools/*.spec.mjs",
+            "website/.vitepress/*.spec.mjs",
             "tools/capture/*.spec.mjs",
             "tools/eval/*.spec.mjs",
             "web/**/*.spec.ts",

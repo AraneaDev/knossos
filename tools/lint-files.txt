@@ -1115,6 +1115,7 @@ php	tests/phpunit/Reconciliation/TestFindingsPersistenceTest.php
 php	tests/phpunit/Reconciliation/UrlTemplateTest.php
 php	tests/phpunit/Reconciliation/WatchTest.php
 php	tests/phpunit/ReleaseChecksTest.php
+php	tests/phpunit/ResetCoverageTest.php
 php	tests/phpunit/Result/PaneStatusContractTest.php
 php	tests/phpunit/Result/ResultEnvelopeTest.php
 php	tests/phpunit/Roots/AllowedRootsTest.php
@@ -1349,6 +1350,7 @@ php	tests/phpunit/Store/SqliteValuesTest.php
 php	tests/phpunit/Store/StableIdTest.php
 php	tests/phpunit/Store/StoreDefaultsAgreementTest.php
 php	tests/phpunit/Store/StoreTest.php
+php	tests/phpunit/SupplyChainReportTest.php
 php	tests/phpunit/Support/AmbientRoots.php
 php	tests/phpunit/Support/Assertions.php
 php	tests/phpunit/Support/BusyWriteStatement.php
@@ -1775,6 +1777,7 @@ js	tools/chaos-loop.mjs
 js	tools/core-loads.mjs
 js	tools/core-loads.spec.mjs
 js	tools/coverage-badge.mjs
+js	tools/coverage-badge.spec.mjs
 js	tools/eval/annotations.spec.mjs
 js	tools/eval/answer.mjs
 js	tools/eval/answer.spec.mjs
@@ -1867,9 +1870,13 @@ js	web/server.spec.ts
 js	web/server.ts
 js	website/.vitepress/config.mjs
 js	website/.vitepress/links.mjs
+js	website/.vitepress/links.spec.mjs
 js	website/.vitepress/meta.mjs
+js	website/.vitepress/meta.spec.mjs
 js	website/.vitepress/navigation.mjs
+js	website/.vitepress/navigation.spec.mjs
 js	website/.vitepress/slug.mjs
+js	website/.vitepress/slug.spec.mjs
 js	website/.vitepress/theme/index.mjs
 js	website/check.mjs
 js	website/og-image.mjs
