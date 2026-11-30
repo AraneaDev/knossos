@@ -171,7 +171,9 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
             if ($distance >= $maxDepth) {
                 continue;
             }
-            foreach ($this->dependantEdges($projectId, $current, $edgeKinds, $minimumRank, $frameworkHooks, self::hookOf($projectId, $current, $traitImpls), $edgePageTruncation) as $edge) {
+            // The trait's default methods call the hook: the crossing stands in for calls, so it needs them selected.
+            $hookOf = in_array('calls', $edgeKinds, true) ? self::hookOf($projectId, $current, $traitImpls) : [];
+            foreach ($this->dependantEdges($projectId, $current, $edgeKinds, $minimumRank, $frameworkHooks, $hookOf, $edgePageTruncation) as $edge) {
                 if ($edge['source_id'] !== $target['id']) {
                     $links[$edge['source_id'] . '>' . $current['id']] = [(string) $edge['source_id'], (string) $current['id']];
                 }

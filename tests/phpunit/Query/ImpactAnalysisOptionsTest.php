@@ -218,6 +218,27 @@ final class ImpactAnalysisOptionsTest extends KnossosTestCase
     }
 
     /**
+     * The crossing from a hook to its type stands in for the calls the
+     * trait's default methods make, so a walk that leaves out `calls` does
+     * not take it: the type is listed only when calls are selected.
+     */
+    public function testTheHookCrossingIsTakenOnlyWhenCallsAreSelected(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanRustVisitors('let _ = crate::calls::Calls::new();');
+        try {
+            $query = new ImpactAnalysisQuery($pdo);
+            $hook = 'crate::calls::Calls::<impl Visit<\'_>>::visit_expr_call';
+            $withCalls = array_keys(self::byName($query->impactAnalysis($projectId, $hook, edgeKinds: ['calls', 'references'])->data['dependants']));
+            $withoutCalls = array_keys(self::byName($query->impactAnalysis($projectId, $hook, edgeKinds: ['references'])->data['dependants']));
+
+            assertContains('crate::calls::Calls', $withCalls);
+            assertNotContains('crate::calls::Calls', $withoutCalls);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
      * A hook's type that nothing uses is still listed, the hook running
      * whenever the type is visited with, but no other type's hooks are, nor
      * what uses that other type.
