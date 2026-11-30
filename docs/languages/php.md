@@ -20,8 +20,16 @@ the call is written in:
 - `$x ??= new Foo()` when `$x` held no other type, which is probable
 - the value of `foreach ($items as $item)` when `$items` is a parameter whose
   docblock names its element type (`@param list<Foo> $items`, `array<K, Foo>`,
-  `iterable<Foo>` or `Foo[]`), or of `foreach ($this->items as $item)` when the
-  property's docblock does (`@var list<Foo>`), which is probable
+  `iterable<Foo>` or `Foo[]`), which is probable
+- the value of `foreach ($this->rules as $rule)` when the property's docblock
+  names its element type (`@var list<Foo>`), or when the property is a promoted
+  constructor parameter whose `@param list<Foo> $rules` does, which is probable
+- a call made directly on a call whose declared return type is `?Foo`, as in
+  `Readers::json($kind)?->read()`, which is probable; a return type of `Foo`
+  keeps the call certain
+- a ternary with `null` as one branch, as in
+  `($kind === null ? null : Readers::json($kind))?->read()`, which types its
+  receiver from the other branch
 - `$x = $y` when `$y`'s type is known, which is probable
 - `$result = $run()` when `$run` holds a closure that declares its return type,
   or one returned by a method of the same file documented as
@@ -29,6 +37,12 @@ the call is written in:
 - `$x = $typed->property`, including a property declared in another file, so
   that `$x->run()` and `$x->other?->run()` follow the declared property types,
   which is probable
+
+A docblock element type that names a `@template` parameter of the class or
+method around it, as `T` in `@param list<T> $items`, names no class. A call on
+such a value is at most speculative: it is kept only when the graph confirms
+the member. Any other name in a docblock is read as the code would read it,
+through the imports or in the namespace.
 
 A closure and an arrow function have their own variables. A typed parameter of
 `fn (Foo $x) => $x->run()` types its calls even when the method around it has a

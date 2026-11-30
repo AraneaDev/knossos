@@ -215,7 +215,7 @@ final readonly class TurnBriefService
                 if ($found === null) {
                     return [null, null];
                 }
-            } elseif (count($fresh) <= LedgeredScanner::MAX_CHECKED) {
+            } elseif (count($fresh) <= ScanLedgerEntry::MAX_CHECKED) {
                 $found = $violations->inFiles($projectId, $policies, [$file]);
                 $perFile[$file] = $found;
             } else {
@@ -223,7 +223,7 @@ final readonly class TurnBriefService
             }
             $combined = ['violations' => $combined['violations'] + $found['violations'], 'truncated' => $combined['truncated'] || $found['truncated']];
         }
-        if (count($fresh) > LedgeredScanner::MAX_CHECKED) {
+        if (count($fresh) > ScanLedgerEntry::MAX_CHECKED) {
             $all = $violations->inFiles($projectId, $policies, $fresh);
             $combined = ['violations' => $combined['violations'] + $all['violations'], 'truncated' => $combined['truncated'] || $all['truncated']];
             $perFile = null;

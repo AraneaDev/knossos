@@ -527,8 +527,8 @@ sources. The Rust worker is the one first-party runtime outside it: `tools/quali
 The budgets in `maintainability-budgets.json` are:
 
 - no more than 2 normalized cross-file duplicate blocks;
-- PHP function cyclomatic complexity no higher than 60 and function length no
-  higher than 205 lines;
+- PHP function cyclomatic complexity no higher than 45 and function length no
+  higher than 199 lines;
 - direct per-file dependency fanout no higher than 15;
 - docstring coverage of 100% for `src`, `workers-php`, `tools` and overall, and
   type-docblock coverage of 100%.

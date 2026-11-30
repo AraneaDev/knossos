@@ -364,6 +364,7 @@ php	src/Query/ReportableComponent.php
 php	src/Query/RescanService.php
 php	src/Query/ReviewDiffService.php
 php	src/Query/ReviewSection.php
+php	src/Query/ScanLedgerEntry.php
 php	src/Query/ScannerFactory.php
 php	src/Query/SearchExclusions.php
 php	src/Query/SemanticRanker.php
@@ -412,6 +413,7 @@ php	src/Reconciliation/FullScanRequest.php
 php	src/Reconciliation/GraphAssembler.php
 php	src/Reconciliation/GraphReconciler.php
 php	src/Reconciliation/Milliseconds.php
+php	src/Reconciliation/NamedFileFilter.php
 php	src/Reconciliation/NamedFiles.php
 php	src/Reconciliation/NodeIdentity.php
 php	src/Reconciliation/NodeReferenceIndex.php
@@ -477,6 +479,7 @@ php	src/Scan/ScanAnalysisPipeline.php
 php	src/Scan/ScanBatchQueue.php
 php	src/Scan/ScanFailureClass.php
 php	src/Scan/ScanFailureLog.php
+php	src/Scan/ScanGraphWriter.php
 php	src/Scan/ScanInputHashes.php
 php	src/Scan/ScanLedger.php
 php	src/Scan/ScanLedgerSpan.php
@@ -1236,10 +1239,12 @@ php	tests/phpunit/Scanner/LimitsTest.php
 php	tests/phpunit/Scanner/PackagedWorkerConformanceTest.php
 php	tests/phpunit/Scanner/PhpAuditFixturesTest.php
 php	tests/phpunit/Scanner/PhpCallableReachTest.php
+php	tests/phpunit/Scanner/PhpClassPrefixInProcessTest.php
 php	tests/phpunit/Scanner/PhpCommandDispatchFactsTest.php
 php	tests/phpunit/Scanner/PhpFieldsTest.php
 php	tests/phpunit/Scanner/PhpLivewireBladeTest.php
 php	tests/phpunit/Scanner/PhpMemberNamesTest.php
+php	tests/phpunit/Scanner/PhpOptionalAndDocumentedReceiverTest.php
 php	tests/phpunit/Scanner/PhpScannerReceiverFactsTest.php
 php	tests/phpunit/Scanner/PhpScannerTest.php
 php	tests/phpunit/Scanner/PhpSignaturesTest.php
@@ -1536,6 +1541,8 @@ php	workers/php/src/LaunchArgv.php
 php	workers/php/src/LivewireBladeFactCollector.php
 php	workers/php/src/MemberNames.php
 php	workers/php/src/MethodConventions.php
+php	workers/php/src/NamespacePrefix.php
+php	workers/php/src/OptionalValue.php
 php	workers/php/src/PhpScanner.php
 php	workers/php/src/PropertyAccessFacts.php
 php	workers/php/src/ReceiverTypeInference.php

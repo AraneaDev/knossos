@@ -312,6 +312,33 @@ final class UntestedQueryTest extends KnossosTestCase
     }
 
     /**
+     * A call to an abstract method may run the implementation a subclass takes
+     * from a trait: a test reaching the call reaches that trait method, and
+     * impact on the trait method lists the caller.
+     */
+    #[Group('query')]
+    public function testATraitMethodImplementingAnAbstractOneIsReachedThroughIt(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'src/Rule.php' => "<?php\nnamespace App;\nabstract class Rule\n{\n    abstract public function confidence(): string;\n}\n",
+            'src/Certain.php' => "<?php\nnamespace App;\ntrait Certain\n{\n    public function confidence(): string { return 'certain'; }\n}\n",
+            'src/PythonRule.php' => "<?php\nnamespace App;\nfinal class PythonRule extends Rule\n{\n    use Certain;\n}\n",
+            'src/Judge.php' => "<?php\nnamespace App;\nfinal class Judge\n{\n    public function judge(Rule \$rule): string { return \$rule->confidence(); }\n}\n",
+            'tests/JudgeTest.php' => "<?php\nnamespace App\\Tests;\nuse App\\Judge;\nuse App\\PythonRule;\nuse PHPUnit\\Framework\\TestCase;\nfinal class JudgeTest extends TestCase\n{\n    public function testJudge(): void { self::assertSame('certain', (new Judge())->judge(new PythonRule())); }\n}\n",
+        ]);
+        try {
+            $names = array_column($this->queries($pdo)->untested($projectId, granularity: 'components', limit: 100)->data['components'], 'canonical_name');
+            self::assertNotContains('App\\Certain::confidence', $names);
+
+            $impact = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Certain::confidence');
+            $dependants = array_map(static fn(array $row): string => $row['node']['canonical_name'], $impact->data['dependants']);
+            self::assertContains('App\\Judge::judge', $dependants);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
      * @param array<string, string> $files
      * @return array{0: PDO, 1: string, 2: string}
      */

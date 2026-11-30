@@ -117,7 +117,7 @@ final class ReferenceFacts
         // any class in that namespace may be the one built.
         $prefix = match (true) {
             $node->class instanceof Expr\Variable && is_string($node->class->name) => $this->variables->prefix($node->class->name),
-            $node->class instanceof Expr => ReceiverTypeInference::namespacePrefix($node->class),
+            $node->class instanceof Expr => NamespacePrefix::of($node->class),
             default => null,
         };
         if ($prefix !== null) {
@@ -256,22 +256,32 @@ final class ReferenceFacts
         // variable may be conditional or reassigned before the call). In
         // `$this->make()->use()` the receiver is the inner call itself, so its
         // declared return type names it with nothing in between to reassign it.
-        $receiver = $node->var;
+        // `($k === null ? null : Readers::json($k))?->read()` calls on the non-null branch.
+        $receiver = OptionalValue::withoutNull($node->var);
         $class = $receiver instanceof Expr\MethodCall || $receiver instanceof Expr\StaticCall
             ? $this->receivers->returnedType($receiver, $this->scope->currentClass())
             : $this->valueClass($receiver);
-        $confidence = $receiver instanceof Expr\Variable && is_string($receiver->name) && $receiver->name !== 'this' ? $this->variables->confidence($receiver->name) : 'certain';
+        $confidence = match (true) {
+            $receiver instanceof Expr\Variable && is_string($receiver->name) && $receiver->name !== 'this' => $this->variables->confidence($receiver->name),
+            // `?Reader`: the value may be null, as with a method of another file.
+            $this->receivers->returnsNullable($receiver, $this->scope->currentClass()) => 'probable',
+            default => 'certain',
+        };
         $this->eagerLoads($node, $class ?? $this->eloquent->builderRoot($node->var));
         if ($class !== null && $node->name->toString() === 'addVisitor' && self::isTraverser($class) && isset($node->args[0])) {
             $this->traverserHooks($node->args[0], $node);
         }
 
         if ($class !== null) {
-            $this->facts->addEdge('calls', $source, CollectedFacts::reference('method', $class . '::' . $node->name->toString()), $node, $confidence, $node->isFirstClassCallable() ? ['callable' => true] : []);
+            // A docblock's `@template` parameter (`@param list<T> $rules`)
+            // names no class: kept only when the reconciler finds the member.
+            $template = $receiver instanceof Expr\Variable && is_string($receiver->name) && $this->variables->template($receiver->name);
+            $attributes = ($node->isFirstClassCallable() ? ['callable' => true] : []) + ($template ? ['speculative' => true] : []);
+            $this->facts->addEdge('calls', $source, CollectedFacts::reference('method', $class . '::' . $node->name->toString()), $node, $confidence, $attributes);
 
             return;
         }
-        $path = $this->receivers->propertyPath($node->var, $this->scope->currentClass());
+        $path = $this->receivers->propertyPath($receiver, $this->scope->currentClass());
         if ($path !== null) {
             // A property of a typed receiver (`$context->options->flag()`),
             // declared in whatever file declares that type, often as a
@@ -288,7 +298,7 @@ final class ReferenceFacts
 
             return;
         }
-        $returnedBy = $this->receiverReturnSource($node->var);
+        $returnedBy = $this->receiverReturnSource($receiver);
         if ($returnedBy !== null) {
             // Named indirectly: the member, and the call whose result it is on.
             // Resolved by the reconciler once every file's return types are known,

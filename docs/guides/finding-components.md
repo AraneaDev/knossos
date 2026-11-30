@@ -157,7 +157,8 @@ For a PHP property, the list holds its readers and writers, and each row's
 
 For a method, the list also holds the call sites of each interface or parent
 method it implements or overrides: a caller typed on the interface calls the
-interface's method in the graph. Those rows carry `via_supertype`, naming that
+interface's method in the graph. An implementation a class takes from a trait
+counts too. Those rows carry `via_supertype`, naming that
 method, and are at most `probable`, since which implementation runs is a guess;
 `min_confidence: certain` leaves them out.
 

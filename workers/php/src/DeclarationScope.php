@@ -17,7 +17,7 @@ final class DeclarationScope
 {
     use ResolvesClassName;
 
-    /** @var list<array{id: string, name: string, parent: ?string, interfaces: list<string>, properties: array<string, string>, elements?: array<string, string>}> */
+    /** @var list<array{id: string, name: string, parent: ?string, interfaces: list<string>, properties: array<string, string>, templates: list<string>, elements?: array<string, string>}> */
     private array $classes = [];
 
     /** @var list<array{id: string}> */
@@ -51,13 +51,15 @@ final class DeclarationScope
     }
 
     /**
-     * Enter a class-like declaration, with no property types known yet.
+     * Enter a class-like declaration, with no property types known yet, and
+     * the `@template` parameters its docblock declares.
      *
      * @param list<string> $interfaces
+     * @param list<string> $templates
      */
-    public function enterClass(string $id, string $name, ?string $parent, array $interfaces): void
+    public function enterClass(string $id, string $name, ?string $parent, array $interfaces, array $templates = []): void
     {
-        $this->classes[] = ['id' => $id, 'name' => $name, 'parent' => $parent, 'interfaces' => $interfaces, 'properties' => []];
+        $this->classes[] = ['id' => $id, 'name' => $name, 'parent' => $parent, 'interfaces' => $interfaces, 'properties' => [], 'templates' => $templates];
     }
 
     /** Leave the innermost class-like declaration. */
@@ -81,7 +83,7 @@ final class DeclarationScope
     /**
      * The innermost enclosing class-like declaration, or null at file scope.
      *
-     * @return array{id: string, name: string, parent: ?string, interfaces: list<string>, properties: array<string, string>, elements?: array<string, string>}|null
+     * @return array{id: string, name: string, parent: ?string, interfaces: list<string>, properties: array<string, string>, templates: list<string>, elements?: array<string, string>}|null
      */
     public function currentClass(): ?array
     {

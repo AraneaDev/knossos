@@ -1,7 +1,7 @@
 {
   "cross_file_duplicate_blocks": 2,
-  "max_php_function_complexity": 60,
-  "max_php_function_lines": 205,
+  "max_php_function_complexity": 45,
+  "max_php_function_lines": 199,
   "max_dependency_fanout": 15,
   "min_docstring_coverage": {
     "src": 100.0,

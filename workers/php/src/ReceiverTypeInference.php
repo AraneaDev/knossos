@@ -7,6 +7,7 @@ namespace KnossosPhpScanner;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
+use PhpParser\Node\NullableType;
 use PhpParser\Node\Scalar;
 use PhpParser\Node\Stmt;
 use PhpParser\NodeFinder;
@@ -58,6 +59,9 @@ final class ReceiverTypeInference
      */
     private array $elementReturns = [];
 
+    /** @var array<string, true> The methods of {@see self::$returnTypes} declared to return `?X`. */
+    private array $nullableReturns = [];
+
     public function __construct(
         private readonly VariableTypeScope $variables,
         private readonly DocblockTypes $docblocks,
@@ -74,17 +78,19 @@ final class ReceiverTypeInference
     {
         foreach ((new NodeFinder())->findInstanceOf($statements, Stmt\ClassLike::class) as $class) {
             $className = $class->namespacedName?->toString();
+            $classTemplates = DocblockTypes::templates($class->getDocComment()?->getText() ?? '');
             foreach ($className === null ? [] : $class->getMethods() as $method) {
                 $docComment = $method->getDocComment()?->getText() ?? '';
+                $templates = [...$classTemplates, ...DocblockTypes::templates($docComment)];
                 $key = strtolower($className . '::' . $method->name->toString());
                 $yielded = DocblockTypes::documentedClosureResult($docComment);
-                $resolved = $yielded === null ? null : $this->docblocks->documentedClass($yielded, $scope, $namespace, $className);
+                $resolved = $yielded === null ? null : $this->docblocks->documentedClass($yielded, $scope, $namespace, $className, $templates);
                 if ($resolved !== null) {
                     $this->closureReturns[$key] = $resolved;
                 }
                 $returned = DocblockTypes::documentedReturn($docComment);
                 $element = $returned === null ? null : DocblockTypes::elementType($returned);
-                $elementClass = $element === null ? null : $this->docblocks->documentedClass($element, $scope, $namespace, $className);
+                $elementClass = $element === null ? null : $this->docblocks->documentedClass($element, $scope, $namespace, $className, $templates);
                 if ($elementClass !== null) {
                     $this->elementReturns[$key] = $elementClass;
                 }
@@ -106,12 +112,15 @@ final class ReceiverTypeInference
                 continue;
             }
             foreach ($class->getMethods() as $method) {
-                // Only a single named type is usable: a union or an intersection
-                // does not name one receiver, and a nullable one is dereferenced
-                // at the caller's risk rather than ours.
-                if ($method->returnType instanceof Name) {
+                // Only one named type is usable: a union or an intersection names
+                // no one receiver. `?Reader` names Reader, as the reconciler reads it.
+                $type = OptionalValue::namedType($method->returnType);
+                if ($method->returnType instanceof NullableType) {
+                    $this->nullableReturns[strtolower($className . '::' . $method->name->toString())] = true;
+                }
+                if ($type !== null) {
                     // `self` and `static` name the declaring class itself.
-                    $returned = $method->returnType->toString();
+                    $returned = $type->toString();
                     $this->returnTypes[strtolower($className . '::' . $method->name->toString())] = in_array(strtolower($returned), ['self', 'static'], true) ? $className : $returned;
                 }
             }
@@ -128,7 +137,7 @@ final class ReceiverTypeInference
         if (!$node->var instanceof Expr\Variable || !is_string($node->var->name)) {
             return;
         }
-        $prefix = self::namespacePrefix($node->expr);
+        $prefix = NamespacePrefix::of($node->expr);
         if ($prefix === null) {
             $this->variables->clearPrefix($node->var->name);
         } else {
@@ -144,7 +153,7 @@ final class ReceiverTypeInference
             $copied = $this->variables->type($node->expr->name);
             if ($copied !== null) {
                 // `$handler = $candidate`: the copy holds what the original holds.
-                $this->variables->set($node->var->name, $copied, 'probable');
+                $this->variables->set($node->var->name, $copied, 'probable', $this->variables->template($node->expr->name));
 
                 return;
             }
@@ -153,7 +162,7 @@ final class ReceiverTypeInference
         if ($read !== null) {
             // `$route = $candidate['template']`, `$first = self::own()[0]`: what
             // a docblock says the array holds there.
-            $this->variables->set($node->var->name, $read, 'probable');
+            $this->variables->set($node->var->name, $read, 'probable', $this->docblocks->isTemplate($read));
 
             return;
         }
@@ -198,7 +207,7 @@ final class ReceiverTypeInference
         if ($this->propertyAssignment($node->var->name, $node->expr, $class)) {
             return;
         }
-        $callee = $this->calleeReference($node->expr, $class);
+        $callee = $this->calleeReference(OptionalValue::withoutNull($node->expr), $class);
         if ($callee !== null) {
             // The receiver is whatever that call returns, and the declaration
             // that would say what is in another file. Record the call so a
@@ -279,7 +288,7 @@ final class ReceiverTypeInference
         if ($element !== null) {
             // A parameter whose docblock names its element type, or a call to
             // a method of this file whose docblock returns a list of one.
-            $this->variables->set($node->valueVar->name, $element, 'probable');
+            $this->variables->set($node->valueVar->name, $element, 'probable', $this->docblocks->isTemplate($element));
 
             return;
         }
@@ -345,6 +354,17 @@ final class ReceiverTypeInference
         $key = $this->calledMethodKey($expression, $class);
 
         return $key === null ? null : ($this->returnTypes[$key] ?? null);
+    }
+
+    /**
+     * Whether a call {@see self::returnedType()} types is declared to return
+     * `?X`, so a call on its value is as probable as one through another file.
+     *
+     * @param array{name: string, parent: ?string, properties: array<string, string>}|null $class
+     */
+    public function returnsNullable(Expr $expression, ?array $class): bool
+    {
+        return isset($this->nullableReturns[$this->calledMethodKey($expression, $class) ?? '']);
     }
 
     /**
@@ -416,42 +436,6 @@ final class ReceiverTypeInference
         }
 
         return $this->propertyPath($expression, $class);
-    }
-
-    /**
-     * The namespace a concatenation builds a class name in, when it starts with
-     * one written out: `'App\\Cards\\' . $name` is `App\\Cards`. A separator
-     * written after a runtime part (`'App\\Cards\\' . $segment . '\\' . $name`)
-     * puts the class in a namespace below that one, marked `\\**`.
-     */
-    public static function namespacePrefix(Expr $expression): ?string
-    {
-        $parts = [];
-        $flatten = static function (Expr $part) use (&$flatten, &$parts): void {
-            if ($part instanceof Expr\BinaryOp\Concat) {
-                $flatten($part->left);
-                $flatten($part->right);
-
-                return;
-            }
-            $parts[] = $part;
-        };
-        $flatten($expression);
-        // The literal parts before the first runtime one are the known prefix.
-        $known = '';
-        while (($head = $parts[0] ?? null) instanceof Scalar\String_) {
-            $known .= $head->value;
-            array_shift($parts);
-        }
-        if (preg_match('/^\\\\?((?:[A-Za-z_][A-Za-z0-9_]*\\\\)+)$/', $known, $match) !== 1) {
-            return null;
-        }
-        $nested = false;
-        foreach ($parts as $part) {
-            $nested = $nested || ($part instanceof Scalar\String_ && str_contains($part->value, '\\'));
-        }
-
-        return rtrim($match[1], '\\') . ($nested ? '\\**' : '');
     }
 
     /**
@@ -611,7 +595,7 @@ final class ReceiverTypeInference
         }
         $types = [];
         foreach ([$expression->if ?? $expression->cond, $expression->else] as $branch) {
-            if ($branch instanceof Expr\ConstFetch && strtolower($branch->name->toString()) === 'null') {
+            if (OptionalValue::isNull($branch)) {
                 continue;
             }
             $type = $branch instanceof Expr\New_ && $branch->class instanceof Name
