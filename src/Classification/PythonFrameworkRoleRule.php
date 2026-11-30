@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Knossos\Classification;
 
-use Knossos\Scanner\Protocol\Confidence;
-
 /** Infers roles from Django, FastAPI, Flask, and Celery conventions. */
 final readonly class PythonFrameworkRoleRule extends AbstractFrameworkRoleRule
 {
@@ -33,12 +31,6 @@ final readonly class PythonFrameworkRoleRule extends AbstractFrameworkRoleRule
     protected function attributeKey(): string
     {
         return 'python_framework_roles';
-    }
-
-    /** {@inheritDoc} */
-    protected function confidence(): Confidence
-    {
-        return Confidence::Certain;
     }
 
     /** {@inheritDoc} */

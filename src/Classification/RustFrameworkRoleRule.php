@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Knossos\Classification;
 
-use Knossos\Scanner\Protocol\Confidence;
-
 /** Infers the `rust.route_handler` role from worker-emitted attributes. */
 final readonly class RustFrameworkRoleRule extends AbstractFrameworkRoleRule
 {
@@ -25,12 +23,6 @@ final readonly class RustFrameworkRoleRule extends AbstractFrameworkRoleRule
     protected function attributeKey(): string
     {
         return 'rust_framework_roles';
-    }
-
-    /** {@inheritDoc} */
-    protected function confidence(): Confidence
-    {
-        return Confidence::Certain;
     }
 
     /** {@inheritDoc} */
