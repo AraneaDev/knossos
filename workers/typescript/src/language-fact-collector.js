@@ -53,12 +53,21 @@ export class TypeScriptLanguageFactCollector {
         this.tables = new TableDispatch(this);
         this.frameworks = new ComponentFrameworkEnricher(this);
         this.dynamicImports = new DynamicImportCollector(this);
-        this.modules = new ModuleTargets(this);
-        this.references = new CallReferences(this);
-        this.declarations = new DeclarationFacts(this);
+        this.createConcerns();
         this.untypedCalls = new Set();
         // Each declaration's node id, by the syntax node it was read from.
         this.declaredIds = new Map();
+    }
+
+    /**
+     * Creates the collector's own concerns, each handed the collector as its
+     * context: the modules its file names, the calls and references its code
+     * makes, and its declarations.
+     */
+    createConcerns() {
+        this.modules = new ModuleTargets(this);
+        this.references = new CallReferences(this);
+        this.declarations = new DeclarationFacts(this);
     }
 
     get nodes() {
