@@ -104,10 +104,8 @@ final readonly class NamedFiles
         foreach ($tails as $tail) {
             // A scanned file with the tail is the launch's own or makes it ambiguous: either way no
             // component comes of it, and no directory needs a look.
-            foreach ($scannedByTail[$tail] ?? [] as $path) {
-                if (self::isProjectFile($root, $path)) {
-                    continue 2;
-                }
+            if (array_filter($scannedByTail[$tail] ?? [], static fn(string $path): bool => self::isProjectFile($root, $path)) !== []) {
+                continue;
             }
             $path = self::suffixFile($root, $tail, $directories, static fn(string $path): bool => isset($scanned[$path]) || $component($path));
             if ($path !== null && !isset($scanned[$path])) {
