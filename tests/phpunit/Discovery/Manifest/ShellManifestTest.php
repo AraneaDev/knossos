@@ -320,6 +320,22 @@ final class ShellManifestTest extends KnossosTestCase
         self::assertSame(['bin/continued' => 4, 'tests/fixtures/run.sh' => 6], $byPath);
     }
 
+    /** Printed text stays printed on a continuation line; a runner's continued command still launches. */
+    public function testPrintedTextIsMaskedAcrossContinuationLines(): void
+    {
+        $result = (new ShellManifest())->read('run.sh', '/unused', implode("\n", [
+            'echo x \\',
+            '  tools/a.php',
+            'sudo \\',
+            'php tools/b.php',
+            "printf 'src/Foo.php'",
+            '',
+        ]));
+
+        self::assertSame([['path' => 'tools/b.php', 'line' => 3]], $result['launches']);
+        self::assertSame(['tools/b.php'], $result['entry_points']);
+    }
+
     /** A variable holding several words (`exec $infection`) names no single path. */
     public function testAVariableHoldingSeveralWordsNamesNothing(): void
     {
