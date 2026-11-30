@@ -13,10 +13,10 @@ use Knossos\Scanner\Protocol\Origin;
  * attributes as architecture classifications.
  *
  * Each concrete rule provides the language-specific roles whitelist, the node
- * attribute key, and its evidence metadata, and may override the default
- * confidence.  The classify() loop itself is identical across languages:
- * filter the attribute array against the whitelist, skip non-strings and
- * unknowns, deduplicate, and emit one ClassificationFact per surviving role.
+ * attribute key, and its confidence/evidence metadata.  The classify() loop
+ * itself is identical across languages: filter the attribute array against the
+ * whitelist, skip non-strings and unknowns, deduplicate, and emit one
+ * ClassificationFact per surviving role.
  */
 abstract readonly class AbstractFrameworkRoleRule implements ClassificationRule
 {
@@ -30,16 +30,8 @@ abstract readonly class AbstractFrameworkRoleRule implements ClassificationRule
     /** The node-attribute key that holds the worker-sourced roles array. */
     abstract protected function attributeKey(): string;
 
-    /**
-     * Confidence assigned to every fact emitted by this rule.
-     *
-     * Roles read from a worker's syntax tree are certain by default; a rule
-     * whose worker infers roles from naming convention overrides this.
-     */
-    protected function confidence(): Confidence
-    {
-        return Confidence::Certain;
-    }
+    /** Confidence assigned to every fact emitted by this rule. */
+    abstract protected function confidence(): Confidence;
 
     /**
      * Evidence metadata carried on every fact emitted by this rule.

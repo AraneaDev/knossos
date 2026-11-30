@@ -7,6 +7,8 @@ namespace Knossos\Classification;
 /** Infers roles from Django, FastAPI, Flask, and Celery conventions. */
 final readonly class PythonFrameworkRoleRule extends AbstractFrameworkRoleRule
 {
+    use CertainConfidence;
+
     /** {@inheritDoc} */
     public function id(): string
     {

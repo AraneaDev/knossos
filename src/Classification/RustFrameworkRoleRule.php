@@ -7,6 +7,8 @@ namespace Knossos\Classification;
 /** Infers the `rust.route_handler` role from worker-emitted attributes. */
 final readonly class RustFrameworkRoleRule extends AbstractFrameworkRoleRule
 {
+    use CertainConfidence;
+
     /** {@inheritDoc} */
     public function id(): string
     {

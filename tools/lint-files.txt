@@ -74,6 +74,7 @@ php	src/Bundle/RedactionMap.php
 php	src/Cancellation/CancellationToken.php
 php	src/Cancellation/ScanCancelledException.php
 php	src/Classification/AbstractFrameworkRoleRule.php
+php	src/Classification/CertainConfidence.php
 php	src/Classification/ClassificationEngine.php
 php	src/Classification/ClassificationFact.php
 php	src/Classification/ClassificationRule.php
