@@ -52,8 +52,8 @@ final class CompositionRootsTest extends KnossosTestCase
      */
     private function rootsAmong(string $body, int $functions): array
     {
-        $imports = "import { " . implode(', ', array_map(static fn(int $n): string => "Service{$n}", range(1, 6))) . " } from './services.mjs';\n"
-            . "import { " . implode(', ', array_map(static fn(int $n): string => "fn{$n}", range(1, max(1, $functions)))) . " } from './fns.mjs';\n";
+        $imports = 'import { ' . implode(', ', array_map(static fn(int $n): string => "Service{$n}", range(1, 6))) . " } from './services.mjs';\n"
+            . 'import { ' . implode(', ', array_map(static fn(int $n): string => "fn{$n}", range(1, max(1, $functions)))) . " } from './fns.mjs';\n";
         $files = [
             'package.json' => "{\"name\":\"fixture\",\"type\":\"module\"}\n",
             'src/services.mjs' => implode('', array_map(static fn(int $n): string => "export class Service{$n} {}\n", range(1, 6))),
