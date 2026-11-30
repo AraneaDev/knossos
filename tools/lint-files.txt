@@ -1112,6 +1112,7 @@ php	tests/phpunit/Reconciliation/ReconciliationExceptionTest.php
 php	tests/phpunit/Reconciliation/ReconciliationResultTest.php
 php	tests/phpunit/Reconciliation/ReconciliationTest.php
 php	tests/phpunit/Reconciliation/RouteTemplatesTest.php
+php	tests/phpunit/Reconciliation/ScannerSetHashTest.php
 php	tests/phpunit/Reconciliation/TestFindingsPersistenceTest.php
 php	tests/phpunit/Reconciliation/UrlTemplateTest.php
 php	tests/phpunit/Reconciliation/WatchTest.php
