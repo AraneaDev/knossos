@@ -10,7 +10,7 @@ use PhpParser\Node\Name;
  * Shared resolution of a class name written in code.
  *
  * The enclosing class is passed in rather than read from the using class, so
- * the trait carries no property contract: FactCollector forwards its current
+ * the trait carries no property contract: DeclarationScope forwards its current
  * class and ReceiverTypeInference the one it was handed.
  */
 trait ResolvesClassName

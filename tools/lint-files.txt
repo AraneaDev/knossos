@@ -1514,6 +1514,9 @@ php	tools/worker-constants.php
 php	workers/php/bin/worker
 php	workers/php/src/AstDepth.php
 php	workers/php/src/CallableReach.php
+php	workers/php/src/CollectedFacts.php
+php	workers/php/src/DeclarationFacts.php
+php	workers/php/src/DeclarationScope.php
 php	workers/php/src/DocblockTypes.php
 php	workers/php/src/FactCollector.php
 php	workers/php/src/Fields.php
@@ -1532,7 +1535,9 @@ php	workers/php/src/LivewireBladeFactCollector.php
 php	workers/php/src/MemberNames.php
 php	workers/php/src/MethodConventions.php
 php	workers/php/src/PhpScanner.php
+php	workers/php/src/PropertyAccessFacts.php
 php	workers/php/src/ReceiverTypeInference.php
+php	workers/php/src/ReferenceFacts.php
 php	workers/php/src/RefusedAfterReadException.php
 php	workers/php/src/ResolvesClassName.php
 php	workers/php/src/ResolvesDeclarationName.php
