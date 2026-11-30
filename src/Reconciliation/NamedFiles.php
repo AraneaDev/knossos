@@ -40,7 +40,10 @@ use PDO;
  */
 final readonly class NamedFiles
 {
-    /** The owner of the contribution, and so the scanner name its nodes carry. */
+    /**
+     * The owner of the contribution, and so the scanner name its nodes carry.
+     * It is {@see \Knossos\Store\NamedFileOwner::KEY}, which store reads use; a test holds the two equal.
+     */
     public const OWNER = 'knossos.files:named';
 
     /** The most of one `.gitignore` read. */

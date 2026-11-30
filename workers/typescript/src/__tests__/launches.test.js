@@ -81,6 +81,32 @@ describe("launches", () => {
     });
 });
 
+describe("const resolution is limited to starter arguments", () => {
+    it("resolves consts only where a starter takes them", () => {
+        const edges = launched(
+            [
+                'import { execFile, spawn } from "node:child_process";',
+                'import path from "node:path";',
+                "const ROOT = process.cwd();",
+                'const DOC = path.join(ROOT, "docs/x.md");',
+                'const PROGRAM = path.join(ROOT, "tools", "prog.php");',
+                'const HELPER = path.join(ROOT, "tools", "helper.php");',
+                'const ARG = "tools/arg.js";',
+                'const list = [DOC, "y"];',
+                "export function go() {",
+                '    spawn(PROGRAM, [ARG, "-q"]);',
+                "    execFile(HELPER, []);",
+                "}",
+                "",
+            ].join("\n"),
+        );
+        expect(edges.map((e) => e.target).sort()).toEqual([
+            "ts:launched_file:tools/helper.php",
+            "ts:launched_file:tools/prog.php",
+        ]);
+    });
+});
+
 describe("launches through starters, consts and prefixes", () => {
     it("follow promisified starters, const-held programs and argv prefixes", () => {
         const edges = launched(
