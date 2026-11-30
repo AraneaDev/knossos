@@ -28,6 +28,10 @@ import {
 
 /** Adds the facts a component framework or k6 implies, once the file is walked. */
 export class ComponentFrameworkEnricher {
+    /**
+     * @param {import("./language-fact-collector.js").TypeScriptLanguageFactCollector} context
+     *     The file's collector, whose checker, nodes and edges these are.
+     */
     constructor(context) {
         this.context = context;
     }

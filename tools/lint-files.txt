@@ -74,6 +74,7 @@ php	src/Bundle/RedactionMap.php
 php	src/Cancellation/CancellationToken.php
 php	src/Cancellation/ScanCancelledException.php
 php	src/Classification/AbstractFrameworkRoleRule.php
+php	src/Classification/CertainConfidence.php
 php	src/Classification/ClassificationEngine.php
 php	src/Classification/ClassificationFact.php
 php	src/Classification/ClassificationRule.php
@@ -173,6 +174,8 @@ php	src/Discovery/Manifest/PyprojectManifest.php
 php	src/Discovery/Manifest/ReadmeManifest.php
 php	src/Discovery/Manifest/RequirementsManifest.php
 php	src/Discovery/Manifest/ShellManifest.php
+php	src/Discovery/Manifest/ShellPrintedText.php
+php	src/Discovery/Manifest/ShellVariables.php
 php	src/Discovery/Manifest/Toml.php
 php	src/Discovery/Manifest/ToolConfigManifest.php
 php	src/Discovery/Manifest/TsconfigManifest.php
@@ -1513,6 +1516,9 @@ php	tools/worker-constants.php
 php	workers/php/bin/worker
 php	workers/php/src/AstDepth.php
 php	workers/php/src/CallableReach.php
+php	workers/php/src/CollectedFacts.php
+php	workers/php/src/DeclarationFacts.php
+php	workers/php/src/DeclarationScope.php
 php	workers/php/src/DocblockTypes.php
 php	workers/php/src/FactCollector.php
 php	workers/php/src/Fields.php
@@ -1531,7 +1537,9 @@ php	workers/php/src/LivewireBladeFactCollector.php
 php	workers/php/src/MemberNames.php
 php	workers/php/src/MethodConventions.php
 php	workers/php/src/PhpScanner.php
+php	workers/php/src/PropertyAccessFacts.php
 php	workers/php/src/ReceiverTypeInference.php
+php	workers/php/src/ReferenceFacts.php
 php	workers/php/src/RefusedAfterReadException.php
 php	workers/php/src/ResolvesClassName.php
 php	workers/php/src/ResolvesDeclarationName.php
@@ -1958,9 +1966,11 @@ js	workers/typescript/src/build-output-sources.js
 js	workers/typescript/src/bundler-aliases.js
 js	workers/typescript/src/byte-caps.js
 js	workers/typescript/src/call-argument-sites.js
+js	workers/typescript/src/call-references.js
 js	workers/typescript/src/component-framework-enricher.js
 js	workers/typescript/src/component-resolution.js
 js	workers/typescript/src/component-source.js
+js	workers/typescript/src/declaration-facts.js
 js	workers/typescript/src/declaration-kinds.js
 js	workers/typescript/src/dynamic-import-collector.js
 js	workers/typescript/src/errors.js
@@ -1976,6 +1986,7 @@ js	workers/typescript/src/language-fact-collector.js
 js	workers/typescript/src/launch-facts.js
 js	workers/typescript/src/location-keys.js
 js	workers/typescript/src/module-entry.js
+js	workers/typescript/src/module-targets.js
 js	workers/typescript/src/nestjs-fact-enricher.js
 js	workers/typescript/src/node-builtins.js
 js	workers/typescript/src/program-cache.js

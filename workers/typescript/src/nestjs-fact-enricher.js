@@ -7,6 +7,10 @@ import {
 
 /** Adds NestJS decorator and module-metadata facts during the shared traversal. */
 export class NestJsFactEnricher {
+    /**
+     * @param {import("./language-fact-collector.js").TypeScriptLanguageFactCollector} context
+     *     The file's collector, whose checker, nodes and edges these are.
+     */
     constructor(context) {
         this.context = context;
         // Local name to the name a @nestjs/* module exports it under.

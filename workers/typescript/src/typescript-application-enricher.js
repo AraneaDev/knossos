@@ -13,6 +13,10 @@ import {
 
 /** Adds framework-convention facts without owning or traversing the AST. */
 export class TypeScriptApplicationEnricher {
+    /**
+     * @param {import("./language-fact-collector.js").TypeScriptLanguageFactCollector} context
+     *     The file's collector, whose checker, nodes and edges these are.
+     */
     constructor(context) {
         this.context = context;
     }

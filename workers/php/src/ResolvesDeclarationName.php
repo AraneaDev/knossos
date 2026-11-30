@@ -10,7 +10,7 @@ use PhpParser\Node\Stmt;
  * Shared canonical-name resolution for class-like and function declarations.
  *
  * The relative path is passed in rather than read from the using class so the
- * trait carries no property contract: FactCollector and LaravelTraversalContext
+ * trait carries no property contract: DeclarationFacts, ReferenceFacts and LaravelTraversalContext
  * each own their own $relativePath and forward it here.
  */
 trait ResolvesDeclarationName

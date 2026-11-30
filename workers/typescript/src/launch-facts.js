@@ -51,6 +51,10 @@ const PREFIX_WORD = /^(?:-|[A-Za-z_][A-Za-z0-9_]*=)/;
  * a change to that file affects.
  */
 export class LaunchFacts {
+    /**
+     * @param {import("./language-fact-collector.js").TypeScriptLanguageFactCollector} context
+     *     The file's collector, whose checker, nodes and edges these are.
+     */
     constructor(context) {
         this.context = context;
         // The argv arrays a starter call launched from, so the array adds no second edge.
