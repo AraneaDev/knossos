@@ -12,10 +12,11 @@ use super::Declarations;
 /// `Walk::receiver_type` states each, None for one it cannot.
 pub type ClosureInputs = BTreeMap<usize, Vec<Option<String>>>;
 
-/// The [`ClosureInputs`] of each function and method of one file that takes
-/// a closure whose inputs it states, by canonical path, resolved through
-/// the file's own imports; `None` for a path the file declares twice with
-/// different ones.
+/// The [`ClosureInputs`] of each function and method of one file, by
+/// canonical path, resolved through the file's own imports: empty for one
+/// that states none, which another file's declaration of the path with some
+/// disagrees with; `None` for a path the file declares twice with different
+/// ones.
 pub type FunctionClosures = BTreeMap<String, Option<ClosureInputs>>;
 
 impl Declarations {

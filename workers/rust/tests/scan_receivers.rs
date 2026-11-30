@@ -399,3 +399,89 @@ fn a_closure_stays_untyped_where_its_callee_states_no_one_type() {
         "{calls:?}"
     );
 }
+
+#[test]
+fn a_closure_stays_untyped_where_cfg_files_declare_its_callee_apart() {
+    // `each` is declared in two `cfg`-gated files, one taking `Fn(&Item)`,
+    // the other `Fn(&str)`: in the second configuration `x` is a `&str`, so
+    // neither type is the closure's.
+    let files = [
+        (
+            "src/lib.rs",
+            "pub mod a;\n#[cfg(unix)]\npub mod u;\n#[cfg(windows)]\npub mod w;\npub mod r;\n",
+        ),
+        (
+            "src/a.rs",
+            "pub struct Item;\nimpl Item {\n    pub fn named(&self) {}\n}\npub struct Walk;\n",
+        ),
+        (
+            "src/u.rs",
+            "use crate::a::{Item, Walk};\nimpl Walk {\n    pub fn each(&self, f: impl Fn(&Item)) {}\n}\n",
+        ),
+        (
+            "src/w.rs",
+            "use crate::a::Walk;\nimpl Walk {\n    pub fn each(&self, f: impl Fn(&str)) {}\n}\n",
+        ),
+        (
+            "src/r.rs",
+            "use crate::a::Walk;\npub fn run(w: &Walk) {\n    w.each(|x| x.named());\n}\n",
+        ),
+    ];
+    let contributions = scan_fixture("closure-bound-cfg-files", &files);
+    let calls = method_calls(&contributions, "rust:function:crate::r::run");
+
+    assert!(
+        !calls.iter().any(|(target, _)| target.ends_with("::named")),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn a_project_type_named_once_cell_keeps_its_own_methods() {
+    // A `OnceCell<T>` the project declares is no standard cell: its
+    // `get_or_init` returns what it declares, not the `T`.
+    let files = [
+        ("src/lib.rs", "pub mod a;\n"),
+        (
+            "src/a.rs",
+            "pub struct Item;\nimpl Item {\n    pub fn named(&self) {}\n}\npub struct OnceCell<T>(Option<T>);\nimpl<T> OnceCell<T> {\n    pub fn get_or_init(&self, f: impl Fn() -> T) -> u8 {\n        0\n    }\n    pub fn own(&self) {}\n}\npub struct Holder {\n    cell: OnceCell<Item>,\n}\nimpl Holder {\n    pub fn run(&self) {\n        self.cell.get_or_init(|| Item).named();\n        self.cell.own();\n    }\n}\n",
+        ),
+    ];
+    let contributions = scan_fixture("project-once-cell", &files);
+    let calls = method_calls(&contributions, "rust:method:crate::a::Holder::run");
+
+    assert!(
+        calls.contains(&("rust:method:crate::a::OnceCell::own".to_owned(), true)),
+        "{calls:?}"
+    );
+    assert!(
+        !calls
+            .iter()
+            .any(|(target, _)| target == "rust:method:crate::a::Item::named"),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn a_tuple_pattern_of_another_length_binds_no_element() {
+    // `(a, .., c)` over a 4-tuple: by position `c` would be the second
+    // element, a `Shadows`, but it is the fourth, a `String`.
+    let files = [
+        ("src/lib.rs", "pub mod a;\npub mod b;\n"),
+        (
+            "src/b.rs",
+            "pub struct Shadows;\nimpl Shadows {\n    pub fn first(&self) {}\n    pub fn last(&self) {}\n}\n",
+        ),
+        (
+            "src/a.rs",
+            "use crate::b::Shadows;\npub fn go(rows: Vec<(Shadows, Shadows, Shadows, String)>) {\n    for (a, .., c) in rows {\n        a.first();\n        c.last();\n    }\n}\n",
+        ),
+    ];
+    let contributions = scan_fixture("tuple-rest-arity", &files);
+    let calls = method_calls(&contributions, "rust:function:crate::a::go");
+
+    assert!(
+        !calls.iter().any(|(target, _)| target.ends_with("::last")),
+        "{calls:?}"
+    );
+}

@@ -17,9 +17,11 @@ use crate::resolve::ident_name;
 impl Walk<'_> {
     /// Record the closure parameters of the function or method at
     /// `canonical` (see [`ClosureInputs`]), read under the signature's type
-    /// parameters and with `Self` as the impl's type. A second declaration
-    /// at the same path, `declared` already, with other ones leaves the
-    /// path taking no one closure.
+    /// parameters and with `Self` as the impl's type. One that states none
+    /// is recorded too, empty, so that another declaration of the path (a
+    /// `cfg` variant, here or in another file) that states some is seen to
+    /// disagree. A second declaration at the same path, `declared` already,
+    /// with other ones leaves the path taking no one closure.
     pub(super) fn record_closures(
         &mut self,
         container: &str,
@@ -38,15 +40,11 @@ impl Walk<'_> {
                 syn::FnArg::Receiver(_) => None,
             })
             .collect();
-        let earlier = declared.then(|| {
-            self.function_closures
-                .get(canonical)
-                .cloned()
-                .unwrap_or_else(|| Some(BTreeMap::new()))
-        });
+        let earlier = declared
+            .then(|| self.function_closures.get(canonical).cloned())
+            .flatten();
         let recorded = match earlier {
             Some(earlier) if earlier.as_ref() != Some(&closures) => None,
-            _ if closures.is_empty() => return,
             _ => Some(closures),
         };
         self.function_closures

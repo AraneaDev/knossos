@@ -251,6 +251,13 @@ impl Walk<'_> {
                 None if wrapped(&path.path).is_some() => self
                     .receiver_type(container, wrapped(&path.path)?)
                     .map(|held| format!("{WRAP_MARK}{held}")),
+                // A `OnceCell` the project declares is no standard cell.
+                None if cell(&path.path).is_some()
+                    && !self.declared_type(container, &path.path) =>
+                {
+                    self.receiver_type(container, cell(&path.path)?)
+                        .map(|held| format!("{WRAP_MARK}{held}"))
+                }
                 None => match element(&path.path) {
                     Some(inner) => self
                         .receiver_type(container, inner)
@@ -357,6 +364,14 @@ impl Walk<'_> {
             current = next;
         }
         current
+    }
+
+    /// Whether a type path names a type some file of the project declares,
+    /// as [`Walk::stated_type`] places it.
+    fn declared_type(&self, container: &str, path: &syn::Path) -> bool {
+        self.stated_type(container, path).is_some_and(|target| {
+            self.declares_type(&target) || self.declarations.get(&target).is_some()
+        })
     }
 
     /// Whether this file declares `target`, or declares members of it in an
@@ -522,16 +537,10 @@ pub(super) fn unwrapped(owner: &str) -> Option<&str> {
 
 /// The value an `Option<T>` or a `Result<T, _>` holds, however its path is
 /// qualified (`anyhow::Result<T>`, `io::Result<T>`), or None for any other
-/// type. A `OnceCell<T>` or a `OnceLock<T>` (the standard library's or
-/// `once_cell`'s) holds a `T` it may not have yet, as an `Option` does: its
-/// `get_or_init(..)` hands back the `T` (see `opens_wrapper`), and its own
-/// methods are none of the `T`'s.
+/// type.
 fn wrapped(path: &syn::Path) -> Option<&Type> {
     let last = path.segments.last()?;
-    if !matches!(
-        ident_name(&last.ident).as_str(),
-        "Option" | "Result" | "OnceCell" | "OnceLock"
-    ) {
+    if !matches!(ident_name(&last.ident).as_str(), "Option" | "Result") {
         return None;
     }
     let syn::PathArguments::AngleBracketed(arguments) = &last.arguments else {
@@ -542,6 +551,15 @@ fn wrapped(path: &syn::Path) -> Option<&Type> {
         syn::GenericArgument::Type(ty) => Some(ty),
         _ => None,
     })
+}
+
+/// The value a `OnceCell<T>` or a `OnceLock<T>` (the standard library's or
+/// `once_cell`'s) holds, however its path is qualified, or None for any
+/// other type. Such a cell holds a `T` it may not have yet, as an `Option`
+/// does: its `get_or_init(..)` hands back the `T` (see `opens_wrapper`), and
+/// its own methods are none of the `T`'s.
+fn cell(path: &syn::Path) -> Option<&Type> {
+    only_argument(path, &["OnceCell", "OnceLock"])
 }
 
 /// The type a `Box<T>`, `Rc<T>` or `Arc<T>` holds, however its path is
