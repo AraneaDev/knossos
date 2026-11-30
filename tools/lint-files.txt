@@ -1382,6 +1382,7 @@ php	tests/phpunit/TestFidelity/DashboardTestFindingsTest.php
 php	tests/phpunit/TestFidelity/DriftEndToEndTest.php
 php	tests/phpunit/TestFidelity/Facts/FieldListTest.php
 php	tests/phpunit/TestFidelity/Facts/FieldListsTest.php
+php	tests/phpunit/TestFidelity/Facts/LaunchArgvInProcessTest.php
 php	tests/phpunit/TestFidelity/Facts/TestCaseFactTest.php
 php	tests/phpunit/TestFidelity/Facts/TestDoubleTest.php
 php	tests/phpunit/TestFidelity/Facts/TestFileImportsTest.php
