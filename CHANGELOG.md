@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.52.6](https://github.com/AraneaDev/knossos/compare/v0.52.5...v0.52.6) (2026-11-30)
+
+
+### Fixes
+
+* open items after 0.52.5 (AnalysisHash layering, impact through Rust trait hooks, continued shell echo) ([#552](https://github.com/AraneaDev/knossos/issues/552)) ([a1c262d](https://github.com/AraneaDev/knossos/commit/a1c262dffebcc2393e5bf8a248924bc21e0d76c2))
+
 ## [0.52.5](https://github.com/AraneaDev/knossos/compare/v0.52.4...v0.52.5) (2026-11-30)
 
 
