@@ -100,7 +100,8 @@ final class ShellManifest implements ManifestReader
 
     /**
      * The line with each `printf` and `echo` command blanked: its arguments
-     * are printed data, not programs. Commands are split at the separators
+     * are printed data, not programs, also after `then`, `do`, `else`, `!`,
+     * `command` or `builtin`. Commands are split at the separators
      * outside quotes (`;`, `&`, `|`), so a command after a pipe stays.
      */
     private static function withoutPrinted(string $line): string
@@ -109,7 +110,7 @@ final class ShellManifest implements ManifestReader
         $segment = '';
         $quote = null;
         $flush = static function () use (&$masked, &$segment): void {
-            $masked .= preg_match('/^\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:printf|echo)(?:\s|$)/', $segment) === 1 ? '' : $segment;
+            $masked .= preg_match('/^\s*(?:(?:then|do|else|!|command|builtin)\s+)*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:printf|echo)(?:\s|$)/', $segment) === 1 ? '' : $segment;
             $segment = '';
         };
         for ($at = 0, $length = strlen($line); $at < $length; ++$at) {

@@ -26,6 +26,8 @@ final class ShellManifestTest extends KnossosTestCase
             'EOF',
             "printf 'x' | php tools/x.php",
             'echo start && php tools/y.php',
+            'if x; then echo tools/c.php; fi',
+            'if x; then php tools/d.php; fi',
             '',
         ]);
 
@@ -38,6 +40,9 @@ final class ShellManifestTest extends KnossosTestCase
         }
         self::assertContains('tools/x.php', $paths, 'A command after a pipe still launches.');
         self::assertContains('tools/y.php', $result['entry_points']);
+        self::assertNotContains('tools/c.php', $paths, 'Text printed after `then` is no launch.');
+        self::assertNotContains('tools/c.php', $result['entry_points']);
+        self::assertContains('tools/d.php', $paths, 'A program after `then` still launches.');
     }
 
     public function testItListsWhatTheScriptLaunchesWithTheLineNamingIt(): void
