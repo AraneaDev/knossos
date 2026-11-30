@@ -275,6 +275,36 @@ final class ShellManifestTest extends KnossosTestCase
         self::assertSame([], $byPath);
     }
 
+    /** A line after one ending in `\` is the same command's argument, not a command of its own. */
+    public function testAContinuationLineIsNoNewCommand(): void
+    {
+        $byPath = self::launches(implode("\n", [
+            'FIX=tests/fixtures',
+            "awk '{ print }' \\",
+            '    "$FIX/pr-362.diff" >out',
+            'sudo \\',
+            '    php bin/continued',
+            '"$FIX/run.sh"',
+            '',
+        ]));
+
+        self::assertSame(['bin/continued' => 4, 'tests/fixtures/run.sh' => 6], $byPath);
+    }
+
+    /** A variable holding several words (`exec $infection`) names no single path. */
+    public function testAVariableHoldingSeveralWordsNamesNothing(): void
+    {
+        $byPath = self::launches(implode("\n", [
+            'infection="bin/infection --threads=4"',
+            'exec $infection',
+            'single="bin/single"',
+            'exec $single',
+            '',
+        ]));
+
+        self::assertSame(['bin/single' => 4], $byPath);
+    }
+
     /** @return array<string, int> each launched path's first line, for a script at the root */
     private static function launches(string $contents): array
     {

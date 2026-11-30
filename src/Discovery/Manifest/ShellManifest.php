@@ -31,13 +31,22 @@ final class ShellManifest implements ManifestReader
         $launches = [];
         $lines = self::anchoredLines($contents, $relative);
         $variables = self::variables($lines);
+        // A line after one ending in `\` continues that command: the words are read as one command from its first line.
+        $pending = null;
         foreach ($lines as $number => [$line, $anchors]) {
             $named = YamlPaths::entryPoints($line, $relative, $anchors);
             foreach ($named as $path) {
                 $entryPoints[$path] = true;
-            }
-            foreach ([...$named, ...self::commandPaths($line, $relative, $anchors, $variables)] as $path) {
                 $launches[$path] ??= $number;
+            }
+            $command = $pending !== null && $pending[1] === $number - 1 ? [$pending[0] . ' ' . $line, $pending[2]] : [$line, $number];
+            if (str_ends_with(rtrim($line), '\\')) {
+                $pending = [substr(rtrim($command[0]), 0, -1), $number, $command[1]];
+                continue;
+            }
+            $pending = null;
+            foreach (self::commandPaths($command[0], $relative, $anchors, $variables) as $path) {
+                $launches[$path] ??= $command[1];
             }
         }
         ksort($launches, SORT_STRING);
@@ -161,8 +170,10 @@ final class ShellManifest implements ManifestReader
      * command word itself when it is a path (`./tools/check`), or the script
      * an interpreter or `exec` is handed (`php bin/tool`). A word holding a
      * variable no single top-level assignment resolves, a glob or a home
-     * directory names nothing literal, so it is left out. Each path is read from the script's own directory, the
-     * project root and every `cd` anchor of the line.
+     * directory names nothing literal, so it is left out, as is a
+     * variable whose value holds several words (`exec $infection`). Each path
+     * is read from the script's own directory, the project root and every
+     * `cd` anchor of the line.
      *
      * @param list<string> $anchors
      * @param array<string, ?string> $variables
@@ -203,7 +214,7 @@ final class ShellManifest implements ManifestReader
                 $resolved = self::expand($word, $variables, ManifestPaths::manifestDirectory($configPath));
                 [$word, $anchored] = $resolved ?? [null, false];
             }
-            if ($word === null || !str_contains($word, '/') || preg_match('/[$*?~\\\\]/', $word) === 1 || str_starts_with($word, '/')) {
+            if ($word === null || !str_contains($word, '/') || preg_match('/[$*?~\\\\\s]/', $word) === 1 || str_starts_with($word, '/')) {
                 continue;
             }
             $word = RelativePathRule::withoutDotSlash($word);
