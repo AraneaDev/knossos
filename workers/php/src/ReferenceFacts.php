@@ -117,7 +117,7 @@ final class ReferenceFacts
         // any class in that namespace may be the one built.
         $prefix = match (true) {
             $node->class instanceof Expr\Variable && is_string($node->class->name) => $this->variables->prefix($node->class->name),
-            $node->class instanceof Expr => ReceiverTypeInference::namespacePrefix($node->class),
+            $node->class instanceof Expr => NamespacePrefix::of($node->class),
             default => null,
         };
         if ($prefix !== null) {
@@ -261,18 +261,23 @@ final class ReferenceFacts
         $class = $receiver instanceof Expr\MethodCall || $receiver instanceof Expr\StaticCall
             ? $this->receivers->returnedType($receiver, $this->scope->currentClass())
             : $this->valueClass($receiver);
-        $confidence = $receiver instanceof Expr\Variable && is_string($receiver->name) && $receiver->name !== 'this' ? $this->variables->confidence($receiver->name) : 'certain';
+        $confidence = match (true) {
+            $receiver instanceof Expr\Variable && is_string($receiver->name) && $receiver->name !== 'this' => $this->variables->confidence($receiver->name),
+            // `?Reader`: the value may be null, as with a method of another file.
+            $this->receivers->returnsNullable($receiver, $this->scope->currentClass()) => 'probable',
+            default => 'certain',
+        };
         $this->eagerLoads($node, $class ?? $this->eloquent->builderRoot($node->var));
         if ($class !== null && $node->name->toString() === 'addVisitor' && self::isTraverser($class) && isset($node->args[0])) {
             $this->traverserHooks($node->args[0], $node);
         }
 
         if ($class !== null) {
-            // A class only a docblock names (`@param list<T> $rules`) may be a
-            // template parameter or a class nothing declares: kept only when
-            // the reconciler finds the member.
-            $documented = $receiver instanceof Expr\Variable && is_string($receiver->name) && $this->variables->documented($receiver->name);
-            $attributes = ($node->isFirstClassCallable() ? ['callable' => true] : []) + ($documented ? ['speculative' => true] : []);
+            // A class a docblock names only through its namespace (`@param
+            // list<T> $rules`) may be a template parameter or a class nothing
+            // declares: kept only when the reconciler finds the member.
+            $guessed = $receiver instanceof Expr\Variable && is_string($receiver->name) && $this->variables->guessed($receiver->name);
+            $attributes = ($node->isFirstClassCallable() ? ['callable' => true] : []) + ($guessed ? ['speculative' => true] : []);
             $this->facts->addEdge('calls', $source, CollectedFacts::reference('method', $class . '::' . $node->name->toString()), $node, $confidence, $attributes);
 
             return;

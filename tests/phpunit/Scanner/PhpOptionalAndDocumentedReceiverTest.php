@@ -90,13 +90,10 @@ final class PhpOptionalAndDocumentedReceiverTest extends KnossosTestCase
         assertArrayContains(['calls', 'php:method:App\Engine::run', 'php:method:App\Rules\Rule::label'], $scan['edges']);
         assertArrayContains(['calls', 'php:method:App\Engine::run', 'php:method:App\Rules\Rule::documentedCall'], $scan['edges']);
         assertArrayContains(['calls', 'php:method:App\Engine::each', 'php:method:App\Rules\Rule::apply'], $scan['edges']);
-        // Only a docblock names Rule, which may be a template parameter or a
-        // class nothing declares: the reconciler keeps the edge only if it finds the member.
-        assertArrayContains('php:method:App\Rules\Rule::classify', $scan['speculative']);
-        assertArrayContains('php:method:App\Rules\Rule::documentedCall', $scan['speculative']);
-        // A copy of such a value, and an element read out of such an array.
-        assertArrayContains('php:method:App\Rules\Rule::keep', $scan['speculative']);
-        assertArrayContains('php:method:App\Rules\Rule::single', $scan['speculative']);
+        // The docblock names Rule through an import, as the code would: a plain edge.
+        assertArrayContains(['calls', 'php:method:App\Engine::each', 'php:method:App\Rules\Rule::keep'], $scan['edges']);
+        assertArrayContains(['calls', 'php:method:App\Engine::each', 'php:method:App\Rules\Rule::single'], $scan['edges']);
+        self::assertSame([], $scan['speculative']);
         // A map's key, `mixed`, an untyped array, no docblock, and a parameter that declares no property.
         foreach (['keyCall', 'mixedCall', 'plainCall', 'undocumentedCall', 'notPromotedCall'] as $untyped) {
             assertArrayContains($untyped, $scan['untyped']);
@@ -105,6 +102,76 @@ final class PhpOptionalAndDocumentedReceiverTest extends KnossosTestCase
             $scan['edges'],
             static fn(array $edge): bool => $edge[0] === 'calls' && preg_match('/::(keyCall|mixedCall|plainCall|undocumentedCall|notPromotedCall)$/', $edge[2]) === 1,
         )));
+    }
+
+    /**
+     * A docblock name read in its namespace (`list<T>`, `list<Sibling>`) may
+     * be a template parameter or a class nothing declares, so a call on it is
+     * speculative, kept only when the reconciler finds the member. An
+     * imported, fully qualified or `self` name is spelled out, as the code
+     * spells it, and keeps a plain edge, into a vendor class too.
+     */
+    public function testOnlyANameReadInItsNamespaceMakesADocumentedReceiverSpeculative(): void
+    {
+        $scan = $this->scan(<<<'PHP'
+            <?php
+            namespace App;
+
+            use Vendor\Orm\Model;
+
+            /** @template T */
+            final class Batch
+            {
+                /**
+                 * @param list<T> $items
+                 * @param list<Sibling> $siblings
+                 * @param list<Model> $models
+                 * @param list<\Vendor\Queue\Job> $jobs
+                 * @param list<self> $batches
+                 */
+                public function __construct(
+                    private array $items,
+                    private array $siblings,
+                    private array $models,
+                    private array $jobs,
+                    private array $batches,
+                ) {}
+
+                /** @param array<string, Sibling> $byName */
+                public function run(array $byName): void
+                {
+                    foreach ($this->items as $item) {
+                        $item->handle();
+                    }
+                    foreach ($this->siblings as $sibling) {
+                        $sibling->check();
+                    }
+                    $copy = $sibling;
+                    $copy->again();
+                    $one = $byName['k'];
+                    $one->single();
+                    foreach ($this->models as $model) {
+                        $model->save();
+                    }
+                    foreach ($this->jobs as $job) {
+                        $job->fire();
+                    }
+                    foreach ($this->batches as $batch) {
+                        $batch->run([]);
+                    }
+                }
+            }
+            PHP);
+
+        self::assertSame([
+            'php:method:App\T::handle',
+            'php:method:App\Sibling::check',
+            'php:method:App\Sibling::again',
+            'php:method:App\Sibling::single',
+        ], $scan['speculative']);
+        assertArrayContains(['calls', 'php:method:App\Batch::run', 'php:method:Vendor\Orm\Model::save'], $scan['edges']);
+        assertArrayContains(['calls', 'php:method:App\Batch::run', 'php:method:Vendor\Queue\Job::fire'], $scan['edges']);
+        assertArrayContains(['calls', 'php:method:App\Batch::run', 'php:method:App\Batch::run'], $scan['edges']);
     }
 
     public function testANullsafeCallOnADeclaredOptionalValueTypesItsReceiver(): void
@@ -125,6 +192,11 @@ final class PhpOptionalAndDocumentedReceiverTest extends KnossosTestCase
                     return null;
                 }
 
+                public static function always(): Reader
+                {
+                    return new Other();
+                }
+
                 public static function either(string $kind): Reader|Other
                 {
                     return new Other();
@@ -133,6 +205,11 @@ final class PhpOptionalAndDocumentedReceiverTest extends KnossosTestCase
 
             final class Unit
             {
+                public function plain(): void
+                {
+                    Readers::always()->read();
+                }
+
                 public function direct(string $kind): void
                 {
                     Readers::json($kind)?->read();
@@ -171,8 +248,11 @@ final class PhpOptionalAndDocumentedReceiverTest extends KnossosTestCase
         foreach (['direct', 'guarded', 'held'] as $caller) {
             assertArrayContains(['calls', 'php:method:App\Unit::' . $caller, 'php:method:App\Reader::read'], $scan['edges']);
         }
-        // A native return type is a declaration the call can rest on.
+        // A native return type is a declaration the call can rest on, and a
+        // nullable one makes the call probable, as through another file.
         self::assertNotContains('php:method:App\Reader::read', $scan['speculative']);
+        self::assertSame('probable', $scan['confidence']['php:method:App\Unit::direct php:method:App\Reader::read']);
+        self::assertSame('certain', $scan['confidence']['php:method:App\Unit::plain php:method:App\Reader::read']);
         assertArrayContains(['calls', 'php:method:App\Unit::elsewhere', 'php:method_of_return:App\Manifests::json::parse'], $scan['edges']);
         assertArrayContains(['calls', 'php:method:App\Unit::elsewhere', 'php:method_of_return:App\Manifests::text::lines'], $scan['edges']);
         foreach (['unknownCall', 'chainedCall', 'ternaryCall', 'shortCall'] as $untyped) {
@@ -185,7 +265,7 @@ final class PhpOptionalAndDocumentedReceiverTest extends KnossosTestCase
         )));
     }
 
-    /** @return array{edges: list<array{string, string, string}>, untyped: list<string>, speculative: list<string>} */
+    /** @return array{edges: list<array{string, string, string}>, untyped: list<string>, speculative: list<string>, confidence: array<string, string>} */
     private function scan(string $source): array
     {
         require_once self::repositoryRoot() . '/workers/php/vendor/autoload.php';
@@ -199,9 +279,11 @@ final class PhpOptionalAndDocumentedReceiverTest extends KnossosTestCase
         }
         $edges = [];
         $speculative = [];
+        $confidence = [];
         foreach ($contribution['edges'] as $edge) {
             $edges[] = [$edge['kind'], $edge['source'], $edge['target']];
-            if ((((array) $edge['attributes'])['speculative'] ?? false) === true) {
+            $confidence[$edge['source'] . ' ' . $edge['target']] = $edge['confidence'];
+            if ($edge['kind'] === 'calls' && (((array) $edge['attributes'])['speculative'] ?? false) === true) {
                 $speculative[] = $edge['target'];
             }
         }
@@ -212,6 +294,6 @@ final class PhpOptionalAndDocumentedReceiverTest extends KnossosTestCase
             }
         }
 
-        return ['edges' => $edges, 'untyped' => $untyped, 'speculative' => $speculative];
+        return ['edges' => $edges, 'untyped' => $untyped, 'speculative' => $speculative, 'confidence' => $confidence];
     }
 }

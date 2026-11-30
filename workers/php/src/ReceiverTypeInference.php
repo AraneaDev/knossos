@@ -7,6 +7,7 @@ namespace KnossosPhpScanner;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
+use PhpParser\Node\NullableType;
 use PhpParser\Node\Scalar;
 use PhpParser\Node\Stmt;
 use PhpParser\NodeFinder;
@@ -57,6 +58,9 @@ final class ReceiverTypeInference
      * @var array<string, string>
      */
     private array $elementReturns = [];
+
+    /** @var array<string, true> The methods of {@see self::$returnTypes} declared to return `?X`. */
+    private array $nullableReturns = [];
 
     public function __construct(
         private readonly VariableTypeScope $variables,
@@ -109,6 +113,9 @@ final class ReceiverTypeInference
                 // Only one named type is usable: a union or an intersection names
                 // no one receiver. `?Reader` names Reader, as the reconciler reads it.
                 $type = OptionalValue::namedType($method->returnType);
+                if ($method->returnType instanceof NullableType) {
+                    $this->nullableReturns[strtolower($className . '::' . $method->name->toString())] = true;
+                }
                 if ($type !== null) {
                     // `self` and `static` name the declaring class itself.
                     $returned = $type->toString();
@@ -128,7 +135,7 @@ final class ReceiverTypeInference
         if (!$node->var instanceof Expr\Variable || !is_string($node->var->name)) {
             return;
         }
-        $prefix = self::namespacePrefix($node->expr);
+        $prefix = NamespacePrefix::of($node->expr);
         if ($prefix === null) {
             $this->variables->clearPrefix($node->var->name);
         } else {
@@ -144,7 +151,7 @@ final class ReceiverTypeInference
             $copied = $this->variables->type($node->expr->name);
             if ($copied !== null) {
                 // `$handler = $candidate`: the copy holds what the original holds.
-                $this->variables->set($node->var->name, $copied, 'probable', $this->variables->documented($node->expr->name));
+                $this->variables->set($node->var->name, $copied, 'probable', $this->variables->guessed($node->expr->name));
 
                 return;
             }
@@ -153,7 +160,7 @@ final class ReceiverTypeInference
         if ($read !== null) {
             // `$route = $candidate['template']`, `$first = self::own()[0]`: what
             // a docblock says the array holds there.
-            $this->variables->set($node->var->name, $read, 'probable', true);
+            $this->variables->set($node->var->name, $read, 'probable', $this->docblocks->guessed($read));
 
             return;
         }
@@ -279,7 +286,7 @@ final class ReceiverTypeInference
         if ($element !== null) {
             // A parameter whose docblock names its element type, or a call to
             // a method of this file whose docblock returns a list of one.
-            $this->variables->set($node->valueVar->name, $element, 'probable', true);
+            $this->variables->set($node->valueVar->name, $element, 'probable', $this->docblocks->guessed($element));
 
             return;
         }
@@ -345,6 +352,17 @@ final class ReceiverTypeInference
         $key = $this->calledMethodKey($expression, $class);
 
         return $key === null ? null : ($this->returnTypes[$key] ?? null);
+    }
+
+    /**
+     * Whether a call {@see self::returnedType()} types is declared to return
+     * `?X`, so a call on its value is as probable as one through another file.
+     *
+     * @param array{name: string, parent: ?string, properties: array<string, string>}|null $class
+     */
+    public function returnsNullable(Expr $expression, ?array $class): bool
+    {
+        return isset($this->nullableReturns[$this->calledMethodKey($expression, $class) ?? '']);
     }
 
     /**
@@ -416,42 +434,6 @@ final class ReceiverTypeInference
         }
 
         return $this->propertyPath($expression, $class);
-    }
-
-    /**
-     * The namespace a concatenation builds a class name in, when it starts with
-     * one written out: `'App\\Cards\\' . $name` is `App\\Cards`. A separator
-     * written after a runtime part (`'App\\Cards\\' . $segment . '\\' . $name`)
-     * puts the class in a namespace below that one, marked `\\**`.
-     */
-    public static function namespacePrefix(Expr $expression): ?string
-    {
-        $parts = [];
-        $flatten = static function (Expr $part) use (&$flatten, &$parts): void {
-            if ($part instanceof Expr\BinaryOp\Concat) {
-                $flatten($part->left);
-                $flatten($part->right);
-
-                return;
-            }
-            $parts[] = $part;
-        };
-        $flatten($expression);
-        // The literal parts before the first runtime one are the known prefix.
-        $known = '';
-        while (($head = $parts[0] ?? null) instanceof Scalar\String_) {
-            $known .= $head->value;
-            array_shift($parts);
-        }
-        if (preg_match('/^\\\\?((?:[A-Za-z_][A-Za-z0-9_]*\\\\)+)$/', $known, $match) !== 1) {
-            return null;
-        }
-        $nested = false;
-        foreach ($parts as $part) {
-            $nested = $nested || ($part instanceof Scalar\String_ && str_contains($part->value, '\\'));
-        }
-
-        return rtrim($match[1], '\\') . ($nested ? '\\**' : '');
     }
 
     /**

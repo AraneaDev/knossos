@@ -267,8 +267,9 @@ final class ReturnedReceiverTest extends KnossosTestCase
     /**
      * A loop over a promoted parameter documented `list<Rule>` and a nullsafe
      * call on what a `?Reader` factory in another file returns both reach the
-     * declared member. A docblock naming a class nothing declares leaves no
-     * edge and invents no node.
+     * declared member. A docblock naming a class nothing declares, or a
+     * template parameter, leaves no edge and invents no node; an imported
+     * vendor class keeps its external edge.
      */
     #[Group('php-scanner')]
     public function testADocumentedLoopAndANullsafeCallReachTheDeclaredMember(): void
@@ -307,13 +308,18 @@ final class ReturnedReceiverTest extends KnossosTestCase
 
                 namespace Fixture;
 
+                use Vendor\Orm\Model;
+
+                /** @template T */
                 final class Engine
                 {
                     /**
                      * @param list<Rule> $rules
                      * @param list<Missing> $missing
+                     * @param list<T> $items
+                     * @param list<Model> $models
                      */
-                    public function __construct(private array $rules, private array $missing) {}
+                    public function __construct(private array $rules, private array $missing, private array $items, private array $models) {}
 
                     public function run(?string $kind): void
                     {
@@ -322,6 +328,12 @@ final class ReturnedReceiverTest extends KnossosTestCase
                         }
                         foreach ($this->missing as $absent) {
                             $absent->vanish();
+                        }
+                        foreach ($this->items as $item) {
+                            $item->vanish();
+                        }
+                        foreach ($this->models as $model) {
+                            $model->save();
                         }
                         ($kind === null ? null : Readers::json($kind))?->read();
                     }
@@ -335,17 +347,19 @@ final class ReturnedReceiverTest extends KnossosTestCase
             $calls = $pdo->query(
                 'SELECT s.canonical_name AS source, t.canonical_name AS target FROM edges e ' .
                 'JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id ' .
-                "WHERE e.kind = 'calls' AND t.display_name IN ('classify', 'read', 'vanish') ORDER BY t.canonical_name",
+                "WHERE e.kind = 'calls' AND t.display_name IN ('classify', 'read', 'vanish', 'save') ORDER BY t.canonical_name",
             )->fetchAll();
 
             assertSame(
                 [
                     ['source' => 'Fixture\\Engine::run', 'target' => 'Fixture\\Reader::read'],
                     ['source' => 'Fixture\\Engine::run', 'target' => 'Fixture\\Rule::classify'],
+                    // An imported vendor class keeps its external edge.
+                    ['source' => 'Fixture\\Engine::run', 'target' => 'Vendor\\Orm\\Model::save'],
                 ],
                 array_map(static fn(array $row): array => ['source' => $row['source'], 'target' => $row['target']], $calls),
             );
-            assertSame(0, (int) $pdo->query("SELECT COUNT(*) FROM nodes WHERE display_name = 'vanish' OR canonical_name GLOB '*Missing*'")->fetchColumn());
+            assertSame(0, (int) $pdo->query("SELECT COUNT(*) FROM nodes WHERE display_name = 'vanish' OR canonical_name GLOB '*Missing*' OR canonical_name GLOB 'Fixture\\T::*'")->fetchColumn());
         } finally {
             unset($pdo);
             $this->removeFixtureTree($root);

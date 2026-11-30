@@ -1236,6 +1236,7 @@ php	tests/phpunit/Scanner/LimitsTest.php
 php	tests/phpunit/Scanner/PackagedWorkerConformanceTest.php
 php	tests/phpunit/Scanner/PhpAuditFixturesTest.php
 php	tests/phpunit/Scanner/PhpCallableReachTest.php
+php	tests/phpunit/Scanner/PhpClassPrefixInProcessTest.php
 php	tests/phpunit/Scanner/PhpCommandDispatchFactsTest.php
 php	tests/phpunit/Scanner/PhpFieldsTest.php
 php	tests/phpunit/Scanner/PhpLivewireBladeTest.php
@@ -1537,6 +1538,7 @@ php	workers/php/src/LaunchArgv.php
 php	workers/php/src/LivewireBladeFactCollector.php
 php	workers/php/src/MemberNames.php
 php	workers/php/src/MethodConventions.php
+php	workers/php/src/NamespacePrefix.php
 php	workers/php/src/OptionalValue.php
 php	workers/php/src/PhpScanner.php
 php	workers/php/src/PropertyAccessFacts.php

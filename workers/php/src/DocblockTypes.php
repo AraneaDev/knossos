@@ -42,6 +42,15 @@ final class DocblockTypes
     private array $imports = [];
 
     /**
+     * The classes {@see self::documentedClass()} named only by reading a
+     * name in its namespace, and those it named through an import, a fully
+     * qualified name or `self`, which the code itself spells out.
+     *
+     * @var array{guessed: array<string, true>, named: array<string, true>}
+     */
+    private array $resolutions = ['guessed' => [], 'named' => []];
+
+    /**
      * Record the class imports one namespace block's statements declare.
      *
      * Function and constant imports are skipped: a docblock type names a class.
@@ -94,22 +103,35 @@ final class DocblockTypes
         if (preg_match('/^\\\\?[A-Za-z_][A-Za-z0-9_]*(?:\\\\[A-Za-z_][A-Za-z0-9_]*)*$/', $written) !== 1) {
             return null;
         }
-        if (str_starts_with($written, '\\')) {
-            return substr($written, 1);
-        }
         $lower = strtolower($written);
-        if ($lower === 'self' || $lower === 'static') {
-            return $class;
-        }
         if (in_array($lower, self::DOC_PSEUDO_TYPES, true)) {
             return null;
         }
-        $imported = $this->imported($scope, $written);
-        if ($imported !== null) {
-            return $imported;
-        }
+        $named = match (true) {
+            str_starts_with($written, '\\') => substr($written, 1),
+            $lower === 'self' || $lower === 'static' => $class,
+            default => $this->imported($scope, $written),
+        };
+        if ($named !== null) {
+            $this->resolutions['named'][$named] = true;
 
-        return $namespace === '' ? $written : $namespace . '\\' . $written;
+            return $named;
+        }
+        $guessed = $namespace === '' ? $written : $namespace . '\\' . $written;
+        $this->resolutions['guessed'][$guessed] = true;
+
+        return $guessed;
+    }
+
+    /**
+     * Whether a class came only from {@see self::documentedClass()} reading a
+     * name in its namespace: a template parameter (`list<T>`) or a class
+     * nothing declares reads the same, so a call on it is only as good as the
+     * member the reconciler finds. An imported or qualified name is not.
+     */
+    public function guessed(string $class): bool
+    {
+        return isset($this->resolutions['guessed'][$class]) && !isset($this->resolutions['named'][$class]);
     }
 
     /**
