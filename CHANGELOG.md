@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.52.5](https://github.com/AraneaDev/knossos/compare/v0.52.4...v0.52.5) (2026-11-30)
+
+
+### Fixes
+
+* detection follow-ups (shell tests in impact, trait hooks in test reach, core-rule rebuilds, TS const scope, printed shell text, slug marks) ([#550](https://github.com/AraneaDev/knossos/issues/550)) ([bcd9a25](https://github.com/AraneaDev/knossos/commit/bcd9a25243f4d71041e3f733e5180ef55e52bade))
+
 ## [0.52.4](https://github.com/AraneaDev/knossos/compare/v0.52.3...v0.52.4) (2026-11-30)
 
 
