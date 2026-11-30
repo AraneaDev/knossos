@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Tests\Phpunit\Query;
 
 use Knossos\Query\ArchitectureQueryService;
+use Knossos\Scan\ProjectScanService;
 use Knossos\Store\GraphRepository;
 use Knossos\Store\StableId;
 use Knossos\Tests\Phpunit\KnossosTestCase;
@@ -283,6 +284,29 @@ final class TestImpactTest extends KnossosTestCase
         $test = $this->component($repository, $ids, 'tests/HubTest.php', 'Tests\\HubTest', test: true);
         $this->calls($repository, $ids, $test, $callers[149]);
         $repository->completeScan($ids['project'], $ids['scan']);
+    }
+
+    /**
+     * A shell script under the tests directory is a file component with no
+     * stored file row; it still names its own path, and is listed once.
+     */
+    #[Group('query')]
+    public function testAShellTestRunningTheChangedProgramIsListedOnce(): void
+    {
+        $root = self::scratchPath('knossos-stale-shelltest');
+        foreach (['tools/x.mjs' => "export function x() { return 1; }\n", 'tests/shell/check.sh' => "#!/bin/sh\nset -e\nnode tools/x.mjs\n"] as $path => $contents) {
+            @mkdir(dirname($root . '/' . $path), 0o777, true);
+            file_put_contents($root . '/' . $path, $contents);
+        }
+        try {
+            $pdo = $this->freshTestDatabase();
+            $projectId = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root)->projectId;
+            $result = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->testImpact($projectId, files: ['tools/x.mjs']);
+
+            assertSame(['tests/shell/check.sh'], array_column($result->data['test_files'], 'path'));
+        } finally {
+            $this->removeTempTree($root);
+        }
     }
 
     /**
