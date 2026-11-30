@@ -18,7 +18,6 @@ use Knossos\Scanner\Protocol\NodeFact;
 use Knossos\Scanner\Protocol\Origin;
 use Knossos\Scanner\Protocol\RelativePath;
 use Knossos\Scanner\Protocol\ScanContribution;
-use Knossos\Store\NamedFileOwner;
 use PDO;
 
 /**
@@ -41,8 +40,11 @@ use PDO;
  */
 final readonly class NamedFiles
 {
-    /** The owner of the contribution, and so the scanner name its nodes carry. */
-    public const OWNER = NamedFileOwner::KEY;
+    /**
+     * The owner of the contribution, and so the scanner name its nodes carry.
+     * It is {@see \Knossos\Store\NamedFileOwner::KEY}, which store reads use; a test holds the two equal.
+     */
+    public const OWNER = 'knossos.files:named';
 
     /** The most of one `.gitignore` read. */
     private const GITIGNORE_MAX_BYTES = 2_000_000;

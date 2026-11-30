@@ -1328,6 +1328,7 @@ php	tests/phpunit/Store/FolderFactsStoreTestPathsTest.php
 php	tests/phpunit/Store/FolderFactsStoreUnderTest.php
 php	tests/phpunit/Store/MigrationRunnerRaceTest.php
 php	tests/phpunit/Store/MigrationRunnerTest.php
+php	tests/phpunit/Store/NamedFileOwnerTest.php
 php	tests/phpunit/Store/ProjectRepositoryTest.php
 php	tests/phpunit/Store/ScanBusyExceptionTest.php
 php	tests/phpunit/Store/ScanDurationTest.php
