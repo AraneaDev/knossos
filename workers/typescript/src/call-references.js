@@ -1,10 +1,10 @@
 /**
  * The calls, constructions and references a file's code makes.
  *
- * Methods of `TypeScriptLanguageFactCollector`, which takes them as its own:
- * `this` is the collector, with its checker, enrichers and accumulator. They
- * resolve what a call, a `new`, a type or a value read names, and emit the
- * `calls`, `constructs`, `uses_hook` and `references` edges for it.
+ * The collector hands it each call, `new`, type reference and identifier
+ * of its file. It resolves what each names and emits the `calls`,
+ * `constructs`, `uses_hook` and `references` edges through its context, the
+ * file's collector.
  */
 
 import ts from "typescript";
@@ -30,17 +30,21 @@ import {
 } from "./typescript-fact-utils.js";
 
 export class CallReferences {
+    constructor(context) {
+        this.context = context;
+    }
+
     newExpression(node) {
         const url = importMetaUrlModule(
             node,
-            this.sourceFile,
-            this.root,
-            this.project.exclusions,
+            this.context.sourceFile,
+            this.context.root,
+            this.context.project.exclusions,
         );
         if (url !== null)
-            this.addEdge(
+            this.context.addEdge(
                 "imports",
-                this.currentSource() ?? this.moduleId,
+                this.context.currentSource() ?? this.context.moduleId,
                 reference("module", url),
                 node,
                 {
@@ -50,15 +54,15 @@ export class CallReferences {
                     speculative: true,
                 },
             );
-        const source = this.currentSource();
+        const source = this.context.currentSource();
         const target =
-            this.symbolReference(
-                this.checker.getSymbolAtLocation(node.expression),
+            this.context.symbolReference(
+                this.context.checker.getSymbolAtLocation(node.expression),
                 "class",
                 true,
             ) ?? this.constructedClass(node.expression);
         if (source !== null && target !== null)
-            this.addEdge("constructs", source, target, node);
+            this.context.addEdge("constructs", source, target, node);
     }
 
     /**
@@ -72,8 +76,8 @@ export class CallReferences {
      */
     constructedClass(expression) {
         const binding = unalias(
-            this.checker,
-            this.checker.getSymbolAtLocation(expression),
+            this.context.checker,
+            this.context.checker.getSymbolAtLocation(expression),
         )?.valueDeclaration;
         if (
             binding !== undefined &&
@@ -86,12 +90,14 @@ export class CallReferences {
                 (ts.isClassExpression(value) || ts.isIdentifier(value))
                     ? this.classSymbolReference(
                           ts.isClassExpression(value)
-                              ? this.checker
+                              ? this.context.checker
                                     .getTypeAtLocation(value)
                                     .getSymbol()
                               : unalias(
-                                    this.checker,
-                                    this.checker.getSymbolAtLocation(value),
+                                    this.context.checker,
+                                    this.context.checker.getSymbolAtLocation(
+                                        value,
+                                    ),
                                 ),
                       )
                     : null;
@@ -99,7 +105,7 @@ export class CallReferences {
                 return assigned;
         }
         return this.classSymbolReference(
-            this.checker.getTypeAtLocation(expression).getSymbol(),
+            this.context.checker.getTypeAtLocation(expression).getSymbol(),
         );
     }
 
@@ -108,18 +114,21 @@ export class CallReferences {
         return symbol?.declarations?.some(
             (item) => ts.isClassDeclaration(item) || ts.isClassExpression(item),
         )
-            ? this.symbolReference(symbol, "class", true)
+            ? this.context.symbolReference(symbol, "class", true)
             : null;
     }
 
     callExpression(node) {
-        this.nest.callExpression(node);
-        this.launches.call(node);
+        this.context.nest.callExpression(node);
+        this.context.launches.call(node);
         const literal =
             node.arguments.length === 1 &&
             ts.isStringLiteral(node.arguments[0]);
         if (node.expression.kind === ts.SyntaxKind.ImportKeyword && literal) {
-            this.literalModuleImport(node, { dynamic: true, type_only: false });
+            this.context.modules.literalModuleImport(node, {
+                dynamic: true,
+                type_only: false,
+            });
             // Only when the import resolved to a module INSIDE the project.
             // The edge above is added for an external package too —
             // moduleTarget() falls back to minting a `package` node for
@@ -128,26 +137,32 @@ export class CallReferences {
             // package happens to have, minting an external_function node and
             // a references edge for what is, from this project, just an
             // ordinary dependency.
-            if (this.internalModuleTarget(node.arguments[0]) !== null)
-                this.dynamicImports.dynamicDefaultImport(node.arguments[0]);
+            if (
+                this.context.modules.internalModuleTarget(node.arguments[0]) !==
+                null
+            )
+                this.context.dynamicImports.dynamicDefaultImport(
+                    node.arguments[0],
+                );
             return;
         }
-        this.dynamicImports.templateImport(node);
+        this.context.dynamicImports.templateImport(node);
         if (
             ts.isIdentifier(node.expression) &&
             node.expression.text === "require" &&
             literal
         ) {
-            this.literalModuleImport(node, {
+            this.context.modules.literalModuleImport(node, {
                 commonjs: true,
                 type_only: false,
             });
             return;
         }
 
-        this.dynamicImports.pathLiteralImports(node);
-        for (const name of storeMemberNames(node)) this.untypedCalls.add(name);
-        const signature = this.checker.getResolvedSignature(node);
+        this.context.dynamicImports.pathLiteralImports(node);
+        for (const name of storeMemberNames(node))
+            this.context.untypedCalls.add(name);
+        const signature = this.context.checker.getResolvedSignature(node);
         if (
             signature?.declaration === undefined &&
             ts.isPropertyAccessExpression(node.expression)
@@ -155,7 +170,7 @@ export class CallReferences {
             // `x.m.bind(...)` on an untyped `x` may reach any `m`; the name
             // `bind` says nothing about which.
             const bound = boundFunction(node.expression);
-            this.untypedCalls.add(
+            this.context.untypedCalls.add(
                 bound !== undefined && ts.isPropertyAccessExpression(bound)
                     ? bound.name.text
                     : node.expression.name.text,
@@ -163,17 +178,17 @@ export class CallReferences {
         } else if (
             ts.isPropertyAccessExpression(node.expression) &&
             declaredOnlyInObjectTypes(
-                this.checker.getSymbolAtLocation(node.expression.name),
+                this.context.checker.getSymbolAtLocation(node.expression.name),
             )
         ) {
             // A cast to `{ m(): void }`, or a type alias of one, types the
             // receiver with members no node stands for, so the call has no
             // edge either: the value behind it may be any class with an `m`.
-            this.untypedCalls.add(node.expression.name.text);
+            this.context.untypedCalls.add(node.expression.name.text);
         }
-        const source = this.currentSource();
+        const source = this.context.currentSource();
         const target = this.callEdge(node, signature, source);
-        this.tables.objectArguments(node, signature, source);
+        this.context.tables.objectArguments(node, signature, source);
 
         const calledName = callName(node.expression);
         const framework =
@@ -181,7 +196,7 @@ export class CallReferences {
                 ? hookFramework(signature?.declaration, node)
                 : null;
         if (framework !== null)
-            this.addEdge(
+            this.context.addEdge(
                 "uses_hook",
                 source,
                 target,
@@ -189,7 +204,7 @@ export class CallReferences {
                 { framework },
                 "framework_convention",
             );
-        this.application.call(node, source, calledName);
+        this.context.application.call(node, source, calledName);
     }
 
     /**
@@ -203,12 +218,12 @@ export class CallReferences {
             ? node.expression.name
             : node.expression;
         const symbol = unalias(
-            this.checker,
-            this.checker.getSymbolAtLocation(callee),
+            this.context.checker,
+            this.context.checker.getSymbolAtLocation(callee),
         );
         const declarations = symbol?.declarations ?? [];
         if (declarations.some((declaration) => isFunctionBinding(declaration)))
-            return this.symbolReference(symbol, "function", true);
+            return this.context.symbolReference(symbol, "function", true);
         if (
             declarations.some(
                 (declaration) =>
@@ -216,15 +231,15 @@ export class CallReferences {
                     isFunctionAssignment(declaration),
             )
         )
-            return this.symbolReference(symbol, "method", true);
+            return this.context.symbolReference(symbol, "method", true);
         return null;
     }
 
     typeReference(node) {
-        const source = this.currentSource();
-        const target = this.typeNodeReference(node);
+        const source = this.context.currentSource();
+        const target = this.context.typeNodeReference(node);
         if (source !== null && target !== null && source !== target)
-            this.addEdge("references", source, target, node);
+            this.context.addEdge("references", source, target, node);
     }
 
     /**
@@ -254,9 +269,9 @@ export class CallReferences {
                 ? this.requiredExport(node.parent)
                 : null;
         if (exported !== null) {
-            const source = this.currentSource();
+            const source = this.context.currentSource();
             if (source !== null && source !== exported.target)
-                this.addEdge(
+                this.context.addEdge(
                     "references",
                     source,
                     exported.target,
@@ -269,24 +284,26 @@ export class CallReferences {
         // A shorthand `{ discover }` names the object's property; the value it
         // copies is the function, which only this lookup returns.
         const symbol = unalias(
-            this.checker,
+            this.context.checker,
             ts.isShorthandPropertyAssignment(node.parent)
-                ? this.checker.getShorthandAssignmentValueSymbol(node.parent)
-                : this.checker.getSymbolAtLocation(node),
+                ? this.context.checker.getShorthandAssignmentValueSymbol(
+                      node.parent,
+                  )
+                : this.context.checker.getSymbolAtLocation(node),
         );
         const declaration = symbol?.declarations?.find((item) =>
             referenceableDeclaration(item),
         );
         if (!declaration) return;
 
-        const target = this.symbolReference(
+        const target = this.context.symbolReference(
             symbol,
             callableKind(declaration),
             true,
         );
-        const source = this.currentSource();
+        const source = this.context.currentSource();
         if (source !== null && target !== null && source !== target)
-            this.addEdge("references", source, target, node);
+            this.context.addEdge("references", source, target, node);
     }
 
     /**
@@ -303,7 +320,7 @@ export class CallReferences {
         const target =
             this.callTarget(node, signature) ?? required?.target ?? null;
         if (source !== null && target !== null)
-            this.addEdge(
+            this.context.addEdge(
                 "calls",
                 source,
                 target,
@@ -321,7 +338,7 @@ export class CallReferences {
     callTarget(node, signature) {
         return (
             this.bindingCallee(node) ??
-            this.symbolReference(
+            this.context.symbolReference(
                 signature?.declaration?.symbol,
                 callableKind(signature?.declaration),
                 true,
@@ -339,22 +356,22 @@ export class CallReferences {
         const name =
             ts.isIdentifier(key) || ts.isStringLiteral(key) ? key.text : null;
         if (name === null) return;
-        const property = this.checker
+        const property = this.context.checker
             .getTypeAtLocation(element.parent)
             .getProperty(name);
-        const symbol = unalias(this.checker, property);
+        const symbol = unalias(this.context.checker, property);
         const declaration = symbol?.declarations?.find((item) =>
             referenceableDeclaration(item),
         );
         if (!declaration) return;
-        const target = this.symbolReference(
+        const target = this.context.symbolReference(
             symbol,
             callableKind(declaration),
             true,
         );
-        const source = this.currentSource();
+        const source = this.context.currentSource();
         if (source !== null && target !== null && source !== target)
-            this.addEdge("references", source, target, element);
+            this.context.addEdge("references", source, target, element);
     }
 
     /**
@@ -366,8 +383,8 @@ export class CallReferences {
     requiredExport(access) {
         if (!ts.isIdentifier(access.expression)) return null;
         const binding = unalias(
-            this.checker,
-            this.checker.getSymbolAtLocation(access.expression),
+            this.context.checker,
+            this.context.checker.getSymbolAtLocation(access.expression),
         )?.valueDeclaration;
         const call =
             binding !== undefined &&
@@ -386,15 +403,15 @@ export class CallReferences {
             return null;
         const file =
             unalias(
-                this.checker,
-                this.checker.getSymbolAtLocation(call.arguments[0]),
+                this.context.checker,
+                this.context.checker.getSymbolAtLocation(call.arguments[0]),
             )?.declarations?.find((item) => ts.isSourceFile(item)) ??
-            this.requiredSourceFile(call.arguments[0]);
+            this.context.modules.requiredSourceFile(call.arguments[0]);
         if (file === undefined) return null;
         if (!ts.isSourceFile(file)) {
             // A file the program leaves out: its exports are unknown, so the
             // function the name would be is named, and kept only if it exists.
-            const relative = relativeInside(this.root, file.fileName);
+            const relative = relativeInside(this.context.root, file.fileName);
             return relative === null
                 ? null
                 : {
@@ -406,8 +423,8 @@ export class CallReferences {
                   };
         }
         const symbol = unalias(
-            this.checker,
-            this.checker
+            this.context.checker,
+            this.context.checker
                 .getSymbolAtLocation(file)
                 ?.exports?.get(access.name.text),
         );
@@ -415,7 +432,11 @@ export class CallReferences {
             referenceableDeclaration(item),
         );
         const target = declaration
-            ? this.symbolReference(symbol, callableKind(declaration), true)
+            ? this.context.symbolReference(
+                  symbol,
+                  callableKind(declaration),
+                  true,
+              )
             : null;
         return target === null ? null : { target, speculative: false };
     }
@@ -433,15 +454,15 @@ export class CallReferences {
         )
             return false;
         const symbol = unalias(
-            this.checker,
-            this.checker.getSymbolAtLocation(node),
+            this.context.checker,
+            this.context.checker.getSymbolAtLocation(node),
         );
         if (!symbol?.declarations?.some((item) => ts.isEnumDeclaration(item)))
             return false;
-        const source = this.currentSource();
-        const target = this.symbolReference(symbol, "enum", true);
+        const source = this.context.currentSource();
+        const target = this.context.symbolReference(symbol, "enum", true);
         if (source !== null && target !== null && source !== target)
-            this.addEdge("references", source, target, node);
+            this.context.addEdge("references", source, target, node);
         return true;
     }
 }

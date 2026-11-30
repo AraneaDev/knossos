@@ -1,8 +1,5 @@
 /**
  * The enrichers a file's collector hands its framework conventions to.
- *
- * A method of `TypeScriptLanguageFactCollector`, which takes it as its own:
- * `this` is the collector, handed to each enricher as its context.
  */
 
 import { ComponentFrameworkEnricher } from "./component-framework-enricher.js";
@@ -12,14 +9,12 @@ import { LaunchFacts } from "./launch-facts.js";
 import { TableDispatch } from "./table-dispatch.js";
 import { TypeScriptApplicationEnricher } from "./typescript-application-enricher.js";
 
-export class CollectorEnrichers {
-    /** Creates the enrichers, each handed the collector as its context. */
-    createEnrichers() {
-        this.application = new TypeScriptApplicationEnricher(this);
-        this.nest = new NestJsFactEnricher(this);
-        this.launches = new LaunchFacts(this);
-        this.tables = new TableDispatch(this);
-        this.frameworks = new ComponentFrameworkEnricher(this);
-        this.dynamicImports = new DynamicImportCollector(this);
-    }
+/** Creates a collector's enrichers, each handed the collector as its context. */
+export function createEnrichers(collector) {
+    collector.application = new TypeScriptApplicationEnricher(collector);
+    collector.nest = new NestJsFactEnricher(collector);
+    collector.launches = new LaunchFacts(collector);
+    collector.tables = new TableDispatch(collector);
+    collector.frameworks = new ComponentFrameworkEnricher(collector);
+    collector.dynamicImports = new DynamicImportCollector(collector);
 }

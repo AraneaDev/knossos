@@ -11,7 +11,7 @@
 import path from "node:path";
 import ts from "typescript";
 import { CallReferences } from "./call-references.js";
-import { CollectorEnrichers } from "./collector-enrichers.js";
+import { createEnrichers } from "./collector-enrichers.js";
 import { DeclarationFacts } from "./declaration-facts.js";
 import {
     externalName,
@@ -44,7 +44,10 @@ export class TypeScriptLanguageFactCollector {
             evidence,
             this.moduleId,
         );
-        this.createEnrichers();
+        createEnrichers(this);
+        this.modules = new ModuleTargets(this);
+        this.references = new CallReferences(this);
+        this.declarations = new DeclarationFacts(this);
         this.untypedCalls = new Set();
         // Each declaration's node id, by the syntax node it was read from.
         this.declaredIds = new Map();
@@ -86,31 +89,53 @@ export class TypeScriptLanguageFactCollector {
     }
 
     enter(node) {
-        return isDeclaration(node) ? this.declaration(node) : false;
+        return isDeclaration(node)
+            ? this.declarations.declaration(node)
+            : false;
     }
 
     handle(node) {
-        if (ts.isImportDeclaration(node)) this.importDeclaration(node);
-        if (ts.isExportDeclaration(node)) this.exportDeclaration(node);
-        if (ts.isImportEqualsDeclaration(node)) this.importEquals(node);
+        if (ts.isImportDeclaration(node)) this.modules.importDeclaration(node);
+        if (ts.isExportDeclaration(node)) this.modules.exportDeclaration(node);
+        if (ts.isImportEqualsDeclaration(node)) this.modules.importEquals(node);
         if (ts.isPropertyAssignment(node))
             this.dynamicImports.entryPointsProperty(node);
         if (ts.isVariableDeclaration(node)) {
             this.application.variable(node);
             this.dynamicImports.dynamicImportBindings(node);
         }
-        if (ts.isNewExpression(node)) this.newExpression(node);
-        if (ts.isCallExpression(node)) this.callExpression(node);
+        if (ts.isNewExpression(node)) this.references.newExpression(node);
+        if (ts.isCallExpression(node)) this.references.callExpression(node);
         if (ts.isArrayLiteralExpression(node)) this.launches.array(node);
-        if (ts.isTypeReferenceNode(node)) this.typeReference(node);
-        if (ts.isIdentifier(node)) this.valueReference(node);
+        if (ts.isTypeReferenceNode(node)) this.references.typeReference(node);
+        if (ts.isIdentifier(node)) this.references.valueReference(node);
         if (ts.isElementAccessExpression(node)) this.tables.lookup(node);
         if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent))
-            this.destructuredMember(node);
+            this.references.destructuredMember(node);
     }
 
     leave(pushed) {
         if (pushed) this.container.pop();
+    }
+
+    /** The module a specifier names; see {@link ModuleTargets#moduleTarget}. */
+    moduleTarget(specifier, location) {
+        return this.modules.moduleTarget(specifier, location);
+    }
+
+    /** The file a path names; see {@link ModuleTargets#sourceFileNamed}. */
+    sourceFileNamed(specifier, suffixes) {
+        return this.modules.sourceFileNamed(specifier, suffixes);
+    }
+
+    /** The project module a specifier names; see {@link ModuleTargets#internalModuleTarget}. */
+    internalModuleTarget(location) {
+        return this.modules.internalModuleTarget(location);
+    }
+
+    /** The declaration a call reaches; see {@link CallReferences#callTarget}. */
+    callTarget(node, signature) {
+        return this.references.callTarget(node, signature);
     }
 
     typeNodeReference(node) {
@@ -207,26 +232,6 @@ export class TypeScriptLanguageFactCollector {
         );
     }
 }
-
-// The collector's methods by concern, each concern a module of its own.
-// Copied with their descriptors, so each is a method of the class like the
-// ones written in it.
-for (const concern of [
-    CollectorEnrichers,
-    DeclarationFacts,
-    ModuleTargets,
-    CallReferences,
-]) {
-    for (const name of Object.getOwnPropertyNames(concern.prototype)) {
-        if (name === "constructor") continue;
-        Object.defineProperty(
-            TypeScriptLanguageFactCollector.prototype,
-            name,
-            Object.getOwnPropertyDescriptor(concern.prototype, name),
-        );
-    }
-}
-
 function evidence(sourceFile, relative, node) {
     const start =
         sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile))

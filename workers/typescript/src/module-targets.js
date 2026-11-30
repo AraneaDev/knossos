@@ -1,10 +1,10 @@
 /**
  * Which module an import, export, `require` or path names.
  *
- * Methods of `TypeScriptLanguageFactCollector`, which takes them as its own:
- * `this` is the collector, with its checker, project and accumulator. They
- * resolve a specifier to a module of the project, a package or nothing, and
- * emit the `imports` and `re_exports` edges of the file's module.
+ * The collector hands it each import and export of its file, and its
+ * enrichers ask it what a specifier names: a module of the project, a
+ * package or nothing. It emits the `imports` and `re_exports` edges of the
+ * file's module through its context, the file's collector.
  */
 
 import path from "node:path";
@@ -21,15 +21,19 @@ import { REQUIRE_SUFFIXES, TYPESCRIPT_SOURCES } from "./syntax-predicates.js";
 import { reference } from "./typescript-fact-utils.js";
 
 export class ModuleTargets {
+    constructor(context) {
+        this.context = context;
+    }
+
     importDeclaration(node) {
         if (!ts.isStringLiteral(node.moduleSpecifier)) return;
-        this.nest.importDeclaration(node);
+        this.context.nest.importDeclaration(node);
         const target = this.moduleTarget(
             node.moduleSpecifier.text,
             node.moduleSpecifier,
         );
         if (target === null) return;
-        this.addEdge("imports", this.moduleId, target, node, {
+        this.context.addEdge("imports", this.context.moduleId, target, node, {
             type_only: importIsTypeOnly(node.importClause),
         });
     }
@@ -42,19 +46,27 @@ export class ModuleTargets {
             node.moduleSpecifier,
         );
         if (target !== null)
-            this.addEdge("re_exports", this.moduleId, target, node, {
-                type_only: node.isTypeOnly,
-                // What the re-export passes on under the source's own names;
-                // absent for `export *`, which passes on everything.
-                ...(node.exportClause && ts.isNamedExports(node.exportClause)
-                    ? {
-                          names: node.exportClause.elements.map(
-                              (element) =>
-                                  (element.propertyName ?? element.name).text,
-                          ),
-                      }
-                    : {}),
-            });
+            this.context.addEdge(
+                "re_exports",
+                this.context.moduleId,
+                target,
+                node,
+                {
+                    type_only: node.isTypeOnly,
+                    // What the re-export passes on under the source's own names;
+                    // absent for `export *`, which passes on everything.
+                    ...(node.exportClause &&
+                    ts.isNamedExports(node.exportClause)
+                        ? {
+                              names: node.exportClause.elements.map(
+                                  (element) =>
+                                      (element.propertyName ?? element.name)
+                                          .text,
+                              ),
+                          }
+                        : {}),
+                },
+            );
     }
 
     importEquals(node) {
@@ -67,9 +79,15 @@ export class ModuleTargets {
                 node.moduleReference.expression,
             );
             if (target !== null)
-                this.addEdge("imports", this.moduleId, target, node, {
-                    type_only: node.isTypeOnly,
-                });
+                this.context.addEdge(
+                    "imports",
+                    this.context.moduleId,
+                    target,
+                    node,
+                    {
+                        type_only: node.isTypeOnly,
+                    },
+                );
         }
     }
 
@@ -81,9 +99,9 @@ export class ModuleTargets {
         const specifier = node.arguments[0];
         const target = this.moduleTarget(specifier.text, specifier);
         if (target !== null)
-            this.addEdge(
+            this.context.addEdge(
                 "imports",
-                this.currentSource() ?? this.moduleId,
+                this.context.currentSource() ?? this.context.moduleId,
                 target,
                 node,
                 attributes,
@@ -122,10 +140,10 @@ export class ModuleTargets {
      * the ones a caller gives (`[""]` for the exact name only).
      */
     sourceFileNamed(specifier, suffixes = REQUIRE_SUFFIXES) {
-        const sourceFileAt = this.project.sourceFileAt;
+        const sourceFileAt = this.context.project.sourceFileAt;
         if (sourceFileAt === undefined) return undefined;
         const base = path.resolve(
-            path.dirname(this.sourceFile.fileName),
+            path.dirname(this.context.sourceFile.fileName),
             specifier,
         );
         for (const suffix of suffixes) {
@@ -138,11 +156,11 @@ export class ModuleTargets {
             // read; the answer is attributed to this file like any probe.
             if (
                 allowedCompilerPath(
-                    this.root,
+                    this.context.root,
                     fileName,
-                    this.project.exclusions,
+                    this.context.project.exclusions,
                 ) &&
-                this.project.fileExists(fileName)
+                this.context.project.fileExists(fileName)
             )
                 return { fileName };
         }
@@ -163,9 +181,16 @@ export class ModuleTargets {
         const packageName = externalPackageName(specifier);
         if (packageName !== null) {
             const id = reference("package", packageName);
-            this.addNode(id, "package", packageName, packageName, location, {
-                external: true,
-            });
+            this.context.addNode(
+                id,
+                "package",
+                packageName,
+                packageName,
+                location,
+                {
+                    external: true,
+                },
+            );
             return id;
         }
         return null;
@@ -173,11 +198,11 @@ export class ModuleTargets {
 
     /** Whether the compiler resolved an import's specifier to any file. */
     resolvedImport(location) {
-        if (this.checker.getSymbolAtLocation(location) !== undefined)
+        if (this.context.checker.getSymbolAtLocation(location) !== undefined)
             return true;
         return (
             ts.isStringLiteralLike(location) &&
-            this.project.resolved?.(location) === true
+            this.context.project.resolved?.(location) === true
         );
     }
 
@@ -203,9 +228,9 @@ export class ModuleTargets {
      */
     aliasPatterns() {
         if (this.parsedAliases === undefined) {
-            const keys = Object.keys(this.project.options?.paths ?? {}).filter(
-                (key) => key !== "*",
-            );
+            const keys = Object.keys(
+                this.context.project.options?.paths ?? {},
+            ).filter((key) => key !== "*");
             this.parsedAliases =
                 keys.length === 0
                     ? []
@@ -232,14 +257,17 @@ export class ModuleTargets {
      */
     internalModuleTarget(location) {
         const symbol = unalias(
-            this.checker,
-            this.checker.getSymbolAtLocation(location),
+            this.context.checker,
+            this.context.checker.getSymbolAtLocation(location),
         );
         const declaration =
             symbol?.declarations?.find((item) => ts.isSourceFile(item)) ??
             this.requiredSourceFile(location);
         if (!declaration) return null;
-        const relative = relativeInside(this.root, declaration.fileName);
+        const relative = relativeInside(
+            this.context.root,
+            declaration.fileName,
+        );
         if (relative === null || belowNodeModules(relative)) return null;
         return reference("module", relative);
     }

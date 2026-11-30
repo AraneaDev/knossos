@@ -1,10 +1,10 @@
 /**
  * The node of each declaration in a file, and the edges it declares.
  *
- * Methods of `TypeScriptLanguageFactCollector`, which takes them as its own:
- * `this` is the collector, with its checker, enrichers and accumulator. They
- * name a declaration, add its node and `contains` edge, and its `extends`,
- * `implements` and `returns` edges.
+ * The collector hands it each declaration it enters. It names the
+ * declaration and adds its node, its `contains` edge and its `extends`,
+ * `implements` and `returns` edges through its context, the file's
+ * collector.
  */
 
 import ts from "typescript";
@@ -26,6 +26,10 @@ import {
 } from "./typescript-fact-utils.js";
 
 export class DeclarationFacts {
+    constructor(context) {
+        this.context = context;
+    }
+
     /**
      * Whether a method fulfils a member of a type its class extends or
      * implements, or of the type its object literal is handed to: the source
@@ -41,11 +45,13 @@ export class DeclarationFacts {
         // literal is handed to (`registerHooks({ resolve() {} })`), which
         // calls it unseen.
         if (ts.isObjectLiteralExpression(node.parent)) {
-            const name = this.checker.getSymbolAtLocation(
+            const name = this.context.checker.getSymbolAtLocation(
                 node.name,
             )?.escapedName;
             if (name === undefined) return false;
-            const contract = this.checker.getContextualType(node.parent);
+            const contract = this.context.checker.getContextualType(
+                node.parent,
+            );
             // A union names a member only when every part has it, so an
             // optional parameter (`Options | undefined`) or a loader-or-options
             // one (`Loader | AsyncOptions`) hid the contract: each part is
@@ -75,14 +81,16 @@ export class DeclarationFacts {
         // A heritage type describes instances; a static method sharing an
         // instance member's name fulfils nothing of it.
         if (flags & ts.ModifierFlags.Static) return false;
-        const name = this.checker.getSymbolAtLocation(node.name)?.escapedName;
+        const name = this.context.checker.getSymbolAtLocation(
+            node.name,
+        )?.escapedName;
         if (name === undefined) return false;
         const member = ts.unescapeLeadingUnderscores(name);
         return (
             (node.parent.heritageClauses ?? []).some((clause) =>
                 clause.types.some(
                     (type) =>
-                        this.checker
+                        this.context.checker
                             .getTypeAtLocation(type)
                             .getProperty(member) !== undefined,
                 ),
@@ -100,12 +108,12 @@ export class DeclarationFacts {
             return;
         for (const clause of node.heritageClauses ?? []) {
             for (const type of clause.types) {
-                const target = this.symbolReference(
-                    this.checker.getSymbolAtLocation(type.expression),
+                const target = this.context.symbolReference(
+                    this.context.checker.getSymbolAtLocation(type.expression),
                     "class",
                 );
                 if (target !== null) {
-                    this.addEdge(
+                    this.context.addEdge(
                         clause.token === ts.SyntaxKind.ImplementsKeyword
                             ? "implements"
                             : "extends",
@@ -116,13 +124,13 @@ export class DeclarationFacts {
                 }
             }
         }
-        this.frameworks.injections(node, id);
+        this.context.frameworks.injections(node, id);
     }
 
     /** The contract an object literal implements, from its context or its binding's annotation. */
     objectLiteralContracts(node, id) {
         if (isContextualObjectLiteral(node)) {
-            const contextual = this.checker.getContextualType(node);
+            const contextual = this.context.checker.getContextualType(node);
             const parts = contextual?.isUnion()
                 ? contextual.types
                 : contextual
@@ -131,9 +139,9 @@ export class DeclarationFacts {
             for (const part of parts) {
                 const symbol = part.aliasSymbol ?? part.symbol;
                 if (!symbol || symbol.getName().startsWith("__")) continue;
-                const target = this.symbolReference(symbol, "class");
+                const target = this.context.symbolReference(symbol, "class");
                 if (target !== null && target !== id)
-                    this.addEdge("implements", id, target, node);
+                    this.context.addEdge("implements", id, target, node);
             }
         }
 
@@ -141,10 +149,10 @@ export class DeclarationFacts {
             const contract = objectLiteralContract(node);
             const target =
                 contract !== undefined && ts.isTypeReferenceNode(contract)
-                    ? this.typeNodeReference(contract)
+                    ? this.context.typeNodeReference(contract)
                     : null;
             if (target !== null && target !== id)
-                this.addEdge("implements", id, target, contract);
+                this.context.addEdge("implements", id, target, contract);
         }
     }
 
@@ -169,26 +177,27 @@ export class DeclarationFacts {
               )
             : [returnType];
         for (const typeNode of returned) {
-            const target = this.typeNodeReference(typeNode);
-            if (target !== null) this.addEdge("returns", id, target, typeNode);
+            const target = this.context.typeNodeReference(typeNode);
+            if (target !== null)
+                this.context.addEdge("returns", id, target, typeNode);
         }
     }
 
     declaration(node) {
-        const descriptor = declarationDescriptor(node, this);
+        const descriptor = declarationDescriptor(node, this.context);
         if (descriptor === null) return false;
-        const parent = this.container.at(-1) ?? {
-            id: this.moduleId,
-            canonical: this.relative,
+        const parent = this.context.container.at(-1) ?? {
+            id: this.context.moduleId,
+            canonical: this.context.relative,
         };
         const canonical = memberDeclaration(node)
             ? `${parent.canonical}::${descriptor.name}`
-            : `${this.relative}#${this.container.length > 0 ? `${this.container.map((item) => item.name).join(".")}.` : ""}${descriptor.name}`;
+            : `${this.context.relative}#${this.context.container.length > 0 ? `${this.context.container.map((item) => item.name).join(".")}.` : ""}${descriptor.name}`;
         const id = reference(descriptor.kind, canonical);
-        this.declaredIds.set(node, id);
+        this.context.declaredIds.set(node, id);
         // False for a declaration a component's framework implies, which is
         // no node, so it takes no roles or attributes either.
-        const kept = this.addNode(
+        const kept = this.context.addNode(
             id,
             descriptor.kind,
             canonical,
@@ -199,36 +208,44 @@ export class DeclarationFacts {
             // symbols are not their own reachability question: the graph should
             // ask whether the `.mjs` behind `color-debt.d.mts` is used, not
             // whether anyone imports the declaration of it.
-            this.sourceFile.isDeclarationFile
+            this.context.sourceFile.isDeclarationFile
                 ? { ...descriptor.attributes, declaration_file: true }
                 : ambientAttributes(node, descriptor.attributes),
         );
-        this.addEdge("contains", parent.id, id, node);
+        this.context.addEdge("contains", parent.id, id, node);
         // `const select = (() => { function inner() {} return inner; })()`:
         // a caller of `select` runs `inner`, which owns the calls in its body.
         const builder = ts.isFunctionDeclaration(node) ? builderOf(node) : null;
         const builderId =
-            builder === null ? undefined : this.declaredIds.get(builder);
-        if (builderId !== undefined) this.addEdge("calls", builderId, id, node);
+            builder === null
+                ? undefined
+                : this.context.declaredIds.get(builder);
+        if (builderId !== undefined)
+            this.context.addEdge("calls", builderId, id, node);
         if (kept && this.overridesSupertypeMember(node)) {
-            const fact = this.accumulator.nodesById.get(id);
+            const fact = this.context.accumulator.nodesById.get(id);
             fact.attributes = { ...fact.attributes, overrides: true };
         }
         const nest = kept
-            ? this.nest.declaration(node, id, canonical)
+            ? this.context.nest.declaration(node, id, canonical)
             : { roles: [], controllerPrefix: null };
         const applicationRoles = kept
-            ? this.application.declaration(node, id, canonical, descriptor.name)
+            ? this.context.application.declaration(
+                  node,
+                  id,
+                  canonical,
+                  descriptor.name,
+              )
             : [];
         if (applicationRoles.length > 0) {
-            const fact = this.accumulator.nodesById.get(id);
+            const fact = this.context.accumulator.nodesById.get(id);
             fact.attributes = {
                 ...fact.attributes,
                 typescript_framework_roles: applicationRoles,
             };
         }
         if (nest.roles.length > 0) {
-            const fact = this.accumulator.nodesById.get(id);
+            const fact = this.context.accumulator.nodesById.get(id);
             fact.attributes = { ...fact.attributes, nestjs_roles: nest.roles };
         }
 
@@ -237,7 +254,7 @@ export class DeclarationFacts {
         this.returnEdges(node, id);
 
         if (containerDeclaration(node)) {
-            this.container.push({
+            this.context.container.push({
                 id,
                 canonical,
                 name: descriptor.name,
