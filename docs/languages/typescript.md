@@ -470,9 +470,11 @@ literal or the literal it is joined from (a template literal, `+`,
 `path.join`/`path.resolve`, `new URL("./a.js", import.meta.url)`); a name with no
 directory counts only with a script's extension. A starter held in a
 module-scope `const run = promisify(execFile)` starts a process as `execFile`
-does, and a module-scope `const` stands for its value, so a program or path
-held in one is read. A leading `env`, `nice`, `timeout`, `exec` or `nohup` runs
-the command after it. A program in first place that is a path joined to a root
+does, and a module-scope `const` stands for its value as a starter's program
+or argv element, or inside an array passed to a starter, so a program or path
+held in one is read. At the head of any other array a const does not resolve,
+though later elements (`["node", SCRIPT]`) still do. A leading `env`, `nice`,
+`timeout`, `exec` or `nohup` runs the command after it. A program in first place that is a path joined to a root
 (`path.join(root, "target/release/tool")`) is launched as well. A path joined
 to something unknown (`path.join(root, "x.php")`) is known only by its tail.
 The core resolves the path to the module of the project file at that path. A

@@ -16,6 +16,35 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('discovery')]
 final class ShellManifestTest extends KnossosTestCase
 {
+    public function testPrintedTextAndHeredocBodiesAreNotLaunches(): void
+    {
+        $contents = implode("\n", [
+            "printf 'src/Foo.php\\n'",
+            'echo "tools/a.php"',
+            'cat <<EOF',
+            'tools/b.php',
+            'EOF',
+            "printf 'x' | php tools/x.php",
+            'echo start && php tools/y.php',
+            'if x; then echo tools/c.php; fi',
+            'if x; then php tools/d.php; fi',
+            '',
+        ]);
+
+        $result = (new ShellManifest())->read('tests/shell/run.sh', '/unused', $contents);
+
+        $paths = array_column($result['launches'], 'path');
+        foreach (['src/Foo.php', 'tests/shell/src/Foo.php', 'tools/a.php', 'tools/b.php'] as $printed) {
+            self::assertNotContains($printed, $paths);
+            self::assertNotContains($printed, $result['entry_points']);
+        }
+        self::assertContains('tools/x.php', $paths, 'A command after a pipe still launches.');
+        self::assertContains('tools/y.php', $result['entry_points']);
+        self::assertNotContains('tools/c.php', $paths, 'Text printed after `then` is no launch.');
+        self::assertNotContains('tools/c.php', $result['entry_points']);
+        self::assertContains('tools/d.php', $paths, 'A program after `then` still launches.');
+    }
+
     public function testItListsWhatTheScriptLaunchesWithTheLineNamingIt(): void
     {
         $contents = implode("\n", [

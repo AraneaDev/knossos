@@ -316,6 +316,7 @@ php	src/Query/EdgeEvidencePath.php
 php	src/Query/EdgePage.php
 php	src/Query/EdgeWalk.php
 php	src/Query/EntryPointCriteria.php
+php	src/Query/ExternalTraitImpls.php
 php	src/Query/FileContextQueryService.php
 php	src/Query/FileContextService.php
 php	src/Query/FileDetailService.php
@@ -532,6 +533,7 @@ php	src/Store/EnrichedFacts.php
 php	src/Store/FolderFactsStore.php
 php	src/Store/GraphRepository.php
 php	src/Store/MigrationRunner.php
+php	src/Store/NamedFileOwner.php
 php	src/Store/NodeQueries.php
 php	src/Store/ProjectRepository.php
 php	src/Store/ScanBusyException.php
@@ -1111,6 +1113,7 @@ php	tests/phpunit/Reconciliation/ReconciliationExceptionTest.php
 php	tests/phpunit/Reconciliation/ReconciliationResultTest.php
 php	tests/phpunit/Reconciliation/ReconciliationTest.php
 php	tests/phpunit/Reconciliation/RouteTemplatesTest.php
+php	tests/phpunit/Reconciliation/ScannerSetHashTest.php
 php	tests/phpunit/Reconciliation/TestFindingsPersistenceTest.php
 php	tests/phpunit/Reconciliation/UrlTemplateTest.php
 php	tests/phpunit/Reconciliation/WatchTest.php
@@ -1325,6 +1328,7 @@ php	tests/phpunit/Store/FolderFactsStoreTestPathsTest.php
 php	tests/phpunit/Store/FolderFactsStoreUnderTest.php
 php	tests/phpunit/Store/MigrationRunnerRaceTest.php
 php	tests/phpunit/Store/MigrationRunnerTest.php
+php	tests/phpunit/Store/NamedFileOwnerTest.php
 php	tests/phpunit/Store/ProjectRepositoryTest.php
 php	tests/phpunit/Store/ScanBusyExceptionTest.php
 php	tests/phpunit/Store/ScanDurationTest.php

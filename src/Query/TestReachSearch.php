@@ -27,6 +27,8 @@ use PDOStatement;
  * A `launches` hop costs no depth: a test that drives a script through another
  * process is as near the change as the script's own code, so the launching side
  * is read on the level of the script it launches.
+ * A hook in a type's impl of a trait outside the project is reached as the
+ * type is ({@see ExternalTraitImpls}): the trait's default methods run it unseen.
  * Its bounds are its own: visited nodes, edge rows examined and one deadline,
  * each named in `truncation_reasons` when it cut the walk. Stopping at the
  * depth horizon with dependants still unread is reported apart, as
@@ -59,9 +61,13 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
     /** Rows read between two clock reads, after the first row of every chunk. */
     private const CLOCK_EVERY = 64;
 
+    /** Read once for every search this instance runs. */
+    private ExternalTraitImpls $traitImpls;
+
     public function __construct(PDO $pdo, ?Closure $clock = null, private int $maxVisited = self::MAX_VISITED, private int $maxEdges = self::MAX_EDGES)
     {
         parent::__construct($pdo, $clock);
+        $this->traitImpls = new ExternalTraitImpls($pdo);
     }
 
     /**
@@ -150,7 +156,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
             // or uses the property's class may reach the frontier's own,
             // so their dependants are read too, the stand-in passed through ({@see StandInExpansion}).
             // A node read through stands in for the frontier node it was read for, wired as that one is.
-            $standIns = $launchesOnly ? ['through' => [], 'constructed' => []] : StandInExpansion::of($this->pdo, $projectId, $reading, $edgeKinds);
+            $standIns = $launchesOnly ? ['through' => [], 'constructed' => []] : $this->standIns($projectId, $reading, $edgeKinds);
             $through = self::passThrough($standIns['through'], $walk['seen'], $walk['passed'], $walk['wired']);
             $targets = [...$reading, ...$through];
             sort($targets, SORT_STRING);
@@ -237,7 +243,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
         if ($this->now() > $deadline) {
             return [true, null];
         }
-        $standIns = StandInExpansion::of($this->pdo, $projectId, $frontier, $edgeKinds);
+        $standIns = $this->standIns($projectId, $frontier, $edgeKinds);
         $budget = self::HORIZON_ROWS;
         $reads = [
             [[...$frontier, ...array_column($standIns['through'], 0)], $edgeKinds],
@@ -266,6 +272,26 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
         }
 
         return [false, null];
+    }
+
+    /**
+     * The {@see StandInExpansion stand-ins} of a set of nodes, and for a method of a type's impl of a trait
+     * outside the project, the type and its inherent methods ({@see ExternalTraitImpls}): the trait's unseen
+     * default methods run the hook, so what reaches the type reaches it.
+     *
+     * @param list<string> $ids @param list<string> $edgeKinds
+     * @return array{through: list<array{0: string, 1: string}>, constructed: list<array{0: string, 1: string}>}
+     */
+    private function standIns(string $projectId, array $ids, array $edgeKinds): array
+    {
+        $standIns = StandInExpansion::of($this->pdo, $projectId, $ids, $edgeKinds);
+        foreach (array_intersect_key($this->traitImpls->of($projectId), array_flip($ids)) as $method => $stands) {
+            foreach ($stands as $id) {
+                $standIns['through'][] = [$id, (string) $method];
+            }
+        }
+
+        return $standIns;
     }
 
     /**

@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Knossos\Tests\Phpunit\Query;
 
 use Knossos\Query\AbstractArchitectureQueryService;
+use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\ReportableComponent;
 use Knossos\Query\TestReachSearch;
+use Knossos\Scan\ProjectScanService;
 use Knossos\Store\GraphRepository;
 use Knossos\Store\StableId;
 use Knossos\Tests\Phpunit\KnossosTestCase;
+use PDO;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -267,6 +270,75 @@ final class TestReachSearchTest extends KnossosTestCase
         self::assertEqualsCanonicalizing([$guessed, $imported], array_keys($all['tests']), '`contains` is never an impact edge.');
         self::assertSame([$imported], array_keys($probable['tests']), 'A possible edge is skipped at rank 2.');
         self::assertSame([$guessed], array_keys($callsOnly['tests']));
+    }
+
+    /**
+     * syn's default `Visit` methods dispatch to a type's overriding hooks,
+     * which leaves no edge to them: a test that reaches the type reaches what
+     * only those hooks call.
+     */
+    #[Group('query')]
+    public function testATestReachingARustTypeReachesWhatItsExternalTraitHooksCall(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanRust('let _ = fixture::Calls::new();');
+        try {
+            $found = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->testImpact($projectId, files: ['src/helper.rs']);
+
+            self::assertSame(['tests/visit.rs'], array_column($found->data['test_files'], 'path'));
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /** A visitor impl on a type no test reaches gives the hooks' callees no test. */
+    #[Group('query')]
+    public function testARustTypeNoTestReachesGivesItsExternalTraitHooksNoTest(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanRust('fixture::other::touch();');
+        try {
+            $found = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->testImpact($projectId, files: ['src/helper.rs']);
+
+            self::assertSame([], $found->data['test_files']);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * The crate of {@see UntestedQueryTest}'s external-trait tests: `Calls`
+     * visits through an impl of syn's `Visit`, the hook calling a helper
+     * nothing else calls, with one test doing `$test`.
+     *
+     * @return array{0: PDO, 1: string, 2: string}
+     */
+    private function scanRust(string $test): array
+    {
+        if (!is_file(self::rustWorkerBinary())) {
+            self::markTestSkipped('The Rust worker binary is not built.');
+        }
+        $files = [
+            'Cargo.toml' => "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n",
+            'src/lib.rs' => "pub mod calls;\npub mod helper;\npub mod other;\n\npub use calls::Calls;\n",
+            'src/calls.rs' => "pub struct Calls;\n\nimpl Calls {\n    pub fn new() -> Self {\n        Calls\n    }\n}\n\n"
+                . "impl syn::visit::Visit<'_> for Calls {\n    fn visit_expr_call(&mut self, node: &syn::ExprCall) {\n        crate::helper::helper();\n        syn::visit::visit_expr_call(self, node);\n    }\n}\n",
+            'src/helper.rs' => "pub fn helper() {}\n",
+            'src/other.rs' => "pub fn touch() {}\n",
+            'tests/visit.rs' => "#[test]\nfn visits() {\n    {$test}\n}\n",
+        ];
+        $root = self::scratchPath('knossos-stale-test-reach');
+        foreach ($files as $path => $contents) {
+            @mkdir(dirname($root . '/' . $path), 0o777, true);
+            file_put_contents($root . '/' . $path, $contents);
+        }
+        $pdo = $this->freshTestDatabase();
+        try {
+            $result = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root);
+        } catch (\Throwable $error) {
+            $this->removeTempTree($root);
+            throw $error;
+        }
+
+        return [$pdo, $result->projectId, $root];
     }
 
     /**

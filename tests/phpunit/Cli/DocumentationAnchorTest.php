@@ -34,4 +34,31 @@ final class DocumentationAnchorTest extends KnossosTestCase
         self::assertSame('', $errors);
         self::assertSame(0, $exit);
     }
+
+    #[Group('documentation')]
+    public function testACombiningMarkStaysInTheAnchor(): void
+    {
+        $tree = self::scratchPath('knossos-anchors-marks');
+        foreach (['docs', 'skills', 'plugins'] as $directory) {
+            mkdir($tree . '/' . $directory, 0o777, true);
+        }
+        // "Cafe" + U+0301 (decomposed accent); the slug keeps the mark, as github-slugger does.
+        $slug = "cafe\u{0301}-guide";
+        file_put_contents($tree . '/README.md', "# Home\n");
+        file_put_contents($tree . '/docs/a.md', "[a](page.md#{$slug})\n");
+        file_put_contents($tree . '/docs/page.md', "# Page\n\n## Cafe\u{0301} Guide\n");
+        try {
+            [$exit, , $errors] = $this->runFixtureCommandOutput([PHP_BINARY, self::repositoryRoot() . '/tools/documentation-check.php', '--root=' . $tree]);
+        } finally {
+            array_map('unlink', glob($tree . '/docs/*') ?: []);
+            @unlink($tree . '/README.md');
+            foreach (['docs', 'skills', 'plugins'] as $directory) {
+                @rmdir($tree . '/' . $directory);
+            }
+            @rmdir($tree);
+        }
+
+        self::assertSame('', $errors);
+        self::assertSame(0, $exit);
+    }
 }
