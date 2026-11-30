@@ -125,7 +125,7 @@ test stands a little further out, and each component no such test reaches gets
 a search of its own.
 
 A call through an interface or a parent class counts for every implementation
-of it, constructing a class counts for its constructor, and using a class counts
+of it, an implementation a class takes from a trait included, constructing a class counts for its constructor, and using a class counts
 for its properties, as impact analysis counts them.
 
 Tested means a static path from a test: code a test reaches only at runtime
