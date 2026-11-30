@@ -143,9 +143,11 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
             $reached[(string) $id] = true;
             $frontier[] = (string) $id;
         }
+        // Read once: the impls do not change between rounds.
+        $traitImpls = $this->externalTraitImpls($projectId);
         for ($round = 0; $reason === null && $frontier !== [] && $round < self::MAX_ROUNDS; ++$round) {
             $reason = $this->walk($projectId, $frontier, $reached, $tests, $maxNodes, $deadline);
-            $frontier = $reason === null ? $this->standIns($projectId, $reached) : [];
+            $frontier = $reason === null ? $this->standIns($projectId, $reached, $traitImpls) : [];
             foreach ($frontier as $id) {
                 if (count($reached) >= $maxNodes) {
                     $reason = 'visit_limit';
@@ -215,9 +217,10 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
      * of a trait outside the project.
      *
      * @param array<string, true> $reached
+     * @param array<string, list<string>> $traitImpls {@see externalTraitImpls()}
      * @return list<string>
      */
-    private function standIns(string $projectId, array $reached): array
+    private function standIns(string $projectId, array $reached, array $traitImpls): array
     {
         $statement = $this->pdo->prepare("SELECT id FROM nodes WHERE project_id = :project AND kind = 'method'");
         $statement->execute(['project' => $projectId]);
@@ -229,7 +232,7 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
         $sources = [
             SupertypeMethods::of($this->pdo, $projectId, $methods),
             ConstructedClasses::of($this->pdo, $projectId, $methods),
-            $this->externalTraitImpls($projectId, $methods),
+            array_intersect_key($traitImpls, array_flip($methods)),
         ];
         foreach ($sources as $standIns) {
             foreach ($standIns as $method => $stand) {
@@ -248,7 +251,7 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
     }
 
     /**
-     * For each of `$methods` in a project type's impl of a trait that is no
+     * For each method in a project type's impl of a trait that is no
      * project node (`impl syn::visit::Visit<'_> for Calls`, the trait a
      * dependency's or unresolved), the type and its inherent methods: the
      * stand-ins whose reach reaches the impl. The trait's default methods,
@@ -260,13 +263,20 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
      * attribute each trait impl's method carries (the trait as written), and
      * the type's `implements` edges to project traits: an impl whose trait
      * is named like one of those is a project trait's, left to
-     * {@see SupertypeMethods}.
+     * {@see SupertypeMethods}. No method carrying `impl_trait`, as in a
+     * project with no Rust, reads nothing more.
      *
-     * @param list<string> $methods
      * @return array<string, list<string>> method id => type id and inherent method ids
      */
-    private function externalTraitImpls(string $projectId, array $methods): array
+    private function externalTraitImpls(string $projectId): array
     {
+        $statement = $this->pdo->prepare(
+            "SELECT EXISTS (SELECT 1 FROM nodes WHERE project_id = :project AND kind = 'method' AND json_extract(attributes_json, '$.impl_trait') IS NOT NULL)",
+        );
+        $statement->execute(['project' => $projectId]);
+        if ((int) $statement->fetchColumn() === 0) {
+            return [];
+        }
         $statement = $this->pdo->prepare(
             "SELECT e.source_id, m.id, json_extract(m.attributes_json, '$.impl_trait') FROM edges e JOIN nodes c ON c.id = e.source_id JOIN nodes m ON m.id = e.target_id "
             . "WHERE e.project_id = :project AND e.kind = 'contains' AND m.kind = 'method' AND c.kind IN ('class', 'enum')",
@@ -293,10 +303,9 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
             $projectTraits[(string) $type][self::traitName((string) $trait)] = true;
         }
         $found = [];
-        foreach ($methods as $method) {
-            [$type, $trait] = $impls[$method] ?? [null, null];
-            if ($type !== null && !isset($projectTraits[$type][$trait])) {
-                $found[$method] = [$type, ...($inherent[$type] ?? [])];
+        foreach ($impls as $method => [$type, $trait]) {
+            if (!isset($projectTraits[$type][$trait])) {
+                $found[(string) $method] = [$type, ...($inherent[$type] ?? [])];
             }
         }
 
