@@ -260,3 +260,142 @@ pub fn run(found: Option<CursorRecord>) -> Result<u8, QueryError> {
         targets
     );
 }
+
+#[test]
+fn a_once_cell_field_receives_as_what_get_or_init_hands_back() {
+    // `self.local.get_or_init(Rivals::of).local_rival(..)`: a `OnceCell<T>`
+    // or `OnceLock<T>` hands its `get_or_init` caller a `&T`, so the call is
+    // `T`'s. The cell's own methods (`get`, `set`) are not `T`'s.
+    let files = [
+        ("src/lib.rs", "pub mod a;\npub mod b;\npub mod c;\n"),
+        (
+            "src/b.rs",
+            "pub struct Rivals;\nimpl Rivals {\n    pub fn of() -> Self {\n        Rivals\n    }\n    pub fn local_rival(&self) -> bool {\n        true\n    }\n    pub fn shared_rival(&self) -> bool {\n        true\n    }\n    pub fn get(&self) {}\n}\n",
+        ),
+        (
+            "src/a.rs",
+            "use std::cell::OnceCell;\nuse crate::b::Rivals;\npub struct Lazy {\n    pub(crate) local: OnceCell<Rivals>,\n    pub(crate) shared: std::sync::OnceLock<Rivals>,\n}\n",
+        ),
+        (
+            "src/c.rs",
+            "use crate::a::Lazy;\nuse crate::b::Rivals;\nimpl Lazy {\n    pub fn rival(&self) -> bool {\n        let _ = self.local.get();\n        self.local.get_or_init(Rivals::of).local_rival()\n            || self.shared.get_or_init(|| Rivals::of()).shared_rival()\n    }\n}\n",
+        ),
+    ];
+    let contributions = scan_fixture("once-cell-get-or-init", &files);
+    let calls = method_calls(&contributions, "rust:method:crate::a::Lazy::rival");
+
+    for method in ["local_rival", "shared_rival"] {
+        let target = format!("rust:method:crate::b::Rivals::{method}");
+        assert!(
+            calls.contains(&(target.clone(), true)),
+            "{target} in {calls:?}"
+        );
+    }
+    // The cell's own `get` is not `Rivals::get`.
+    assert!(
+        !calls
+            .iter()
+            .any(|(target, _)| target.ends_with("Rivals::get")),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn a_closure_takes_the_types_its_callees_fn_bound_declares() {
+    // `self.walk_member_fn(.., |this, canonical| this.record(..))`: the
+    // parameter is declared `impl FnOnce(&mut Self, &str)`, so `this` is the
+    // impl's type. The same holds for a `F: Fn(..)` bound, inline or in a
+    // `where` clause, for `&dyn Fn(..)`, and across files.
+    let files = [
+        ("src/lib.rs", "pub mod walk;\npub mod run;\n"),
+        (
+            "src/walk.rs",
+            "pub struct Item;\nimpl Item {\n    pub fn named(&self) {}\n    pub fn dyn_named(&self) {}\n}\npub struct Walk;\nimpl Walk {\n    pub fn record(&mut self) {}\n    pub fn seen(&self) {}\n    pub fn each(&mut self, annotate: impl FnOnce(&mut Self, &str)) {\n        annotate(self, \"x\");\n    }\n    pub fn visit<F>(&self, item: &Item, f: F)\n    where\n        F: Fn(&Item),\n    {\n        f(item);\n    }\n    pub fn dynamic(&self, item: &Item, f: &dyn Fn(&Item)) {\n        f(item);\n    }\n    pub fn own(&mut self) {\n        self.each(|this, name| {\n            this.record();\n            name.len();\n        });\n    }\n}\npub fn over<F: FnMut(&Walk, &Item)>(mut f: F) {\n    f(&Walk, &Item);\n}\n",
+        ),
+        (
+            "src/run.rs",
+            "use crate::walk::{over, Item, Walk};\npub fn run(walk: &mut Walk, item: &Item) {\n    walk.each(|this, _| this.record());\n    walk.visit(item, |seen| seen.named());\n    walk.dynamic(item, &|seen| seen.dyn_named());\n    over(|w, i| {\n        w.seen();\n        i.named();\n    });\n}\n",
+        ),
+    ];
+    let contributions = scan_fixture("closure-bound-params", &files);
+
+    let own = method_calls(&contributions, "rust:method:crate::walk::Walk::own");
+    let record = "rust:method:crate::walk::Walk::record".to_owned();
+    assert!(own.contains(&(record.clone(), true)), "{own:?}");
+    // `name` is a `&str`: no type of this crate.
+    assert!(
+        !own.iter().any(|(target, _)| target.ends_with("::len")),
+        "{own:?}"
+    );
+
+    let run = method_calls(&contributions, "rust:function:crate::run::run");
+    for target in [
+        record,
+        "rust:method:crate::walk::Item::named".to_owned(),
+        "rust:method:crate::walk::Item::dyn_named".to_owned(),
+        "rust:method:crate::walk::Walk::seen".to_owned(),
+    ] {
+        assert!(run.contains(&(target.clone(), true)), "{target} in {run:?}");
+    }
+}
+
+#[test]
+fn a_tuple_element_receives_as_the_type_its_declaration_states() {
+    // `for (_, (key, shadows)) in names.iter().zip(&keyed)` over a
+    // `Vec<(String, Shadows)>`: each element of a tuple is typed when the
+    // collection's declaration states it, through `zip`, `enumerate`, a
+    // closure, `let` and a slice of tuples.
+    let files = [
+        ("src/lib.rs", "pub mod a;\npub mod b;\n"),
+        (
+            "src/b.rs",
+            "pub struct Shadows;\nimpl Shadows {\n    pub fn zipped(&self) {}\n    pub fn counted(&self) {}\n    pub fn sliced(&self) {}\n    pub fn bound(&self) {}\n    pub fn closed(&self) {}\n    pub fn len(&self) {}\n}\n",
+        ),
+        (
+            "src/a.rs",
+            "use crate::b::Shadows;\npub fn go(names: Vec<String>, keyed: Vec<(String, Shadows)>, pairs: &[(u8, Shadows)]) {\n    for (_, (key, shadows)) in names.iter().zip(&keyed) {\n        shadows.zipped();\n        key.len();\n    }\n    for (index, (_, shadows)) in keyed.iter().enumerate() {\n        shadows.counted();\n        index.len();\n    }\n    for (_, shadows) in pairs {\n        shadows.sliced();\n    }\n    let (_, first) = &keyed[0];\n    first.bound();\n    keyed.iter().for_each(|(_, shadows)| shadows.closed());\n    for (a, b, c) in pairs {\n        c.len();\n    }\n}\n",
+        ),
+    ];
+    let contributions = scan_fixture("tuple-element-receivers", &files);
+    let calls = method_calls(&contributions, "rust:function:crate::a::go");
+
+    for method in ["zipped", "counted", "sliced", "bound", "closed"] {
+        let target = format!("rust:method:crate::b::Shadows::{method}");
+        assert!(
+            calls.contains(&(target.clone(), true)),
+            "{target} in {calls:?}"
+        );
+    }
+    // A `String`, an index and a pattern of another arity are no `Shadows`.
+    assert!(
+        !calls.iter().any(|(target, _)| target.ends_with("::len")),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn a_closure_stays_untyped_where_its_callee_states_no_one_type() {
+    // Two `cfg` variants of `each` whose closures take different types, a
+    // parameter bounded by no `Fn` trait, and a `Fn` input the walk cannot
+    // name leave the closure's parameter untyped: no edge is guessed.
+    let files = [
+        ("src/lib.rs", "pub mod walk;\n"),
+        (
+            "src/walk.rs",
+            "pub struct Item;\nimpl Item {\n    pub fn named(&self) {}\n}\npub struct Other;\nimpl Other {\n    pub fn named(&self) {}\n}\npub struct Walk;\nimpl Walk {\n    #[cfg(unix)]\n    pub fn each(&self, f: impl Fn(&Item)) {}\n    #[cfg(windows)]\n    pub fn each(&self, f: impl Fn(&Other)) {}\n    pub fn plain<T>(&self, f: T) {}\n    pub fn foreign(&self, f: impl Fn(&str)) {}\n    pub fn run(&self) {\n        self.each(|seen| seen.named());\n        self.plain(|seen: &Item| seen.named());\n        self.plain(|unseen| unseen.named());\n        self.foreign(|text| text.named());\n    }\n}\n",
+        ),
+    ];
+    let contributions = scan_fixture("closure-bound-silence", &files);
+    let calls = method_calls(&contributions, "rust:method:crate::walk::Walk::run");
+    let named: Vec<&(String, bool)> = calls
+        .iter()
+        .filter(|(target, _)| target.ends_with("::named"))
+        .collect();
+
+    // Only the parameter whose type is written is typed.
+    assert_eq!(
+        vec![&("rust:method:crate::walk::Item::named".to_owned(), true)],
+        named,
+        "{calls:?}"
+    );
+}

@@ -11,7 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::declaration_paths::merge_rename;
 use super::generated_mock::GeneratedMock;
 
+mod closures;
 mod traits;
+
+pub use closures::{ClosureInputs, FunctionClosures};
 
 /// Canonical name of every top-level and inline-module declaration of the
 /// project's Rust files, mapped to how many files declared it. The crate-wide
@@ -60,6 +63,9 @@ pub struct Declarations {
     /// The type every function and method returns; `None` for a path two
     /// files declare apart. See [`FunctionReturns`].
     returns: BTreeMap<String, Option<String>>,
+    /// The closure parameters of every function and method that takes one;
+    /// `None` for a path two files declare apart. See [`FunctionClosures`].
+    closures: FunctionClosures,
     /// The `cfg` alternatives of each name `use` items re-export
     /// apart, every one gated; see [`ExportAlternatives`].
     export_alternatives: BTreeMap<String, Option<Vec<String>>>,
