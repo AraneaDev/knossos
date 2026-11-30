@@ -18,17 +18,21 @@ use PDO;
  * far as the edges go, marks what the tests reach; what is left unmarked is
  * untested. The walk mirrors the stand-ins {@see TestReachSearch} reads
  * in the other direction: a method whose supertype method a test reaches may
- * be the one that runs, constructing a class runs its constructor, and a
- * reached type reaches its {@see ExternalTraitImpls impls of traits outside
- * the project}, whose default methods dispatch to them unseen, and its
- * {@see MagicMethods PHP magic methods}, which PHP runs unnamed. A
+ * be the one that runs, constructing a class runs its constructor, a
+ * method called by code outside the graph is reached with its
+ * {@see UnseenDispatch stand-in} (a reached type's impl of a trait outside
+ * the project, the code building an object literal handed out as a declared
+ * type, an anonymous PHP class's vendor overrides), and a reached PHP type
+ * reaches its {@see MagicMethods magic methods}, which PHP runs unnamed. A
  * {@see CompositionRoots composition root} is reached but never walked out of:
  * a test that builds the application would otherwise reach every service
  * without using one.
  *
- * A type is reached when a test reaches one of its members, and a method
- * declared without a body (in an interface, or abstract) is never listed:
- * there is nothing in it to run.
+ * A type is reached when a test reaches one of its members. A declaration
+ * without a body (an interface's or abstract method, anything a `.d.ts` or
+ * an ambient block declares) is never listed: there is nothing in it to run.
+ * Neither is a Rust binary's `fn main` ({@see NoTestNeeded::entryPoints()}),
+ * which Cargo runs.
  *
  * Static, like every other answer here: a test that reaches code through a
  * framework, a callback or an untyped receiver is not seen, so "untested"
@@ -149,7 +153,7 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
             $frontier[] = (string) $id;
         }
         // Read once: the impls and magic methods do not change between rounds.
-        $hidden = (new ExternalTraitImpls($this->pdo))->of($projectId) + MagicMethods::of($this->pdo, $projectId);
+        $hidden = (new UnseenDispatch($this->pdo))->of($projectId) + MagicMethods::of($this->pdo, $projectId);
         for ($round = 0; $reason === null && $frontier !== [] && $round < self::MAX_ROUNDS; ++$round) {
             $reason = $this->walk($projectId, $frontier, $reached, $tests, $maxNodes, $deadline);
             $frontier = $reason === null ? $this->standIns($projectId, $reached, $hidden) : [];
@@ -218,11 +222,11 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
     /**
      * The methods not reached yet that a reached node stands in for: an
      * override or implementation of a reached supertype method, a
-     * constructor of a reached class, and a method of a reached type's impl
-     * of a trait outside the project or a reached PHP type's magic method.
+     * constructor of a reached class, a method code outside the graph calls
+     * whose stand-in is reached, and a reached PHP type's magic method.
      *
      * @param array<string, true> $reached
-     * @param array<string, list<string>> $hidden {@see ExternalTraitImpls} and {@see MagicMethods}
+     * @param array<string, list<string>> $hidden {@see UnseenDispatch} and {@see MagicMethods}
      * @return list<string>
      */
     private function standIns(string $projectId, array $reached, array $hidden): array
@@ -301,7 +305,8 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
      * The components no test reaches, by file then line, and how many were
      * in scope: declared in a scanned file, of a listed kind, neither test
      * code nor a tool's config, nor a {@see self::bodiless() bodiless
-     * declaration}. Each says whether it has no inbound edge at
+     * declaration} or a Rust {@see NoTestNeeded::entryPoints() entry point}.
+     * Each says whether it has no inbound edge at
      * all; whether that makes it dead is the dead-code report's call, which
      * knows the entry points and the framework conventions.
      *
@@ -319,7 +324,7 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
         $statement->execute(['project' => $projectId]);
         $rows = $statement->fetchAll();
         $reached += $this->typesOfMembers($projectId, $reached);
-        $leftOut += $this->bodiless($projectId);
+        $leftOut += $this->bodiless($projectId) + NoTestNeeded::entryPoints($this->pdo, $projectId);
         $scope = 0;
         $untested = [];
         foreach ($rows as $row) {
@@ -371,17 +376,21 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
     }
 
     /**
-     * The methods declared without a body: an interface's, and one marked
-     * abstract. Nothing in them runs, so no test could reach them; they
-     * stay in the graph for usages, impact and dead code.
+     * The declarations without a body: an interface's methods, one marked
+     * abstract, and whatever a TypeScript declaration file or `declare
+     * module` / `declare global` block declares, which describes code that
+     * lives elsewhere ({@see ReportableComponent::isTypeDeclaration()}).
+     * Nothing in them runs, so no test could reach them; they stay in the
+     * graph for usages, impact and dead code.
      *
      * @return array<string, true>
      */
     private function bodiless(string $projectId): array
     {
         $statement = $this->pdo->prepare(
-            "SELECT m.id FROM nodes m WHERE m.project_id = :project AND m.kind = 'method' AND (json_extract(m.attributes_json, '$.abstract') = 1 "
-            . "OR EXISTS (SELECT 1 FROM edges e JOIN nodes i ON i.id = e.source_id WHERE e.project_id = m.project_id AND e.target_id = m.id AND e.kind = 'contains' AND i.kind = 'interface'))",
+            "SELECT m.id FROM nodes m WHERE m.project_id = :project AND ((m.kind = 'method' AND (json_extract(m.attributes_json, '$.abstract') = 1 "
+            . "OR EXISTS (SELECT 1 FROM edges e JOIN nodes i ON i.id = e.source_id WHERE e.project_id = m.project_id AND e.target_id = m.id AND e.kind = 'contains' AND i.kind = 'interface'))) "
+            . "OR json_extract(m.attributes_json, '$.declaration_file') = 1 OR json_extract(m.attributes_json, '$.ambient') = 1)",
         );
         $statement->execute(['project' => $projectId]);
 

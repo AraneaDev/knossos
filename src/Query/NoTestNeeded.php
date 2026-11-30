@@ -24,11 +24,17 @@ use PDO;
  * The config's reference is whatever edge the scan gives it, today an
  * `imports`; the classification rules see one node at a time and cannot
  * tell what a config names, so the rule is read here, from the graph.
+ *
+ * {@see self::entryPoints()} names components rather than files: a Rust
+ * binary's or build script's `fn main`, which Cargo runs and no test calls.
  */
 final class NoTestNeeded
 {
     /** A test runner's config by filename: `vitest.config.mjs`, `jest.config.ts`. */
     private const RUNNER_CONFIG = '/^(?:vitest|jest)\.config\.[a-z]+$/i';
+
+    /** A Rust binary's root (`src/main.rs`, `src/bin/x.rs`, `src/bin/x/main.rs`) or a build script, by path. */
+    private const RUST_ENTRY_FILE = '#(?:^|/)(?:src/main\.rs|src/bin/[^/]+\.rs|src/bin/[^/]+/main\.rs|build\.rs)$#';
 
     /**
      * Every node in a file that needs no test.
@@ -45,6 +51,33 @@ final class NoTestNeeded
         }
 
         return $nodes;
+    }
+
+    /**
+     * The `fn main` of each Rust binary root and build script: a top-level
+     * function of that name in a module the worker marked `executable`, in
+     * a file at one of Cargo's default target paths. Cargo runs it, so it
+     * needs no test of its own, though what it calls does: it is left out,
+     * never walked from. A `main` anywhere else is an ordinary function.
+     *
+     * @return array<string, true>
+     */
+    public static function entryPoints(PDO $pdo, string $projectId): array
+    {
+        $statement = $pdo->prepare(
+            "SELECT n.id, f.relative_path FROM nodes n JOIN files f ON f.id = n.file_id JOIN edges e ON e.project_id = n.project_id AND e.target_id = n.id AND e.kind = 'contains' "
+            . "JOIN nodes m ON m.id = e.source_id WHERE n.project_id = :project AND n.language = 'rust' AND n.kind = 'function' AND n.display_name = 'main' "
+            . "AND m.kind = 'module' AND json_extract(m.attributes_json, '$.executable') = 1",
+        );
+        $statement->execute(['project' => $projectId]);
+        $found = [];
+        foreach ($statement->fetchAll(PDO::FETCH_NUM) as [$id, $path]) {
+            if (preg_match(self::RUST_ENTRY_FILE, (string) $path) === 1) {
+                $found[(string) $id] = true;
+            }
+        }
+
+        return $found;
     }
 
     /**
