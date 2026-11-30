@@ -28,9 +28,15 @@ names `sh`, `bash`, `dash` or `zsh`, such as `bin/run` starting with
 `#!/bin/sh`) is a `file` component as soon as the scan finds it, and the literal
 paths it runs, such as `./tools/check`, `php bin/tool "$@"`,
 `source lib/env.sh`, `. lib/env.sh` or `xargs php bin/lint`, become `launches`
-edges from the script. A path with a variable, a glob or `~` in it names
-nothing, and neither does a line inside a heredoc (`<<EOF` to `EOF`), which is
-text handed to a command.
+edges from the script. A variable counts when the script assigns it once, at
+the top level and outside any branch, loop or function: `TOOL=bin/tool` then
+`php "$TOOL"` launches `bin/tool`. `${X:-default}` is X's own value when the
+script assigns X, else the default, and `$(cd "$(dirname "$0")/.." && pwd)` is
+the script's directory with that `cd` applied, read at the script's depth. Any
+other variable, a value of several words, a glob or `~` names nothing, and
+neither does a line inside a heredoc (`<<EOF` to `EOF`), which is text handed to
+a command, nor a line continuing the one before it after a `\`. A shell script
+under a test path, such as `tests/shell/run.sh`, takes the test role.
 
 A project file no worker reads, such as a CI tool, is a
 component of kind `file` once something names it: a `launches` edge from code
