@@ -11,7 +11,8 @@
  *
  * Anything less certain says nothing: an untyped function, an `any`, a type
  * parameter, a type from outside the project, an async function's promise,
- * a binding's annotation and a literal nested in another.
+ * a binding's annotation, a literal nested in another and an argument past
+ * a spread.
  */
 
 import ts from "typescript";
@@ -87,10 +88,18 @@ function declaredTypeOf(checker, literal) {
         (ts.isCallExpression(parent) || ts.isNewExpression(parent)) &&
         (parent.arguments ?? []).includes(current)
     ) {
-        const parameter =
-            checker.getResolvedSignature(parent)?.declaration?.parameters?.[
-                parent.arguments.indexOf(current)
-            ];
+        const index = parent.arguments.indexOf(current);
+        // Past a spread, which parameter an argument meets is not known.
+        if (parent.arguments.slice(0, index).some(ts.isSpreadElement))
+            return null;
+        // A `this` parameter takes no argument.
+        const parameters = (
+            checker.getResolvedSignature(parent)?.declaration?.parameters ?? []
+        ).filter(
+            (item) =>
+                !(ts.isIdentifier(item.name) && item.name.text === "this"),
+        );
+        const parameter = parameters[index];
         return parameter?.type === undefined ||
             parameter.dotDotDotToken !== undefined
             ? null

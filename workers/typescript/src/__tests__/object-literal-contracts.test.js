@@ -35,6 +35,7 @@ function literalContracts(source) {
         "src/types.ts": [
             "export type Client = { input(chunk: string): void; close(): void }",
             "export interface Ending { exit(code: number): void; write(text: string): void }",
+            "export type Other = { input(chunk: string): void; zap(): void }",
             "",
         ].join("\n"),
         "src/code.ts": source.join("\n"),
@@ -105,6 +106,46 @@ describe("an object literal's declared contract", () => {
         });
     });
 
+    it("is marked for each project type a declared union names", () => {
+        const contracts = literalContracts([
+            "import type { Client, Other } from './types'",
+            "export function both(): Client | Other {",
+            "  return { input(chunk) { void chunk }, close() {}, zap() {} }",
+            "}",
+            "",
+        ]);
+
+        expect(contracts).toEqual({
+            "src/code.ts#both.{object}@3:10 -> ts:type_alias:src/types.ts#Client":
+                { declared_as: "return", members: ["close", "input"] },
+            "src/code.ts#both.{object}@3:10 -> ts:type_alias:src/types.ts#Other":
+                { declared_as: "return", members: ["input", "zap"] },
+        });
+    });
+
+    it("reads the parameter an argument meets past a `this` parameter, and none past a spread", () => {
+        const contracts = literalContracts([
+            "import type { Ending } from './types'",
+            "export function bound(this: unknown, o: Ending): void { void o }",
+            "bound.call(null, { exit(code) { void code }, write(text) { void text } })",
+            "export function after(n: number, o: Ending): void { void n; void o }",
+            "export const both = (o: Ending) => o",
+            "export function own(this: void, o: Ending): void { void o }",
+            "own({ exit(code) { void code }, write(text) { void text } })",
+            "const numbers: [number] = [1]",
+            "after(...numbers, { exit(code) { void code }, write(text) { void text } })",
+            "",
+        ]);
+
+        expect(
+            Object.entries(contracts)
+                .filter(([, attributes]) => attributes.declared_as !== null)
+                .map(([edge]) => edge),
+        ).toEqual([
+            "src/code.ts#{object}@7:5 -> ts:interface:src/types.ts#Ending",
+        ]);
+    });
+
     it("is not marked where no declared project type meets the literal", () => {
         const contracts = literalContracts([
             "import type { Client, Ending } from './types'",
@@ -122,6 +163,10 @@ describe("an object literal's declared contract", () => {
             "export const held: Client = { input(chunk) { void chunk }, close() {} }",
             // Async: the declared type is the promise, not the literal's.
             "export async function later(): Promise<Client> { return { input(chunk) { void chunk }, close() {} } }",
+            // `unknown`, an inline type and a mapped one name no project type.
+            "export function opaque(): unknown { return { input(chunk: string) { void chunk } } }",
+            "export function inline(): { input(chunk: string): void } { return { input(chunk) { void chunk } } }",
+            "export function partial(): Partial<Client> { return { input(chunk) { void chunk } } }",
             // A literal nested in an argument is not the argument.
             "export function take(o: { inner: Ending }): void { void o }",
             "take({ inner: { exit(code) { void code }, write(text) { void text } } })",
@@ -132,7 +177,8 @@ describe("an object literal's declared contract", () => {
         expect(Object.keys(contracts).sort()).toEqual([
             "src/code.ts#later.{object}@9:57 -> ts:external_class:PromiseLike",
             "src/code.ts#later.{object}@9:57 -> ts:type_alias:src/types.ts#Client",
-            "src/code.ts#{object}@11:15 -> ts:interface:src/types.ts#Ending",
+            "src/code.ts#partial.{object}@12:53 -> ts:external_class:Partial",
+            "src/code.ts#{object}@14:15 -> ts:interface:src/types.ts#Ending",
             "src/code.ts#{object}@7:34 -> ts:external_class:ProxyHandler",
         ]);
         for (const attributes of Object.values(contracts)) {

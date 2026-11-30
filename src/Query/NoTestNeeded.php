@@ -33,8 +33,11 @@ final class NoTestNeeded
     /** A test runner's config by filename: `vitest.config.mjs`, `jest.config.ts`. */
     private const RUNNER_CONFIG = '/^(?:vitest|jest)\.config\.[a-z]+$/i';
 
-    /** A Rust binary's root (`src/main.rs`, `src/bin/x.rs`, `src/bin/x/main.rs`) or a build script, by path. */
-    private const RUST_ENTRY_FILE = '#(?:^|/)(?:src/main\.rs|src/bin/[^/]+\.rs|src/bin/[^/]+/main\.rs|build\.rs)$#';
+    /** A Rust binary's root by path: `src/main.rs`, `src/bin/x.rs`, `src/bin/x/main.rs`. */
+    private const RUST_BINARY_ROOT = '#(?:^|/)(?:src/main\.rs|src/bin/[^/]+\.rs|src/bin/[^/]+/main\.rs)$#';
+
+    /** A crate root by path, `src/main.rs` or `src/lib.rs`: what is before `src/` is the package's directory. */
+    private const RUST_CRATE_ROOT = '#^(.*?)src/(?:main|lib)\.rs$#';
 
     /**
      * Every node in a file that needs no test.
@@ -56,7 +59,10 @@ final class NoTestNeeded
     /**
      * The `fn main` of each Rust binary root and build script: a top-level
      * function of that name in a module the worker marked `executable`, in
-     * a file at one of Cargo's default target paths. Cargo runs it, so it
+     * a file at one of Cargo's default target paths. A build script is a
+     * `build.rs` in a package's directory, the one holding a crate root's
+     * `src/` (the manifest beside it is no scanned file); a module named
+     * `src/build.rs` is not one. Cargo runs it, so it
      * needs no test of its own, though what it calls does: it is left out,
      * never walked from. A `main` anywhere else is an ordinary function.
      *
@@ -70,9 +76,23 @@ final class NoTestNeeded
             . "AND m.kind = 'module' AND json_extract(m.attributes_json, '$.executable') = 1",
         );
         $statement->execute(['project' => $projectId]);
+        $mains = $statement->fetchAll(PDO::FETCH_NUM);
+        if ($mains === []) {
+            return [];
+        }
+        $statement = $pdo->prepare("SELECT relative_path FROM files WHERE project_id = :project AND language = 'rust'");
+        $statement->execute(['project' => $projectId]);
+        $packages = [];
+        foreach ($statement->fetchAll(PDO::FETCH_COLUMN) as $path) {
+            if (preg_match(self::RUST_CRATE_ROOT, (string) $path, $match) === 1) {
+                $packages[$match[1]] = true;
+            }
+        }
         $found = [];
-        foreach ($statement->fetchAll(PDO::FETCH_NUM) as [$id, $path]) {
-            if (preg_match(self::RUST_ENTRY_FILE, (string) $path) === 1) {
+        foreach ($mains as [$id, $path]) {
+            $path = (string) $path;
+            $buildScript = basename($path) === 'build.rs' && isset($packages[substr($path, 0, -strlen('build.rs'))]);
+            if ($buildScript || preg_match(self::RUST_BINARY_ROOT, $path) === 1) {
                 $found[(string) $id] = true;
             }
         }

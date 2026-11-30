@@ -8,16 +8,24 @@ use PDO;
 
 /**
  * For each method of an object literal that is a declared type's value, the
- * code that builds the literal: the stand-in whose reach reaches the method.
+ * stand-in whose reach reaches the method: the declared interface's member of
+ * that name, or for a type alias, the code that builds the literal.
  *
  * A TypeScript literal returned from a function that declares its return
  * type, or passed at a parameter that declares its type, is called through
  * that type (`client.input(chunk)` on a `Client`), which leaves no edge to
  * the literal's `input`. The worker marks such a literal's `implements` edge
  * to a project interface or type alias with `declared_as` and the `members`
- * of the type its methods fulfil. Each such method is credited when the
- * node that `contains` the literal, the function returning it or the code
- * passing it, is reached: building the literal hands it out. A method the
+ * of the type its methods fulfil.
+ *
+ * An interface's members are nodes, and a call through the interface has an
+ * edge to the member, so the literal's method is reached through that member,
+ * as {@see SupertypeMethods} reaches a class's implementation: a member nobody
+ * calls credits nothing. A type alias's members (`type Client = { input(): void }`)
+ * are no nodes, and a call through one leaves no edge at all, so there the
+ * method is credited when the node that `contains` the literal, the function
+ * returning it or the code passing it, is reached: building the literal hands
+ * it out, and that is the last thing the graph sees. A method the
  * type does not declare, a literal no declared type meets and one whose type
  * is outside the project credit nothing. {@see UntestedQueryService} reads
  * it forward from the tests, {@see TestReachSearch} backward from a change.
@@ -33,22 +41,46 @@ final class ObjectLiteralContracts
     public static function of(PDO $pdo, string $projectId): array
     {
         $statement = $pdo->prepare(
-            'SELECT h.source_id, m.id, m.display_name, e.attributes_json FROM edges e JOIN nodes o ON o.id = e.source_id JOIN nodes t ON t.id = e.target_id '
+            'SELECT h.source_id, m.id, m.display_name, e.attributes_json, t.kind, t.id FROM edges e JOIN nodes o ON o.id = e.source_id JOIN nodes t ON t.id = e.target_id '
             . "JOIN edges c ON c.project_id = e.project_id AND c.source_id = o.id AND c.kind = 'contains' JOIN nodes m ON m.id = c.target_id "
             . "JOIN edges h ON h.project_id = e.project_id AND h.target_id = o.id AND h.kind = 'contains' "
             . "WHERE e.project_id = :project AND e.kind = 'implements' AND o.kind = 'object' AND m.kind = 'method' AND t.origin = 'ast' "
             . "AND t.kind IN ('interface', 'type_alias') AND json_extract(e.attributes_json, '$.declared_as') IN ('return', 'parameter')",
         );
         $statement->execute(['project' => $projectId]);
+        $rows = $statement->fetchAll(PDO::FETCH_NUM);
+        $interfaceMembers = self::interfaceMembers($pdo, $projectId);
         $found = [];
-        foreach ($statement->fetchAll(PDO::FETCH_NUM) as [$holder, $method, $name, $attributes]) {
+        foreach ($rows as [$holder, $method, $name, $attributes, $kind, $type]) {
             $decoded = json_decode((string) $attributes, true);
             $members = is_array($decoded) && is_array($decoded['members'] ?? null) ? $decoded['members'] : [];
-            if (in_array((string) $name, $members, true) && !in_array((string) $holder, $found[(string) $method] ?? [], true)) {
-                $found[(string) $method][] = (string) $holder;
+            if (!in_array((string) $name, $members, true)) {
+                continue;
             }
+            $stands = $kind === 'interface' ? $interfaceMembers[(string) $type][(string) $name] ?? [] : [(string) $holder];
+            $found[(string) $method] = array_values(array_unique([...$found[(string) $method] ?? [], ...$stands]));
         }
 
-        return $found;
+        return array_filter($found, static fn(array $stands): bool => $stands !== []);
+    }
+
+    /**
+     * The members the project's interfaces declare, by interface and name.
+     *
+     * @return array<string, array<string, list<string>>> interface id => name => member ids
+     */
+    private static function interfaceMembers(PDO $pdo, string $projectId): array
+    {
+        $statement = $pdo->prepare(
+            'SELECT e.source_id, m.id, m.display_name FROM edges e JOIN nodes i ON i.id = e.source_id JOIN nodes m ON m.id = e.target_id '
+            . "WHERE e.project_id = :project AND e.kind = 'contains' AND i.kind = 'interface' AND i.origin = 'ast'",
+        );
+        $statement->execute(['project' => $projectId]);
+        $members = [];
+        foreach ($statement->fetchAll(PDO::FETCH_NUM) as [$interface, $member, $name]) {
+            $members[(string) $interface][(string) $name][] = (string) $member;
+        }
+
+        return $members;
     }
 }
