@@ -33,6 +33,8 @@ final class ScannerSetHashTest extends KnossosTestCase
         yield 'contribution protocol' => ['src/Scanner/Protocol/NodeFact.php'];
         yield 'project configuration' => ['src/Configuration/ProjectConfiguration.php'];
         yield 'stable ids' => ['src/Store/StableId.php'];
+        yield 'relative path rule' => ['src/Filesystem/RelativePathRule.php'];
+        yield 'shared node kinds' => ['src/Store/SharedNodeKinds.php'];
     }
 
     #[DataProvider('coreSources')]

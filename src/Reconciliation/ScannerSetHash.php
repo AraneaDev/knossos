@@ -29,10 +29,12 @@ final class ScannerSetHash
         'src/Configuration/**',
         'src/Discovery/**',
         'src/Enrichment/**',
+        'src/Filesystem/RelativePathRule.php',
         'src/Reconciliation/**',
         'src/Scan/**',
         'src/Scanner/**',
         'src/Store/NamedFileOwner.php',
+        'src/Store/SharedNodeKinds.php',
         'src/Store/StableId.php',
         'src/TestFidelity/**',
     ];
@@ -41,22 +43,22 @@ final class ScannerSetHash
     private static ?string $runningCoreSource = null;
 
     /**
-     * The hash of the scanners and the active external enrichers.
+     * The hash of the scanners, the active external enrichers, the
+     * test-fidelity rules and the core sources that shape stored facts.
      *
      * The enrichers count by name, command and the native node kinds they
      * take: adding, removing or changing one changes the facts a scan
-     * produces. Their timeout and environment do not. With no enrichers the
-     * hash is what it was before enrichers existed, so a stored graph keeps
-     * its fast path.
+     * produces. Their timeout and environment do not.
      *
      * The test-fidelity rules count by id, which carries the rule's version:
      * the findings a graph stores were judged by them, so adding, removing or
      * revising one has to rebuild the graph rather than take the fast path.
-     * With no rules the hash is unchanged, as with no enrichers.
      *
      * The core sources that shape stored facts count by content (see
      * CORE_SOURCES), so an upgrade that changes a classification rule or the
-     * reconciler rebuilds a stored graph even when no worker changed.
+     * reconciler rebuilds a stored graph even when no worker changed. A
+     * change to any of these, an upgrade included, rebuilds a stored graph
+     * once.
      *
      * @param list<ScannerManifest> $scanners
      * @param list<EnricherDefinition> $enrichers
