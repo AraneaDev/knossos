@@ -94,6 +94,8 @@ final class LaunchedProcessTest extends KnossosTestCase
                 . "    public function inline(string \$root): array { return [PHP_BINARY, '-dauto_prepend_file=' . \$root . '/tools/prepend.php', 'tools/run.php']; }\n"
                 . "    public function envAlone(): array { return ['env']; }\n"
                 . "    public function dynamic(string \$name): array { return [PHP_BINARY, self::guardTool(\$name)]; }\n"
+                . "    public function headed(): array { return [self::guardTool('worker-constants.php'), 'x']; }\n"
+                . "    public function nested(): array { return ['k' => [self::guardTool('worker-constants.php'), \$this->tool()]]; }\n"
                 . "    private function tool(): string\n    {\n        return self::guardTool('lint-files.php');\n    }\n}"),
             'src/bin/serve.php' => $script('0'),
             'tools/worker-constants.php' => $script('1'),

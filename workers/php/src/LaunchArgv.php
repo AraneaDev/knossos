@@ -104,7 +104,10 @@ final class LaunchArgv
         $php = ($first instanceof Expr\ConstFetch && $first->name->toString() === 'PHP_BINARY') || ($word !== null && basename($word) === 'php');
         $interpreter = $php || ($word !== null && in_array(basename($word), self::INTERPRETERS, true));
         if (!$interpreter) {
-            $path = $this->path($first, true);
+            // A call in first place builds a path only behind a prefix (`env A=1 self::bin('x')`):
+            // at the head of any other array it is just a value, and not a program at all.
+            $literal = $start > 0 ? null : self::argvPath($first, true);
+            $path = $start > 0 ? $this->path($first, true) : ($literal === null ? null : [$literal, false]);
 
             return $path === null ? [] : [[$path[0], $path[1], self::following($values, $afterSpread, $start + 1)]];
         }
