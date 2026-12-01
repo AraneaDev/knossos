@@ -1269,6 +1269,7 @@ php	tests/phpunit/Scanner/PhpAuditFixturesTest.php
 php	tests/phpunit/Scanner/PhpCallableReachTest.php
 php	tests/phpunit/Scanner/PhpClassPrefixInProcessTest.php
 php	tests/phpunit/Scanner/PhpCommandDispatchFactsTest.php
+php	tests/phpunit/Scanner/PhpDocumentedClassTest.php
 php	tests/phpunit/Scanner/PhpFieldsTest.php
 php	tests/phpunit/Scanner/PhpForeachDestructuringTest.php
 php	tests/phpunit/Scanner/PhpLivewireBladeTest.php
@@ -1554,6 +1555,7 @@ php	workers/php/src/CollectedFacts.php
 php	workers/php/src/DeclarationFacts.php
 php	workers/php/src/DeclarationScope.php
 php	workers/php/src/DocblockTypes.php
+php	workers/php/src/DocumentedClass.php
 php	workers/php/src/FactCollector.php
 php	workers/php/src/Fields.php
 php	workers/php/src/FrameworkFactStore.php

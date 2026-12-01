@@ -27,7 +27,7 @@ final class ShapeReturns
      * The class at each key of the shape a method returns, keyed
      * `Class::method` in lower case: a position is keyed by its index.
      *
-     * @var array<string, array<string, string>>
+     * @var array<string, array<string, DocumentedClass>>
      */
     private array $shapes = [];
 
@@ -35,7 +35,7 @@ final class ShapeReturns
      * The class at each key of the shape each element of the list a method
      * returns holds, keyed as {@see self::$shapes} is.
      *
-     * @var array<string, array<string, string>>
+     * @var array<string, array<string, DocumentedClass>>
      */
     private array $elementShapes = [];
 
@@ -91,7 +91,7 @@ final class ShapeReturns
      * Rebind every variable `$target` destructures, typing each one at a
      * position or key `$shape` names.
      *
-     * @param array<string, string> $shape
+     * @param array<string, DocumentedClass> $shape
      */
     private function bind(Expr\List_|Expr\Array_ $target, array $shape): void
     {
@@ -111,7 +111,7 @@ final class ShapeReturns
             $class = $itemKey === null ? null : ($shape[$itemKey] ?? null);
             if ($class !== null) {
                 // Declared, but bound by local flow like `$x = $this->make()`.
-                $this->variables->set($item->value->name, $class, 'probable');
+                $this->variables->setDocumented($item->value->name, $class, 'probable');
             }
         }
     }

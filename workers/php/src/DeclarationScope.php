@@ -17,7 +17,7 @@ final class DeclarationScope
 {
     use ResolvesClassName;
 
-    /** @var list<array{id: string, name: string, parent: ?string, interfaces: list<string>, properties: array<string, string>, templates: list<string>, elements?: array<string, string>}> */
+    /** @var list<array{id: string, name: string, parent: ?string, interfaces: list<string>, properties: array<string, string>, templates: list<string>, elements?: array<string, DocumentedClass>}> */
     private array $classes = [];
 
     /** @var list<array{id: string}> */
@@ -83,7 +83,7 @@ final class DeclarationScope
     /**
      * The innermost enclosing class-like declaration, or null at file scope.
      *
-     * @return array{id: string, name: string, parent: ?string, interfaces: list<string>, properties: array<string, string>, templates: list<string>, elements?: array<string, string>}|null
+     * @return array{id: string, name: string, parent: ?string, interfaces: list<string>, properties: array<string, string>, templates: list<string>, elements?: array<string, DocumentedClass>}|null
      */
     public function currentClass(): ?array
     {
@@ -119,7 +119,7 @@ final class DeclarationScope
     }
 
     /** Remember the class a property's documented array type holds, for a loop over it. */
-    public function setPropertyElement(string $property, string $class): void
+    public function setPropertyElement(string $property, DocumentedClass $class): void
     {
         if ($this->classes !== []) {
             $this->classes[array_key_last($this->classes)]['elements'][$property] = $class;
