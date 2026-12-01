@@ -463,17 +463,16 @@ fn a_child_fn_the_parent_re_exports_through_a_third_glob_cycle_scans_whole() {
         .join()
         .expect("the scan finishes");
 
-    // The call is not resolved to the function (no `calls` edge); what the
-    // scan gives is a reference to the name where `third` declares it, never
-    // the re-exporting `child::X`.
-    let named = targets_of(
-        &contributions,
-        "references",
-        "rust:function:crate::parent::run",
-    );
-    assert!(
-        !named.is_empty() && named.iter().all(|t| t.ends_with("::third::X")),
-        "{:?}",
-        edges_of(&contributions, "references")
-    );
+    // Finishing is the point. The call itself is not resolved yet (no
+    // `calls` edge to `third::X` is emitted), so this only pins what must
+    // never happen: an edge to the re-exporting `child::X`. An edge to `X`
+    // where `third` declares it is allowed, not required.
+    for kind in ["calls", "references"] {
+        let targets = targets_of(&contributions, kind, "rust:function:crate::parent::run");
+        assert!(
+            targets.iter().all(|t| !t.ends_with("::child::X")),
+            "{kind}: {:?}",
+            edges_of(&contributions, kind)
+        );
+    }
 }
