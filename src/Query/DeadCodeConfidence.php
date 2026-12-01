@@ -61,9 +61,10 @@ final class DeadCodeConfidence
         };
         // A call by this name on a receiver its scanner could not type may
         // be the one that reaches it, so the absence of an edge proves less.
+        // Of one only tests reach, only a call outside tests says the product may.
         if ($confidence === 'probable'
             && in_array($candidate['row']['kind'], ['method', 'function'], true)
-            && $facts->mayBeCalledUntyped((string) ($candidate['row']['language'] ?? ''), (string) $candidate['row']['display_name'])) {
+            && $facts->mayBeCalledUntyped((string) ($candidate['row']['language'] ?? ''), (string) $candidate['row']['display_name'], $reachability === 'test_only')) {
             $confidence = 'possible';
             $reason = $found . ', but a member of this name is called on a receiver the scan could not type, or typed only as an object type no component stands for (as a cast to one writes), which may be this one.';
             $code = 'untyped_receiver';
