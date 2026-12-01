@@ -372,15 +372,18 @@ final class UntestedQueryTest extends KnossosTestCase
 
     /**
      * Reading a class constant makes no instance, so it credits no magic
-     * method: a class a test reaches only through its constant keeps its
-     * destructor listed, with what it calls, and its ordinary methods too.
+     * method that needs one: a class a test reaches only through its
+     * constant keeps its destructor listed, with what it calls, and its
+     * ordinary methods too. `__callStatic`, which PHP runs on the class, is
+     * reached with it.
      */
     #[Group('query')]
     public function testAClassReachedOnlyThroughAConstantKeepsItsMethodsListed(): void
     {
         [$pdo, $projectId, $root] = $this->scanFiles([
             'src/Limits.php' => "<?php\nnamespace App;\nfinal class Limits\n{\n    public const MAX = 3;\n    public function check(): bool { return true; }\n"
-                . "    public function __destruct() { (new Closer())->close(); }\n}\n",
+                . "    public function __destruct() { (new Closer())->close(); }\n"
+                . "    public static function __callStatic(string \$name, array \$arguments): int { return 0; }\n}\n",
             'src/Closer.php' => "<?php\nnamespace App;\nfinal class Closer\n{\n    public function close(): void {}\n}\n",
             'tests/LimitsTest.php' => "<?php\nnamespace App\\Tests;\nuse App\\Limits;\nuse PHPUnit\\Framework\\TestCase;\nfinal class LimitsTest extends TestCase\n{\n    public function testMax(): void { self::assertSame(3, Limits::MAX); }\n}\n",
         ]);
@@ -388,6 +391,8 @@ final class UntestedQueryTest extends KnossosTestCase
             $names = array_column($this->queries($pdo)->untested($projectId, granularity: 'components', limit: 100)->data['components'], 'canonical_name');
 
             self::assertNotContains('App\\Limits::MAX', $names);
+            // PHP runs __callStatic on the class: no instance needed.
+            self::assertNotContains('App\\Limits::__callStatic', $names);
             foreach (['App\\Limits::__destruct', 'App\\Limits::check', 'App\\Closer::close'] as $untested) {
                 self::assertContains($untested, $names);
             }

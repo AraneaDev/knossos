@@ -288,7 +288,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
     private function standIns(string $projectId, array $ids, array $edgeKinds): array
     {
         $standIns = StandInExpansion::of($this->pdo, $projectId, $ids, $edgeKinds);
-        foreach (array_intersect_key($this->unseen->of($projectId), array_flip($ids)) as $method => $stands) {
+        foreach ($this->unseen->ofMethods($projectId, $ids) as $method => $stands) {
             foreach ($stands as $id) {
                 $standIns['through'][] = [$id, (string) $method];
             }

@@ -25,19 +25,26 @@ use PDO;
 final class AnonymousVendorOverrides
 {
     /**
-     * Each vendor override of the project's anonymous PHP classes, with its class.
+     * Each vendor override of the project's anonymous PHP classes, with its
+     * class: of every such class, or with `$classes` only of those, each
+     * read from its own edges.
      *
+     * @param list<string>|null $classes the anonymous classes' ids
      * @return array<string, list<string>> method id => class id
      */
-    public static function of(PDO $pdo, string $projectId): array
+    public static function of(PDO $pdo, string $projectId, ?array $classes = null): array
     {
+        if ($classes === []) {
+            return [];
+        }
+        [$index, $seed] = $classes === null ? ['', ''] : [' INDEXED BY edges_project_source_idx', ' AND e.source_id IN (' . implode(', ', array_fill(0, count($classes), '?')) . ')'];
         $statement = $pdo->prepare(
-            'SELECT c.id, m.id FROM nodes c JOIN edges e ON e.project_id = c.project_id AND e.source_id = c.id JOIN nodes m ON m.id = e.target_id '
-            . "WHERE c.project_id = :project AND c.language = 'php' AND c.kind = 'class' AND c.canonical_name LIKE '{anonymous}@%' AND e.kind = 'contains' "
+            "SELECT c.id, m.id FROM edges e{$index} JOIN nodes c ON c.id = e.source_id JOIN nodes m ON m.id = e.target_id "
+            . "WHERE e.project_id = ? AND c.language = 'php' AND c.kind = 'class' AND c.canonical_name LIKE '{anonymous}@%' AND e.kind = 'contains' "
             . "AND m.kind = 'method' AND json_extract(m.attributes_json, '$.overrides') = 1 AND EXISTS (SELECT 1 FROM edges s JOIN nodes t ON t.id = s.target_id "
-            . "WHERE s.project_id = c.project_id AND s.source_id = c.id AND s.kind IN ('extends', 'implements') AND t.origin != 'ast')",
+            . "WHERE s.project_id = c.project_id AND s.source_id = c.id AND s.kind IN ('extends', 'implements') AND t.origin != 'ast'){$seed}",
         );
-        $statement->execute(['project' => $projectId]);
+        $statement->execute([$projectId, ...$classes ?? []]);
         $found = [];
         foreach ($statement->fetchAll(PDO::FETCH_NUM) as [$class, $method]) {
             $found[(string) $method] = [(string) $class];

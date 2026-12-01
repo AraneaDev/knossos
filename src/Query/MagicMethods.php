@@ -15,7 +15,11 @@ use PDO;
  * a string cast, `__get` on a missing property, and so on, so no code calls
  * one by name and the graph holds no edge to it. Each needs an instance, so
  * the type itself is no stand-in: reading its constant or naming it in a
- * signature is a `references` edge to the type, and makes none.
+ * signature is a `references` edge to the type, and makes none. The two PHP
+ * runs on the class, `__callStatic` and `__set_state`, have the type too.
+ * An enum's cases and a class a container hands out by `Foo::class` are
+ * `references` only, so their magic methods are reached through another
+ * method alone.
  * `__construct` is left to {@see ConstructedClasses}, which has the edge.
  * PHP only: Python's dunders are not credited here.
  * Part of {@see UnseenDispatch}, which both test walks read.
@@ -36,6 +40,9 @@ final class MagicMethods
     /** Bound on the subclass walk, as {@see ConstructedClasses} bounds its own. */
     private const MAX_DEPTH = 20;
 
+    /** The magic methods PHP runs on the class, with no instance: their type is a stand-in too. */
+    private const STATIC_NAMES = ['__callstatic', '__set_state'];
+
     /**
      * Each magic method of the project's PHP classes and enums, with the
      * code that makes an instance of its type and that type's other methods.
@@ -52,19 +59,78 @@ final class MagicMethods
         $members = [];
         $magic = [];
         foreach ($statement->fetchAll(PDO::FETCH_NUM) as [$type, $member, $name]) {
-            $members[(string) $type][] = (string) $member;
+            $members[(string) $type][(string) $member] = (string) $name;
             if (self::isMagic((string) $name)) {
-                $magic[(string) $member] = (string) $type;
+                $magic[(string) $member] = [(string) $type, (string) $name];
             }
         }
-        $makers = self::instanceMakers($pdo, $projectId, array_values(array_unique($magic)));
+
+        return self::standIns($pdo, $projectId, $magic, $members);
+    }
+
+    /**
+     * The same for some magic methods only, each type's methods sought from
+     * the type.
+     *
+     * @param array<string, array{0: string, 1: string}> $magic method id => its PHP type's id and its canonical name
+     * @return array<string, list<string>> method id => stand-in ids
+     */
+    public static function forMethods(PDO $pdo, string $projectId, array $magic): array
+    {
+        if ($magic === []) {
+            return [];
+        }
+        $sql = 'SELECT e.source_id, e.target_id, m.canonical_name FROM edges e INDEXED BY edges_project_source_idx JOIN nodes m ON m.id = e.target_id '
+            . "WHERE e.project_id = ? AND e.kind = 'contains' AND m.kind = 'method' AND e.source_id IN (%s)";
+        $members = [];
+        foreach (ChunkedInQuery::rows($pdo, $sql, array_values(array_unique(array_column($magic, 0))), [$projectId], mode: PDO::FETCH_NUM) as [$type, $member, $name]) {
+            $members[(string) $type][(string) $member] = (string) $name;
+        }
+
+        return self::standIns($pdo, $projectId, $magic, $members);
+    }
+
+    /**
+     * Whether a method's canonical name (`App\Handle::__destruct`) names a
+     * magic method, in any case, as PHP matches method names.
+     */
+    public static function isMagic(string $name): bool
+    {
+        return in_array(self::shortName($name), array_map('strtolower', self::NAMES), true);
+    }
+
+    /**
+     * Each magic method's stand-ins: the code making an instance of its
+     * type, the type itself for one PHP runs on the class, and the type's
+     * other methods, bar those PHP runs on the class, which make no instance.
+     *
+     * @param array<string, array{0: string, 1: string}> $magic method id => type id and canonical name
+     * @param array<string, array<string, string>> $members type id => method id => canonical name
+     * @return array<string, list<string>>
+     */
+    private static function standIns(PDO $pdo, string $projectId, array $magic, array $members): array
+    {
+        $makers = self::instanceMakers($pdo, $projectId, array_values(array_unique(array_column($magic, 0))));
         $found = [];
-        foreach ($magic as $method => $type) {
-            $others = array_values(array_filter($members[$type], static fn(string $id): bool => $id !== $method));
-            $found[(string) $method] = [...$makers[$type] ?? [], ...$others];
+        foreach ($magic as $method => [$type, $name]) {
+            $others = array_map('strval', array_keys(array_filter(
+                $members[$type] ?? [],
+                static fn(string $other, string $id): bool => $id !== (string) $method && !in_array(self::shortName($other), self::STATIC_NAMES, true),
+                ARRAY_FILTER_USE_BOTH,
+            )));
+            $static = in_array(self::shortName($name), self::STATIC_NAMES, true) ? [$type] : [];
+            $found[(string) $method] = [...$static, ...$makers[$type] ?? [], ...$others];
         }
 
         return $found;
+    }
+
+    /** The lower-cased method name after the last `::`, or '' for none. */
+    private static function shortName(string $name): string
+    {
+        $at = strrpos($name, '::');
+
+        return $at === false ? '' : strtolower(substr($name, $at + 2));
     }
 
     /**
@@ -81,7 +147,7 @@ final class MagicMethods
         }
         $children = EdgeWalk::reach($pdo, $projectId, ['extends'], Direction::Incoming, $types, self::MAX_DEPTH);
         $kinds = "'" . implode("', '", self::INSTANCE_EDGE_KINDS) . "'";
-        $sql = "SELECT target_id, source_id FROM edges WHERE project_id = ? AND kind IN ({$kinds}) AND target_id IN (%s)";
+        $sql = "SELECT target_id, source_id FROM edges INDEXED BY edges_project_target_idx WHERE project_id = ? AND kind IN ({$kinds}) AND target_id IN (%s)";
         $all = array_values(array_unique([...$types, ...array_merge(...array_values($children) ?: [[]])]));
         $sources = [];
         foreach (ChunkedInQuery::rows($pdo, $sql, $all, [$projectId], mode: PDO::FETCH_NUM) as [$target, $source]) {
@@ -119,16 +185,5 @@ final class MagicMethods
         }
 
         return array_map('strval', array_keys($seen));
-    }
-
-    /**
-     * Whether a method's canonical name (`App\Handle::__destruct`) names a
-     * magic method, in any case, as PHP matches method names.
-     */
-    private static function isMagic(string $name): bool
-    {
-        $at = strrpos($name, '::');
-
-        return $at !== false && in_array(strtolower(substr($name, $at + 2)), array_map('strtolower', self::NAMES), true);
     }
 }

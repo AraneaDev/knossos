@@ -22,8 +22,14 @@ use PDO;
  */
 final class UnseenDispatch
 {
+    /** Ids per seeded read, well under SQLite's 999-variable floor. */
+    private const CHUNK = 500;
+
     /** @var array<string, array<string, list<string>>> project id => {@see self::of()} */
     private array $read = [];
+
+    /** @var array<string, array<string, list<string>>> project id => method id => stand-ins, for the ids {@see self::ofMethods()} was asked */
+    private array $asked = [];
 
     private readonly ExternalTraitImpls $traitImpls;
 
@@ -34,7 +40,7 @@ final class UnseenDispatch
 
     /**
      * Each such method of the project, with its stand-ins. Read on first ask
-     * and kept for the instance.
+     * and kept for the instance: for a walk over the whole project.
      *
      * @return array<string, list<string>> method id => stand-in ids
      */
@@ -44,5 +50,68 @@ final class UnseenDispatch
             + ObjectLiteralContracts::of($this->pdo, $projectId)
             + AnonymousVendorOverrides::of($this->pdo, $projectId)
             + MagicMethods::of($this->pdo, $projectId);
+    }
+
+    /**
+     * The same for some nodes only, each read from its own `contains` edge
+     * and kept for the instance: for a walk that meets a few nodes, which
+     * must not read the whole project's edges for them.
+     *
+     * @param list<string> $ids
+     * @return array<string, list<string>> method id => stand-in ids, for the ids that are such methods
+     */
+    public function ofMethods(string $projectId, array $ids): array
+    {
+        $known = $this->asked[$projectId] ?? [];
+        $new = array_values(array_filter(array_unique($ids), static fn(string $id): bool => !isset($known[$id])));
+        if ($new !== []) {
+            $found = array_intersect_key($this->traitImpls->of($projectId), array_flip($new));
+            foreach (array_chunk($new, self::CHUNK) as $chunk) {
+                $found += $this->seeded($projectId, $chunk);
+            }
+            foreach ($new as $id) {
+                $known[$id] = $found[$id] ?? [];
+            }
+            $this->asked[$projectId] = $known;
+        }
+
+        return array_filter(array_intersect_key($known, array_flip($ids)), static fn(array $stands): bool => $stands !== []);
+    }
+
+    /**
+     * The stand-ins of the methods among `$ids`, by what holds each: an
+     * object literal, an anonymous PHP class, or a PHP class or enum for a
+     * magic method.
+     *
+     * @param list<string> $ids
+     * @return array<string, list<string>>
+     */
+    private function seeded(string $projectId, array $ids): array
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT e.target_id, e.source_id, h.kind, h.language, h.canonical_name, m.canonical_name FROM edges e INDEXED BY edges_project_target_idx '
+            . "JOIN nodes h ON h.id = e.source_id JOIN nodes m ON m.id = e.target_id WHERE e.project_id = ? AND e.kind = 'contains' AND m.kind = 'method' "
+            . 'AND e.target_id IN (' . implode(', ', array_fill(0, count($ids), '?')) . ')',
+        );
+        $statement->execute([$projectId, ...$ids]);
+        $objects = [];
+        $anonymous = [];
+        $magic = [];
+        foreach ($statement->fetchAll(PDO::FETCH_NUM) as [$method, $holder, $kind, $language, $holderName, $name]) {
+            if ($kind === 'object') {
+                $objects[(string) $holder] = true;
+            } elseif ($language === 'php' && in_array($kind, ['class', 'enum'], true)) {
+                if ($kind === 'class' && str_starts_with((string) $holderName, '{anonymous}@')) {
+                    $anonymous[(string) $holder] = true;
+                }
+                if (MagicMethods::isMagic((string) $name)) {
+                    $magic[(string) $method] = [(string) $holder, (string) $name];
+                }
+            }
+        }
+
+        return ObjectLiteralContracts::of($this->pdo, $projectId, array_map('strval', array_keys($objects)))
+            + AnonymousVendorOverrides::of($this->pdo, $projectId, array_map('strval', array_keys($anonymous)))
+            + MagicMethods::forMethods($this->pdo, $projectId, $magic);
     }
 }

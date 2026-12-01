@@ -260,8 +260,12 @@ through a stand-in instead:
   calls without the name being written) is reached where its class, or a
   subclass that inherits it, is constructed or injected, or where another
   method of the class is reached. Reading a class constant or naming the class
-  in a signature makes no instance, so it reaches none. This covers PHP only;
-  Python's dunder methods are not credited this way.
+  in a signature makes no instance, so it reaches none. `__callStatic` and
+  `__set_state`, which PHP runs on the class, are reached with the class too.
+  An enum's magic methods and those of a class a container hands out by
+  `Foo::class` are reached only through another method, since neither leaves a
+  `constructs` edge. This covers PHP only; Python's dunder methods are not
+  credited this way.
 - The methods of an object literal returned from a function that declares its
   return type, or passed at a parameter that declares its type, are called
   through that type. When the type is an interface, a literal's method is
@@ -275,9 +279,11 @@ through a stand-in instead:
   the vendor's code calls it. An override of a project supertype's member is
   reached through that member as any other implementation is.
 
-`impact_analysis`, `change_impact`, `test_impact` and the blast radius read
-the same stand-ins backward, so a change to such a method finds the tests that
-reach it the same way.
+`test_impact`, and the tests `file_context` names, read the same stand-ins
+backward, so a change to such a method finds the tests that reach it the same
+way. `impact_analysis`, and `change_impact` and
+`changed_files_impact` with it, lists only code that names the method, so for
+such a method its dependants are empty.
 
 A class, interface, trait or enum is reached when one of its members is: a
 static call reaches the method and constructs nothing, and a service only a

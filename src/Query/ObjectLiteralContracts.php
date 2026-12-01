@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Query;
 
+use Knossos\Store\ChunkedInQuery;
 use PDO;
 
 /**
@@ -33,23 +34,33 @@ use PDO;
 final class ObjectLiteralContracts
 {
     /**
-     * Each method of a literal of a declared project type, with the nodes
-     * that build the literal.
+     * Each method of a literal of a declared project type, with its
+     * stand-ins: of every literal of the project, or with `$objects` only of
+     * those literals, each read from its own edges.
      *
-     * @return array<string, list<string>> method id => holder ids
+     * @param list<string>|null $objects the literals' `object` node ids
+     * @return array<string, list<string>> method id => stand-in ids
      */
-    public static function of(PDO $pdo, string $projectId): array
+    public static function of(PDO $pdo, string $projectId, ?array $objects = null): array
     {
+        if ($objects === []) {
+            return [];
+        }
+        // Seeded, each literal's edges are sought from it; whole, the project's `implements` edges are read.
+        [$index, $seed] = $objects === null ? ['', ''] : [' INDEXED BY edges_project_source_idx', ' AND e.source_id IN (' . implode(', ', array_fill(0, count($objects), '?')) . ')'];
         $statement = $pdo->prepare(
-            'SELECT h.source_id, m.id, m.display_name, e.attributes_json, t.kind, t.id FROM edges e JOIN nodes o ON o.id = e.source_id JOIN nodes t ON t.id = e.target_id '
+            "SELECT h.source_id, m.id, m.display_name, e.attributes_json, t.kind, t.id FROM edges e{$index} JOIN nodes o ON o.id = e.source_id JOIN nodes t ON t.id = e.target_id "
             . "JOIN edges c ON c.project_id = e.project_id AND c.source_id = o.id AND c.kind = 'contains' JOIN nodes m ON m.id = c.target_id "
             . "JOIN edges h ON h.project_id = e.project_id AND h.target_id = o.id AND h.kind = 'contains' "
-            . "WHERE e.project_id = :project AND e.kind = 'implements' AND o.kind = 'object' AND m.kind = 'method' AND t.origin = 'ast' "
-            . "AND t.kind IN ('interface', 'type_alias') AND json_extract(e.attributes_json, '$.declared_as') IN ('return', 'parameter')",
+            . "WHERE e.project_id = ? AND e.kind = 'implements' AND o.kind = 'object' AND m.kind = 'method' AND t.origin = 'ast' "
+            . "AND t.kind IN ('interface', 'type_alias') AND json_extract(e.attributes_json, '$.declared_as') IN ('return', 'parameter'){$seed}",
         );
-        $statement->execute(['project' => $projectId]);
+        $statement->execute([$projectId, ...$objects ?? []]);
         $rows = $statement->fetchAll(PDO::FETCH_NUM);
-        $interfaceMembers = self::interfaceMembers($pdo, $projectId);
+        $interfaceMembers = self::interfaceMembers($pdo, $projectId, array_values(array_unique(array_map(
+            static fn(array $row): string => (string) $row[5],
+            array_filter($rows, static fn(array $row): bool => $row[4] === 'interface'),
+        ))));
         $found = [];
         foreach ($rows as [$holder, $method, $name, $attributes, $kind, $type]) {
             $decoded = json_decode((string) $attributes, true);
@@ -65,19 +76,20 @@ final class ObjectLiteralContracts
     }
 
     /**
-     * The members the project's interfaces declare, by interface and name.
+     * The members some project interfaces declare, by interface and name.
      *
+     * @param list<string> $interfaces
      * @return array<string, array<string, list<string>>> interface id => name => member ids
      */
-    private static function interfaceMembers(PDO $pdo, string $projectId): array
+    private static function interfaceMembers(PDO $pdo, string $projectId, array $interfaces): array
     {
-        $statement = $pdo->prepare(
-            'SELECT e.source_id, m.id, m.display_name FROM edges e JOIN nodes i ON i.id = e.source_id JOIN nodes m ON m.id = e.target_id '
-            . "WHERE e.project_id = :project AND e.kind = 'contains' AND i.kind = 'interface' AND i.origin = 'ast'",
-        );
-        $statement->execute(['project' => $projectId]);
+        if ($interfaces === []) {
+            return [];
+        }
+        $sql = 'SELECT e.source_id, m.id, m.display_name FROM edges e INDEXED BY edges_project_source_idx JOIN nodes m ON m.id = e.target_id '
+            . "WHERE e.project_id = ? AND e.kind = 'contains' AND e.source_id IN (%s)";
         $members = [];
-        foreach ($statement->fetchAll(PDO::FETCH_NUM) as [$interface, $member, $name]) {
+        foreach (ChunkedInQuery::rows($pdo, $sql, $interfaces, [$projectId], mode: PDO::FETCH_NUM) as [$interface, $member, $name]) {
             $members[(string) $interface][(string) $name][] = (string) $member;
         }
 

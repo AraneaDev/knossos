@@ -294,7 +294,8 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
             }
             $files[$path] = $file;
         }
-        $source = array_filter($files, static fn(array $file): bool => !$file['test'] && $file['declaration'] !== true);
+        // A declaration file the scan took no node from is known by its name.
+        $source = array_filter($files, static fn(array $file): bool => !$file['test'] && !($file['declaration'] ?? self::isDeclarationPath($file['path'])));
         $untested = array_values(array_map(
             static fn(array $file): array => ['path' => $file['path'], 'language' => $file['language'], 'line_count' => $file['line_count'], 'components' => $file['components']],
             array_filter($source, static fn(array $file): bool => !$file['reached']),
@@ -302,6 +303,18 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
         usort($untested, static fn(array $a, array $b): int => [$b['line_count'], $a['path']] <=> [$a['line_count'], $b['path']]);
 
         return [$untested, count($source)];
+    }
+
+    /** Whether a path names a type-declaration file: `.d.ts`, `.d.mts`, `.d.cts` or a Python stub. */
+    private static function isDeclarationPath(string $path): bool
+    {
+        foreach (['.d.ts', '.d.mts', '.d.cts', '.pyi'] as $suffix) {
+            if (str_ends_with($path, $suffix)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

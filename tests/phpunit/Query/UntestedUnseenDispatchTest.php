@@ -6,6 +6,7 @@ namespace Knossos\Tests\Phpunit\Query;
 
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\TestReachSearch;
+use Knossos\Query\UnseenDispatch;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PDO;
@@ -113,7 +114,8 @@ final class UntestedUnseenDispatchTest extends KnossosTestCase
 
     /**
      * A file declaring only types, a `.d.ts`, `.d.mts` or `.pyi`, is no
-     * source file to test; a file with code beside an ambient block is.
+     * source file to test, nor is one the scan takes no node from;
+     * a file with code beside an ambient block is.
      */
     #[Group('query')]
     public function testADeclarationFileIsNotListedAsAFile(): void
@@ -124,6 +126,8 @@ final class UntestedUnseenDispatchTest extends KnossosTestCase
             'src/engine.d.ts' => "export declare function read(key: string): number\n",
             'src/tokens.d.mts' => "export declare const lees: number\n",
             'src/stub.pyi' => "def measure(value: int) -> int: ...\n",
+            // Unparsable, so no node: known by its name alone.
+            'src/broken.pyi' => "def (:\n",
             'src/globals.ts' => "declare global {\n  function announce(text: string): void\n}\nexport function spoken(): number { return 1 }\n",
         ]);
         try {
@@ -213,6 +217,47 @@ final class UntestedUnseenDispatchTest extends KnossosTestCase
         } finally {
             $this->removeTempTree($root);
         }
+    }
+
+    /**
+     * The search behind test_impact asks only for the nodes it meets, each
+     * read from its own edges: for every method that is the whole project's
+     * answer, which untested_code reads.
+     */
+    #[Group('query')]
+    public function testTheSeededReadAgreesWithTheWholeProjectRead(): void
+    {
+        $files = self::LITERALS + self::anonymousClasses() + [
+            'src/Handle.php' => "<?php\nnamespace App;\nclass Handle\n{\n    public function value(): int { return 1; }\n    public function __destruct() {}\n"
+                . "    public static function __callStatic(string \$name, array \$arguments): int { return 0; }\n}\nfinal class Child extends Handle {}\n",
+            'src/Make.php' => "<?php\nnamespace App;\nfinal class Make\n{\n    public function make(): Child { return new Child(); }\n}\n",
+        ];
+        [$pdo, $projectId, $root] = $this->scanFiles($files);
+        try {
+            $statement = $pdo->prepare("SELECT id FROM nodes WHERE project_id = ? AND kind = 'method'");
+            $statement->execute([$projectId]);
+            $ids = array_map('strval', $statement->fetchAll(PDO::FETCH_COLUMN));
+            $whole = (new UnseenDispatch($pdo))->of($projectId);
+            $seeded = (new UnseenDispatch($pdo))->ofMethods($projectId, $ids);
+
+            self::assertGreaterThanOrEqual(6, count($whole));
+            ksort($whole);
+            ksort($seeded);
+            self::assertSame(array_map(self::sorted(...), $whole), array_map(self::sorted(...), $seeded));
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * @param list<string> $values
+     * @return list<string>
+     */
+    private static function sorted(array $values): array
+    {
+        sort($values, SORT_STRING);
+
+        return $values;
     }
 
     /**
