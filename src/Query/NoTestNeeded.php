@@ -64,14 +64,17 @@ final class NoTestNeeded
      * `src/` (the manifest beside it is no scanned file); a module named
      * `src/build.rs` is not one. Cargo runs it, so it
      * needs no test of its own, though what it calls does: it is left out,
-     * never walked from. A `main` anywhere else is an ordinary function.
+     * never walked from. A `[[bin]]` the manifest gives a custom `path` is one too: the
+     * scan classified its file as named by the `Cargo.toml`. A `main`
+     * anywhere else is an ordinary function.
      *
      * @return array<string, true>
      */
     public static function entryPoints(PDO $pdo, string $projectId): array
     {
         $statement = $pdo->prepare(
-            "SELECT n.id, f.relative_path FROM nodes n JOIN files f ON f.id = n.file_id JOIN edges e ON e.project_id = n.project_id AND e.target_id = n.id AND e.kind = 'contains' "
+            "SELECT n.id, f.relative_path, EXISTS (SELECT 1 FROM classifications c WHERE c.project_id = n.project_id AND c.node_id = n.id AND c.role = 'application.entry_point' "
+            . "AND json_extract(c.attributes_json, '$.named_by') LIKE '%Cargo.toml') FROM nodes n JOIN files f ON f.id = n.file_id JOIN edges e ON e.project_id = n.project_id AND e.target_id = n.id AND e.kind = 'contains' "
             . "JOIN nodes m ON m.id = e.source_id WHERE n.project_id = :project AND n.language = 'rust' AND n.kind = 'function' AND n.display_name = 'main' "
             . "AND m.kind = 'module' AND json_extract(m.attributes_json, '$.executable') = 1",
         );
@@ -89,8 +92,12 @@ final class NoTestNeeded
             }
         }
         $found = [];
-        foreach ($mains as [$id, $path]) {
+        foreach ($mains as [$id, $path, $named]) {
             $path = (string) $path;
+            if ((int) $named === 1) {
+                $found[(string) $id] = true;
+                continue;
+            }
             $buildScript = basename($path) === 'build.rs' && isset($packages[substr($path, 0, -strlen('build.rs'))]);
             if ($buildScript || preg_match(self::RUST_BINARY_ROOT, $path) === 1) {
                 $found[(string) $id] = true;

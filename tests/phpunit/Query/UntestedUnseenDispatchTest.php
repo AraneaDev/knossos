@@ -357,6 +357,41 @@ final class UntestedUnseenDispatchTest extends KnossosTestCase
     }
 
     /**
+     * A `[[bin]]` the manifest points at a custom path is as much an entry
+     * point as `src/main.rs`; a `fn main` in a file no manifest names stays
+     * listed.
+     */
+    #[Group('query')]
+    public function testAManifestNamedRustBinaryIsNotListed(): void
+    {
+        if (!is_file(self::rustWorkerBinary())) {
+            self::markTestSkipped('The Rust worker binary is not built.');
+        }
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'Cargo.toml' => "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n\n[[bin]]\nname = \"tool\"\npath = \"tools/tool.rs\"\n",
+            'src/main.rs' => "fn main() {}\n",
+            'tools/tool.rs' => "fn main() {\n    println!(\"tool\");\n}\n",
+            'tools/stray.rs' => "fn main() {\n    println!(\"stray\");\n}\n",
+        ]);
+        try {
+            $paths = $pdo->prepare("SELECT f.relative_path FROM nodes n JOIN files f ON f.id = n.file_id WHERE n.project_id = ? AND n.kind = 'function' AND n.display_name = 'main'");
+            $paths->execute([$projectId]);
+            self::assertEqualsCanonicalizing(['src/main.rs', 'tools/stray.rs', 'tools/tool.rs'], $paths->fetchAll(PDO::FETCH_COLUMN));
+
+            $listed = [];
+            foreach ($this->untestedNames($pdo, $projectId) as $name) {
+                if (str_ends_with($name, '::main')) {
+                    $listed[] = $name;
+                }
+            }
+            self::assertCount(1, $listed, implode(',', $listed));
+            self::assertStringContainsString('stray', $listed[0]);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
      * Each name is a node of the scan, so asserting it is not listed is no
      * check of a name nothing declares.
      *
