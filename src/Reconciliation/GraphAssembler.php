@@ -295,6 +295,7 @@ final readonly class GraphAssembler
         $warnings = [];
         $warnedReferences = [];
         $targets = EdgeTargetResolver::forContributions($nodeMap, $contributions);
+        $launchHelpers = new LaunchHelpers($contributions);
         foreach ($contributions as $contribution) {
             foreach ($contribution->edges as $edge) {
                 $sourceId = $nodeMap[$edge->sourceReference] ?? null;
@@ -318,8 +319,13 @@ final readonly class GraphAssembler
                 // receiver's type but not whether that type declares the member
                 // (it may be a trait's or a base's): kept only when it resolves.
                 $deferred = $returned || ($edge->attributes['speculative'] ?? false) === true;
-                // A launch known only by its path's tail binds to the one file ending with it.
-                [$reference, $targetId] = $targets->resolve($edge->targetReference, $returned, ($edge->attributes['suffix'] ?? false) === true);
+                // A launch known only by its path's tail binds to the one file ending with it,
+                // below the directory of the helper that built it when that is known.
+                $targetReference = $launchHelpers->reference($edge);
+                if ($targetReference === null) {
+                    continue;
+                }
+                [$reference, $targetId] = $targets->resolve($targetReference, $returned, ($edge->attributes['suffix'] ?? false) === true);
                 if ($targetId === null && $deferred) {
                     // A speculative reference the graph cannot confirm. Dropping
                     // it keeps an inference that did not pay off out of the

@@ -69,6 +69,7 @@ final class LaunchedProcessTest extends KnossosTestCase
      * file before it with `-d auto_prepend_file=`: each still launches the
      * project file it runs. Where the facts run out, nothing is launched: a
      * helper's tail two files end with, a bare `env`, a helper given no literal.
+     * The helper joins no literal directory, so each launch is known by its tail.
      */
     #[Group('scan')]
     public function testAnArgvLaunchesThroughPathHelpersPrefixesAndPrependedFiles(): void
@@ -78,7 +79,7 @@ final class LaunchedProcessTest extends KnossosTestCase
         [$pdo, , $root] = $this->scannedTree('knossos-stale-launches-forms', [
             'composer.json' => "{\"name\": \"demo/forms\", \"autoload\": {\"psr-4\": {\"App\\\\\": \"src/\"}}}\n",
             'src/Base.php' => $php("namespace App;\n\nabstract class Base\n{\n    protected static function guardTool(string \$relative): string\n    {\n"
-                . "        return dirname(__DIR__) . '/tools/' . \$relative;\n    }\n}"),
+                . "        return self::root() . '/' . \$relative;\n    }\n}"),
             'src/Launches.php' => $php("namespace App;\n\nfinal class Launches extends Base\n{\n"
                 . "    public function guarded(): array { return [PHP_BINARY, self::guardTool('worker-constants.php'), '--check']; }\n"
                 . "    public function served(): array { return [PHP_BINARY, static::guardTool('serve.php')]; }\n"
@@ -130,6 +131,51 @@ final class LaunchedProcessTest extends KnossosTestCase
             ], $launched);
             // A tail two files end with names neither: no component is made for it.
             assertSame('0', (string) $pdo->query("SELECT COUNT(*) FROM nodes WHERE canonical_name LIKE '%dup.rb'")->fetchColumn());
+        } finally {
+            unset($pdo);
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * A test inherits the helper that builds the path it runs, and the helper
+     * joins the name below `tools/` (or below a stand-in for it read at run
+     * time): the launch names the file in `tools/`, so a script that also has
+     * a namesake elsewhere and an extensionless one run by `sh` are reached.
+     * Where the facts run out nothing is: a name with no file in the helper's
+     * directory, though another directory has one; a bare name through a
+     * helper that records no directory; a helper the subclass overrides.
+     */
+    #[Group('scan')]
+    public function testALaunchThroughAnInheritedHelperNamesTheFileInTheHelpersDirectory(): void
+    {
+        $php = static fn(string $body): string => "<?php\n\n" . $body . "\n";
+        $script = static fn(string $out): string => "<?php\n\nfwrite(STDOUT, '" . $out . "');\n";
+        [$pdo, , $root] = $this->scannedTree('knossos-stale-launches-helper', [
+            'composer.json' => "{\"name\": \"demo/helper\", \"autoload\": {\"psr-4\": {\"App\\\\\": \"src/\"}}}\n",
+            'src/TestCase.php' => $php("namespace App;\n\nabstract class TestCase\n{\n"
+                . "    protected static function guardTool(string \$relative): string\n    {\n        \$tools = getenv('GUARD_TOOLS');\n\n"
+                . "        return (is_string(\$tools) && \$tools !== '' ? rtrim(\$tools, '/') : dirname(__DIR__) . '/tools') . '/' . \$relative;\n    }\n\n"
+                . "    protected static function plain(string \$relative): string\n    {\n        return \$relative;\n    }\n}"),
+            'src/ToolsTest.php' => $php("namespace App;\n\nfinal class ToolsTest extends TestCase\n{\n"
+                . "    public function skipped(): array { return [PHP_BINARY, self::guardTool('skipped.php'), '--budgets=x']; }\n"
+                . "    public function coverage(string \$root): array { return ['sh', '-c', 'cd \"\$1\" && exec sh \"\$2\" report', 'sh', \$root, self::guardTool('coverage')]; }\n"
+                . "    public function gone(): array { return [PHP_BINARY, self::guardTool('gone.php')]; }\n"
+                . "    public function plainBare(string \$root): array { return ['sh', '-c', 'exec sh \"\$2\"', 'sh', \$root, self::plain('coverage')]; }\n}"),
+            'src/OverrideTest.php' => $php("namespace App;\n\nfinal class OverrideTest extends TestCase\n{\n"
+                . "    protected static function guardTool(string \$relative): string\n    {\n        return \$relative;\n    }\n\n"
+                . "    public function overridden(): array { return [PHP_BINARY, self::guardTool('skipped.php')]; }\n}"),
+            'tools/skipped.php' => $script('1'),
+            'tools/lib/skipped.php' => $script('2'),
+            'tools/coverage' => "#!/bin/sh\necho coverage\n",
+            'other/gone.php' => $script('3'),
+        ]);
+        try {
+            $launched = $pdo->query("SELECT s.canonical_name, t.canonical_name FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id WHERE e.kind = 'launches' ORDER BY s.canonical_name, t.canonical_name")->fetchAll(PDO::FETCH_NUM);
+            assertSame([
+                ['App\\ToolsTest::coverage', 'tools/coverage'],
+                ['App\\ToolsTest::skipped', 'tools/skipped.php'],
+            ], $launched);
         } finally {
             unset($pdo);
             $this->removeTempTree($root);
