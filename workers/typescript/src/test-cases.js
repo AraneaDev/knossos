@@ -33,12 +33,23 @@ const SETUPS = new Set(["beforeAll", "beforeEach"]);
  * Emit the tests of `sourceFile` through `emit`, the file's fact collector,
  * naming the doubles `collectTestDoubles` returned for the same file, and
  * record on each double made inside a test the test it belongs to.
+ *
+ * @param {ts.SourceFile} sourceFile
+ * @param {ts.TypeChecker} checker
+ * @param {Array<{id: string, node: ts.Node, binding?: ts.Symbol}>} doubles
+ * @param {import('./language-fact-collector.js').TypeScriptLanguageFactCollector} emit
  */
 export function collectTestCases(sourceFile, checker, doubles, emit) {
     new TestCaseFile(sourceFile, checker, doubles, emit).emit();
 }
 
-class TestCaseFile {
+export class TestCaseFile {
+    /**
+     * @param {ts.SourceFile} sourceFile
+     * @param {ts.TypeChecker} checker
+     * @param {Array<{id: string, node: ts.Node, binding?: ts.Symbol}>} doubles
+     * @param {import('./language-fact-collector.js').TypeScriptLanguageFactCollector} emit
+     */
     constructor(sourceFile, checker, doubles, emit) {
         this.sourceFile = sourceFile;
         this.checker = checker;
@@ -188,7 +199,12 @@ class TestCaseFile {
         };
     }
 
-    /** Each `expect(actual).<matcher>(expected)` of a test, in the order written. */
+    /**
+     * Each `expect(actual).<matcher>(expected)` of a test, in the order written.
+     *
+     * @param {ts.Node} body
+     * @param {import('./test-case-flow.js').TestScope} scope
+     */
     assertions(body, scope) {
         const found = [];
         const visit = (node) => {

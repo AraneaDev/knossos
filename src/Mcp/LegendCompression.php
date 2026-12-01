@@ -17,6 +17,16 @@ trait LegendCompression
     private function __construct() {}
 
     /**
+     * Recurse a result, hoisting the class's objects into `$legend`; each
+     * class's own walk decides what to hoist.
+     *
+     * @param array<string, mixed> $value
+     * @param array<string, mixed> $legend
+     * @return array<string, mixed>
+     */
+    abstract private static function walk(array $value, array &$legend): array;
+
+    /**
      * Hoist repeated objects into legends, which is most of the payload saving for an agent.
      *
      * @param array<string, mixed> $data

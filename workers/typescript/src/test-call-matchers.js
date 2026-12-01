@@ -44,6 +44,8 @@ const MODIFIERS = new Set(["not", "resolves", "rejects"]);
  * Add `called_with` to the member facts of `file`'s doubles. `file` names
  * its doubles (`doubles`, `double(identifier)`), its checker, source file and
  * `line(node)`, and the collector that holds their facts (`context`).
+ *
+ * @param {import('./test-cases.js').TestCaseFile} file
  */
 export function recordCallMatchers(file) {
     const found = new Map();

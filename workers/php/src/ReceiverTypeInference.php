@@ -62,10 +62,15 @@ final class ReceiverTypeInference
     /** @var array<string, true> The methods of {@see self::$returnTypes} declared to return `?X`. */
     private array $nullableReturns = [];
 
+    /** The variables a destructuring of a documented return shape binds. */
+    private readonly ShapeReturns $shapes;
+
     public function __construct(
         private readonly VariableTypeScope $variables,
         private readonly DocblockTypes $docblocks,
-    ) {}
+    ) {
+        $this->shapes = new ShapeReturns($variables, $docblocks);
+    }
 
     /**
      * Index what the closures returned by one namespace block's methods yield,
@@ -94,6 +99,7 @@ final class ReceiverTypeInference
                 if ($elementClass !== null) {
                     $this->elementReturns[$key] = $elementClass;
                 }
+                $this->shapes->read($key, $returned, $scope, $namespace, $className, $templates);
             }
         }
     }
@@ -134,6 +140,11 @@ final class ReceiverTypeInference
      */
     public function assignment(Expr\Assign $node, ?array $class): void
     {
+        if ($node->var instanceof Expr\List_ || $node->var instanceof Expr\Array_) {
+            $this->shapes->destructure($node->var, $this->calledMethodKey($node->expr, $class));
+
+            return;
+        }
         if (!$node->var instanceof Expr\Variable || !is_string($node->var->name)) {
             return;
         }

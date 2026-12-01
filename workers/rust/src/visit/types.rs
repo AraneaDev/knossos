@@ -25,6 +25,11 @@ impl Walk<'_> {
             FieldType::Resolved(target) if local => Some(target),
             FieldType::Resolved(declared) => {
                 let (marks, held) = split_marks(&declared);
+                // A tuple's elements are not placed one by one: it stays in
+                // the file that declares it.
+                if held.starts_with(TUPLE_OPEN) {
+                    return None;
+                }
                 let placed: Option<Vec<String>> = held
                     .split(ALTERNATIVE_MARK)
                     .map(|held| {
@@ -109,7 +114,18 @@ impl Walk<'_> {
                 None => self.declarations.return_of(&placed),
             }
         })?;
-        let (marks, held) = split_marks(&declared);
+        self.placed(&declared)
+    }
+
+    /// A type another file states, as the index holds it, placed where this
+    /// walk names it: through the `mod` declarations that move a module and
+    /// the re-exports of the path. A tuple's elements are not placed one by
+    /// one: it stays in the file that declares it.
+    pub(super) fn placed(&self, declared: &str) -> Option<String> {
+        let (marks, held) = split_marks(declared);
+        if held.starts_with(TUPLE_OPEN) {
+            return None;
+        }
 
         self.renamed(held.to_owned())
             .map(|target| format!("{marks}{}", self.exported(target)))
@@ -208,10 +224,18 @@ impl Walk<'_> {
     /// methods are not `T`'s, but indexing it gives a `T`. An `Option<T>` or
     /// a `Result<T, _>`, however qualified or aliased by name
     /// (`anyhow::Result<T>`), is marked as wrapping `T` (see [`WRAP_MARK`]):
-    /// `?`, `.unwrap()` or a `Some(x)` pattern gives the `T`. Any other
-    /// generic (`HashMap<K, V>`) is the type itself.
+    /// `?`, `.unwrap()` or a `Some(x)` pattern gives the `T`. A tuple is
+    /// its elements' types (see [`TUPLE_OPEN`]). Any other generic
+    /// (`HashMap<K, V>`) is the type itself.
     pub(super) fn receiver_type(&self, container: &str, ty: &Type) -> Option<String> {
         match ty {
+            Type::Tuple(tuple) => tuple_type(
+                &tuple
+                    .elems
+                    .iter()
+                    .map(|element| self.receiver_type(container, element))
+                    .collect::<Vec<_>>(),
+            ),
             Type::Reference(reference) => self.receiver_type(container, &reference.elem),
             Type::Paren(inner) => self.receiver_type(container, &inner.elem),
             Type::Array(array) => self
@@ -227,6 +251,13 @@ impl Walk<'_> {
                 None if wrapped(&path.path).is_some() => self
                     .receiver_type(container, wrapped(&path.path)?)
                     .map(|held| format!("{WRAP_MARK}{held}")),
+                // A `OnceCell` the project declares is no standard cell.
+                None if cell(&path.path).is_some()
+                    && !self.declared_type(container, &path.path) =>
+                {
+                    self.receiver_type(container, cell(&path.path)?)
+                        .map(|held| format!("{WRAP_MARK}{held}"))
+                }
                 None => match element(&path.path) {
                     Some(inner) => self
                         .receiver_type(container, inner)
@@ -321,6 +352,7 @@ impl Walk<'_> {
             let next = match self.type_aliases.get(&current) {
                 Some(local) => local.clone(),
                 None => match self.declarations.alias_of(&current) {
+                    Some(indexed) if indexed.starts_with(TUPLE_OPEN) => break,
                     Some(indexed) if !split_marks(&indexed).0.is_empty() => indexed,
                     Some(indexed) => match self.renamed(indexed) {
                         Some(placed) => self.exported(placed),
@@ -332,6 +364,14 @@ impl Walk<'_> {
             current = next;
         }
         current
+    }
+
+    /// Whether a type path names a type some file of the project declares,
+    /// as [`Walk::stated_type`] places it.
+    fn declared_type(&self, container: &str, path: &syn::Path) -> bool {
+        self.stated_type(container, path).is_some_and(|target| {
+            self.declares_type(&target) || self.declarations.get(&target).is_some()
+        })
     }
 
     /// Whether this file declares `target`, or declares members of it in an
@@ -375,12 +415,73 @@ pub(super) fn element_of(owner: &str) -> Option<&str> {
 }
 
 /// The class a receiver type names, seen through a smart pointer, or None
-/// for a collection or an `Option`/`Result`, which name no class of this
-/// crate.
+/// for a collection, an `Option`/`Result` or a tuple, which name no class
+/// of this crate.
 pub(super) fn class_of(owner: &str) -> Option<&str> {
     let class = pointee_of(owner);
 
-    (!class.starts_with(ELEMENT_MARK) && !class.starts_with(WRAP_MARK)).then_some(class)
+    (!class.starts_with(ELEMENT_MARK) && !class.starts_with(WRAP_MARK) && !is_tuple(class))
+        .then_some(class)
+}
+
+/// Whether a receiver type, or one of its `cfg` alternatives, is a tuple.
+pub(super) fn is_tuple(owner: &str) -> bool {
+    owner
+        .split(ALTERNATIVE_MARK)
+        .any(|alternative| alternative.starts_with(TUPLE_OPEN))
+}
+
+/// Opens a receiver type that is a tuple: `(a::A,_,b::B)`, each element's
+/// type in order, [`UNSTATED`] for one the source does not state. It names
+/// no class, so no method is called on it; destructuring it gives each
+/// element its own type. Seen in the file that writes it only.
+pub(super) const TUPLE_OPEN: char = '(';
+
+/// Stands for an element of a tuple type whose type is not stated.
+const UNSTATED: &str = "_";
+
+/// The receiver type of a tuple of `elements`, or None when no element's
+/// type is stated (the unit type included).
+pub(super) fn tuple_type(elements: &[Option<String>]) -> Option<String> {
+    if elements.iter().all(Option::is_none) {
+        return None;
+    }
+    let written: Vec<&str> = elements
+        .iter()
+        .map(|element| element.as_deref().unwrap_or(UNSTATED))
+        .collect();
+
+    Some(format!("{TUPLE_OPEN}{})", written.join(",")))
+}
+
+/// Each element's type of a tuple receiver type (see [`TUPLE_OPEN`]), seen
+/// through a smart pointer, or None for any other type, `cfg` alternatives
+/// of tuples included.
+pub(super) fn tuple_elements(owner: &str) -> Option<Vec<Option<String>>> {
+    let inner = pointee_of(owner)
+        .strip_prefix(TUPLE_OPEN)?
+        .strip_suffix(')')?;
+    let mut elements = Vec::new();
+    let (mut depth, mut start) = (0usize, 0);
+    for (position, character) in inner.char_indices() {
+        match character {
+            TUPLE_OPEN => depth += 1,
+            ')' => depth = depth.checked_sub(1)?,
+            ',' if depth == 0 => {
+                elements.push(&inner[start..position]);
+                start = position + 1;
+            }
+            _ => {}
+        }
+    }
+    elements.push(&inner[start..]);
+
+    (depth == 0).then(|| {
+        elements
+            .into_iter()
+            .map(|element| (element != UNSTATED).then(|| element.to_owned()))
+            .collect()
+    })
 }
 
 /// Between the types a field holds when it is declared once per `cfg`
@@ -452,9 +553,18 @@ fn wrapped(path: &syn::Path) -> Option<&Type> {
     })
 }
 
+/// The value a `OnceCell<T>` or a `OnceLock<T>` (the standard library's or
+/// `once_cell`'s) holds, however its path is qualified, or None for any
+/// other type. Such a cell holds a `T` it may not have yet, as an `Option`
+/// does: its `get_or_init(..)` hands back the `T` (see `opens_wrapper`), and
+/// its own methods are none of the `T`'s.
+fn cell(path: &syn::Path) -> Option<&Type> {
+    only_argument(path, &["OnceCell", "OnceLock"])
+}
+
 /// The type a `Box<T>`, `Rc<T>` or `Arc<T>` holds, however its path is
 /// qualified (`std::sync::Arc<T>`), or None for any other type.
-fn pointee(path: &syn::Path) -> Option<&Type> {
+pub(super) fn pointee(path: &syn::Path) -> Option<&Type> {
     only_argument(path, &["Box", "Rc", "Arc"])
 }
 

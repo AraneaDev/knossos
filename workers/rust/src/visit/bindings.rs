@@ -8,7 +8,7 @@ use syn::visit::Visit;
 
 use super::cfg::cfg_predicate;
 use super::state::Calls;
-use super::types::{element_of, unwrapped};
+use super::types::{element_of, tuple_elements, unwrapped};
 use crate::resolve::ident_name;
 
 impl Calls<'_, '_> {
@@ -129,7 +129,8 @@ impl Calls<'_, '_> {
 
     /// Bind a pattern matched against a value of type `held`, when that is
     /// known: a plain name takes it, `Some(x)` or `Ok(x)` what an `Option`
-    /// or a `Result` holds, a slice pattern the element. What the pattern
+    /// or a `Result` holds, a slice pattern the element, a tuple pattern
+    /// each element of a tuple. What the pattern
     /// itself states (a struct's fields, `name: Type`) is taken over it.
     pub(super) fn bind_against(&mut self, pattern: &syn::Pat, held: Option<String>) {
         match pattern {
@@ -152,7 +153,18 @@ impl Calls<'_, '_> {
                 self.bind_against(&typed.pat, stated);
             }
             syn::Pat::Struct(inner) => self.bind_struct(inner),
-            syn::Pat::Tuple(inner) => inner.elems.iter().for_each(|e| self.bind_pattern(e)),
+            // `(key, shadows)` against a tuple of known types binds each
+            // element, when the pattern has as many as the tuple.
+            syn::Pat::Tuple(inner) => {
+                let elements = held
+                    .as_deref()
+                    .and_then(tuple_elements)
+                    .filter(|elements| elements.len() == inner.elems.len())
+                    .unwrap_or_default();
+                for (position, element) in inner.elems.iter().enumerate() {
+                    self.bind_against(element, elements.get(position).cloned().flatten());
+                }
+            }
             syn::Pat::TupleStruct(inner) => self.bind_tuple_struct(inner, held),
             syn::Pat::Slice(inner) => {
                 let element = held.as_deref().and_then(element_of).map(str::to_owned);

@@ -19,6 +19,7 @@ from .doubles import TestDoubles, read_conftest
 from .file_index import TestFileIndex
 from .imports import NameResolver
 from .paths import is_test_path
+from .records import DoubleRecord
 
 __all__ = ["add_test_facts", "case_facts", "is_test_path", "read_doubles", "test_facts"]
 
@@ -46,6 +47,7 @@ def test_facts(
     module_id = ref("module", doubles.names.module)
     nodes: list[dict[str, Any]] = []
     edges: list[dict[str, Any]] = []
+    record: DoubleRecord
     for record in doubles.doubles():
         canonical = record.canonical(relative)
         local_id = ref("test_double", canonical)

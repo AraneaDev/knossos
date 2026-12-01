@@ -35,9 +35,8 @@ impl syn::visit::Visit<'_> for Calls<'_, '_> {
             for segment in &path.path.segments {
                 self.visit_path_arguments(&segment.arguments);
             }
-            for argument in &node.args {
-                self.visit_expr(argument);
-            }
+            let closures = self.call_closures(path);
+            self.visit_arguments(&node.args, &closures);
             return;
         }
         syn::visit::visit_expr_call(self, node);
@@ -169,7 +168,7 @@ impl syn::visit::Visit<'_> for Calls<'_, '_> {
                 node.method.span(),
             );
         }
-        if let Some(target) = owner {
+        if let Some(target) = &owner {
             // A field declared once per `cfg` holds one of several types.
             for target in target.split(ALTERNATIVE_MARK) {
                 let endpoint = reference("method", &format!("{target}::{method}"));
@@ -195,7 +194,8 @@ impl syn::visit::Visit<'_> for Calls<'_, '_> {
             self.prefixes.pop();
             return;
         }
-        if let Some((position, element)) = self.closure_argument(node) {
+        let closures = self.method_closures(node, owner.as_deref());
+        if !closures.is_empty() {
             for attr in &node.attrs {
                 self.visit_attribute(attr);
             }
@@ -203,13 +203,7 @@ impl syn::visit::Visit<'_> for Calls<'_, '_> {
             if let Some(turbofish) = &node.turbofish {
                 self.visit_angle_bracketed_generic_arguments(turbofish);
             }
-            for (index, argument) in node.args.iter().enumerate() {
-                if index == position && matches!(argument, syn::Expr::Closure(_)) {
-                    self.closure_element = Some(element.clone());
-                }
-                self.visit_expr(argument);
-                self.closure_element = None;
-            }
+            self.visit_arguments(&node.args, &closures);
             return;
         }
         syn::visit::visit_expr_method_call(self, node);
@@ -266,12 +260,13 @@ impl syn::visit::Visit<'_> for Calls<'_, '_> {
         // says nothing about its own type, so it is forgotten while inside.
         // A parameter whose type is written (`|s: &Store|`) is typed.
         // A closure handed to an iterator or `Option` adapter takes what the
-        // adapter yields (`values.iter().any(|v| v.valid())`): see
-        // [`Calls::closure_element`].
+        // adapter yields (`values.iter().any(|v| v.valid())`), and one
+        // handed to a function what its declaration states: see
+        // [`Calls::closure_inputs`].
         let saved = self.receivers.clone();
-        let mut element = self.closure_element.take();
+        let mut inputs = self.closure_inputs.take().unwrap_or_default().into_iter();
         for input in &node.inputs {
-            self.bind_against(input, element.take());
+            self.bind_against(input, inputs.next().flatten());
         }
         syn::visit::visit_expr_closure(self, node);
         self.receivers = saved;
@@ -384,7 +379,7 @@ impl Walk<'_> {
             receiver_arguments,
             prefixes: Vec::new(),
             scrutinee: None,
-            closure_element: None,
+            closure_inputs: None,
             replaying: 0,
         };
         visitor.visit_signature(signature);
@@ -412,7 +407,7 @@ impl Walk<'_> {
             receiver_arguments: BTreeMap::new(),
             prefixes: Vec::new(),
             scrutinee: None,
-            closure_element: None,
+            closure_inputs: None,
             replaying: 0,
         };
         visitor.serde_references(attrs);
@@ -449,7 +444,7 @@ impl Walk<'_> {
             receiver_arguments: BTreeMap::new(),
             prefixes: Vec::new(),
             scrutinee: None,
-            closure_element: None,
+            closure_inputs: None,
             replaying: 0,
         };
         visitor.visit_token_calls(tokens.clone());
@@ -466,7 +461,7 @@ impl Walk<'_> {
             receiver_arguments: BTreeMap::new(),
             prefixes: Vec::new(),
             scrutinee: None,
-            closure_element: None,
+            closure_inputs: None,
             replaying: 0,
         };
         visitor.visit_type(ty);

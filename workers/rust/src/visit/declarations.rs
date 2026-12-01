@@ -11,7 +11,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::declaration_paths::merge_rename;
 use super::generated_mock::GeneratedMock;
 
+mod closures;
 mod traits;
+
+/// The types a function's closure parameters are called with, by the
+/// parameter's position among its inputs (`self` first, for a method): the
+/// inputs of the `Fn`, `FnMut` or `FnOnce` bound its declaration states
+/// (`impl FnOnce(&mut Self, &str)`, `F: Fn(&Item)`, `&dyn Fn(&Item)`), as
+/// `Walk::receiver_type` states each, None for one it cannot.
+pub type ClosureInputs = BTreeMap<usize, Vec<Option<String>>>;
+
+/// The [`ClosureInputs`] of each function and method of one file, by
+/// canonical path, resolved through the file's own imports: empty for one
+/// that states none, which another file's declaration of the path with some
+/// disagrees with; `None` for a path the file declares twice with different
+/// ones.
+pub type FunctionClosures = BTreeMap<String, Option<ClosureInputs>>;
 
 /// Canonical name of every top-level and inline-module declaration of the
 /// project's Rust files, mapped to how many files declared it. The crate-wide
@@ -60,6 +75,9 @@ pub struct Declarations {
     /// The type every function and method returns; `None` for a path two
     /// files declare apart. See [`FunctionReturns`].
     returns: BTreeMap<String, Option<String>>,
+    /// The closure parameters of every function and method that takes one;
+    /// `None` for a path two files declare apart. See [`FunctionClosures`].
+    closures: FunctionClosures,
     /// The `cfg` alternatives of each name `use` items re-export
     /// apart, every one gated; see [`ExportAlternatives`].
     export_alternatives: BTreeMap<String, Option<Vec<String>>>,

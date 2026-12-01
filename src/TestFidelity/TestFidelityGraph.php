@@ -399,27 +399,6 @@ final readonly class TestFidelityGraph
     }
 
     /**
-     * Every name `$owner` declares or inherits, sorted, for a suggestion.
-     *
-     * @return list<string>
-     */
-    public function memberNames(NodeFact $owner): array
-    {
-        $names = [];
-        foreach ($this->reachable($owner)[0] as $type) {
-            foreach ($this->children[$type] ?? [] as $reference) {
-                if (isset($this->nodes[$reference])) {
-                    $names[$this->nodes[$reference]->displayName] = true;
-                }
-            }
-        }
-        $names = array_map(strval(...), array_keys($names));
-        sort($names, SORT_STRING);
-
-        return $names;
-    }
-
-    /**
      * `$owner` and every type the scan holds that it inherits from, through
      * `uses_trait`, `extends`, `implements` and `re_exports`, itself first
      * and nearest first. An ancestor the scan does not hold is left out;

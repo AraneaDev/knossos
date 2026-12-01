@@ -116,6 +116,9 @@ function withInputHashesParts(result) {
 /**
  * A contribution naming its reads by row of the request's read table, after
  * the rows it is the first to name have gone out ahead of it.
+ *
+ * @param {ReadTable} table
+ * @param {{reads?: Record<string, string | null>}} contribution
  */
 function tabled(table, contribution) {
     if (contribution.reads === undefined) return contribution;

@@ -69,7 +69,8 @@ impl Walk<'_> {
         }
     }
 
-    /// Record what one signature returns under `canonical`, `Self` read as
+    /// Record what one signature returns under `canonical`, and the
+    /// closures it takes (see [`Walk::record_closures`]), `Self` read as
     /// `owner` when the signature is a method's.
     pub(super) fn record_return(
         &mut self,
@@ -78,17 +79,18 @@ impl Walk<'_> {
         signature: &syn::Signature,
         owner: Option<&str>,
     ) {
-        let syn::ReturnType::Type(_, returned) = &signature.output else {
-            self.record_returned(canonical, None);
-            return;
-        };
         let outer = self.enter_type_params(&signature.generics);
         // `Self`, bare or wrapped (`Result<Self>`), is the impl's type.
         let outer_target = self.current_impl_target.clone();
         if let Some(owner) = owner {
             self.current_impl_target = Some(owner.to_owned());
         }
-        let stated = self.receiver_type(container, returned);
+        let stated = match &signature.output {
+            syn::ReturnType::Type(_, returned) => self.receiver_type(container, returned),
+            syn::ReturnType::Default => None,
+        };
+        let declared = self.function_returns.contains_key(&canonical);
+        self.record_closures(container, &canonical, signature, declared);
         self.current_impl_target = outer_target;
         self.type_params = outer;
         self.record_returned(canonical, stated);

@@ -37,6 +37,7 @@ const IMPLEMENTATION_APIS = new Set([
  * its production roots (`roots`).
  */
 export class TestScope {
+    /** @param {import('./test-cases.js').TestCaseFile} file */
     constructor(file, fn, scopeBodies) {
         this.file = file;
         this.checker = file.checker;

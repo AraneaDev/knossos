@@ -160,7 +160,8 @@ final readonly class ReportableComponent
     }
 
     /**
-     * A component declared in a type-declaration file (`.d.ts`, `.d.mts`).
+     * A component declared in a type-declaration file (`.d.ts`, `.d.mts`,
+     * `.pyi`) or an ambient block.
      *
      * Such a file describes an implementation that lives elsewhere; it emits no
      * behaviour of its own. Asking whether anything references
@@ -179,6 +180,16 @@ final readonly class ReportableComponent
         // `declare global { ... }` or `declare module 'x' { ... }`.
         return $decoded !== null
             && (($decoded['declaration_file'] ?? false) === true || ($decoded['ambient'] ?? false) === true);
+    }
+
+    /**
+     * {@see self::isTypeDeclaration()} as an SQL condition over the
+     * `attributes_json` of the nodes row `$alias`, for a query that filters
+     * in the database.
+     */
+    public static function typeDeclarationSql(string $alias): string
+    {
+        return "(json_extract({$alias}.attributes_json, '$.declaration_file') = 1 OR json_extract({$alias}.attributes_json, '$.ambient') = 1)";
     }
 
     /**

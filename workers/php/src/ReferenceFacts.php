@@ -219,10 +219,17 @@ final class ReferenceFacts
      * The class of an object the code holds, where it shows it: built inline,
      * `$this`, or held in a typed variable or `$this` property. `new Y()`
      * names its class inline, so unlike a variable assigned earlier nothing
-     * could reassign it; an anonymous class has no name.
+     * could reassign it; an anonymous class has no name. `$a ?? $b` is
+     * whichever operand is set, so it has a class only when both have that one.
      */
     private function valueClass(Expr $value): ?string
     {
+        if ($value instanceof Expr\BinaryOp\Coalesce) {
+            $left = $this->valueClass($value->left);
+
+            return $left !== null && $left === $this->valueClass($value->right) ? $left : null;
+        }
+
         return match (true) {
             $value instanceof Expr\New_ && $value->class instanceof Name => $this->scope->resolvedClassName($value->class),
             $value instanceof Expr\Variable && $value->name === 'this' => $this->scope->currentClass()['name'] ?? null,
@@ -263,6 +270,8 @@ final class ReferenceFacts
             : $this->valueClass($receiver);
         $confidence = match (true) {
             $receiver instanceof Expr\Variable && is_string($receiver->name) && $receiver->name !== 'this' => $this->variables->confidence($receiver->name),
+            // `$a ?? $b`: the operand that runs is chosen at run time.
+            $receiver instanceof Expr\BinaryOp\Coalesce => 'probable',
             // `?Reader`: the value may be null, as with a method of another file.
             $this->receivers->returnsNullable($receiver, $this->scope->currentClass()) => 'probable',
             default => 'certain',

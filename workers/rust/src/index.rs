@@ -48,6 +48,9 @@ struct FileIndex {
     /// The type every function and method of the file returns, see
     /// [`crate::visit::index_facts`].
     returns: crate::visit::FunctionReturns,
+    /// The closure parameters of every function and method of the file, see
+    /// [`crate::visit::index_facts`].
+    closures: crate::visit::FunctionClosures,
     /// The type every module-level alias of the file names, see
     /// [`crate::visit::index_facts`].
     aliases: crate::visit::TypeAliases,
@@ -86,6 +89,7 @@ impl FileIndex {
             exports,
             fields,
             returns,
+            closures,
             aliases,
             export_alternatives,
             globs,
@@ -114,6 +118,7 @@ impl FileIndex {
             exports,
             fields,
             returns,
+            closures,
             aliases,
             export_alternatives,
             globs,
@@ -466,6 +471,7 @@ impl Declarations {
         self.add_exports(&index.exports);
         self.add_fields(&index.fields);
         self.add_returns(&index.returns);
+        self.add_closures(&index.closures);
         self.add_aliases(&index.aliases);
         self.add_export_alternatives(&index.export_alternatives);
         self.add_globs(&index.globs);

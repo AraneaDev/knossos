@@ -4,7 +4,8 @@
 
 use super::state::Calls;
 use super::types::{
-    element_of, pointee_of, unwrapped, ALTERNATIVE_MARK, ELEMENT_MARK, POINTER_MARK, WRAP_MARK,
+    element_of, is_tuple, pointee_of, tuple_type, unwrapped, ALTERNATIVE_MARK, ELEMENT_MARK,
+    POINTER_MARK, WRAP_MARK,
 };
 use crate::resolve::ident_name;
 
@@ -262,8 +263,9 @@ impl Calls<'_, '_> {
     /// The element an iterator chain yields, when it starts from a
     /// collection or an `Option` of known type: its `iter()`, `iter_mut()`
     /// or `into_iter()`, followed by any adapters that keep the element
-    /// (`filter`, `rev`, `take`, ..). None for anything else, which is no
-    /// iterator the walk can name.
+    /// (`filter`, `rev`, `take`, ..), or pair it: `zip(other)` with what
+    /// iterating `other` yields, `enumerate()` with an index. None for
+    /// anything else, which is no iterator the walk can name.
     pub(super) fn iterator_element(&self, expression: &syn::Expr) -> Option<String> {
         let syn::Expr::MethodCall(call) = strip_place(expression) else {
             return None;
@@ -275,6 +277,13 @@ impl Calls<'_, '_> {
             "filter" | "skip" | "take" | "rev" | "peekable" | "skip_while" | "take_while"
             | "inspect" | "cloned" | "copied" | "by_ref" | "step_by" | "fuse" => {
                 self.iterator_element(&call.receiver)
+            }
+            "zip" if call.args.len() == 1 => tuple_type(&[
+                self.iterator_element(&call.receiver),
+                self.iterated_element(&call.args[0]),
+            ]),
+            "enumerate" if call.args.is_empty() => {
+                tuple_type(&[None, Some(self.iterator_element(&call.receiver)?)])
             }
             _ => None,
         }
@@ -346,25 +355,31 @@ impl Calls<'_, '_> {
                 (!owner.contains(ALTERNATIVE_MARK)).then(|| format!("{owner}::{method}"))
             }
             syn::Expr::Call(call) => match call.func.as_ref() {
-                // `Vec::new()` names no type of this crate: a guess placed
-                // in the enclosing module is not an owner. `make()` is a
-                // function of this crate when its declaration or an import
-                // vouches for the name, and the core resolves the call on its
-                // result through the function's declared return type.
-                syn::Expr::Path(path) if path.qself.is_none() => {
-                    match self.walk.resolve_path(&self.container, &path.path) {
-                        Some((target, false)) => Some(target),
-                        Some((target, true))
-                            if path.path.segments.len() == 1
-                                && self.walk.own_declarations.contains(&target) =>
-                        {
-                            Some(target)
-                        }
-                        _ => None,
-                    }
-                }
+                syn::Expr::Path(path) => self.called_function(path),
                 _ => None,
             },
+            _ => None,
+        }
+    }
+
+    /// The function or associated function a call's path names, when
+    /// something vouches for it. `Vec::new()` names no type of this crate:
+    /// a guess placed in the enclosing module is not an owner. `make()` is a
+    /// function of this crate when its declaration or an import vouches for
+    /// the name, and the core resolves the call on its result through the
+    /// function's declared return type.
+    pub(super) fn called_function(&self, path: &syn::ExprPath) -> Option<String> {
+        if path.qself.is_some() {
+            return None;
+        }
+        match self.walk.resolve_path(&self.container, &path.path) {
+            Some((target, false)) => Some(target),
+            Some((target, true))
+                if path.path.segments.len() == 1
+                    && self.walk.own_declarations.contains(&target) =>
+            {
+                Some(target)
+            }
             _ => None,
         }
     }
@@ -374,10 +389,11 @@ impl Calls<'_, '_> {
 /// the type itself, or for a smart pointer what it holds, unless the
 /// pointer provides the method itself (`a.clone()` clones the `Arc`). Such
 /// a call is left untyped rather than guessed, and so is a call on a
-/// collection, whose methods are its own and not its element's.
+/// collection, whose methods are its own and not its element's, or on a
+/// tuple.
 pub(super) fn dispatch(owner: &str, method: &str) -> Option<String> {
     let held = pointee_of(owner);
-    if held.starts_with(ELEMENT_MARK) || held.starts_with(WRAP_MARK) {
+    if held.starts_with(ELEMENT_MARK) || held.starts_with(WRAP_MARK) || is_tuple(held) {
         return None;
     }
     let Some(held) = owner.strip_prefix(POINTER_MARK) else {
@@ -413,11 +429,12 @@ pub(super) fn dispatch(owner: &str, method: &str) -> Option<String> {
 }
 
 /// Whether a method call opens an `Option` or a `Result` to the value it
-/// holds: `.unwrap()`, `.expect(..)` and the defaulting `unwrap_or*`.
+/// holds: `.unwrap()`, `.expect(..)` and the defaulting `unwrap_or*`, or a
+/// `OnceCell` or a `OnceLock` (see `types::wrapped`): `.get_or_init(..)`.
 pub(super) fn opens_wrapper(call: &syn::ExprMethodCall) -> bool {
     matches!(
         ident_name(&call.method).as_str(),
-        "unwrap" | "expect" | "unwrap_or" | "unwrap_or_else" | "unwrap_or_default"
+        "unwrap" | "expect" | "unwrap_or" | "unwrap_or_else" | "unwrap_or_default" | "get_or_init"
     )
 }
 

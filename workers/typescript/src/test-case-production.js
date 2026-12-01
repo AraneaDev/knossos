@@ -118,6 +118,10 @@ export class ProductionRoots {
  * `scope` answers which variable holds a double (`double`), what a variable
  * of the test or its setup was bound to (`binding`) and the body of a local
  * helper (`localFunction`).
+ *
+ * @param {ts.Node} body
+ * @param {import('./test-case-flow.js').TestScope} scope
+ * @param {ProductionRoots} roots
  */
 export function productionCalls(body, scope, roots) {
     let count = 0;

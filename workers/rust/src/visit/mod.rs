@@ -18,6 +18,7 @@ mod block_uses;
 mod body;
 mod calls;
 mod cfg;
+mod closures;
 mod declaration_paths;
 mod declarations;
 mod field_facts;
@@ -49,8 +50,8 @@ pub use cfg::{
 pub(crate) use cfg::{is_cfg_test, is_test_attribute};
 pub use declaration_paths::{declaration_paths, declared_renames, indexed_item_paths, trait_paths};
 pub use declarations::{
-    Declarations, ExportAlternatives, ExportedNames, FieldType, FunctionReturns, GlobImports,
-    StructFields, TypeAliases, ANY_PACKAGE,
+    Declarations, ExportAlternatives, ExportedNames, FieldType, FunctionClosures, FunctionReturns,
+    GlobImports, StructFields, TypeAliases, ANY_PACKAGE,
 };
 pub use generated::generated_mocks;
 pub use generated_mock::{GeneratedMock, AUTOMOCK, MOCK_MACRO};
@@ -172,6 +173,7 @@ pub fn index_facts(relative: &str, module: &str, items: &[Item], layout: &Layout
         exports: std::mem::take(&mut walker.exports),
         fields: std::mem::take(&mut walker.struct_fields),
         returns: std::mem::take(&mut walker.function_returns),
+        closures: std::mem::take(&mut walker.function_closures),
         aliases,
         export_alternatives: alternatives,
         globs,
@@ -204,6 +206,8 @@ pub struct IndexFacts {
     pub fields: StructFields,
     /// See [`FunctionReturns`].
     pub returns: FunctionReturns,
+    /// See [`FunctionClosures`].
+    pub closures: FunctionClosures,
     /// See [`TypeAliases`].
     pub aliases: TypeAliases,
     /// See [`ExportAlternatives`].
@@ -250,6 +254,7 @@ impl<'a> Walk<'a> {
             role_marks: Vec::new(),
             struct_fields: BTreeMap::new(),
             function_returns: BTreeMap::new(),
+            function_closures: BTreeMap::new(),
             layout,
             relative,
             renamed_children: BTreeMap::new(),
