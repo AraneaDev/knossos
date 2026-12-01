@@ -1892,6 +1892,7 @@ js	tui/terminal.ts
 js	types/index.d.ts
 js	vitest.config.mjs
 js	web/app.spec.mjs
+js	web/app.start.spec.mjs
 js	web/args.spec.ts
 js	web/args.ts
 js	web/browser.ts

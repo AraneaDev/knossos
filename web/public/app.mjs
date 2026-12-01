@@ -263,8 +263,14 @@ export function createPage(o) {
 /** The views the hash names, by name: each draws into the page's one view container. */
 const VIEWS = { pane: paneView };
 
-/** Starts the page: the view its hash names (the pane when it names none it knows). */
-export async function start() {
+/**
+ * Starts the page: the view its hash names (the pane when it names none it knows).
+ * `load(file, query)` brings in one of the page's modules, carrying the token as the page's own address does;
+ * a host that has no server to make them (a spec) hands its own.
+ */
+export async function start(
+    load = (file, query) => import(/* @vite-ignore */ `./${file}${query}`),
+) {
     const query = new URL(import.meta.url).search;
     const token = new URLSearchParams(location.search).get("t") ?? "";
     const withToken = (path) =>
@@ -301,10 +307,10 @@ export async function start() {
         .catch(() => {});
     // The server makes the manifest: its addresses carry the token.
     link("manifest", `/manifest.webmanifest?t=${encodeURIComponent(token)}`);
-    const draw = await import(`./draw.mjs${query}`);
+    const draw = await load("draw.mjs", query);
     // The server makes this one from the hooks module's own file: the rule Claude Code places a card with.
-    const { cardPlace } = await import(`./place.mjs${query}`);
-    const dom = await import(`./dom.mjs${query}`);
+    const { cardPlace } = await load("place.mjs", query);
+    const dom = await load("dom.mjs", query);
     await stylesheet;
     const name = location.hash.replace(/^#\/?/, "");
     const view = VIEWS[name] ?? VIEWS.pane;
