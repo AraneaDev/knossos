@@ -74,7 +74,7 @@ final class NoTestNeeded
     {
         $statement = $pdo->prepare(
             "SELECT n.id, f.relative_path, EXISTS (SELECT 1 FROM classifications c WHERE c.project_id = n.project_id AND c.node_id = n.id AND c.role = 'application.entry_point' "
-            . "AND json_extract(c.attributes_json, '$.named_by') LIKE '%Cargo.toml') FROM nodes n JOIN files f ON f.id = n.file_id JOIN edges e ON e.project_id = n.project_id AND e.target_id = n.id AND e.kind = 'contains' "
+            . "AND (json_extract(c.attributes_json, '$.named_by') = 'Cargo.toml' OR json_extract(c.attributes_json, '$.named_by') LIKE '%/Cargo.toml')) FROM nodes n JOIN files f ON f.id = n.file_id JOIN edges e ON e.project_id = n.project_id AND e.target_id = n.id AND e.kind = 'contains' "
             . "JOIN nodes m ON m.id = e.source_id WHERE n.project_id = :project AND n.language = 'rust' AND n.kind = 'function' AND n.display_name = 'main' "
             . "AND m.kind = 'module' AND json_extract(m.attributes_json, '$.executable') = 1",
         );

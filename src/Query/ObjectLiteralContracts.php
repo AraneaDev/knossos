@@ -87,6 +87,9 @@ final class ObjectLiteralContracts
         if ($interfaces === []) {
             return [];
         }
+        // An `extends` edge is followed to whatever it names, an interface that
+        // extends a class included: that class's members are inherited too, so
+        // crediting them is deliberate. `seen` and `found` end any cycle.
         $sources = "SELECT e.source_id, e.target_id, e.kind FROM edges e INDEXED BY edges_project_source_idx WHERE e.project_id = ? AND e.kind IN ('contains', 'extends') AND e.source_id IN (%s)";
         $declared = [];
         $parents = [];

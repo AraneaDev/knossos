@@ -436,3 +436,44 @@ fn a_child_const_and_static_the_parent_re_exports_through_a_glob_cycle_scan_whol
         edges_of(&contributions, "references")
     );
 }
+
+#[test]
+fn a_child_fn_the_parent_re_exports_through_a_third_glob_cycle_scans_whole() {
+    // The parent's `pub use child::X;` and the child's `use super::*;` made
+    // the export walk and the glob lookup call each other without end on a
+    // function the child only re-exports from a third module through
+    // `pub use super::third::*;` (a stack overflow since #453). A small
+    // stack makes that fail fast.
+    let files = [
+        ("src/lib.rs", "pub mod parent;\n"),
+        (
+            "src/parent/mod.rs",
+            "mod child;\nmod third;\npub use child::X;\npub fn run() -> u8 { X() }\n",
+        ),
+        (
+            "src/parent/child.rs",
+            "use super::*;\npub use super::third::*;\n",
+        ),
+        ("src/parent/third.rs", "pub fn X() -> u8 { 0 }\n"),
+    ];
+    let contributions = std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(move || scan_fixture("glob-cycle-fn-third-glob", &files))
+        .unwrap()
+        .join()
+        .expect("the scan finishes");
+
+    // The call is not resolved to the function (no `calls` edge); what the
+    // scan gives is a reference to the name where `third` declares it, never
+    // the re-exporting `child::X`.
+    let named = targets_of(
+        &contributions,
+        "references",
+        "rust:function:crate::parent::run",
+    );
+    assert!(
+        !named.is_empty() && named.iter().all(|t| t.ends_with("::third::X")),
+        "{:?}",
+        edges_of(&contributions, "references")
+    );
+}
