@@ -1119,6 +1119,7 @@ php	tests/phpunit/Query/UnscannedProjectFileTest.php
 php	tests/phpunit/Query/UntestedOutsideTypeLiteralTest.php
 php	tests/phpunit/Query/UntestedPluginHarnessTest.php
 php	tests/phpunit/Query/UntestedQueryTest.php
+php	tests/phpunit/Query/UntestedTraitConstructorTest.php
 php	tests/phpunit/Query/UntestedUnseenDispatchTest.php
 php	tests/phpunit/Query/UntestedWalkPlanTest.php
 php	tests/phpunit/Query/UntypedReceiverTest.php

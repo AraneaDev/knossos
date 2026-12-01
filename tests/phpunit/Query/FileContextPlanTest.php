@@ -38,7 +38,9 @@ final class FileContextPlanTest extends KnossosTestCase
         $this->root = self::scratchPath('knossos-stale-file-context-plan');
         mkdir($this->root . '/src', 0o777, true);
         mkdir($this->root . '/tests', 0o777, true);
-        file_put_contents($this->root . '/src/Ledger.php', "<?php\nnamespace App;\nfinal class Ledger { public function total(): int { return 1; } }\n");
+        file_put_contents($this->root . '/src/Ledger.php', "<?php\nnamespace App;\nfinal class Ledger { use Squeeze; public function total(): int { return 1; } }\n");
+        // A trait's constructor runs for the classes using it: they are sought from the trait.
+        file_put_contents($this->root . '/src/Squeeze.php', "<?php\nnamespace App;\ntrait Squeeze { private function __construct() {} }\n");
         file_put_contents($this->root . '/src/Checkout.php', "<?php\nnamespace App;\nfinal class Checkout { public function run(Ledger \$ledger): int { return \$ledger->total(); } }\n");
         file_put_contents($this->root . '/src/tally.php', "<?php\nnamespace App;\nfunction tally(): int { return 2; }\n");
         file_put_contents($this->root . '/src/Report.php', "<?php\nnamespace App;\nfinal class Report { public function run(): int { return tally(); } }\n");
@@ -64,12 +66,12 @@ final class FileContextPlanTest extends KnossosTestCase
             // to the tests scanned the source index to spare itself a sort.
             $statuses = array_map(
                 static fn(string $path): string => ArchitectureQueryService::forDatabase($pdo)->fileContext($projectId, $path)->data['status'],
-                ['src/Ledger.php', 'src/tally.php'],
+                ['src/Ledger.php', 'src/tally.php', 'src/Squeeze.php'],
             );
         } finally {
             $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [PDOStatement::class]);
         }
-        assertSame(['ok', 'ok'], $statuses);
+        assertSame(['ok', 'ok', 'ok'], $statuses);
 
         $edgeReads = 0;
         $scans = [];

@@ -19,9 +19,13 @@ use PDO;
  * {@see SupertypeMethods} passes a walk through to the methods a call through
  * an interface lands on.
  *
+ * A constructor a trait declares runs for every class that uses the trait,
+ * directly or through another trait, and declares none of its own: PHP copies
+ * a trait's members into the class using it, and a class's own member wins.
+ *
  * The subclass walk is bounded at {@see self::MAX_DEPTH} levels and stops on
- * a cycle. Only a native `extends` edge makes a hop: an enricher's claim that
- * a class extends another runs no constructor.
+ * a cycle. Only a native `extends` or `uses_trait` edge makes a hop: an
+ * enricher's claim that a class extends another runs no constructor.
  */
 final class ConstructedClasses
 {
@@ -48,15 +52,37 @@ final class ConstructedClasses
         }
         $names = "'" . implode("', '", self::CONSTRUCTOR_NAMES) . "'";
         $owners = [];
-        $sql = 'SELECT e.target_id, e.source_id FROM edges e JOIN nodes c ON c.id = e.source_id JOIN nodes m ON m.id = e.target_id '
-            . "WHERE e.project_id = ? AND e.kind = 'contains' AND m.kind = 'method' AND m.display_name IN ({$names}) AND c.kind = 'class' AND e.target_id IN (%s)";
-        foreach (ChunkedInQuery::rows($pdo, $sql, array_values(array_unique($nodeIds)), [$projectId], mode: PDO::FETCH_NUM) as [$constructor, $class]) {
-            $owners[(string) $constructor] = (string) $class;
+        $sql = 'SELECT e.target_id, e.source_id, c.kind FROM edges e JOIN nodes c ON c.id = e.source_id JOIN nodes m ON m.id = e.target_id '
+            . "WHERE e.project_id = ? AND e.kind = 'contains' AND m.kind = 'method' AND m.display_name IN ({$names}) AND c.kind IN ('class', 'trait') AND e.target_id IN (%s)";
+        foreach (ChunkedInQuery::rows($pdo, $sql, array_values(array_unique($nodeIds)), [$projectId], mode: PDO::FETCH_NUM) as [$constructor, $owner, $kind]) {
+            $owners[(string) $constructor] = [(string) $owner, (string) $kind];
         }
         $classes = [];
-        foreach ($owners as $constructor => $class) {
-            $classes[$constructor] = self::inheriting($pdo, $projectId, $class, $names);
+        foreach ($owners as $constructor => [$owner, $kind]) {
+            $declaring = $kind === 'trait' ? self::using($pdo, $projectId, $owner, $names) : [$owner];
+            $classes[$constructor] = array_keys(array_fill_keys(array_merge(...array_map(
+                static fn(string $class): array => self::inheriting($pdo, $projectId, $class, $names),
+                $declaring,
+            ) ?: [[]]), true));
         }
+
+        return $classes;
+    }
+
+    /**
+     * The classes that use `$trait`, directly or through other traits, and
+     * declare no constructor of their own, so run the trait's.
+     *
+     * @return list<string>
+     */
+    private static function using(PDO $pdo, string $projectId, string $trait, string $names): array
+    {
+        $noOwn = " AND NOT EXISTS (SELECT 1 FROM edges own JOIN nodes m ON m.id = own.target_id WHERE own.project_id = edges.project_id AND own.source_id = edges.source_id AND own.kind = 'contains' AND m.kind = 'method' AND m.display_name IN ({$names}))";
+        $users = EdgeWalk::reach($pdo, $projectId, ['uses_trait'], Direction::Incoming, [$trait], self::MAX_DEPTH, $noOwn);
+        $found = array_values(array_unique(array_merge(...array_values($users) ?: [[]])));
+        $sql = "SELECT id FROM nodes WHERE project_id = ? AND kind = 'class' AND id IN (%s)";
+        $classes = array_map('strval', iterator_to_array(ChunkedInQuery::rows($pdo, $sql, $found, [$projectId], mode: PDO::FETCH_COLUMN), false));
+        sort($classes, SORT_STRING);
 
         return $classes;
     }

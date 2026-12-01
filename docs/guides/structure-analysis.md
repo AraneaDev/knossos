@@ -58,7 +58,9 @@ trait supplies is not linked to the interface method it satisfies: only
 A constructor runs whenever its class is constructed. The graph records
 `new Foo()` as a `constructs` edge into the class `Foo`, not into its
 constructor, so for a constructor the walk also takes what constructs its
-class, or a subclass that declares no constructor of its own. Only `constructs`
+class, or a subclass that declares no constructor of its own. A constructor
+a PHP trait declares runs for each class using the trait, directly or through
+another trait, that declares none of its own. Only `constructs`
 edges count there: a type named in a signature constructs nothing. The class
 is passed through, never listed itself. Test reach and the pane's blast radius
 walk the same way.
