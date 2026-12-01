@@ -14,7 +14,7 @@ use PHPUnit\Framework\Attributes\Group;
 /**
  * Code that runs although no code in the graph names it: the methods of an
  * object literal handed out as a declared type, an anonymous PHP class's
- * overrides of a vendor supertype, and Rust's `fn main`; and declarations
+ * overrides of a vendor supertype, PHP's magic methods, and Rust's `fn main`; and declarations
  * with no code in them to run, in a `.d.ts` or a `declare module` block.
  */
 final class UntestedUnseenDispatchTest extends KnossosTestCase
@@ -112,6 +112,30 @@ final class UntestedUnseenDispatchTest extends KnossosTestCase
     }
 
     /**
+     * A file declaring only types, a `.d.ts`, `.d.mts` or `.pyi`, is no
+     * source file to test; a file with code beside an ambient block is.
+     */
+    #[Group('query')]
+    public function testADeclarationFileIsNotListedAsAFile(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'package.json' => "{\"name\":\"fixture\",\"type\":\"module\"}\n",
+            'tsconfig.json' => "{\"compilerOptions\":{\"strict\":true,\"lib\":[\"ES2022\"]},\"include\":[\"src/**/*.ts\", \"src/**/*.mts\"]}\n",
+            'src/engine.d.ts' => "export declare function read(key: string): number\n",
+            'src/tokens.d.mts' => "export declare const lees: number\n",
+            'src/stub.pyi' => "def measure(value: int) -> int: ...\n",
+            'src/globals.ts' => "declare global {\n  function announce(text: string): void\n}\nexport function spoken(): number { return 1 }\n",
+        ]);
+        try {
+            $result = ArchitectureQueryService::forDatabase($pdo)->services()->untestedQueries->untested($projectId);
+
+            self::assertSame(['src/globals.ts'], array_column($result->data['files'], 'path'));
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
      * An anonymous class is declared where it is constructed: what reaches
      * that construction reaches its overrides of a vendor supertype's
      * members, which the vendor's code calls unseen, and what they call. A
@@ -156,6 +180,36 @@ final class UntestedUnseenDispatchTest extends KnossosTestCase
         try {
             self::assertSame(['tests/CollectorTest.php'], self::testFiles($pdo, self::testsReaching($pdo, $projectId, 'App\\Helper::help', ['calls', 'constructs'])));
             self::assertSame([], self::testsReaching($pdo, $projectId, 'App\\Helper::other', ['calls', 'constructs']));
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * The search behind test_impact reads the magic-method stand-in
+     * backward: a change to a destructor, or to what only it calls, has the
+     * test that constructs its class; one of a class no test reaches, or one
+     * a test only reads a constant of, has none.
+     */
+    #[Group('query')]
+    public function testAChangeToAMagicMethodHasTheTestsThatBuildItsClass(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'src/Handle.php' => "<?php\nnamespace App;\nfinal class Handle\n{\n    public function value(): int { return 1; }\n"
+                . "    public function __destruct() { (new Closer())->close(); }\n}\n",
+            'src/Closer.php' => "<?php\nnamespace App;\nfinal class Closer\n{\n    public function close(): void {}\n}\n",
+            'src/Limits.php' => "<?php\nnamespace App;\nfinal class Limits\n{\n    public const MAX = 3;\n    public function __destruct() {}\n}\n",
+            'src/Orphan.php' => "<?php\nnamespace App;\nfinal class Orphan\n{\n    public function __destruct() {}\n}\n",
+            'tests/HandleTest.php' => "<?php\nnamespace App\\Tests;\nuse App\\Handle;\nuse App\\Limits;\nuse PHPUnit\\Framework\\TestCase;\nfinal class HandleTest extends TestCase\n{\n"
+                . "    public function testValue(): void { self::assertSame(1, (new Handle())->value()); }\n"
+                . "    public function testMax(): void { self::assertSame(3, Limits::MAX); }\n}\n",
+        ]);
+        try {
+            $kinds = ['calls', 'constructs'];
+            self::assertSame(['tests/HandleTest.php'], self::testFiles($pdo, self::testsReaching($pdo, $projectId, 'App\\Handle::__destruct', $kinds)));
+            self::assertSame(['tests/HandleTest.php'], self::testFiles($pdo, self::testsReaching($pdo, $projectId, 'App\\Closer::close', $kinds)));
+            self::assertSame([], self::testsReaching($pdo, $projectId, 'App\\Orphan::__destruct', $kinds));
+            self::assertSame([], self::testsReaching($pdo, $projectId, 'App\\Limits::__destruct', $kinds));
         } finally {
             $this->removeTempTree($root);
         }

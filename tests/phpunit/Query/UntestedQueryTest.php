@@ -339,9 +339,10 @@ final class UntestedQueryTest extends KnossosTestCase
     }
 
     /**
-     * PHP runs a magic method no code calls by name: a class a test reaches
-     * reaches its destructor and its string cast, and what they call. A
-     * class no test reaches leaves its magic methods untested.
+     * PHP runs a magic method no code calls by name: a class a test
+     * constructs reaches its destructor and its string cast, and what they
+     * call, and so does a subclass it constructs for the destructor it
+     * inherits. A class no test reaches leaves its magic methods untested.
      */
     #[Group('query')]
     public function testAReachedClassReachesItsMagicMethods(): void
@@ -351,17 +352,66 @@ final class UntestedQueryTest extends KnossosTestCase
                 . "    public function __destruct() { (new Closer())->close(); }\n    public function __toString(): string { return 'handle'; }\n}\n",
             'src/Closer.php' => "<?php\nnamespace App;\nfinal class Closer\n{\n    public function close(): void {}\n}\n",
             'src/Orphan.php' => "<?php\nnamespace App;\nfinal class Orphan\n{\n    public function __destruct() {}\n    public function __toString(): string { return 'orphan'; }\n}\n",
-            'tests/HandleTest.php' => "<?php\nnamespace App\\Tests;\nuse App\\Handle;\nuse PHPUnit\\Framework\\TestCase;\nfinal class HandleTest extends TestCase\n{\n    public function testValue(): void { self::assertSame(1, (new Handle())->value()); }\n}\n",
+            'src/Lease.php' => "<?php\nnamespace App;\nclass Lease\n{\n    public function __destruct() {}\n}\nfinal class TimedLease extends Lease {}\n",
+            'tests/HandleTest.php' => "<?php\nnamespace App\\Tests;\nuse App\\Handle;\nuse App\\TimedLease;\nuse PHPUnit\\Framework\\TestCase;\nfinal class HandleTest extends TestCase\n{\n"
+                . "    public function testValue(): void { self::assertSame(1, (new Handle())->value()); }\n    public function testLease(): void { self::assertIsObject(new TimedLease()); }\n}\n",
         ]);
         try {
             $names = array_column($this->queries($pdo)->untested($projectId, granularity: 'components', limit: 100)->data['components'], 'canonical_name');
 
-            foreach (['App\\Handle::__destruct', 'App\\Handle::__toString', 'App\\Closer::close'] as $tested) {
+            foreach (['App\\Handle::__destruct', 'App\\Handle::__toString', 'App\\Closer::close', 'App\\Lease::__destruct'] as $tested) {
                 self::assertNotContains($tested, $names);
             }
             foreach (['App\\Orphan', 'App\\Orphan::__destruct', 'App\\Orphan::__toString'] as $untested) {
                 self::assertContains($untested, $names);
             }
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * Reading a class constant makes no instance, so it credits no magic
+     * method: a class a test reaches only through its constant keeps its
+     * destructor listed, with what it calls, and its ordinary methods too.
+     */
+    #[Group('query')]
+    public function testAClassReachedOnlyThroughAConstantKeepsItsMethodsListed(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'src/Limits.php' => "<?php\nnamespace App;\nfinal class Limits\n{\n    public const MAX = 3;\n    public function check(): bool { return true; }\n"
+                . "    public function __destruct() { (new Closer())->close(); }\n}\n",
+            'src/Closer.php' => "<?php\nnamespace App;\nfinal class Closer\n{\n    public function close(): void {}\n}\n",
+            'tests/LimitsTest.php' => "<?php\nnamespace App\\Tests;\nuse App\\Limits;\nuse PHPUnit\\Framework\\TestCase;\nfinal class LimitsTest extends TestCase\n{\n    public function testMax(): void { self::assertSame(3, Limits::MAX); }\n}\n",
+        ]);
+        try {
+            $names = array_column($this->queries($pdo)->untested($projectId, granularity: 'components', limit: 100)->data['components'], 'canonical_name');
+
+            self::assertNotContains('App\\Limits::MAX', $names);
+            foreach (['App\\Limits::__destruct', 'App\\Limits::check', 'App\\Closer::close'] as $untested) {
+                self::assertContains($untested, $names);
+            }
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * A node may name its type as its parent, as an imported bundle's do:
+     * a type is reached through a reached child, an enclosing method is not.
+     */
+    #[Group('query')]
+    public function testAParentIsReachedThroughAChildOnlyWhenItIsAType(): void
+    {
+        [$pdo, $projectId, $root] = $this->scan();
+        try {
+            $reparent = $pdo->prepare('UPDATE nodes SET parent_id = (SELECT id FROM nodes WHERE project_id = :project AND canonical_name = :parent) WHERE project_id = :project AND canonical_name = :child');
+            $reparent->execute(['project' => $projectId, 'parent' => 'App\\Report', 'child' => 'App\\Tax::rate']);
+            $reparent->execute(['project' => $projectId, 'parent' => 'App\\Mailer::send', 'child' => 'App\\Cart::total']);
+            $names = array_column($this->queries($pdo)->untested($projectId, granularity: 'components', limit: 100)->data['components'], 'canonical_name');
+
+            self::assertNotContains('App\\Report', $names);
+            self::assertContains('App\\Mailer::send', $names);
         } finally {
             $this->removeTempTree($root);
         }

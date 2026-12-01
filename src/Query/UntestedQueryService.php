@@ -22,8 +22,8 @@ use PDO;
  * method called by code outside the graph is reached with its
  * {@see UnseenDispatch stand-in} (a reached type's impl of a trait outside
  * the project, the code building an object literal handed out as a declared
- * type, an anonymous PHP class's vendor overrides), and a reached PHP type
- * reaches its {@see MagicMethods magic methods}, which PHP runs unnamed. A
+ * type, an anonymous PHP class's vendor overrides, a reached PHP type's
+ * {@see MagicMethods magic methods}, which PHP runs unnamed). A
  * {@see CompositionRoots composition root} is reached but never walked out of:
  * a test that builds the application would otherwise reach every service
  * without using one.
@@ -152,8 +152,8 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
             $reached[(string) $id] = true;
             $frontier[] = (string) $id;
         }
-        // Read once: the impls and magic methods do not change between rounds.
-        $hidden = (new UnseenDispatch($this->pdo))->of($projectId) + MagicMethods::of($this->pdo, $projectId);
+        // Read once: the unseen dispatch does not change between rounds.
+        $hidden = (new UnseenDispatch($this->pdo))->of($projectId);
         for ($round = 0; $reason === null && $frontier !== [] && $round < self::MAX_ROUNDS; ++$round) {
             $reason = $this->walk($projectId, $frontier, $reached, $tests, $maxNodes, $deadline);
             $frontier = $reason === null ? $this->standIns($projectId, $reached, $hidden) : [];
@@ -222,11 +222,11 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
     /**
      * The methods not reached yet that a reached node stands in for: an
      * override or implementation of a reached supertype method, a
-     * constructor of a reached class, a method code outside the graph calls
-     * whose stand-in is reached, and a reached PHP type's magic method.
+     * constructor of a reached class, and a method code outside the graph
+     * calls whose {@see UnseenDispatch} stand-in is reached.
      *
      * @param array<string, true> $reached
-     * @param array<string, list<string>> $hidden {@see UnseenDispatch} and {@see MagicMethods}
+     * @param array<string, list<string>> $hidden {@see UnseenDispatch}
      * @return list<string>
      */
     private function standIns(string $projectId, array $reached, array $hidden): array
@@ -263,7 +263,8 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
      * The source files none of whose components a test reaches, largest
      * first, and how many source files were in scope. A file holding test
      * code or a tool's config is not a source file here, and neither is a
-     * TypeScript declaration file, which holds no code to run, nor a file
+     * file declaring only {@see ReportableComponent::isTypeDeclaration() type
+     * declarations} (a `.d.ts`, `.d.mts` or `.pyi`), which holds no code to run, nor a file
      * {@see NoTestNeeded needing no test}.
      *
      * @param array<string, true> $reached
@@ -273,25 +274,27 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
     private function untestedFiles(string $projectId, array $reached, array $leftOut, ?string $prefix): array
     {
         $statement = $this->pdo->prepare(
-            'SELECT f.relative_path, f.language, f.line_count, n.id FROM files f LEFT JOIN nodes n ON n.file_id = f.id AND n.project_id = f.project_id WHERE f.project_id = :project',
+            'SELECT f.relative_path, f.language, f.line_count, n.id, ' . ReportableComponent::typeDeclarationSql('n') . ' AS declaration '
+            . 'FROM files f LEFT JOIN nodes n ON n.file_id = f.id AND n.project_id = f.project_id WHERE f.project_id = :project',
         );
         $statement->execute(['project' => $projectId]);
         $files = [];
         foreach ($statement->fetchAll() as $row) {
             $path = (string) $row['relative_path'];
-            if (($prefix !== null && !str_starts_with($path, $prefix)) || str_ends_with($path, '.d.ts')) {
+            if ($prefix !== null && !str_starts_with($path, $prefix)) {
                 continue;
             }
-            $file = $files[$path] ?? ['path' => $path, 'language' => (string) $row['language'], 'line_count' => (int) $row['line_count'], 'components' => 0, 'reached' => false, 'test' => false];
+            $file = $files[$path] ?? ['path' => $path, 'language' => (string) $row['language'], 'line_count' => (int) $row['line_count'], 'components' => 0, 'reached' => false, 'test' => false, 'declaration' => null];
             if ($row['id'] !== null) {
                 $id = (string) $row['id'];
                 ++$file['components'];
                 $file['reached'] = $file['reached'] || isset($reached[$id]);
                 $file['test'] = $file['test'] || isset($leftOut[$id]);
+                $file['declaration'] = ($file['declaration'] ?? true) && (int) $row['declaration'] === 1;
             }
             $files[$path] = $file;
         }
-        $source = array_filter($files, static fn(array $file): bool => !$file['test']);
+        $source = array_filter($files, static fn(array $file): bool => !$file['test'] && $file['declaration'] !== true);
         $untested = array_values(array_map(
             static fn(array $file): array => ['path' => $file['path'], 'language' => $file['language'], 'line_count' => $file['line_count'], 'components' => $file['components']],
             array_filter($source, static fn(array $file): bool => !$file['reached']),
@@ -353,16 +356,19 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
      * The types holding a reached member: a static call reaches the method
      * and constructs nothing, and a service only a composition root builds
      * is reached through the methods tests call on it. A member is what the
-     * type `contains`, or names it as its parent.
+     * type `contains`, or names it as its parent (an imported bundle's
+     * nodes may). Only a type is credited: an object literal's holder or an
+     * enclosing function is not reached through what it holds.
      *
      * @param array<string, true> $reached
      * @return array<string, true>
      */
     private function typesOfMembers(string $projectId, array $reached): array
     {
+        $kinds = "('class', 'interface', 'trait', 'enum')";
         $members = $this->pdo->prepare(
-            'SELECT id, parent_id FROM nodes WHERE project_id = ? AND parent_id IS NOT NULL UNION '
-            . "SELECT e.target_id, e.source_id FROM edges e JOIN nodes t ON t.id = e.source_id WHERE e.project_id = ? AND e.kind = 'contains' AND t.kind IN ('class', 'interface', 'trait', 'enum')",
+            "SELECT n.id, n.parent_id FROM nodes n JOIN nodes t ON t.id = n.parent_id WHERE n.project_id = ? AND t.kind IN {$kinds} UNION "
+            . "SELECT e.target_id, e.source_id FROM edges e JOIN nodes t ON t.id = e.source_id WHERE e.project_id = ? AND e.kind = 'contains' AND t.kind IN {$kinds}",
         );
         $members->execute([$projectId, $projectId]);
         $types = [];
@@ -390,7 +396,7 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
         $statement = $this->pdo->prepare(
             "SELECT m.id FROM nodes m WHERE m.project_id = :project AND ((m.kind = 'method' AND (json_extract(m.attributes_json, '$.abstract') = 1 "
             . "OR EXISTS (SELECT 1 FROM edges e JOIN nodes i ON i.id = e.source_id WHERE e.project_id = m.project_id AND e.target_id = m.id AND e.kind = 'contains' AND i.kind = 'interface'))) "
-            . "OR json_extract(m.attributes_json, '$.declaration_file') = 1 OR json_extract(m.attributes_json, '$.ambient') = 1)",
+            . 'OR ' . ReportableComponent::typeDeclarationSql('m') . ')',
         );
         $statement->execute(['project' => $projectId]);
 

@@ -10,10 +10,13 @@ use PDO;
  * The methods code outside the graph calls, each with the stand-ins whose
  * reach reaches it: a Rust type's impl of a trait outside the project
  * ({@see ExternalTraitImpls}), an object literal handed out as a declared
- * type ({@see ObjectLiteralContracts}) and an anonymous PHP class's override
- * of a vendor supertype's member ({@see AnonymousVendorOverrides}). The
- * dispatch runs through a type the graph holds no member edge for, so the
- * method is reached as its stand-in is. {@see UntestedQueryService} reads it
+ * type ({@see ObjectLiteralContracts}), an anonymous PHP class's override
+ * of a vendor supertype's member ({@see AnonymousVendorOverrides}) and a PHP
+ * magic method the runtime calls on an instance ({@see MagicMethods}). The
+ * dispatch runs where the graph holds no edge to the method, so the method
+ * is reached as its stand-in is. Beside the supertype and constructor
+ * rules, this is the one list of why a method no code names counts as
+ * reached. {@see UntestedQueryService} reads it
  * forward from the tests, {@see TestReachSearch} backward from a change.
  * Read once per project for the life of an instance.
  */
@@ -39,6 +42,7 @@ final class UnseenDispatch
     {
         return $this->read[$projectId] ??= $this->traitImpls->of($projectId)
             + ObjectLiteralContracts::of($this->pdo, $projectId)
-            + AnonymousVendorOverrides::of($this->pdo, $projectId);
+            + AnonymousVendorOverrides::of($this->pdo, $projectId)
+            + MagicMethods::of($this->pdo, $projectId);
     }
 }
