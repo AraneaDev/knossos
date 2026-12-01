@@ -433,7 +433,7 @@ Find circular dependencies. Use before a refactor to see which modules are tangl
 | `timeout_ms` | integer | no | minimum=1; maximum=5000; default=1000 | none |
 | `include_self_loops` | boolean | no | default=false | Include single-symbol self-recursion; excluded by default because recursion is not an architectural cycle. |
 | `within_type` | boolean | no | default=false | Also list cycles whose members all sit in one class, interface, trait or enum, after the others, each marked within_type with its type; single-symbol recursion stays out. |
-| `include_facades` | boolean | no | default=false | Keep the edges a re-export facade adds: re_exports edges and imports between a module and its own ancestor when that ancestor declares nothing of its own (a parent re-exporting its children while they import shared items back through it). Left out by default, so a real cycle between siblings stands out. |
+| `include_facades` | boolean | no | default=false | Keep the edges a re-export facade adds: re_exports edges and imports between a module and its own ancestor (a parent re-exporting its children while they import shared items back through it). Left out by default, so a real cycle between siblings stands out. |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 

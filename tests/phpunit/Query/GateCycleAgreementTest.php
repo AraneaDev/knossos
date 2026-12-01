@@ -17,16 +17,20 @@ use PHPUnit\Framework\Attributes\Group;
  * `dependency_cycles` on the same database reported no cycle at all, and the
  * gate said only the count. The gate kept every edge a module and its
  * ancestor import each other by, which `dependency_cycles` leaves out as a
- * re-export facade. Both now read one definition ({@see \Knossos\Query\ReExportFacades}):
- * a facade is a module that declares nothing of its own, so a parent that
- * declares a type its child implements, and uses a type from that child, is
- * in a cycle with it in both, and the gate names the members.
+ * re-export facade. Both now read one definition ({@see \Knossos\Query\ReExportFacades}),
+ * dependency_cycles' own: a parent and its child are never one cycle by
+ * their imports of each other, and a cycle between siblings still is. The
+ * gate names each new cycle's members.
  */
 final class GateCycleAgreementTest extends KnossosTestCase
 {
-    /** The #558 shape, scanned by the Rust worker: both tools find the cycle, and the gate names it. */
+    /**
+     * The #558 shape, scanned by the Rust worker: a parent that re-exports
+     * and uses its child's alias while the child imports the parent's type.
+     * Both tools agree it is no cycle; kept facades, it is one.
+     */
     #[Group('query')]
-    public function testTheParentAndChildModuleCycleOf558IsOneCycleInBothAndNamed(): void
+    public function testTheParentAndChildModulesOf558AreNoCycleInEither(): void
     {
         if (!is_file(self::rustWorkerBinary())) {
             self::markTestSkipped('The Rust worker binary is not built.');
@@ -46,19 +50,21 @@ final class GateCycleAgreementTest extends KnossosTestCase
         try {
             $scans = new ProjectScanService($pdo, self::repositoryRoot(), [$root]);
             $baseline = $scans->scan($root, new ScanOptions(mode: 'full'))->snapshotId;
-            // The cycling shape: the parent re-exports and uses the child's alias.
+            // The #558 shape: the parent re-exports and uses the child's alias.
             file_put_contents($root . '/src/visit/declarations.rs', sprintf($parent, "pub use closures::{ClosureInputs};\n"));
             file_put_contents($root . '/src/visit/declarations/closures.rs', sprintf($child, 'Declarations', $alias));
             $projectId = $scans->scan($root, new ScanOptions(mode: 'full'))->projectId;
             $services = ArchitectureQueryService::forDatabase($pdo)->services();
 
             $gate = $services->gateQueries->qualityGate($projectId, $baseline, ['new_cycles' => 0])->data;
-            $cycles = $services->cycleQueries->dependencyCycles($projectId)->data['cycles'];
 
-            $expected = ['crate::visit::declarations', 'crate::visit::declarations::closures'];
-            self::assertSame(1, $gate['metrics']['new_cycles']);
-            self::assertSame([$expected], self::gateNames($gate));
-            self::assertSame([$expected], self::cycleNames($cycles), 'dependency_cycles lists the cycle the gate counts.');
+            self::assertSame([0, []], [$gate['metrics']['new_cycles'], $gate['new_cycle_members']]);
+            self::assertSame([], $services->cycleQueries->dependencyCycles($projectId)->data['cycles']);
+            self::assertSame(
+                [['crate::visit::declarations', 'crate::visit::declarations::closures']],
+                self::cycleNames($services->cycleQueries->dependencyCycles($projectId, includeFacades: true)->data['cycles']),
+                'The two imports are there; they are what the definition leaves out.',
+            );
         } finally {
             unset($pdo, $scans);
             $this->removeTempTree($root);
@@ -66,28 +72,46 @@ final class GateCycleAgreementTest extends KnossosTestCase
     }
 
     /**
-     * A parent that declares nothing of its own, only re-exporting its
-     * children while they import shared items back through it, is the
-     * idiomatic facade: no cycle in either tool. A parent that declares an
-     * item of its own is no facade, and its import cycle with a child is one
-     * cycle in both.
+     * The common idiom, scanned by the Rust worker: a parent with an item of
+     * its own re-exports one child (`pub use a::X;`) while a child imports a
+     * sibling and the parent's item through `super`. No cycle in either. Once
+     * the siblings import each other, that cycle is listed, on its own, by
+     * both, and the gate names it.
      */
     #[Group('query')]
-    public function testBothToolsAgreeOnWhichModuleIsAFacade(): void
+    public function testAParentWithItsOwnItemsIsAFacadeAndASiblingCycleStandsAlone(): void
     {
-        [$pdo, $repository, $ids] = $this->storeFixture();
-        $next = $this->nextScan($repository, $ids);
-        $this->modulePair($repository, $ids, $next, 'crate::facade', 'crate::facade::child', ownItem: false);
-        $this->modulePair($repository, $ids, $next, 'crate::owner', 'crate::owner::child', ownItem: true);
-        $repository->completeScan($ids['project'], $next);
-        $services = ArchitectureQueryService::forDatabase($pdo)->services();
+        if (!is_file(self::rustWorkerBinary())) {
+            self::markTestSkipped('The Rust worker binary is not built.');
+        }
+        $root = self::scratchPath('knossos-stale-gate-cycle-idiom');
+        mkdir($root . '/src/engine', 0o700, true);
+        file_put_contents($root . '/Cargo.toml', "[package]\nname = \"idiom\"\nversion = \"0.1.0\"\n");
+        file_put_contents($root . '/src/main.rs', "mod engine;\n\nfn main() {\n    let _ = engine::X;\n    let _ = engine::Own;\n}\n");
+        file_put_contents($root . '/src/engine.rs', "mod a;\nmod b;\n\npub use a::X;\n\npub struct Own;\n");
+        file_put_contents($root . '/src/engine/b.rs', "use super::Own;\n\npub struct Y;\n\npub fn own() -> Own {\n    Own\n}\n");
+        $a = "use super::b::Y;\n\npub struct X;\n\npub fn y() -> Y {\n    Y\n}\n";
+        file_put_contents($root . '/src/engine/a.rs', $a);
+        $pdo = $this->freshTestDatabase();
+        try {
+            $scans = new ProjectScanService($pdo, self::repositoryRoot(), [$root]);
+            $baseline = $scans->scan($root, new ScanOptions(mode: 'full'));
+            $services = ArchitectureQueryService::forDatabase($pdo)->services();
+            self::assertSame([], $services->cycleQueries->dependencyCycles($baseline->projectId)->data['cycles'], 'The idiom is no cycle.');
 
-        $gate = $services->gateQueries->qualityGate($ids['project'], $ids['scan'], ['new_cycles' => 0])->data;
-        $cycles = $services->cycleQueries->dependencyCycles($ids['project'])->data;
+            file_put_contents($root . '/src/engine/b.rs', "use super::Own;\nuse super::a::X;\n\npub struct Y;\n\npub fn own() -> (Own, X) {\n    (Own, X)\n}\n");
+            $scans->scan($root, new ScanOptions(mode: 'full'));
+            $gate = $services->gateQueries->qualityGate($baseline->projectId, $baseline->snapshotId, ['new_cycles' => 0])->data;
+            $cycles = $services->cycleQueries->dependencyCycles($baseline->projectId)->data['cycles'];
 
-        self::assertSame([['crate::owner', 'crate::owner::child']], self::gateNames($gate));
-        self::assertSame(self::gateNames($gate), self::cycleNames($cycles['cycles']));
-        self::assertSame(2, $cycles['bounds']['facade_edges_ignored'], 'Only the pure facade\'s two imports are left out.');
+            $siblings = [['crate::engine::a', 'crate::engine::b']];
+            self::assertSame(1, $gate['metrics']['new_cycles']);
+            self::assertSame($siblings, self::gateNames($gate));
+            self::assertSame($siblings, self::cycleNames($cycles), 'dependency_cycles lists the cycle the gate counts, and only it.');
+        } finally {
+            unset($pdo, $scans);
+            $this->removeTempTree($root);
+        }
     }
 
     /** A cycle the baseline already had is not new, and the gate names no member. */
@@ -95,7 +119,7 @@ final class GateCycleAgreementTest extends KnossosTestCase
     public function testACycleTheBaselineHadIsNotNew(): void
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
-        $this->modulePair($repository, $ids, $ids['scan'], 'crate::owner', 'crate::owner::child', ownItem: true);
+        $this->siblingPair($repository, $ids, $ids['scan']);
         $next = $this->nextScan($repository, $ids);
         $repository->completeScan($ids['project'], $next);
         $services = ArchitectureQueryService::forDatabase($pdo)->services();
@@ -103,7 +127,40 @@ final class GateCycleAgreementTest extends KnossosTestCase
         $gate = $services->gateQueries->qualityGate($ids['project'], $ids['scan'], ['new_cycles' => 0])->data;
 
         self::assertSame([0, true, []], [$gate['metrics']['new_cycles'], $gate['passed'], $gate['new_cycle_members']]);
-        self::assertSame([['crate::owner', 'crate::owner::child']], self::cycleNames($services->cycleQueries->dependencyCycles($ids['project'])->data['cycles']));
+        self::assertSame([['crate::engine::a', 'crate::engine::b']], self::cycleNames($services->cycleQueries->dependencyCycles($ids['project'])->data['cycles']));
+    }
+
+    /** Without --json, a failed gate names each new cycle under its one-line summary. */
+    #[Group('cli')]
+    public function testTheCliTextNamesEachNewCycle(): void
+    {
+        $path = self::scratchPath('knossos-gate-cycle-text') . '.sqlite';
+        $budgets = self::scratchPath('knossos-gate-cycle-budgets') . '.json';
+        file_put_contents($budgets, '{"new_cycles": 0}');
+        try {
+            $pdo = \Knossos\Store\SqliteConnection::open($path);
+            (new \Knossos\Store\MigrationRunner($pdo, self::repositoryRoot() . '/migrations'))->migrate();
+            [, $repository, $ids] = $this->storeFixture(pdo: $pdo);
+            $next = $this->nextScan($repository, $ids);
+            $this->siblingPair($repository, $ids, $next);
+            $repository->completeScan($ids['project'], $next);
+            unset($pdo, $repository);
+            $context = new \Knossos\Cli\CliCommandContext(new \Knossos\Cli\CliOptionParser(), new \Knossos\Cli\CliInputLoader(), new \Knossos\Runtime\RuntimeFactory(self::repositoryRoot()), $path);
+
+            ob_start();
+            try {
+                $status = (new \Knossos\Cli\Command\QueryCommand())->run('quality-gate', [$ids['project'], $ids['scan']], ['budgets' => [$budgets]], $context);
+            } finally {
+                $output = (string) ob_get_clean();
+            }
+
+            self::assertNotSame(0, $status);
+            self::assertStringStartsWith('Architecture quality budgets failed.', $output);
+            self::assertStringContainsString("New cycle of 2: crate::engine::a (src/Checkout.php:1), crate::engine::b (src/Checkout.php:1)\n", $output);
+        } finally {
+            @unlink($path);
+            @unlink($budgets);
+        }
     }
 
     /** A self-loop and a recursion inside one type stay out of both. */
@@ -138,30 +195,29 @@ final class GateCycleAgreementTest extends KnossosTestCase
     }
 
     /**
-     * Two modules importing each other, the child contained by the parent;
-     * with `$ownItem`, the parent also declares a struct of its own.
+     * Sibling modules `crate::engine::a` and `crate::engine::b` importing each
+     * other, under a parent that declares an item of its own and imports both.
      *
      * @param array<string, string> $ids
-     * @return array<string, string>
      */
-    private function modulePair(GraphRepository $repository, array $ids, string $scan, string $parent, string $child, bool $ownItem): array
+    private function siblingPair(GraphRepository $repository, array $ids, string $scan): void
     {
         $project = $ids['project'];
         $n = [];
-        foreach ([$parent, $child] as $name) {
+        foreach (['crate::engine', 'crate::engine::a', 'crate::engine::b'] as $name) {
             $n[$name] = StableId::symbol($project, 'rust', 'module', $name);
             $repository->saveNode($n[$name], $project, 'rust', 'module', $name, $name, null, $ids['file'], 1, 1, 'ast', 'certain', [], 'rust:file:' . $name, $scan);
         }
-        $this->edge($repository, $ids, $scan, 'contains', $n[$parent], $n[$child]);
-        if ($ownItem) {
-            $n['item'] = StableId::symbol($project, 'rust', 'class', $parent . '::Owned');
-            $repository->saveNode($n['item'], $project, 'rust', 'class', $parent . '::Owned', 'Owned', null, $ids['file'], 2, 4, 'ast', 'certain', [], 'rust:file:' . $parent, $scan);
-            $this->edge($repository, $ids, $scan, 'contains', $n[$parent], $n['item']);
+        $own = StableId::symbol($project, 'rust', 'class', 'crate::engine::Own');
+        $repository->saveNode($own, $project, 'rust', 'class', 'crate::engine::Own', 'Own', null, $ids['file'], 2, 4, 'ast', 'certain', [], 'rust:file:crate::engine', $scan);
+        $this->edge($repository, $ids, $scan, 'contains', $n['crate::engine'], $own);
+        foreach (['crate::engine::a', 'crate::engine::b'] as $child) {
+            $this->edge($repository, $ids, $scan, 'contains', $n['crate::engine'], $n[$child]);
+            $this->edge($repository, $ids, $scan, 'imports', $n['crate::engine'], $n[$child]);
+            $this->edge($repository, $ids, $scan, 'imports', $n[$child], $n['crate::engine']);
         }
-        $this->edge($repository, $ids, $scan, 'imports', $n[$parent], $n[$child]);
-        $this->edge($repository, $ids, $scan, 'imports', $n[$child], $n[$parent]);
-
-        return $n;
+        $this->edge($repository, $ids, $scan, 'imports', $n['crate::engine::a'], $n['crate::engine::b']);
+        $this->edge($repository, $ids, $scan, 'imports', $n['crate::engine::b'], $n['crate::engine::a']);
     }
 
     /** @param array<string, string> $ids */

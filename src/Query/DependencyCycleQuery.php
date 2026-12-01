@@ -52,15 +52,13 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      *
      * includeFacades keeps the edges a re-export facade adds, which are left
      * out by default: a `re_exports` edge, and an `imports` edge between a
-     * module and one of its own ancestors that declares nothing of its own
-     * ({@see ReExportFacades}, the definition the quality gate applies too).
-     * A parent that re-exports its children (`pub use child::Item;`, an
-     * `__init__.py`, an `index.ts`) while they import what they share back
-     * through it (`use super::Shared;`) is the idiomatic layout, not a
-     * tangle; with those edges every such parent and child read as one
-     * cycle, and a real one between siblings could not be told apart. A
-     * parent that declares an item of its own is no facade.
-     * `bounds.facade_edges_ignored` counts them.
+     * module and one of its own ancestors ({@see ReExportFacades}, the
+     * definition the quality gate applies too). A parent that re-exports its
+     * children (`pub use child::Item;`, an `index.ts` barrel) while they
+     * import what they share back through it (`use super::Shared;`) is the
+     * idiomatic layout, not a tangle; with those edges every such parent and
+     * child read as one cycle, and a real one between siblings could not be
+     * told apart. `bounds.facade_edges_ignored` counts them.
      *
      * @param list<string> $edgeKinds
      * @param list<string> $touchingIds
@@ -116,7 +114,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             [
                 'Cycles are derived from the selected static dependency relationships and confidence threshold.',
                 'Imports and re-exports that carry only types are erased at compile time and are not treated as dependencies, so a loop closed by nothing but `import type` is not reported.',
-                ...($includeFacades ? [] : ['Re-export facades are left out: `re_exports` edges and imports between a module and its own ancestor when that ancestor declares nothing of its own (a parent re-exporting its children while they import shared items back through it). Pass include_facades to keep them.']),
+                ...($includeFacades ? [] : ['Re-export facades are left out: `re_exports` edges and imports between a module and its own ancestor (a parent re-exporting its children while they import shared items back through it). Pass include_facades to keep them.']),
             ],
             $truncationReasons !== [],
         );
@@ -322,13 +320,13 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
 
     /**
      * The project's re-export facades ({@see ReExportFacades}), from the
-     * `contains` edges out of a module.
+     * `contains` edges between two modules.
      */
     private function facades(string $projectId): ReExportFacades
     {
         $statement = $this->pdo->prepare(
-            'SELECT e.source_id, e.target_id, t.kind FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id '
-            . "WHERE e.project_id = ? AND e.kind = 'contains' AND s.kind = 'module' AND " . EnrichedFacts::excludeSql('e'),
+            'SELECT e.source_id, e.target_id FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id '
+            . "WHERE e.project_id = ? AND e.kind = 'contains' AND s.kind = 'module' AND t.kind = 'module' AND " . EnrichedFacts::excludeSql('e'),
         );
         $statement->execute([$projectId]);
 
