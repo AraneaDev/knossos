@@ -9,7 +9,6 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::declarations::{Declarations, FieldType};
-use super::pushes::Pushed;
 use crate::facts::Facts;
 use crate::layout::Layout;
 use crate::resolve::Aliases;
@@ -221,4 +220,14 @@ pub(super) struct RouteCandidate {
     pub(super) router: Option<String>,
     /// Where the routing statement is, for evidence.
     pub(super) span: proc_macro2::Span,
+}
+
+/// What the `push` a binding awaits has told of its element so far.
+pub(super) enum Pushed {
+    /// The `push` has not been walked yet.
+    Awaiting,
+    /// The `Vec`'s type, its element as the `push` states it.
+    Holds(String),
+    /// The `push` states no type, or a replay of it another.
+    Unknown,
 }

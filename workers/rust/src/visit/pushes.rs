@@ -6,23 +6,13 @@
 use syn::visit::Visit;
 
 use super::receivers::receiver_name;
-use super::state::Calls;
+use super::state::{Calls, Pushed};
 use super::types::{tuple_type, ELEMENT_MARK};
 use crate::resolve::ident_name;
 
 /// Leads the placeholder that stands among the receivers for a binding
 /// awaiting its `push`; no receiver type starts with it.
 const PUSH_MARK: char = '~';
-
-/// What the `push` a binding awaits has told of its element so far.
-pub(super) enum Pushed {
-    /// The `push` has not been walked yet.
-    Awaiting,
-    /// The `Vec`'s type, its element as the `push` states it.
-    Holds(String),
-    /// The `push` states no type, or a replay of it another.
-    Unknown,
-}
 
 impl Calls<'_, '_> {
     /// After `statement`, a `let` binding one name, with no type, to an
