@@ -58,3 +58,23 @@ function phpFunctionMetrics(string $source, string $relative): array
     }
     return $metrics;
 }
+
+/**
+ * The decision points of a PHP file's code: the same keywords and operators as before, counted
+ * after comments, literal strings and heredoc text are dropped so a word in a docblock is not a branch.
+ * Code inside "{$x}" interpolation stays, being code.
+ */
+function phpDecisionPoints(string $source): int
+{
+    $code = '';
+    foreach (token_get_all($source) as $token) {
+        if (is_string($token)) {
+            $code .= $token;
+        } elseif (in_array($token[0], [T_COMMENT, T_DOC_COMMENT, T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE, T_INLINE_HTML], true)) {
+            $code .= str_repeat("\n", substr_count($token[1], "\n"));
+        } else {
+            $code .= $token[1];
+        }
+    }
+    return (int) preg_match_all('/\b(?:if|elseif|for|foreach|while|case|catch|match)\b|&&|\|\||\?\?/', $code);
+}

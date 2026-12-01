@@ -61,7 +61,7 @@ foreach (array_keys($paths) as $path) {
     $logical = array_values(array_filter(array_map(static fn(string $line): string => trim($line), $lines), static fn(string $line): bool => $line !== '' && !str_starts_with($line, '//') && !str_starts_with($line, '#') && !str_starts_with($line, '*')));
     $source = implode("\n", $logical);
     $decisions = match ($extension) {
-        'php' => preg_match_all('/\b(?:if|elseif|for|foreach|while|case|catch|match)\b|&&|\|\||\?\?/', $source),
+        'php' => phpDecisionPoints((string) file_get_contents($path)),
         'js' => preg_match_all('/\b(?:if|else if|for|while|case|catch)\b|&&|\|\||\?\?/', $source),
         'py' => preg_match_all('/\b(?:if|elif|for|while|case|except)\b|\band\b|\bor\b/', $source),
         default => 0,

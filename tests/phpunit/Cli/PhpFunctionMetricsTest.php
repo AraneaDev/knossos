@@ -41,4 +41,13 @@ final class PhpFunctionMetricsTest extends KnossosTestCase
         self::assertArrayNotHasKey('a', $byName);
         self::assertSame(3, $byName['b']['lines']);
     }
+
+    /** Keywords in comments and strings are not branches; the counting rules for real code are unchanged. */
+    #[Group('quality-tools')]
+    public function testDecisionPointsCountCodeOnly(): void
+    {
+        $source = "<?php\n/** A match for if, for and && or ?? here. */\nfinal class A {\n    /** @var string the match if for && ? */\n    private string \$p = 'match if for && || ??';\n    // while case catch\n    # foreach elseif\n    function f(\$a, \$b) {\n        \$s = \"if for {\$a} && match\";\n        \$h = <<<T\n        while case catch\n        T;\n        if (\$a && \$b) {\n            return 1;\n        }\n        return match (\$a) { 1 => 2, default => 3 };\n    }\n}\n";
+
+        self::assertSame(3, \phpDecisionPoints($source));
+    }
 }
