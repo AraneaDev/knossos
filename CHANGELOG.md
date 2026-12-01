@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.53.1](https://github.com/AraneaDev/knossos/compare/v0.53.0...v0.53.1) (2026-12-01)
+
+
+### Fixes
+
+* credit magic methods, declarations, object literals and entry points in untested_code; type more Rust and PHP receivers; split three hotspots ([#558](https://github.com/AraneaDev/knossos/issues/558)) ([fe74612](https://github.com/AraneaDev/knossos/commit/fe746128f7b2f5a0fe2c397d2027c665866e87b8))
+
 ## [0.53.0](https://github.com/AraneaDev/knossos/compare/v0.52.7...v0.53.0) (2026-11-30)
 
 
