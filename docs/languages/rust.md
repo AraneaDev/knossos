@@ -16,19 +16,22 @@ a `git pull`. Run `tools/install` to rebuild it.
 - `Cargo.toml`, recorded as a `cargo` unit that takes part in cache invalidation
 - Cargo dependency tables, including target-scoped `*.dependencies` tables and a
   crate's own `[dependencies.<crate>]` sub-table
-- `[[bin]]` entries, plus the targets Cargo discovers itself: `src/main.rs` and
-  the binaries under `src/bin/`. Discovery follows Cargo's own rules, so
-  `autobins = false` turns it off, and on the 2015 edition (the default when
-  `edition` is absent) a hand-written `[[bin]]` turns it off too
+- `[[bin]]`, `[[example]]`, `[[test]]` and `[[bench]]` entries, plus the
+  targets Cargo discovers itself: `src/main.rs`, the binaries under `src/bin/`,
+  and the examples, tests and benchmarks under `examples/`, `tests/` and
+  `benches/` (a file there, or a directory's `main.rs`). Discovery follows
+  Cargo's own rules, per kind: `autobins`, `autoexamples`, `autotests` or
+  `autobenches = false` turns it off, and on the 2015 edition (the default when
+  `edition` is absent) a hand-written target of that kind turns it off too
 - the package's build script: the file `build =` names, or a `build.rs` beside
   the manifest, which Cargo runs before it compiles the crate
 
 The manifest's `[package] name` becomes a `package` node when the crate root is
-part of the scan. A declared binary path becomes an exact manifest entry point
-for classification, so a `fn main` there is an entry point, wherever the
-path points. A `fn main` in a file no manifest names as a bin is an ordinary
-function, and so are the mains of `[[example]]`, `[[test]]` and `[[bench]]`
-targets. If that path is absent, no node is invented.
+part of the scan. A target's path, a binary's, example's, test's or
+benchmark's, becomes an exact manifest entry point for classification, so a
+`fn main` there is an entry point, wherever the path points. A `fn main` in a
+file no manifest target names is an ordinary function. If that path is absent,
+no node is invented.
 
 ## What ends up in the graph
 

@@ -328,11 +328,12 @@ or jest alias target or setup file) are left out: none holds code a test would
 reach. Among components, a declaration without a body is left out the same
 way: an interface's method, an abstract method, and whatever a declaration
 file or an ambient `declare module` / `declare global` block declares. They
-stay in the graph for usages, impact and dead code. So is a Rust binary's (one at
-Cargo's default path, or a `[[bin]]` a manifest gives a custom `path`) or
-build script's `fn main`, which Cargo runs and no test calls; what `main`
-calls is not reached through it, and a function named `main` in a library
-module is still listed. A
+stay in the graph for usages, impact and dead code. So is the `fn main` of a
+Rust binary, example, test or benchmark (one at Cargo's default path, or a
+`[[bin]]`, `[[example]]`, `[[test]]` or `[[bench]]` a manifest gives a custom
+`path`) or build script, which Cargo runs and no test calls; what `main` calls
+is not reached through it, and a function named `main` in a library module is
+still listed. A
 component with `no_inbound_edge` has no inbound edge at all; whether that makes
 it dead is for [the dead-code report](dead-code-candidates.md) to say, since it
 knows the entry points and framework conventions.

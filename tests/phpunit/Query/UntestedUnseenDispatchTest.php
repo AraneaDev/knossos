@@ -476,6 +476,36 @@ final class UntestedUnseenDispatchTest extends KnossosTestCase
     }
 
     /**
+     * An example's or a benchmark's `fn main` is Cargo's to run, declared
+     * by hand at a custom path or discovered under `examples/` and
+     * `benches/`; a `fn main` in a file no target is stays listed.
+     */
+    #[Group('query')]
+    public function testARustExampleOrBenchmarkMainIsNotListed(): void
+    {
+        if (!is_file(self::rustWorkerBinary())) {
+            self::markTestSkipped('The Rust worker binary is not built.');
+        }
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'Cargo.toml' => "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[[example]]\nname = \"custom\"\npath = \"demos/custom.rs\"\n",
+            'src/lib.rs' => "pub fn run() {}\n",
+            'examples/tour.rs' => "fn main() {\n    fixture::run();\n}\n",
+            'examples/multi/main.rs' => "fn main() {}\n",
+            'benches/speed.rs' => "fn main() {}\n",
+            'demos/custom.rs' => "fn main() {}\n",
+            'demos/stray.rs' => "fn main() {}\n",
+        ]);
+        try {
+            $mains = array_values(array_filter($this->untestedNames($pdo, $projectId), static fn(string $name): bool => str_ends_with($name, '::main')));
+
+            self::assertCount(1, $mains, implode(',', $mains));
+            self::assertStringContainsString('stray', $mains[0]);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
      * Each name is a node of the scan, so asserting it is not listed is no
      * check of a name nothing declares.
      *

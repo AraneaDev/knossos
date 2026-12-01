@@ -1488,7 +1488,7 @@ version = "0.1.0"
 name = "it"
 path = "tests/it.rs"
 TOML);
-        assertSame(['src/main.rs'], $withTest->metadata['entry_points']);
+        assertSame(['src/main.rs', 'tests/it.rs'], $withTest->metadata['entry_points']);
     }
 
     /** From the 2018 edition on, auto-discovery runs alongside `[[bin]]`. */

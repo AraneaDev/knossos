@@ -5,11 +5,22 @@ declare(strict_types=1);
 namespace Knossos\Discovery\Manifest;
 
 /**
- * Reads `Cargo.toml`: the crate name, its dependencies and the binaries it
- * builds.
+ * Reads `Cargo.toml`: the crate name, its dependencies and the binaries,
+ * examples, tests and benchmarks it builds.
  */
 final class CargoManifest implements ManifestReader
 {
+    /**
+     * The targets besides binaries whose `fn main` Cargo runs: each table
+     * header, with the directory Cargo reads that kind from and the
+     * `[package]` key that turns its discovery off.
+     */
+    private const OTHER_TARGETS = [
+        '[[example]]' => ['examples', 'autoexamples'],
+        '[[test]]' => ['tests', 'autotests'],
+        '[[bench]]' => ['benches', 'autobenches'],
+    ];
+
     /** The crate name, requirements and entry points of a `Cargo.toml`. */
     public function read(string $relative, string $absolute, string $contents): array
     {
@@ -126,13 +137,16 @@ final class CargoManifest implements ManifestReader
     }
 
     /**
-     * Cargo.toml [[bin]] entry points, plus Cargo's default paths.
+     * Cargo.toml target entry points, plus Cargo's default paths.
      *
      * - A [[bin]] with a `path` maps to that path.
      * - A [[bin]] without a `path` defaults to `src/bin/<name>.rs`.
      * - A package with no [[bin]] at all has one implicit binary at
      *   `src/main.rs`. A lib-only crate emits no such file, so the path
      *   matches no node downstream and is dropped.
+     * - An [[example]], [[test]] or [[bench]] is read the same way, its
+     *   default directory `examples/`, `tests/` or `benches/`, and Cargo
+     *   runs its `fn main` too ({@see self::OTHER_TARGETS}).
      *
      * @return list<string>
      */
@@ -147,12 +161,17 @@ final class CargoManifest implements ManifestReader
                 $candidates[] = 'src/bin/' . $bin['name'] . '.rs';
             }
         }
+        $package = Toml::tableBlock($contents, '[package]');
+        if ($package !== null) {
+            foreach (self::OTHER_TARGETS as $header => [$targetDirectory, $flag]) {
+                $candidates = [...$candidates, ...self::otherTargets($contents, $package, $header, $targetDirectory, $flag, $absoluteDirectory)];
+            }
+        }
         // Auto-discovery finds src/main.rs and everything under src/bin/, and
         // it runs alongside any explicit [[bin]] rather than instead of it.
         // A virtual workspace has no [package] and so no binary of its own.
         // Cargo runs a package's build script before compiling it: the file
         // `build =` names, or a `build.rs` beside the manifest.
-        $package = Toml::tableBlock($contents, '[package]');
         if ($package !== null) {
             if (preg_match('/^\s*build\s*=\s*"([^"]+)"/m', $package, $build) === 1) {
                 $candidates[] = $build[1];
@@ -167,6 +186,48 @@ final class CargoManifest implements ManifestReader
             }
         }
         return ManifestPaths::entryPoints($candidates, $directory);
+    }
+
+    /**
+     * The entry points of one kind of target besides binaries: each declared
+     * one at its `path`, else at `<directory>/<name>.rs`, and, unless
+     * discovery is off ({@see self::cargoAutodiscovers()}), every
+     * `<directory>/x.rs` and `<directory>/x/main.rs` that exists.
+     *
+     * @return list<string>
+     */
+    private static function otherTargets(string $contents, string $package, string $header, string $directory, string $flag, string $absoluteDirectory): array
+    {
+        $declared = Toml::arrayTables($contents, $header);
+        $found = [];
+        foreach ($declared as $target) {
+            if ($target['path'] !== '') {
+                $found[] = $target['path'];
+            } elseif ($target['name'] !== '') {
+                $found[] = $directory . '/' . $target['name'] . '.rs';
+            }
+        }
+        if (self::cargoAutodiscovers($package, $flag, $declared !== [])) {
+            $found = [...$found, ...self::cargoDiscoveredTargets($absoluteDirectory, $directory)];
+        }
+
+        return $found;
+    }
+
+    /**
+     * Whether Cargo discovers one kind of target from the file system: an
+     * explicit `auto<kind>` decides, else the edition, as for binaries
+     * ({@see self::cargoAutobins()}): on 2015 a hand-written target of the
+     * kind turns its discovery off.
+     */
+    private static function cargoAutodiscovers(string $package, string $flag, bool $declared): bool
+    {
+        if (preg_match('/^[ \t]*' . $flag . '[ \t]*=[ \t]*(true|false)\b/m', $package, $explicit) === 1) {
+            return $explicit[1] === 'true';
+        }
+        $edition = preg_match('/^[ \t]*edition[ \t]*=[ \t]*["\']([^"\']+)["\']/m', $package, $m) === 1 ? $m[1] : '2015';
+
+        return $edition !== '2015' || !$declared;
     }
 
     /**
@@ -192,12 +253,8 @@ final class CargoManifest implements ManifestReader
         if ($block === null) {
             return false;
         }
-        if (preg_match('/^[ \t]*autobins[ \t]*=[ \t]*(true|false)\b/m', $block, $explicit) === 1) {
-            return $explicit[1] === 'true';
-        }
-        $edition = preg_match('/^[ \t]*edition[ \t]*=[ \t]*["\']([^"\']+)["\']/m', $block, $m) === 1 ? $m[1] : '2015';
 
-        return $edition !== '2015' || Toml::arrayTables($contents, '[[bin]]') === [];
+        return self::cargoAutodiscovers($block, 'autobins', Toml::arrayTables($contents, '[[bin]]') !== []);
     }
 
     /**
@@ -212,12 +269,23 @@ final class CargoManifest implements ManifestReader
      */
     private static function cargoDiscoveredBinaries(string $absoluteDirectory): array
     {
+        return self::cargoDiscoveredTargets($absoluteDirectory, 'src/bin');
+    }
+
+    /**
+     * The targets Cargo finds in one directory of the package: `x.rs` and
+     * `x/main.rs` (`src/bin/`, `examples/`, `tests/`, `benches/`).
+     *
+     * @return list<string>
+     */
+    private static function cargoDiscoveredTargets(string $absoluteDirectory, string $directory): array
+    {
         $found = [];
-        foreach (glob($absoluteDirectory . '/src/bin/*.rs') ?: [] as $file) {
-            $found[] = 'src/bin/' . basename($file);
+        foreach (glob($absoluteDirectory . '/' . $directory . '/*.rs') ?: [] as $file) {
+            $found[] = $directory . '/' . basename($file);
         }
-        foreach (glob($absoluteDirectory . '/src/bin/*/main.rs') ?: [] as $file) {
-            $found[] = 'src/bin/' . basename(dirname($file)) . '/main.rs';
+        foreach (glob($absoluteDirectory . '/' . $directory . '/*/main.rs') ?: [] as $file) {
+            $found[] = $directory . '/' . basename(dirname($file)) . '/main.rs';
         }
         sort($found, SORT_STRING);
 
