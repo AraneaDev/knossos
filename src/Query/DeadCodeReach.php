@@ -302,8 +302,10 @@ final class DeadCodeReach
             $statement ??= $pdo->prepare(
                 'SELECT COUNT(*) AS any_reference, '
                 . 'MAX(CASE WHEN NOT EXISTS (SELECT 1 FROM classifications c WHERE c.node_id = usage.source_id AND c.role = ?) THEN 1 ELSE 0 END) AS production_reference '
-                . 'FROM files f JOIN nodes n ON n.project_id = f.project_id AND n.file_id = f.id '
-                . 'JOIN edges usage ON usage.project_id = n.project_id AND usage.target_id = n.id '
+                // File, then its nodes, then each node's inbound edges, named: left to choose, SQLite read
+                // the project's inbound edges seeking the project alone, about a second per module.
+                . 'FROM files f CROSS JOIN nodes n INDEXED BY nodes_file_idx ON n.file_id = f.id AND n.project_id = f.project_id '
+                . 'CROSS JOIN edges usage INDEXED BY edges_project_target_idx ON usage.project_id = n.project_id AND usage.target_id = n.id '
                 . 'AND ' . EdgeQueries::kindFilteredIn('usage.kind', $edgeKinds) . ' AND ' . SnapshotFacts::nativeSql('edges', 'usage') . ' '
                 . 'AND ' . ConfidenceRank::atLeast('usage.confidence') . ' '
                 . 'LEFT JOIN nodes source ON source.id = usage.source_id '

@@ -318,18 +318,36 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         ]];
     }
 
-    /** How metrics moved across recent snapshots, plus release-note material. */
-
-    public function architectureTrends(string $projectId, int $limit = 10, ?string $releaseFrom = null): ResultEnvelope
+    /**
+     * How metrics moved across recent snapshots, plus release-note material.
+     *
+     * With `$timeoutMs`, no archive is computed past that budget: its point
+     * says `time_limit` and carries no figures, `bounds.time_limited` is set
+     * and the envelope is truncated. The active snapshot is always computed.
+     * Without it, every archive is.
+     *
+     * @param int|null $timeoutMs the time the archives' figures may take, in milliseconds; null for no bound
+     */
+    public function architectureTrends(string $projectId, int $limit = 10, ?string $releaseFrom = null, ?int $timeoutMs = null): ResultEnvelope
     {
+        $this->project($projectId);
+        if ($limit < 2 || $limit > 20) {
+            throw new InvalidArgumentException('limit must be between 2 and 20.');
+        }
+        $deadline = $timeoutMs === null ? null : $this->now() + $timeoutMs * 1_000_000;
         $cache = new SnapshotMetricsCache($this->pdo);
-        // One read transaction from the project row to the last figure, so a
+        // Archives first, each stored as soon as it is computed, so a read
+        // killed partway (the pane's is, at 30 s) still leaves the next one less to do.
+        $own = !$this->pdo->inTransaction();
+        $stored = $own ? $this->storeArchives($cache, $projectId, $limit, $deadline) : [];
+        // Then one read transaction from the project row to the last figure, so a
         // scan that publishes partway cannot pair a scan id listed here with
-        // figures counted from the scan that replaced it. Figures for the
-        // cache are stored once it closes, so the read never holds the write lock.
-        $own = !$this->pdo->inTransaction() && $this->pdo->beginTransaction();
+        // figures counted from the scan that replaced it. An archive is never
+        // changed, so figures stored for it before this read still hold. Any it
+        // computes are stored once it closes, so the read never holds the write lock.
+        $own = $own && $this->pdo->beginTransaction();
         try {
-            [$trends, $computed] = $this->trendsInOneRead($cache, $projectId, $limit, $releaseFrom);
+            [$trends, $computed] = $this->trendsInOneRead($cache, $projectId, $limit, $releaseFrom, $stored, $deadline);
         } finally {
             if ($own) {
                 $this->pdo->commit();
@@ -342,19 +360,59 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
     }
 
     /**
+     * Computes each complete archive among the trend's snapshots that the
+     * cache misses, newest first (the pane's deltas compare the newest), each
+     * in a read of its own, and stores its figures before the next.
+     *
+     * Past `$deadline` it starts no other: it stops before an archive that,
+     * taking as long as the longest so far, would end past it. An archive it
+     * cannot read is left to the trend's own read, which reports it as before.
+     *
+     * @return array<string, array{0: string, 1: int, 2: array{counts: array<string, int>, metrics: array<string, int>}}> what it computed, by scan id: the archive's captured_at and byte size, and the figures
+     */
+    private function storeArchives(SnapshotMetricsCache $cache, string $projectId, int $limit, ?int $deadline): array
+    {
+        $stored = [];
+        $longest = 0;
+        foreach ($this->catalog->listSnapshots($projectId, $limit)->data['snapshots'] as $snapshot) {
+            [$scanId, $capturedAt, $byteSize] = [(string) $snapshot['scan_id'], (string) $snapshot['captured_at'], (int) $snapshot['byte_size']];
+            if ($snapshot['active'] || $snapshot['complete_archive'] !== true || $cache->get($scanId, $capturedAt, $byteSize) !== null) {
+                continue;
+            }
+            $started = $this->now();
+            if ($deadline !== null && $started + $longest >= $deadline) {
+                break;
+            }
+            $this->pdo->beginTransaction();
+            try {
+                // No active scan named: an archive the listing found is resolved as one.
+                $figures = $this->metrics->snapshotFigures($this->snapshots->facts($projectId, $this->snapshots->resolve($projectId, $scanId, '')));
+            } catch (SnapshotTooLargeException|InvalidArgumentException) {
+                continue;
+            } finally {
+                $this->pdo->commit();
+            }
+            $cache->put($scanId, $capturedAt, $byteSize, $figures);
+            $stored[$scanId] = [$capturedAt, $byteSize, $figures];
+            $longest = max($longest, $this->now() - $started);
+        }
+
+        return $stored;
+    }
+
+    /**
      * The trend, and the archived figures it computed for the cache to store.
      *
+     * @param array<string, array{0: string, 1: int, 2: array{counts: array<string, int>, metrics: array<string, int>}}> $stored archives' figures already computed, by scan id ({@see self::storeArchives()})
      * @return array{0: ResultEnvelope, 1: list<array{0: string, 1: string, 2: int, 3: array{counts: array<string, int>, metrics: array<string, int>}}>}
      */
-    private function trendsInOneRead(SnapshotMetricsCache $cache, string $projectId, int $limit, ?string $releaseFrom): array
+    private function trendsInOneRead(SnapshotMetricsCache $cache, string $projectId, int $limit, ?string $releaseFrom, array $stored, ?int $deadline): array
     {
         $project = $this->project($projectId);
-        if ($limit < 2 || $limit > 20) {
-            throw new InvalidArgumentException('limit must be between 2 and 20.');
-        }
         $listed = $this->catalog->listSnapshots($projectId, $limit);
         $series = [];
         $computed = [];
+        $timeLimited = false;
         foreach (array_reverse($listed->data['snapshots']) as $snapshot) {
             if ($snapshot['retained'] && $snapshot['complete_archive'] === false) {
                 // Stopped short of its facts: a snapshot past the row cap kept what COUNT(*) said of it, a partial point.
@@ -366,7 +424,19 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
             // A complete archive never changes, so its figures are computed once (see SnapshotMetricsCache);
             // the active snapshot is the live tables, computed every time.
             $archived = !$snapshot['active'] && $snapshot['complete_archive'] === true;
-            $figures = $archived ? $cache->get($snapshot['scan_id'], (string) $snapshot['captured_at'], (int) $snapshot['byte_size']) : null;
+            $figures = null;
+            if ($archived) {
+                // Computed before this read, while the listing names the same archive; else whatever the cache holds.
+                $kept = $stored[$snapshot['scan_id']] ?? null;
+                $figures = $kept !== null && [$kept[0], $kept[1]] === [(string) $snapshot['captured_at'], (int) $snapshot['byte_size']]
+                    ? $kept[2] : $cache->get($snapshot['scan_id'], (string) $snapshot['captured_at'], (int) $snapshot['byte_size']);
+            }
+            if ($figures === null && $archived && $deadline !== null && $this->now() >= $deadline) {
+                // Out of time: no figures, and why, rather than a read past the caller's bound.
+                $series[] = ['scan_id' => $snapshot['scan_id'], 'captured_at' => $snapshot['captured_at'], 'active' => false, 'complete' => false, 'partial' => true, 'reason' => 'time_limit'];
+                $timeLimited = true;
+                continue;
+            }
             if ($figures === null) {
                 try {
                     // One expression, so the facts are freed once counted and never held beside the figures.
@@ -416,8 +486,8 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
             ];
         }
         return [new ResultEnvelope($projectId, $project['active_scan_id'] ?? '', sprintf('Reported architecture trends across %d snapshot%s.', count($series), count($series) === 1 ? '' : 's'), [
-            'series' => $series, 'release_notes' => $releaseNotes, 'suppressions_invalid' => $suppressions->invalid(), 'bounds' => ['limit' => $limit, 'available_truncated' => $listed->truncated],
-        ], warnings: ['Trend metrics are bounded static signals and scanner/config fingerprint changes can affect comparability.'], truncated: $listed->truncated || ($releaseNotes['truncated'] ?? false)), $computed];
+            'series' => $series, 'release_notes' => $releaseNotes, 'suppressions_invalid' => $suppressions->invalid(), 'bounds' => ['limit' => $limit, 'available_truncated' => $listed->truncated, 'time_limited' => $timeLimited],
+        ], warnings: ['Trend metrics are bounded static signals and scanner/config fingerprint changes can affect comparability.'], truncated: $listed->truncated || $timeLimited || ($releaseNotes['truncated'] ?? false)), $computed];
     }
 
     /**
