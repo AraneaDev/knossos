@@ -325,7 +325,7 @@ final readonly class GraphAssembler
                 if ($targetReference === null) {
                     continue;
                 }
-                [$reference, $targetId] = $targets->resolve($targetReference, $returned, ($edge->attributes['suffix'] ?? false) === true);
+                [$reference, $targetId] = $targets->resolve($targetReference, $returned, ($edge->attributes['suffix'] ?? false) === true, $targetReference !== $edge->targetReference);
                 if ($targetId === null && $deferred) {
                     // A speculative reference the graph cannot confirm. Dropping
                     // it keeps an inference that did not pay off out of the

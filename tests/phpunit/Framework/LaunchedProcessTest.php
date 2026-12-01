@@ -144,7 +144,10 @@ final class LaunchedProcessTest extends KnossosTestCase
      * a namesake elsewhere and an extensionless one run by `sh` are reached.
      * Where the facts run out nothing is: a name with no file in the helper's
      * directory, though another directory has one; a bare name through a
-     * helper that records no directory; a helper the subclass overrides.
+     * helper that records no directory; a helper the subclass overrides; and a
+     * helper joining its directory to its own `__DIR__` when both that directory
+     * and the root's hold the name, since either may be meant. A call names the
+     * helper in any case, as PHP does.
      */
     #[Group('scan')]
     public function testALaunchThroughAnInheritedHelperNamesTheFileInTheHelpersDirectory(): void
@@ -161,7 +164,16 @@ final class LaunchedProcessTest extends KnossosTestCase
                 . "    public function skipped(): array { return [PHP_BINARY, self::guardTool('skipped.php'), '--budgets=x']; }\n"
                 . "    public function coverage(string \$root): array { return ['sh', '-c', 'cd \"\$1\" && exec sh \"\$2\" report', 'sh', \$root, self::guardTool('coverage')]; }\n"
                 . "    public function gone(): array { return [PHP_BINARY, self::guardTool('gone.php')]; }\n"
-                . "    public function plainBare(string \$root): array { return ['sh', '-c', 'exec sh \"\$2\"', 'sh', \$root, self::plain('coverage')]; }\n}"),
+                . "    public function plainBare(string \$root): array { return ['sh', '-c', 'exec sh \"\$2\"', 'sh', \$root, self::plain('coverage')]; }\n"
+                . "    public function shouted(): array { return [PHP_BINARY, self::GUARDTOOL('loud.php')]; }\n}"),
+            'src/Nested/Helper.php' => $php("namespace App\\Nested;\n\nabstract class Helper\n{\n"
+                . "    protected static function helper(string \$name): string\n    {\n        return __DIR__ . '/tools/' . \$name;\n    }\n}"),
+            'src/Nested/HelperTest.php' => $php("namespace App\\Nested;\n\nfinal class HelperTest extends Helper\n{\n"
+                . "    public function both(): array { return [PHP_BINARY, self::helper('x.php')]; }\n}"),
+            'src/Nested/tools/x.php' => $script('4'),
+            'tools/x.php' => $script('5'),
+            'tools/loud.php' => $script('6'),
+            'other/loud.php' => $script('7'),
             'src/OverrideTest.php' => $php("namespace App;\n\nfinal class OverrideTest extends TestCase\n{\n"
                 . "    protected static function guardTool(string \$relative): string\n    {\n        return \$relative;\n    }\n\n"
                 . "    public function overridden(): array { return [PHP_BINARY, self::guardTool('skipped.php')]; }\n}"),
@@ -174,6 +186,7 @@ final class LaunchedProcessTest extends KnossosTestCase
             $launched = $pdo->query("SELECT s.canonical_name, t.canonical_name FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id WHERE e.kind = 'launches' ORDER BY s.canonical_name, t.canonical_name")->fetchAll(PDO::FETCH_NUM);
             assertSame([
                 ['App\\ToolsTest::coverage', 'tools/coverage'],
+                ['App\\ToolsTest::shouted', 'tools/loud.php'],
                 ['App\\ToolsTest::skipped', 'tools/skipped.php'],
             ], $launched);
         } finally {

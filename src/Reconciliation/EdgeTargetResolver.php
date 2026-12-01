@@ -111,13 +111,14 @@ final class EdgeTargetResolver
      * The reference an edge target resolves to once its deferred form is
      * read, and the node that reference reaches, if any. A target that
      * matches nothing exactly is matched again without regard to case, for a
-     * language that reads its names so; an exact match always wins.
+     * language that reads its names so; an exact match always wins. A launch
+     * path `$joined` to a helper's directory binds only as one file ({@see LaunchTargets}).
      *
      * @return array{0: ?string, 1: ?string}
      */
-    public function resolve(string $targetReference, bool $returned, bool $suffix = false): array
+    public function resolve(string $targetReference, bool $returned, bool $suffix = false, bool $joined = false): array
     {
-        [$reference, $targetId] = $this->target($targetReference, $returned, $suffix);
+        [$reference, $targetId] = $this->target($targetReference, $returned, $suffix, $joined);
         if ($targetId === null && CaseInsensitiveReferences::applies($targetReference)) {
             $caseless = $this->caseless();
             // Only target() is used on this instance, so it needs no contributions.
@@ -127,7 +128,7 @@ final class EdgeTargetResolver
                 $caseless->inheritanceSources(),
                 [],
             );
-            $targetId = $this->caselessTargets->target(CaseInsensitiveReferences::fold($targetReference), $returned, $suffix)[1];
+            $targetId = $this->caselessTargets->target(CaseInsensitiveReferences::fold($targetReference), $returned, $suffix, $joined)[1];
         }
 
         return [$reference, $targetId];
@@ -155,7 +156,7 @@ final class EdgeTargetResolver
      *
      * @return array{0: ?string, 1: ?string}
      */
-    private function target(string $targetReference, bool $returned, bool $suffix = false): array
+    private function target(string $targetReference, bool $returned, bool $suffix = false, bool $joined = false): array
     {
         $reference = match (true) {
             $returned => $this->returned->returnedMemberReference($targetReference),
@@ -170,7 +171,7 @@ final class EdgeTargetResolver
             ?? $this->members->inheritedMemberTarget($reference)
             ?? $this->localScopeTarget($reference)
             ?? $this->launches->artisanCommandTarget($reference)
-            ?? $this->launches->launchedFileTarget($reference, $suffix))];
+            ?? $this->launches->launchedFileTarget($reference, $suffix, $joined))];
     }
 
     /**

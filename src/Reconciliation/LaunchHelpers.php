@@ -65,7 +65,8 @@ final class LaunchHelpers
     /**
      * The directory the method a helper reference names joins its parameter
      * below: the method of that type, else the nearest one it inherits, so an
-     * override that records none hides its parent's.
+     * override that records none hides its parent's. A PHP method is found
+     * whatever the case of its name, as PHP calls it.
      */
     private function prefix(string $helper): ?string
     {
@@ -76,17 +77,27 @@ final class LaunchHelpers
                     if ($node->kind !== 'method') {
                         continue;
                     }
-                    $this->methods[$node->localId] = $node->localId;
+                    $method = self::key($node->localId);
+                    $this->methods[$method] = $method;
                     $prefix = $node->attributes['path_prefix'] ?? null;
                     if (is_string($prefix) && preg_match('#^(?:(?!\.\.?/)[A-Za-z0-9_.-]+/)+$#', $prefix) === 1) {
-                        $this->prefixes[$node->localId] = $prefix;
+                        $this->prefixes[$method] = $prefix;
                     }
                 }
             }
             $this->members = new TypeMemberLookup($this->methods, TypeMemberLookup::inheritanceSources($this->contributions));
         }
+        $helper = self::key($helper);
         $method = $this->methods[$helper] ?? $this->members?->inheritedMemberTarget($helper);
 
         return $method === null ? null : $this->prefixes[$method] ?? null;
+    }
+
+    /** A method reference with a PHP method's name lower-cased, so a call in any case finds it. */
+    private static function key(string $reference): string
+    {
+        $separator = strrpos($reference, '::');
+
+        return str_starts_with($reference, 'php:') && $separator !== false ? substr($reference, 0, $separator + 2) . strtolower(substr($reference, $separator + 2)) : $reference;
     }
 }
