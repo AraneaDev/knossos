@@ -52,12 +52,15 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      *
      * includeFacades keeps the edges a re-export facade adds, which are left
      * out by default: a `re_exports` edge, and an `imports` edge between a
-     * module and one of its own ancestors. A parent that re-exports its
-     * children (`pub use child::Item;`, an `__init__.py`, an `index.ts`)
-     * while they import what they share back through it (`use super::Shared;`)
-     * is the idiomatic layout, not a tangle; with those edges every such
-     * parent and child read as one cycle, and a real one between siblings
-     * could not be told apart. `bounds.facade_edges_ignored` counts them.
+     * module and one of its own ancestors that declares nothing of its own
+     * ({@see ReExportFacades}, the definition the quality gate applies too).
+     * A parent that re-exports its children (`pub use child::Item;`, an
+     * `__init__.py`, an `index.ts`) while they import what they share back
+     * through it (`use super::Shared;`) is the idiomatic layout, not a
+     * tangle; with those edges every such parent and child read as one
+     * cycle, and a real one between siblings could not be told apart. A
+     * parent that declares an item of its own is no facade.
+     * `bounds.facade_edges_ignored` counts them.
      *
      * @param list<string> $edgeKinds
      * @param list<string> $touchingIds
@@ -113,7 +116,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             [
                 'Cycles are derived from the selected static dependency relationships and confidence threshold.',
                 'Imports and re-exports that carry only types are erased at compile time and are not treated as dependencies, so a loop closed by nothing but `import type` is not reported.',
-                ...($includeFacades ? [] : ['Re-export facades are left out: `re_exports` edges and imports between a module and its own ancestor (a parent re-exporting its children while they import shared items back through it). Pass include_facades to keep them.']),
+                ...($includeFacades ? [] : ['Re-export facades are left out: `re_exports` edges and imports between a module and its own ancestor when that ancestor declares nothing of its own (a parent re-exporting its children while they import shared items back through it). Pass include_facades to keep them.']),
             ],
             $truncationReasons !== [],
         );
@@ -130,7 +133,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      */
     private function cycleSearch(string $projectId, array $edgeKinds, array $confidenceRank, string $minConfidence, int $limit, int $maxNodes, int $maxEdges, int $deadline, bool $includeSelfLoops, array $touchingIds, bool $withinType = false, bool $includeFacades = false): array
     {
-        $graph = $this->cycleSearchGraph($projectId, $edgeKinds, $confidenceRank[$minConfidence], $maxNodes, $maxEdges, $deadline, $includeFacades ? null : $this->moduleParents($projectId));
+        $graph = $this->cycleSearchGraph($projectId, $edgeKinds, $confidenceRank[$minConfidence], $maxNodes, $maxEdges, $deadline, $includeFacades ? null : $this->facades($projectId));
         $truncation = new Truncation();
         $truncation->add(...$graph['truncation_reasons']);
         $componentScan = $this->stronglyConnectedComponents($graph['adjacency'], $graph['reverse'], $deadline);
@@ -222,14 +225,14 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      * The walk stops at the first edge whose new node would exceed max_nodes;
      * that edge's source still counts when it was new, as it always has.
      *
-     * With `$moduleParents`, the edges a re-export facade adds are left out
-     * and counted (see {@see self::dependencyCycles()}).
+     * With `$facades`, the edges a re-export facade adds are left out and
+     * counted (see {@see self::dependencyCycles()}).
      *
      * @param list<string> $edgeKinds
-     * @param ?array<string, string> $moduleParents module id => the module containing it, when facades are left out
+     * @param ?ReExportFacades $facades the project's facades, when they are left out
      * @return array{node_ids: list<string>, node_index: array<string, int>, adjacency: list<list<int>>, reverse: list<list<int>>, self_loops: array<int, true>, edge_ids: list<string>, edge_sources: list<int>, edge_targets: list<int>, truncation_reasons: list<string>, facade_edges: int}
      */
-    private function cycleSearchGraph(string $projectId, array $edgeKinds, int $minimumRank, int $maxNodes, int $maxEdges, int $deadline, ?array $moduleParents = null): array
+    private function cycleSearchGraph(string $projectId, array $edgeKinds, int $minimumRank, int $maxNodes, int $maxEdges, int $deadline, ?ReExportFacades $facades = null): array
     {
         $facadeEdges = 0;
         $placeholders = implode(',', array_fill(0, count($edgeKinds), '?'));
@@ -253,7 +256,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             $statement,
             $maxEdges,
             $deadline,
-            static function (array $row) use (&$nodeIds, &$nodeIndex, &$adjacency, &$reverse, &$selfLoops, &$edgeIds, &$edgeSources, &$edgeTargets, &$nodeLimitHit, &$facadeEdges, $maxNodes, $moduleParents): bool {
+            static function (array $row) use (&$nodeIds, &$nodeIndex, &$adjacency, &$reverse, &$selfLoops, &$edgeIds, &$edgeSources, &$edgeTargets, &$nodeLimitHit, &$facadeEdges, $maxNodes, $facades): bool {
                 // Dropped before the node cap sees it, so a pair joined by
                 // nothing but erased type imports contributes neither the edge
                 // nor the two nodes it would have introduced. Only imports
@@ -261,7 +264,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
                 if ($row['attributes_json'] !== null && self::isErasedTypeEdge($row)) {
                     return true;
                 }
-                if ($moduleParents !== null && self::isFacadeEdge($row, $moduleParents)) {
+                if ($facades !== null && $facades->isFacadeEdge((string) $row['kind'], (string) $row['source_id'], (string) $row['target_id'])) {
                     ++$facadeEdges;
 
                     return true;
@@ -318,68 +321,18 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
     }
 
     /**
-     * Each module of the project with the module that contains it, from the
-     * `contains` edges between two modules.
-     *
-     * @return array<string, string>
+     * The project's re-export facades ({@see ReExportFacades}), from the
+     * `contains` edges out of a module.
      */
-    private function moduleParents(string $projectId): array
+    private function facades(string $projectId): ReExportFacades
     {
         $statement = $this->pdo->prepare(
-            'SELECT e.target_id, e.source_id FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id '
-            . "WHERE e.project_id = ? AND e.kind = 'contains' AND s.kind = 'module' AND t.kind = 'module' AND " . EnrichedFacts::excludeSql('e'),
+            'SELECT e.source_id, e.target_id, t.kind FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id '
+            . "WHERE e.project_id = ? AND e.kind = 'contains' AND s.kind = 'module' AND " . EnrichedFacts::excludeSql('e'),
         );
         $statement->execute([$projectId]);
-        $parents = [];
-        foreach ($statement->fetchAll(\PDO::FETCH_NUM) as [$child, $parent]) {
-            $parents[(string) $child] ??= (string) $parent;
-        }
 
-        return $parents;
-    }
-
-    /**
-     * Whether an edge is one a re-export facade adds: a `re_exports` edge, or
-     * an `imports` edge between a module and one of its own ancestors.
-     *
-     * @param array<string, mixed> $row
-     * @param array<string, string> $moduleParents
-     */
-    private static function isFacadeEdge(array $row, array $moduleParents): bool
-    {
-        if ($row['kind'] === 're_exports') {
-            return true;
-        }
-        if ($row['kind'] !== 'imports') {
-            return false;
-        }
-        $source = (string) $row['source_id'];
-        $target = (string) $row['target_id'];
-
-        return self::isAncestor($target, $source, $moduleParents) || self::isAncestor($source, $target, $moduleParents);
-    }
-
-    /**
-     * Whether `$ancestor` contains `$module`, directly or through modules
-     * between them; bounded, so a malformed containment loop ends.
-     *
-     * @param array<string, string> $moduleParents
-     */
-    private static function isAncestor(string $ancestor, string $module, array $moduleParents): bool
-    {
-        $current = $module;
-        for ($depth = 0; $depth < 64; ++$depth) {
-            $parent = $moduleParents[$current] ?? null;
-            if ($parent === null) {
-                return false;
-            }
-            if ($parent === $ancestor) {
-                return true;
-            }
-            $current = $parent;
-        }
-
-        return false;
+        return ReExportFacades::fromContains($statement->fetchAll(\PDO::FETCH_NUM));
     }
 
     /**

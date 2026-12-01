@@ -177,12 +177,17 @@ closed only by such imports is not reported. The result says so in its
 
 A re-export facade is left out too, unless you pass `--include-facades`
 (`include_facades` over MCP): a `re_exports` edge, and an `imports` edge
-between a module and one of its own ancestors. A parent that re-exports its
-children (Rust's `pub use child::Item;`, a package `__init__.py`, an
-`index.ts` barrel) while they import what they share back through it
-(`use super::Shared;`) is the ordinary layout, and with those edges every such
-parent and child read as one cycle, hiding a real one between siblings among
-them. `bounds.facade_edges_ignored` counts the edges left out. Each listed
+between a module and one of its own ancestors, when that ancestor declares
+nothing of its own (every component it contains is a module). A parent that
+re-exports its children (Rust's `pub use child::Item;`, a package
+`__init__.py`, an `index.ts` barrel) while they import what they share back
+through it (`use super::Shared;`) is the ordinary layout, and with those edges
+every such parent and child read as one cycle, hiding a real one between
+siblings among them. A parent that declares an item of its own is no facade:
+when it uses a child's type while the child imports the parent's own type,
+the two are one cycle. The quality gate's `new_cycles` reads the same
+definition, so a cycle it counts is one this lists.
+`bounds.facade_edges_ignored` counts the edges left out. Each listed
 relationship carries the `path` and `line` it was found at.
 
 The default bounds cover the whole graph of most projects: `max_nodes`

@@ -343,6 +343,7 @@ php	src/Query/JsTestRunner.php
 php	src/Query/LedgeredScanner.php
 php	src/Query/LocationSuggestionService.php
 php	src/Query/MagicMethods.php
+php	src/Query/NewCycles.php
 php	src/Query/NoTestNeeded.php
 php	src/Query/NoteMoveSearchStopped.php
 php	src/Query/NoteMoveSuggestions.php
@@ -363,6 +364,7 @@ php	src/Query/PropertyOwners.php
 php	src/Query/QualityGateQueryService.php
 php	src/Query/QueryBounds.php
 php	src/Query/QueryServices.php
+php	src/Query/ReExportFacades.php
 php	src/Query/RefreshDecision.php
 php	src/Query/RefreshPolicy.php
 php	src/Query/RenameMatching.php
@@ -1006,6 +1008,7 @@ php	tests/phpunit/Query/FlowTest.php
 php	tests/phpunit/Query/FrameworkHookMethodsTest.php
 php	tests/phpunit/Query/FrameworkHookTestReachTest.php
 php	tests/phpunit/Query/FunctionBindingCandidatesTest.php
+php	tests/phpunit/Query/GateCycleAgreementTest.php
 php	tests/phpunit/Query/GateScaleTest.php
 php	tests/phpunit/Query/GraphScaleTest.php
 php	tests/phpunit/Query/GraphSearchServiceTest.php
