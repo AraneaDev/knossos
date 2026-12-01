@@ -321,8 +321,8 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
     /**
      * How metrics moved across recent snapshots, plus release-note material.
      *
-     * With `$timeoutMs`, no archive is computed past that budget: its point
-     * says `time_limit` and carries no figures, `bounds.time_limited` is set
+     * With `$timeoutMs`, no archive is computed past that budget, nor inside
+     * the one read: its point says `time_limit` and carries no figures, `bounds.time_limited` is set
      * and the envelope is truncated. The active snapshot is always computed.
      * Without it, every archive is.
      *
@@ -431,8 +431,9 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
                 $figures = $kept !== null && [$kept[0], $kept[1]] === [(string) $snapshot['captured_at'], (int) $snapshot['byte_size']]
                     ? $kept[2] : $cache->get($snapshot['scan_id'], (string) $snapshot['captured_at'], (int) $snapshot['byte_size']);
             }
-            if ($figures === null && $archived && $deadline !== null && $this->now() >= $deadline) {
-                // Out of time: no figures, and why, rather than a read past the caller's bound.
+            if ($figures === null && $archived && $deadline !== null) {
+                // Under a budget the early stores computed every archive there was time for: one computed
+                // here would be stored only once this read ends, lost if the read is killed. No figures, and why.
                 $series[] = ['scan_id' => $snapshot['scan_id'], 'captured_at' => $snapshot['captured_at'], 'active' => false, 'complete' => false, 'partial' => true, 'reason' => 'time_limit'];
                 $timeLimited = true;
                 continue;

@@ -119,6 +119,31 @@ final class TrendProgressTest extends KnossosTestCase
     }
 
     /**
+     * An archive the early stores declined because it would end past the
+     * budget is not computed by the one read either, though time is left:
+     * figures computed there are stored only once that read ends, so a read
+     * killed during it would lose them.
+     */
+    #[Group('query')]
+    public function testAnArchiveDeclinedForTheBudgetIsNotComputedInTheOneRead(): void
+    {
+        [$pdo, $project, [$oldest, $middle, $newest], $active] = $this->threeArchives();
+        $calls = 0;
+        // The deadline is set at 0 and the newest archive starts at 0 and ends at 3 s: the
+        // next, expected to take 3 s too, would end past the 4 s budget. The clock then stays at 3 s.
+        $clock = static function () use (&$calls): int {
+            return $calls++ < 2 ? 0 : 3_000_000_000;
+        };
+
+        $series = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->gateQueries->architectureTrends($project, 5, timeoutMs: 4000)->data['series'];
+
+        assertSame([$oldest, $middle, $newest, $active], array_column($series, 'scan_id'));
+        assertSame([false, false, true, true], array_column($series, 'complete'));
+        assertSame(['time_limit', 'time_limit'], array_column(array_slice($series, 0, 2), 'reason'));
+        assertSame([$newest], self::cached($pdo));
+    }
+
+    /**
      * The dashboard bounds its trend: archives it had no time for are left
      * out of the trend rather than drawn as zero, and `trend_truncated` says
      * the line is short. The active snapshot's point is always there.

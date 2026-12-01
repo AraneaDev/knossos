@@ -127,7 +127,8 @@ final readonly class DashboardService
      */
     private function dashboardOf(array $project, string $absolute, int $fanInThreshold, int $boundaryAxes): array
     {
-        // Real time, not the injected clock: the pane's limit the trend's deadline serves is.
+        // Real time, not the injected clock: the pane's limit the trend's deadline serves is. Only the
+        // remaining duration is handed on; the trend measures it on the injected clock, as its other bounds.
         $started = hrtime(true);
         $id = $project['id'];
         $root = $project['root'];
