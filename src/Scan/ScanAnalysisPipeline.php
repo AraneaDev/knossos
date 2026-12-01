@@ -19,6 +19,7 @@ use Knossos\Classification\{
     NameSuffixRule,
     NestJsRoleRule,
     PhpClassHierarchy,
+    PluginHooksEntryRule,
     PythonFrameworkRoleRule,
     RustFrameworkRoleRule,
     SymfonyRoleRule,
@@ -76,6 +77,7 @@ final readonly class ScanAnalysisPipeline
             new ExampleModuleRule(),
             new ToolConfigModuleRule(),
             new ManifestEntryPointRule(self::manifestEntryPoints($plan)),
+            new PluginHooksEntryRule(self::hookModules($plan)),
             FrameworkFileConventionRule::svelteKit(self::svelteKitRoots($plan)),
             new LibraryPublicApiRule(...self::publishedApi($plan, $contributions)),
             new ManifestLibraryApiRule(self::libraryRoots($plan, 'composer'), self::libraryRoots($plan, 'python')),
@@ -194,6 +196,26 @@ final readonly class ScanAnalysisPipeline
         ksort($paths, SORT_STRING);
 
         return $paths;
+    }
+
+    /**
+     * Each hooks module a plugin's `hooks/hooks.json` names, mapped to that
+     * manifest; the first to name one wins, as for the entry points.
+     *
+     * @return array<string, string> module path => path of the `hooks/hooks.json` naming it
+     */
+    private static function hookModules(ScanPlan $plan): array
+    {
+        $modules = [];
+        foreach ($plan->preparation->discovery->units as $unit) {
+            foreach ($unit->metadata['hook_modules'] ?? [] as $path) {
+                if (is_string($path) && !isset($modules[$path])) {
+                    $modules[$path] = $unit->configPath;
+                }
+            }
+        }
+
+        return $modules;
     }
 
     /**

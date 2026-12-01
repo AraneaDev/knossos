@@ -23,7 +23,9 @@ use PDO;
  * {@see UnseenDispatch stand-in} (a reached type's impl of a trait outside
  * the project, the code building an object literal handed out as a declared
  * type, an anonymous PHP class's vendor overrides, a reached PHP type's
- * {@see MagicMethods magic methods}, which PHP runs unnamed). A
+ * {@see MagicMethods magic methods}, which PHP runs unnamed). The
+ * `register` of a Claude Code plugin's hooks module is reached from the
+ * tests that load it through the engine's harness ({@see PluginHarness}). A
  * {@see CompositionRoots composition root} is reached but never walked out of:
  * a test that builds the application would otherwise reach every service
  * without using one.
@@ -151,6 +153,18 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
             }
             $reached[(string) $id] = true;
             $frontier[] = (string) $id;
+        }
+        // A plugin's hooks entry that the engine's harness runs for a test is reached as a call from it would be.
+        foreach (array_keys((new PluginHarness($this->pdo))->of($projectId)) as $entry) {
+            if ($reason !== null || isset($reached[$entry])) {
+                continue;
+            }
+            if (count($reached) >= $maxNodes) {
+                $reason = 'visit_limit';
+                break;
+            }
+            $reached[$entry] = true;
+            $frontier[] = $entry;
         }
         // Read once: the unseen dispatch does not change between rounds.
         $hidden = (new UnseenDispatch($this->pdo))->of($projectId);

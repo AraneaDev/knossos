@@ -291,6 +291,13 @@ through a stand-in instead:
   a `NodeVisitorAbstract::enterNode`, is reached where the class is built, since
   the vendor's code calls it. An override of a project supertype's member is
   reached through that member as any other implementation is.
+- The exported `register` of each hooks module a Claude Code plugin's
+  `hooks/hooks.json` names under `modules` is reached by every test under the
+  plugin's folder (the one above `hooks/`) that imports the engine's harness,
+  `claude-code/testing`, at run time: `claude plugin test` loads those modules
+  and runs their `register`, so what its hooks call is reached too. A module
+  the manifest does not name, a test outside the plugin's folder and a test
+  that imports only the engine's types reach nothing this way.
 
 `test_impact`, and the tests `file_context` names, read the same stand-ins
 backward, so a change to such a method finds the tests that reach it the same

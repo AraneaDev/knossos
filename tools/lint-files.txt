@@ -91,6 +91,7 @@ php	src/Classification/ManifestLibraryApiRule.php
 php	src/Classification/NameSuffixRule.php
 php	src/Classification/NestJsRoleRule.php
 php	src/Classification/PhpClassHierarchy.php
+php	src/Classification/PluginHooksEntryRule.php
 php	src/Classification/PythonFrameworkRoleRule.php
 php	src/Classification/RustFrameworkRoleRule.php
 php	src/Classification/SymfonyRoleRule.php
@@ -354,6 +355,7 @@ php	src/Query/Page.php
 php	src/Query/PaneCommands.php
 php	src/Query/PaneProject.php
 php	src/Query/PathBetweenService.php
+php	src/Query/PluginHarness.php
 php	src/Query/PolicyScope.php
 php	src/Query/ProjectCatalogQueryService.php
 php	src/Query/ProjectFile.php
@@ -702,6 +704,7 @@ php	tests/phpunit/Classification/ManifestLibraryApiRuleTest.php
 php	tests/phpunit/Classification/NameSuffixRuleTest.php
 php	tests/phpunit/Classification/NestJsRoleRuleTest.php
 php	tests/phpunit/Classification/PhpClassHierarchyTest.php
+php	tests/phpunit/Classification/PluginHooksEntryRuleTest.php
 php	tests/phpunit/Classification/PythonFrameworkRoleRuleTest.php
 php	tests/phpunit/Classification/RustFrameworkRoleRuleTest.php
 php	tests/phpunit/Classification/SvelteKitConventionsTest.php
@@ -794,6 +797,7 @@ php	tests/phpunit/Discovery/IgnoreMatcherClaudeWorktreesTest.php
 php	tests/phpunit/Discovery/IgnoreMatcherTest.php
 php	tests/phpunit/Discovery/JsonConfigStripperTest.php
 php	tests/phpunit/Discovery/JsonConfigTest.php
+php	tests/phpunit/Discovery/Manifest/AgentConfigManifestTest.php
 php	tests/phpunit/Discovery/Manifest/DockerfileManifestTest.php
 php	tests/phpunit/Discovery/Manifest/HtmlManifestTest.php
 php	tests/phpunit/Discovery/Manifest/InlineScriptImportsTest.php
@@ -1039,6 +1043,7 @@ php	tests/phpunit/Query/PaneCommandsTest.php
 php	tests/phpunit/Query/PaneCoreAgreementTest.php
 php	tests/phpunit/Query/PaneNotesTransferTest.php
 php	tests/phpunit/Query/PaneProjectTest.php
+php	tests/phpunit/Query/PluginHarnessPlanTest.php
 php	tests/phpunit/Query/PolicyBoundaryReferencesTest.php
 php	tests/phpunit/Query/PolicyTest.php
 php	tests/phpunit/Query/PolicyValidationBoundsTest.php
@@ -1109,6 +1114,7 @@ php	tests/phpunit/Query/TurnBriefTestFindingsTest.php
 php	tests/phpunit/Query/TypescriptContractCandidatesTest.php
 php	tests/phpunit/Query/UnreadablePolicyConfigTest.php
 php	tests/phpunit/Query/UnscannedProjectFileTest.php
+php	tests/phpunit/Query/UntestedPluginHarnessTest.php
 php	tests/phpunit/Query/UntestedQueryTest.php
 php	tests/phpunit/Query/UntestedUnseenDispatchTest.php
 php	tests/phpunit/Query/UntestedWalkPlanTest.php
