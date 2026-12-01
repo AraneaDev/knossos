@@ -280,7 +280,9 @@ through a stand-in instead:
 - The methods of an object literal returned from a function that declares its
   return type, or passed at a parameter that declares its type, are called
   through that type. When the type is an interface, a literal's method is
-  reached where the interface's member is, so a method nobody calls stays
+  reached where the interface's member is, or one it inherits through
+  `extends` (followed through any depth, an interface that extends a class
+  included), so a method nobody calls stays
   listed. When the type is a type alias, the graph has no member to reach, so
   the literal's methods are reached wherever the literal is built, together
   with what they call. That over-counts: a test that only builds the literal
@@ -313,7 +315,8 @@ or jest alias target or setup file) are left out: none holds code a test would
 reach. Among components, a declaration without a body is left out the same
 way: an interface's method, an abstract method, and whatever a declaration
 file or an ambient `declare module` / `declare global` block declares. They
-stay in the graph for usages, impact and dead code. So is a Rust binary's or
+stay in the graph for usages, impact and dead code. So is a Rust binary's (one at
+Cargo's default path, or a `[[bin]]` a manifest gives a custom `path`) or
 build script's `fn main`, which Cargo runs and no test calls; what `main`
 calls is not reached through it, and a function named `main` in a library
 module is still listed. A

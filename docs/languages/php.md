@@ -39,6 +39,15 @@ the call is written in:
   mixes positions and keys is read by its keys only. A variable the shape does
   not name, and every variable a destructuring of an undocumented value binds,
   loses whatever type it held before
+- `foreach ($pairs as [$k, $v])` and the keyed `['a' => $x]` form, when the
+  iterated list is documented with an element shape: `@param
+list<array{Graph, Record}> $pairs`, a same-file method's `@return
+list<array{…}>`, or a statement-level `@var list<array{…}> $pairs` (or
+  `@phpstan-var` / `@psalm-var`, which win over `@var`) naming the variable on
+  the loop or on its assignment. The loop's variables take the classes the
+  shape names, which is probable. A loop's key and value variables forget
+  whatever type they held before, and are bound after the iterated value is
+  read, so `foreach ($x->all() as $x)` calls on the earlier `$x`
 - `($a ?? $b)->run()` when both operands have the same class, which is
   probable; when they differ, or one is unknown, the receiver stays untyped
 - `$result = $run()` when `$run` holds a closure that declares its return type,

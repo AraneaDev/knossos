@@ -533,6 +533,8 @@ The budgets in `maintainability-budgets.json` are:
 - docstring coverage of 100% for `src`, `workers-php`, `tools` and overall, and
   type-docblock coverage of 100%.
 
+A file's decision-point total counts tokens for PHP, as a function's count does, and matches a regular expression over logical lines for JavaScript and Python, so keywords in comments and strings are not counted.
+
 `php tools/documentation-check.php` compares each number above with the file,
 so the list cannot drift from what the lane enforces. Each of these must be in the file as a JSON number, and every area the
 docstring report measures needs its own floor. A missing or quoted limit stops
