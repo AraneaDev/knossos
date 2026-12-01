@@ -67,6 +67,90 @@ final class UntestedUnseenDispatchTest extends KnossosTestCase
     }
 
     /**
+     * A literal typed by an interface that extends another is reached through
+     * the members it inherits too: `exit`, which `Ending` takes from `Base`
+     * and a caller calls, is reached; `flush`, which nothing calls, stays
+     * listed.
+     */
+    #[Group('query')]
+    public function testAnInheritedInterfaceMemberCreditsTheLiteralsMethod(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'package.json' => self::LITERALS['package.json'],
+            'tsconfig.json' => self::LITERALS['tsconfig.json'],
+            'src/types.ts' => "export interface Base { exit(code: number): void; flush(): void }\nexport interface Ending extends Base { write(text: string): void }\n",
+            'src/client.ts' => "import type { Ending } from './types'\n"
+                . "export function ending(o: Ending): number { o.exit(0); return 0 }\n"
+                . "export function run(): number {\n  return ending({ exit(code) { void code }, flush() {}, write(text) { void text } })\n}\n",
+            'src/client.spec.ts' => "import { test } from 'vitest'\nimport { run } from './client'\ntest('runs', () => { run() })\n",
+        ]);
+        try {
+            $names = $this->untestedNames($pdo, $projectId);
+            self::assertNodesExist($pdo, $projectId, ['src/client.ts#run.{object}@4:17::exit']);
+            self::assertNotContains('src/client.ts#run.{object}@4:17::exit', $names);
+            self::assertContains('src/client.ts#run.{object}@4:17::flush', $names);
+            self::assertContains('src/client.ts#run.{object}@4:17::write', $names);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * The members come through any number of hops: `Ending` extends `Mid`
+     * extends `Base`, and the `exit` of `Base` is reached through the literal,
+     * while the `flush` of `Base` and the `pause` of `Mid` stay listed.
+     */
+    #[Group('query')]
+    public function testAMemberTwoExtendsHopsAwayCreditsTheLiteralsMethod(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'package.json' => self::LITERALS['package.json'],
+            'tsconfig.json' => self::LITERALS['tsconfig.json'],
+            'src/types.ts' => "export interface Base { exit(code: number): void; flush(): void }\nexport interface Mid extends Base { pause(): void }\nexport interface Ending extends Mid { write(text: string): void }\n",
+            'src/client.ts' => "import type { Ending } from './types'\n"
+                . "export function ending(o: Ending): number { o.exit(0); return 0 }\n"
+                . "export function run(): number {\n  return ending({ exit(code) { void code }, flush() {}, pause() {}, write(text) { void text } })\n}\n",
+            'src/client.spec.ts' => "import { test } from 'vitest'\nimport { run } from './client'\ntest('runs', () => { run() })\n",
+        ]);
+        try {
+            $names = $this->untestedNames($pdo, $projectId);
+            self::assertNodesExist($pdo, $projectId, ['src/client.ts#run.{object}@4:17::exit']);
+            self::assertNotContains('src/client.ts#run.{object}@4:17::exit', $names);
+            self::assertContains('src/client.ts#run.{object}@4:17::flush', $names);
+            self::assertContains('src/client.ts#run.{object}@4:17::pause', $names);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * A diamond (`Ending` extends `Left` and `Right`, both extend `Base`) in a
+     * cycle (`Base` extends `Ending`) ends, and the inherited member is still
+     * reached.
+     */
+    #[Group('query')]
+    public function testADiamondOrCyclicExtendsEndsAndStillCreditsTheMember(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'package.json' => self::LITERALS['package.json'],
+            'tsconfig.json' => self::LITERALS['tsconfig.json'],
+            'src/types.ts' => "export interface Base extends Ending { exit(code: number): void }\nexport interface Left extends Base { left(): void }\nexport interface Right extends Base { right(): void }\nexport interface Ending extends Left, Right { write(text: string): void }\n",
+            'src/client.ts' => "import type { Ending } from './types'\n"
+                . "export function ending(o: Ending): number { o.exit(0); return 0 }\n"
+                . "export function run(): number {\n  return ending({ exit(code) { void code }, left() {}, right() {}, write(text) { void text } })\n}\n",
+            'src/client.spec.ts' => "import { test } from 'vitest'\nimport { run } from './client'\ntest('runs', () => { run() })\n",
+        ]);
+        try {
+            $names = $this->untestedNames($pdo, $projectId);
+            self::assertNodesExist($pdo, $projectId, ['src/client.ts#run.{object}@4:17::exit']);
+            self::assertNotContains('src/client.ts#run.{object}@4:17::exit', $names);
+            self::assertContains('src/client.ts#run.{object}@4:17::write', $names);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
      * The search behind test_impact reads the same stand-in backward: what
      * only a literal's method calls is reached by the test that builds the
      * literal, and what only an unbuilt literal calls by none. Over calls
@@ -357,6 +441,41 @@ final class UntestedUnseenDispatchTest extends KnossosTestCase
     }
 
     /**
+     * A `[[bin]]` the manifest points at a custom path is as much an entry
+     * point as `src/main.rs`; a `fn main` in a file no manifest names stays
+     * listed.
+     */
+    #[Group('query')]
+    public function testAManifestNamedRustBinaryIsNotListed(): void
+    {
+        if (!is_file(self::rustWorkerBinary())) {
+            self::markTestSkipped('The Rust worker binary is not built.');
+        }
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'Cargo.toml' => "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\n\n[[bin]]\nname = \"tool\"\npath = \"tools/tool.rs\"\n",
+            'src/main.rs' => "fn main() {}\n",
+            'tools/tool.rs' => "fn main() {\n    println!(\"tool\");\n}\n",
+            'tools/stray.rs' => "fn main() {\n    println!(\"stray\");\n}\n",
+        ]);
+        try {
+            $paths = $pdo->prepare("SELECT f.relative_path FROM nodes n JOIN files f ON f.id = n.file_id WHERE n.project_id = ? AND n.kind = 'function' AND n.display_name = 'main'");
+            $paths->execute([$projectId]);
+            self::assertEqualsCanonicalizing(['src/main.rs', 'tools/stray.rs', 'tools/tool.rs'], $paths->fetchAll(PDO::FETCH_COLUMN));
+
+            $listed = [];
+            foreach ($this->untestedNames($pdo, $projectId) as $name) {
+                if (str_ends_with($name, '::main')) {
+                    $listed[] = $name;
+                }
+            }
+            self::assertCount(1, $listed, implode(',', $listed));
+            self::assertStringContainsString('stray', $listed[0]);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
      * Each name is a node of the scan, so asserting it is not listed is no
      * check of a name nothing declares.
      *
@@ -399,5 +518,36 @@ final class UntestedUnseenDispatchTest extends KnossosTestCase
         }
 
         return [$pdo, $result->projectId, $root];
+    }
+
+    /**
+     * A manifest below the project root names its own bins: the `[[bin]]`
+     * path of `crates/inner/Cargo.toml` counts, and a `fn main` in another
+     * file of that crate stays listed.
+     */
+    #[Group('query')]
+    public function testANestedCratesManifestNamedBinaryIsNotListed(): void
+    {
+        if (!is_file(self::rustWorkerBinary())) {
+            self::markTestSkipped('The Rust worker binary is not built.');
+        }
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'crates/inner/Cargo.toml' => "[package]\nname = \"inner\"\nversion = \"0.1.0\"\n\n[[bin]]\nname = \"tool\"\npath = \"tools/tool.rs\"\n",
+            'crates/inner/src/main.rs' => "fn main() {}\n",
+            'crates/inner/tools/tool.rs' => "fn main() {\n    println!(\"tool\");\n}\n",
+            'crates/inner/tools/stray.rs' => "fn main() {\n    println!(\"stray\");\n}\n",
+        ]);
+        try {
+            $listed = [];
+            foreach ($this->untestedNames($pdo, $projectId) as $name) {
+                if (str_ends_with($name, '::main')) {
+                    $listed[] = $name;
+                }
+            }
+            self::assertCount(1, $listed, implode(',', $listed));
+            self::assertStringContainsString('stray', $listed[0]);
+        } finally {
+            $this->removeTempTree($root);
+        }
     }
 }

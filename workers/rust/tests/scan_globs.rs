@@ -379,3 +379,100 @@ fn a_use_path_starting_from_a_name_a_super_glob_brings_in_resolves() {
         "{calls:?}"
     );
 }
+
+#[test]
+fn a_child_const_and_static_the_parent_re_exports_through_a_glob_cycle_scan_whole() {
+    // `pub use docker::{..};` in the parent and `use super::*;` in the child
+    // made `Walk::exported` and the glob lookup call each other without end
+    // on a const or static, which the declaration index leaves out (a stack
+    // overflow since #453). A small stack makes that fail fast.
+    let files = [
+        ("src/lib.rs", "pub mod runner;\n"),
+        (
+            "src/runner/mod.rs",
+            "mod docker;\npub use docker::{Docker, LABEL, STORE};\npub fn label() -> &'static str { LABEL }\npub fn store() -> &'static str { STORE }\n",
+        ),
+        (
+            "src/runner/docker.rs",
+            "use super::*;\npub const LABEL: &str = \"x\";\npub static STORE: &str = \"y\";\npub struct Docker;\nimpl Docker {\n    pub fn go(&self) -> &'static str { let _ = STORE; LABEL }\n}\npub fn make() -> Docker { Docker }\n",
+        ),
+    ];
+    let contributions = std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(move || scan_fixture("glob-cycle-const-static", &files))
+        .unwrap()
+        .join()
+        .expect("the scan finishes");
+
+    // Each name is the child's own item, whether the parent names it
+    // through its `pub use` or the child names it bare past `use super::*;`
+    // (as before #453): never the parent's re-exporting path.
+    for (source, names) in [
+        ("rust:function:crate::runner::label", vec!["LABEL"]),
+        ("rust:function:crate::runner::store", vec!["STORE"]),
+        (
+            "rust:method:crate::runner::docker::Docker::go",
+            vec!["LABEL", "STORE"],
+        ),
+    ] {
+        let named: Vec<String> = targets_of(&contributions, "references", source)
+            .into_iter()
+            .filter(|target| target.ends_with("::LABEL") || target.ends_with("::STORE"))
+            .collect();
+        let expected: Vec<String> = names
+            .iter()
+            .map(|name| format!("rust:function:crate::runner::docker::{name}"))
+            .collect();
+        assert_eq!(expected, named, "{source}");
+    }
+    assert!(
+        targets_of(
+            &contributions,
+            "references",
+            "rust:function:crate::runner::docker::make"
+        )
+        .contains(&"rust:class:crate::runner::docker::Docker".to_owned()),
+        "{:?}",
+        edges_of(&contributions, "references")
+    );
+}
+
+#[test]
+fn a_child_fn_the_parent_re_exports_through_a_third_glob_cycle_scans_whole() {
+    // The parent's `pub use child::X;` and the child's `use super::*;` made
+    // the export walk and the glob lookup call each other without end on a
+    // function the child only re-exports from a third module through
+    // `pub use super::third::*;` (a stack overflow since #453). A small
+    // stack makes that fail fast.
+    let files = [
+        ("src/lib.rs", "pub mod parent;\n"),
+        (
+            "src/parent/mod.rs",
+            "mod child;\nmod third;\npub use child::X;\npub fn run() -> u8 { X() }\n",
+        ),
+        (
+            "src/parent/child.rs",
+            "use super::*;\npub use super::third::*;\n",
+        ),
+        ("src/parent/third.rs", "pub fn X() -> u8 { 0 }\n"),
+    ];
+    let contributions = std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(move || scan_fixture("glob-cycle-fn-third-glob", &files))
+        .unwrap()
+        .join()
+        .expect("the scan finishes");
+
+    // Finishing is the point. The call itself is not resolved yet (no
+    // `calls` edge to `third::X` is emitted), so this only pins what must
+    // never happen: an edge to the re-exporting `child::X`. An edge to `X`
+    // where `third` declares it is allowed, not required.
+    for kind in ["calls", "references"] {
+        let targets = targets_of(&contributions, kind, "rust:function:crate::parent::run");
+        assert!(
+            targets.iter().all(|t| !t.ends_with("::child::X")),
+            "{kind}: {:?}",
+            edges_of(&contributions, kind)
+        );
+    }
+}

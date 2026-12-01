@@ -42,13 +42,13 @@ final class DocblockTypes
     private array $imports = [];
 
     /**
-     * The classes {@see self::documentedClass()} read from a `@template`
-     * parameter the enclosing class or callable declares, as the namespace
-     * would read the name: `list<T>` in `App` is `App\T`.
-     *
-     * @var array<string, true>
+     * Marks a class {@see self::documentedClass()} read from a `@template`
+     * parameter, `~App\T` for `T` in `App`. The mark travels with the name
+     * to where a variable is bound ({@see VariableTypeScope::set()}), so a
+     * template counts only where it was declared, never for a class of the
+     * same name read elsewhere in the file.
      */
-    private array $templates = [];
+    private const TEMPLATE_MARK = '~';
 
     /**
      * Record the class imports one namespace block's statements declare.
@@ -99,7 +99,8 @@ final class DocblockTypes
      *
      * $templates are the `@template` parameters the enclosing class and
      * callable declare ({@see self::templates()}): a name that is one of
-     * them is read in the namespace and remembered as a template.
+     * them is read in the namespace and marked as a template
+     * ({@see self::TEMPLATE_MARK}).
      *
      * @param list<string> $templates
      */
@@ -122,9 +123,7 @@ final class DocblockTypes
         $resolved = $namespace === '' ? $written : $namespace . '\\' . $written;
         if (in_array($written, $templates, true)) {
             // A template parameter shadows any class of that name.
-            $this->templates[$resolved] = true;
-
-            return $resolved;
+            return self::TEMPLATE_MARK . $resolved;
         }
 
         return $this->imported($scope, $written) ?? $resolved;
@@ -136,9 +135,15 @@ final class DocblockTypes
      * member the reconciler finds. Any other name, one nothing declares or
      * one whose member a vendor parent supplies included, is read as written.
      */
-    public function isTemplate(string $class): bool
+    public static function isTemplate(string $class): bool
     {
-        return isset($this->templates[$class]);
+        return str_starts_with($class, self::TEMPLATE_MARK);
+    }
+
+    /** The class name a {@see self::documentedClass()} result reads as, without its template mark. */
+    public static function className(string $class): string
+    {
+        return ltrim($class, self::TEMPLATE_MARK);
     }
 
     /**
@@ -167,6 +172,31 @@ final class DocblockTypes
         $types = [];
         foreach ($tags as [, $type, $name]) {
             $types[$name] = $type;
+        }
+
+        return $types;
+    }
+
+    /**
+     * Each `@var` tag's type by the variable it names, `@var list<X> $items`,
+     * as a docblock on a statement types a local variable: `@phpstan-var`
+     * or `@psalm-var` over a plain `@var` for the same one.
+     *
+     * @return array<string, string>
+     */
+    public static function documentedVariables(string $docComment): array
+    {
+        preg_match_all('/@((?:phpstan-|psalm-)?)var\s+(' . self::DOC_TYPE . ')\s+\$([A-Za-z_][A-Za-z0-9_]*)/', $docComment, $tags, PREG_SET_ORDER);
+        $types = [];
+        $analysed = [];
+        foreach ($tags as [, $analyser, $type, $name]) {
+            // An analyser's own tag wins over a plain `@var` for the same variable.
+            if ($analyser !== '' || !isset($analysed[$name])) {
+                $types[$name] = $type;
+            }
+            if ($analyser !== '') {
+                $analysed[$name] = true;
+            }
         }
 
         return $types;
@@ -224,6 +254,47 @@ final class DocblockTypes
         }
 
         return $types === [] ? array_map(strval(...), $positions) : $types;
+    }
+
+    /**
+     * Each key's type in the shape a list's element is, as
+     * {@see self::shapeTypes()} reads one: `list<array{X, Y}>`,
+     * `array<K, array{k: X}>`, `iterable<array{…}>` or `array{…}[]`.
+     * Empty when the element is no shape.
+     *
+     * @return array<string, string>
+     */
+    public static function elementShapeTypes(string $type): array
+    {
+        $type = ltrim(trim($type), '?');
+        if (preg_match('/^(?:non-empty-)?(?:list|array|iterable)<(.*)>$/is', $type, $matches) === 1) {
+            $arguments = self::topLevelItems($matches[1]);
+
+            return count($arguments) > 2 ? [] : self::shapeTypes((string) end($arguments));
+        }
+
+        return preg_match('/^(.*)\[\]$/s', $type, $matches) === 1 ? self::shapeTypes($matches[1]) : [];
+    }
+
+    /**
+     * The class each key of a shape's types names, read as
+     * {@see self::documentedClass()} reads one. A key naming no class is left out.
+     *
+     * @param array<string, string> $types
+     * @param list<string> $templates
+     * @return array<string, string>
+     */
+    public function documentedShape(array $types, int $scope, string $namespace, ?string $class, array $templates = []): array
+    {
+        $classes = [];
+        foreach ($types as $key => $type) {
+            $resolved = $this->documentedClass($type, $scope, $namespace, $class, $templates);
+            if ($resolved !== null) {
+                $classes[$key] = $resolved;
+            }
+        }
+
+        return $classes;
     }
 
     /**

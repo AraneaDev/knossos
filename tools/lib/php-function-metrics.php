@@ -15,7 +15,6 @@ function phpFunctionMetrics(string $source, string $relative): array
     $pending = null;
     $braceDepth = 0;
     $line = 1;
-    $decisions = [T_IF, T_ELSEIF, T_FOR, T_FOREACH, T_WHILE, T_CASE, T_CATCH, T_BOOLEAN_AND, T_BOOLEAN_OR, T_COALESCE, T_MATCH];
     foreach ($tokens as $index => $token) {
         $tokenLine = is_array($token) ? $token[2] : $line;
         if (is_array($token) && $token[0] === T_FUNCTION) {
@@ -31,7 +30,7 @@ function phpFunctionMetrics(string $source, string $relative): array
             }
             $pending = ['symbol' => $name, 'file' => $relative, 'line' => $tokenLine, 'complexity' => 1];
         }
-        if (is_array($token) && in_array($token[0], $decisions, true) && $stack !== []) {
+        if (phpIsDecision($tokens, $index) && $stack !== []) {
             ++$stack[array_key_last($stack)]['complexity'];
         }
         if ($token === '{' || (is_array($token) && in_array($token[0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true))) {
@@ -57,4 +56,52 @@ function phpFunctionMetrics(string $source, string $relative): array
         $line = $tokenLine + (is_string($token) ? substr_count($token, "\n") : substr_count($token[1], "\n"));
     }
     return $metrics;
+}
+
+/**
+ * The token ids that each add one decision point, for a function and for a file alike.
+ *
+ * @return list<int>
+ */
+function phpDecisionTokens(): array
+{
+    return [T_IF, T_ELSEIF, T_FOR, T_FOREACH, T_WHILE, T_CASE, T_CATCH, T_BOOLEAN_AND, T_BOOLEAN_OR, T_COALESCE, T_MATCH];
+}
+
+/**
+ * Whether the token at an index is a decision point: of a counted kind, and not a name after "->",
+ * "?->", "::" or "function" (a method or constant named like a keyword).
+ *
+ * @param list<array{int, string, int}|string> $tokens
+ */
+function phpIsDecision(array $tokens, int $index): bool
+{
+    $token = $tokens[$index];
+    if (!is_array($token) || !in_array($token[0], phpDecisionTokens(), true)) {
+        return false;
+    }
+    for ($before = $index - 1; $before >= 0; --$before) {
+        $previous = $tokens[$before];
+        if (is_array($previous) && in_array($previous[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
+            continue;
+        }
+        return !is_array($previous) || !in_array($previous[0], [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION], true);
+    }
+    return true;
+}
+
+/**
+ * The decision points of a PHP file: the tokens a function counts, by the same rule, so a word in a
+ * comment or string, or a name that looks like a keyword, is not a branch.
+ */
+function phpDecisionPoints(string $source): int
+{
+    $tokens = token_get_all($source);
+    $count = 0;
+    foreach (array_keys($tokens) as $index) {
+        if (phpIsDecision($tokens, $index)) {
+            ++$count;
+        }
+    }
+    return $count;
 }

@@ -60,8 +60,9 @@ foreach (array_keys($paths) as $path) {
     }
     $logical = array_values(array_filter(array_map(static fn(string $line): string => trim($line), $lines), static fn(string $line): bool => $line !== '' && !str_starts_with($line, '//') && !str_starts_with($line, '#') && !str_starts_with($line, '*')));
     $source = implode("\n", $logical);
+    // PHP counts tokens; JS and Python are still a regex over logical lines and can include comment and string text.
     $decisions = match ($extension) {
-        'php' => preg_match_all('/\b(?:if|elseif|for|foreach|while|case|catch|match)\b|&&|\|\||\?\?/', $source),
+        'php' => phpDecisionPoints((string) file_get_contents($path)),
         'js' => preg_match_all('/\b(?:if|else if|for|while|case|catch)\b|&&|\|\||\?\?/', $source),
         'py' => preg_match_all('/\b(?:if|elif|for|while|case|except)\b|\band\b|\bor\b/', $source),
         default => 0,
@@ -112,7 +113,7 @@ foreach (MAINTAINABILITY_METRICS as $metric) {
         $failures[] = sprintf('%s is %d; budget is %s.', $metric, $report['summary'][$metric], (string) $budgets[$metric]);
     }
 }
-printf("Maintainability report: %d files, %d logical lines, %d decision points, %d cross-file duplicate blocks; PHP max complexity %d and function lines %d.\n", $report['summary']['files'], $report['summary']['logical_lines'], $report['summary']['decision_points'], $report['summary']['cross_file_duplicate_blocks'], $maxPhpComplexity, $maxPhpFunctionLines);
+printf("Maintainability report: %d files, %d logical lines, %d decision points, %d cross-file duplicate blocks; PHP max complexity %d and function lines %d. Decision points: PHP by tokens, JS and Python by regex over lines.\n", $report['summary']['files'], $report['summary']['logical_lines'], $report['summary']['decision_points'], $report['summary']['cross_file_duplicate_blocks'], $maxPhpComplexity, $maxPhpFunctionLines);
 if ($failures !== []) {
     fwrite(STDERR, implode(PHP_EOL, $failures) . PHP_EOL);
     exit(1);

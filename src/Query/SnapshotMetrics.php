@@ -44,7 +44,7 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
     /**
      * What a branch comparison asks of the base graph, by identity key (see
      * {@see self::identityKeys()}): its impact edges (`source\0target`), the cycle each member of one was in,
-     * the components a cycle member could have moved to ({@see self::cycleKin()}),
+     * the components a cycle member could have moved to ({@see NewCycles::kin()}),
      * how many reportable components depended on each one, and the
      * unreferenced candidates.
      *
@@ -61,7 +61,7 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
         return [
             'edges' => self::edgePairs($before['adjacency'], $names),
             'cycle_of' => $cycleOf,
-            'cycle_kin' => self::cycleKin($cycleOf, $names),
+            'cycle_kin' => NewCycles::kin($cycleOf, $names),
             'in' => self::inDegrees($before, $names),
             'dead' => array_fill_keys(array_map(static fn(string $id): string => $names[$id], $before['unreferenced']), true),
         ];
@@ -75,18 +75,20 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
      *
      * @param array<string, list<array<string, mixed>>> $facts
      * @param array{cycle_of: array<string, int>, cycle_kin: array<string, list<string>>}|null $base the baseline's figures, for the active graph
-     * @return array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>, new_cycles: int}
+     * @return array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>, new_cycles: list<array{size: int, members: list<array<string, mixed>>}>}
      */
     public function gateFigures(array $facts, ?array $base = null): array
     {
         $analysis = $this->snapshotAnalysis($facts);
         $keys = self::identityKeys($facts);
         $cycleOf = self::cycleIndex($analysis['sccs'], $keys);
+        $new = $base === null ? [] : NewCycles::of($base['cycle_of'], $analysis['sccs'], $keys, $base['cycle_kin']);
+        $nodes = $new === [] ? [] : self::placedNodes($facts);
 
         return [
             'metrics' => self::qualityMetrics($analysis), 'surface' => self::surfaceIds($facts),
-            'cycle_of' => $cycleOf, 'cycle_kin' => self::cycleKin($cycleOf, $keys),
-            'new_cycles' => $base === null ? 0 : count(self::newCycles($base['cycle_of'], $analysis['sccs'], $keys, $base['cycle_kin'])),
+            'cycle_of' => $cycleOf, 'cycle_kin' => NewCycles::kin($cycleOf, $keys),
+            'new_cycles' => NewCycles::named($new, $nodes, $keys, static fn(string $id): array => $nodes[$id], 20),
         ];
     }
 
@@ -158,10 +160,11 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
         // degree, but it is what says which type a method belongs to — needed
         // below to tell a contract member from an orphan.
         $members = $contracts = $inheritanceInDegree = [];
-        // Erased type-only imports, counted per pair: they stay in the
-        // adjacency (reachability, degrees, crossings) but not in the cycle
-        // search, as in dependency_cycles.
+        // Erased type-only imports and re-export facade edges, counted per
+        // pair: they stay in the adjacency (reachability, degrees, crossings)
+        // but not in the cycle search, as in dependency_cycles.
         $erased = [];
+        $facades = ReExportFacades::fromFacts($facts);
         foreach ($facts['edges'] ?? [] as $edge) {
             if (!isset($nodes[$edge['source_id']], $nodes[$edge['target_id']])) {
                 continue;
@@ -178,7 +181,7 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
             }
             $adjacency[$edge['source_id']][] = $edge['target_id'];
             $reverse[$edge['target_id']][] = $edge['source_id'];
-            if (ErasedTypeEdge::matches($edge)) {
+            if (ErasedTypeEdge::matches($edge) || $facades->isFacadeEdge((string) $edge['kind'], (string) $edge['source_id'], (string) $edge['target_id'])) {
                 $erased[$edge['source_id']][$edge['target_id']] = ($erased[$edge['source_id']][$edge['target_id']] ?? 0) + 1;
             }
             // Only a relationship between two reportable components is part of
@@ -211,7 +214,7 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
 
     /**
      * The strongly connected components the gate counts as cycles, found
-     * without the erased type-only edges.
+     * without the erased type-only edges and the re-export facade edges.
      *
      * @param array<string, list<array<string, mixed>>> $facts
      * @param array{adjacency: array<string, list<string>>, reverse: array<string, list<string>>, erased: array<string, array<string, int>>, declaring_type: array<string, string>} $graph
@@ -308,104 +311,6 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
         }
 
         return $cycleOf;
-    }
-
-    /**
-     * The baseline's components a cycle member could be told apart from after a
-     * move: every identity key sharing a cycle member's
-     * {@see RenameMatching::moveSignature()}, by that signature.
-     *
-     * {@see self::newCycles()} needs no more of the baseline than this to
-     * decide whether a moved member's source is unique and gone.
-     *
-     * @param array<string, int> $cycleOf a cycle index ({@see self::cycleIndex()})
-     * @param iterable<string> $keys every identity key of the same graph
-     * @return array<string, list<string>>
-     */
-    public static function cycleKin(array $cycleOf, iterable $keys): array
-    {
-        $signatures = [];
-        foreach (array_keys($cycleOf) as $key) {
-            $signatures[RenameMatching::moveSignature((string) $key)] = true;
-        }
-        $kin = [];
-        foreach ($keys as $key) {
-            $signature = RenameMatching::moveSignature($key);
-            if (isset($signatures[$signature])) {
-                $kin[$signature][] = $key;
-            }
-        }
-        return $kin;
-    }
-
-    /**
-     * The active graph's cycles that are new: a cycle is new unless all its
-     * members (by identity key) were in one baseline cycle.
-     *
-     * A member that only moved counts as the baseline component it moved
-     * from, so a refactor that moves a recursion to another module is not a
-     * new cycle. A member moved when its key is absent from the baseline, the
-     * key of exactly one baseline component of the same
-     * {@see RenameMatching::moveSignature()} is absent from the active graph,
-     * and no other active component of that signature is new
-     * ({@see RenameMatching::uniquePairs()}, unique on both sides). A
-     * component present in both graphs keeps its identity, and a cycle that
-     * gained a new member or joined two baseline cycles is still new.
-     *
-     * The quality gate counts these and the branch comparison lists them, so
-     * the two agree on what a new cycle is. A count difference, which the gate
-     * used before, read 0 when two cycles merged into one or when one cycle
-     * was broken while another was made.
-     *
-     * @param array<string, int> $baseCycleOf the baseline's cycle index ({@see self::cycleIndex()})
-     * @param list<list<string>> $afterSccs the active graph's strongly connected components
-     * @param array<string, string> $keysNow the active graph's identity keys by id
-     * @param array<string, list<string>> $baseCycleKin the baseline's {@see self::cycleKin()}; none follows no move
-     * @return list<list<string>> each new cycle's member ids
-     */
-    public static function newCycles(array $baseCycleOf, array $afterSccs, array $keysNow, array $baseCycleKin = []): array
-    {
-        $movedFrom = self::movedFrom($baseCycleKin, $keysNow);
-        $new = [];
-        foreach ($afterSccs as $members) {
-            if (count($members) < 2) {
-                continue;
-            }
-            $old = array_unique(array_map(static function (string $member) use ($baseCycleOf, $keysNow, $movedFrom): int {
-                $key = $keysNow[$member];
-                return $baseCycleOf[$movedFrom[$key] ?? $key] ?? -1;
-            }, $members));
-            if (count($old) > 1 || $old[array_key_first($old)] < 0) {
-                $new[] = $members;
-            }
-        }
-
-        return $new;
-    }
-
-    /**
-     * The baseline key each active key moved from, for the signatures a
-     * baseline cycle member has: removed and added are the keys of that
-     * signature present in one graph only.
-     *
-     * @param array<string, list<string>> $baseCycleKin
-     * @param array<string, string> $keysNow
-     * @return array<string, string> baseline keys by active key
-     */
-    private static function movedFrom(array $baseCycleKin, array $keysNow): array
-    {
-        if ($baseCycleKin === []) {
-            return [];
-        }
-        $nowKin = self::cycleKin(array_fill_keys(array_merge(...array_values($baseCycleKin)), 0), $keysNow);
-        $removed = [];
-        $added = [];
-        foreach ($baseCycleKin as $signature => $was) {
-            $now = $nowKin[$signature] ?? [];
-            $removed += array_fill_keys(array_diff($was, $now), $signature);
-            $added += array_fill_keys(array_diff($now, $was), $signature);
-        }
-        return array_flip(RenameMatching::uniquePairs($removed, $added, true));
     }
 
     /**
@@ -580,13 +485,13 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
     }
 
     /**
-     * The impact graph without its erased type-only edges, both ways, for the cycle search.
+     * The impact graph without its erased type-only and facade edges, both ways, for the cycle search.
      *
      * Built only when such edges exist, so a graph without them shares its
      * adjacency with the analysis instead of holding a second copy.
      *
      * @param array<string, list<string>> $adjacency
-     * @param array<string, array<string, int>> $erased how many erased edges join each source and target
+     * @param array<string, array<string, int>> $erased how many erased or facade edges join each source and target
      * @return array{0: array<string, list<string>>, 1: array<string, list<string>>}
      */
     private static function withoutErased(array $adjacency, array $erased): array

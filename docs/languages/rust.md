@@ -25,7 +25,10 @@ a `git pull`. Run `tools/install` to rebuild it.
 
 The manifest's `[package] name` becomes a `package` node when the crate root is
 part of the scan. A declared binary path becomes an exact manifest entry point
-for classification. If that path is absent, no node is invented.
+for classification, so a `fn main` there is an entry point, wherever the
+path points. A `fn main` in a file no manifest names as a bin is an ordinary
+function, and so are the mains of `[[example]]`, `[[test]]` and `[[bench]]`
+targets. If that path is absent, no node is invented.
 
 ## What ends up in the graph
 

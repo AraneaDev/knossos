@@ -176,13 +176,24 @@ closed only by such imports is not reported. The result says so in its
 `warnings`.
 
 A re-export facade is left out too, unless you pass `--include-facades`
-(`include_facades` over MCP): a `re_exports` edge, and an `imports` edge
-between a module and one of its own ancestors. A parent that re-exports its
-children (Rust's `pub use child::Item;`, a package `__init__.py`, an
-`index.ts` barrel) while they import what they share back through it
-(`use super::Shared;`) is the ordinary layout, and with those edges every such
-parent and child read as one cycle, hiding a real one between siblings among
-them. `bounds.facade_edges_ignored` counts the edges left out. Each listed
+(`include_facades` over MCP). By language, that is:
+
+- TypeScript and JavaScript: every `re_exports` edge, such as an `index.ts`
+  barrel's `export * from './button'`.
+- Rust: every `imports` edge between a module and one of its own ancestors in
+  the `mod` tree, such as a parent's `pub use child::Item;` and a child's
+  `use super::Shared;`. This holds whether or not the parent declares items of
+  its own.
+- Other languages: nothing. Their scanners record no re-exports and no
+  module nested in another module, so a Python package's `__init__.py` is
+  not treated as a facade.
+
+A parent that re-exports its children while they import what they share
+back through it is the ordinary layout. With those edges, every such parent
+and child read as one cycle, and a real cycle between siblings is hidden
+among them. The quality gate's `new_cycles` uses the same definition, so a
+cycle it counts is one this command lists. `bounds.facade_edges_ignored`
+counts the edges left out. Each listed
 relationship carries the `path` and `line` it was found at.
 
 The default bounds cover the whole graph of most projects: `max_nodes`
@@ -269,7 +280,9 @@ through a stand-in instead:
 - The methods of an object literal returned from a function that declares its
   return type, or passed at a parameter that declares its type, are called
   through that type. When the type is an interface, a literal's method is
-  reached where the interface's member is, so a method nobody calls stays
+  reached where the interface's member is, or one it inherits through
+  `extends` (followed through any depth, an interface that extends a class
+  included), so a method nobody calls stays
   listed. When the type is a type alias, the graph has no member to reach, so
   the literal's methods are reached wherever the literal is built, together
   with what they call. That over-counts: a test that only builds the literal
@@ -302,7 +315,8 @@ or jest alias target or setup file) are left out: none holds code a test would
 reach. Among components, a declaration without a body is left out the same
 way: an interface's method, an abstract method, and whatever a declaration
 file or an ambient `declare module` / `declare global` block declares. They
-stay in the graph for usages, impact and dead code. So is a Rust binary's or
+stay in the graph for usages, impact and dead code. So is a Rust binary's (one at
+Cargo's default path, or a `[[bin]]` a manifest gives a custom `path`) or
 build script's `fn main`, which Cargo runs and no test calls; what `main`
 calls is not reached through it, and a function named `main` in a library
 module is still listed. A

@@ -12,7 +12,8 @@ declare(strict_types=1);
  * than the gate's one line, "Architecture quality budgets failed.". Exit 0 when
  * the gate passed, every check passed and at least one ran; 1 when any check
  * failed or none ran, since a gate that checked nothing proves nothing; 2 when
- * the file is not a gate result.
+ * the file is not a gate result. A failed `new_cycles` check also names each
+ * new cycle's members, from the result's `new_cycle_members`.
  */
 require_once __DIR__ . '/lib/cli-arguments.php';
 // $argv is only a global where register_argc_argv is on (see tools/lib/cli-arguments.php).
@@ -49,6 +50,17 @@ foreach ($checks as $check) {
     );
     if (!$passed) {
         $failed[] = $metric;
+    }
+    // A failed cycle budget names each new cycle, so the log says which one to break.
+    if (!$passed && $metric === 'new_cycles') {
+        foreach (is_array($result['data']['new_cycle_members'] ?? null) ? $result['data']['new_cycle_members'] : [] as $cycle) {
+            $members = array_map(
+                static fn(array $member): string => (string) ($member['canonical_name'] ?? '?') . (isset($member['path']) ? sprintf(' (%s:%s)', (string) $member['path'], (string) ($member['line'] ?? '?')) : ''),
+                (array) ($cycle['members'] ?? []),
+            );
+            $more = (int) ($cycle['size'] ?? 0) - count($members);
+            printf("gate: new cycle of %d: %s%s\n", (int) ($cycle['size'] ?? 0), implode(', ', $members), $more > 0 ? sprintf(', and %d more', $more) : '');
+        }
     }
 }
 if ($checks === []) {

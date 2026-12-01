@@ -52,6 +52,14 @@ final class FactCollector extends NodeVisitorAbstract
     /** Calls, class references and launched files in expressions. */
     private readonly ReferenceFacts $references;
 
+    /**
+     * Each `foreach` whose variables are bound once the value it iterates
+     * is read, by that value's node id.
+     *
+     * @var array<int, Stmt\Foreach_>
+     */
+    private array $loops = [];
+
     public function __construct(private readonly string $relativePath)
     {
         $this->facts = new CollectedFacts($relativePath);
@@ -99,6 +107,7 @@ final class FactCollector extends NodeVisitorAbstract
         if ($node instanceof Node\FunctionLike) {
             $this->variables->enter($node);
             $this->eloquent->enterFunction();
+            $this->declarations->enterTemplates($node);
         }
         if ($node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction) {
             $this->declarations->closureSignature($node);
@@ -123,14 +132,24 @@ final class FactCollector extends NodeVisitorAbstract
     #[\Override]
     public function leaveNode(Node $node): ?int
     {
+        $loop = $this->loops[spl_object_id($node)] ?? null;
+        if ($loop !== null) {
+            // After the iterated value is read: `foreach ($x->all() as $x)` calls on the old `$x`.
+            unset($this->loops[spl_object_id($node)]);
+            $this->receivers->foreachLoop($loop, $this->scope->currentClass());
+        }
         if ($node instanceof Expr\Assign) {
             // After the value is read: `$x = $x->next()` calls on the old `$x`.
             $this->receivers->assignment($node, $this->scope->currentClass());
             $this->eloquent->assignment($node);
+        } elseif ($node instanceof Stmt\Expression) {
+            // `/** @var list<array{X}> $rows */ $rows = …;` types `$rows` once bound.
+            $this->declarations->documentedLocals($node);
         }
         if ($node instanceof Node\FunctionLike) {
             $this->variables->leave();
             $this->eloquent->leaveFunction();
+            $this->declarations->leaveTemplates();
         }
         if ($node instanceof Stmt\ClassMethod || $node instanceof Stmt\Function_) {
             $this->scope->leaveCallable();
@@ -192,13 +211,13 @@ final class FactCollector extends NodeVisitorAbstract
         ];
     }
 
-    /** Infer the classes the variables an assignment, `??=`, `foreach` or `catch` binds hold. */
+    /** Infer the classes the variables a `??=` or `catch` binds hold, and queue a `foreach` until its value is read. */
     private function inferReceiverTypes(Node $node): void
     {
         if ($node instanceof Expr\AssignOp\Coalesce) {
             $this->receivers->coalescingAssignment($node, $this->scope->currentClass());
         } elseif ($node instanceof Stmt\Foreach_) {
-            $this->receivers->foreachLoop($node, $this->scope->currentClass());
+            $this->loops[spl_object_id($node->expr)] = $node;
         } elseif ($node instanceof Stmt\Catch_) {
             $this->receivers->catchClause($node, $this->scope->currentClass());
         }
