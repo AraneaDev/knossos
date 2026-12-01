@@ -222,6 +222,12 @@ A few standard shapes carry a type through as well:
   `for`, a `match` arm or a closure parameter binds each element, and `zip`
   and `enumerate` yield tuples. A pattern whose arity does not match the tuple
   binds nothing.
+- A `let` with no type annotation bound to `Vec::new()`,
+  `Vec::with_capacity(..)` or `vec![]` holds what its one `push` pushes, when
+  the source states that value's type (a tuple element by element). It counts
+  from the `push` on, after a loop or block holding the `push` too. More than
+  one `push` site, another binding of the same name in that scope, or a macro
+  naming it leaves the `Vec` untyped.
 - A closure handed to a function or method whose parameter is declared
   `impl Fn(..)`, `dyn Fn(..)` or a type parameter bound by `Fn(..)` (`FnMut`
   and `FnOnce` too) takes the declared input types for its parameters, both

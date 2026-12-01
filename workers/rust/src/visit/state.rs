@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::declarations::{Declarations, FieldType};
+use super::pushes::Pushed;
 use crate::facts::Facts;
 use crate::layout::Layout;
 use crate::resolve::Aliases;
@@ -188,6 +189,11 @@ pub(super) struct Calls<'a, 'b> {
     /// arguments are being walked, outermost first: a route declared inside
     /// one is served under all of them.
     pub(super) prefixes: Vec<String>,
+    /// What the `push` each untyped `Vec` binding awaits has told of its
+    /// element, by the placeholder the binding holds among `receivers`
+    /// (see [`Calls::await_push`]). Kept outside `receivers`, so a `push`
+    /// in a loop or a block still types the `Vec` after it.
+    pub(super) pushed: BTreeMap<String, Pushed>,
 }
 
 /// One route fact discovered while walking, emitted after the walk.
