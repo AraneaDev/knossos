@@ -70,3 +70,36 @@ fn a_vec_stays_untyped_where_its_push_does_not_state_one_type() {
         guessed
     );
 }
+
+#[test]
+fn a_vec_stays_untyped_where_a_pattern_or_macro_may_bind_its_name_anew() {
+    // A closure parameter or a `match` arm of the same name may be the one
+    // pushed to, and a macro's tokens naming it may push or bind it: each
+    // leaves the `Vec` untyped. A `push` inside a closure that captures the
+    // binding is that binding's own, and types it.
+    let files = [
+        ("src/lib.rs", "pub mod a;\npub mod b;\n"),
+        ("src/b.rs", ELEMENT),
+        (
+            "src/a.rs",
+            "use crate::b::make;\nmacro_rules! fill {\n    ($v:ident) => {\n        $v.push(1u8)\n    };\n}\npub fn param() {\n    let mut list = Vec::new();\n    let mut add = |mut list: Vec<u8>| list.push(1);\n    add(Vec::new());\n    list.push(make());\n    list[0].twice();\n}\npub fn arm(other: Option<Vec<u8>>) {\n    let mut list = Vec::new();\n    match other {\n        Some(mut list) => list.push(1),\n        None => {}\n    }\n    list.push(make());\n    list[0].shadowed();\n}\npub fn macro_named() {\n    let mut list = Vec::new();\n    list.push(make());\n    fill!(list);\n    list[0].unknown();\n}\npub fn captured() {\n    let mut list = Vec::new();\n    let mut add = || list.push(make());\n    add();\n    list[0].inner();\n}\n",
+        ),
+    ];
+    let contributions = scan_fixture("pushed-element-rebinding", &files);
+
+    let mut guessed = Vec::new();
+    for function in ["param", "arm", "macro_named", "captured"] {
+        guessed.extend(
+            method_calls(
+                &contributions,
+                &format!("rust:function:crate::a::{function}"),
+            )
+            .into_iter()
+            .filter(|(target, _)| target.starts_with("rust:method:crate::b::Dep::")),
+        );
+    }
+    assert_eq!(
+        vec![("rust:method:crate::b::Dep::inner".to_owned(), true)],
+        guessed
+    );
+}
