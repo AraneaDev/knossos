@@ -636,6 +636,8 @@ php	src/TestFidelity/StaleCategories.php
 php	src/TestFidelity/Synthesis/ExampleValue.php
 php	src/TestFidelity/Synthesis/FrameworkChoice.php
 php	src/TestFidelity/Synthesis/MockMember.php
+php	src/TestFidelity/Synthesis/MockMemberRules.php
+php	src/TestFidelity/Synthesis/MockMemberWalk.php
 php	src/TestFidelity/Synthesis/MockMembers.php
 php	src/TestFidelity/Synthesis/MockTemplate.php
 php	src/TestFidelity/Synthesis/PhpTemplate.php
