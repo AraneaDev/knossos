@@ -17,7 +17,7 @@ import {
     memberDeclaration,
     objectLiteralContract,
 } from "./declaration-kinds.js";
-import { declaredContract } from "./literal-contracts.js";
+import { declaredContract, inlineContract } from "./literal-contracts.js";
 import {
     builderOf,
     isFunctionBinding,
@@ -154,6 +154,10 @@ export class DeclarationFacts {
                         declaredContract(this.context, node, part, target),
                     );
             }
+            const inline = inlineContract(this.context.checker, node);
+            const fact = this.context.accumulator.nodesById.get(id);
+            if (fact !== undefined && Object.keys(inline).length > 0)
+                fact.attributes = { ...fact.attributes, ...inline };
         }
 
         if (isObjectLiteralBinding(node)) {

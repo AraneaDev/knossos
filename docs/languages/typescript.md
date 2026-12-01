@@ -58,15 +58,16 @@ undefined`) and a loader-or-options one (`defineAsyncComponent`) are read
   too.
 - An object literal returned from a function that declares its return type, or
   passed at a parameter that declares its type, is a value of that type. When
-  the type is a project interface or type alias, the literal's `implements`
-  edge to it carries `declared_as` (`return` or `parameter`) and `members`, the
-  names of the literal's methods the type declares or inherits through
-  `extends`. `untested_code` and the
-  test-impact tools read them (see
+  the type is a project interface or type alias, or a type from outside the
+  project such as lib's `ProxyHandler` or a host's options type, the literal's
+  `implements` edge to it carries `declared_as` (`return` or `parameter`) and
+  `members`, the names of the literal's methods the type declares or inherits
+  through `extends`. When the type is an inline type literal
+  (`(): { enter(): void }`), the literal's own node carries the two.
+  `untested_code` and the test-impact tools read them (see
   [untested code](../guides/structure-analysis.md#untested-code)). An untyped
-  function, `any`, a type parameter, a type from outside the project, an async
-  function's promise, a binding's annotation and a literal nested in another
-  leave the edge without them.
+  function, `any`, a type parameter, an async function's promise, a binding's
+  annotation and a literal nested in another leave them out.
 - A `.js` or `.cjs` file with no import, export, `require` or `module.exports`
   is a classic script, loaded by a `<script>` tag or run by Node, and is
   `executable` too: nothing can import anything from it.

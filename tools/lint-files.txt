@@ -1036,6 +1036,7 @@ php	tests/phpunit/Query/MemberDeclaredInTest.php
 php	tests/phpunit/Query/MovedCycleTest.php
 php	tests/phpunit/Query/NotesServiceTest.php
 php	tests/phpunit/Query/ObjectLiteralCallbackTest.php
+php	tests/phpunit/Query/ObjectLiteralContractsPlanTest.php
 php	tests/phpunit/Query/ObjectLiteralImplementationTest.php
 php	tests/phpunit/Query/OneTypeCycleTest.php
 php	tests/phpunit/Query/PageTest.php
@@ -1114,6 +1115,7 @@ php	tests/phpunit/Query/TurnBriefTestFindingsTest.php
 php	tests/phpunit/Query/TypescriptContractCandidatesTest.php
 php	tests/phpunit/Query/UnreadablePolicyConfigTest.php
 php	tests/phpunit/Query/UnscannedProjectFileTest.php
+php	tests/phpunit/Query/UntestedOutsideTypeLiteralTest.php
 php	tests/phpunit/Query/UntestedPluginHarnessTest.php
 php	tests/phpunit/Query/UntestedQueryTest.php
 php	tests/phpunit/Query/UntestedUnseenDispatchTest.php

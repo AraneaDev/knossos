@@ -285,8 +285,12 @@ through a stand-in instead:
   included), so a method nobody calls stays
   listed. When the type is a type alias, the graph has no member to reach, so
   the literal's methods are reached wherever the literal is built, together
-  with what they call. That over-counts: a test that only builds the literal
-  reaches every method the alias declares.
+  with what they call. So are they when the type comes from outside the
+  project, such as a `ProxyHandler` handed to `new Proxy`, or is an inline
+  type literal, since a library, the host or a caller runs them through a type
+  with no members in the graph. That over-counts: a test that only builds the
+  literal reaches every method the type declares, and a library may never call
+  an optional hook.
 - An anonymous PHP class's override of a member of a vendor supertype, such as
   a `NodeVisitorAbstract::enterNode`, is reached where the class is built, since
   the vendor's code calls it. An override of a project supertype's member is
