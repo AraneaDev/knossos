@@ -12,7 +12,6 @@
     "src/Query/ComponentQueryService.php": 638,
     "src/Query/FlowQuery.php": 628,
     "src/Query/SnapshotMetrics.php": 631,
-    "src/Reconciliation/EdgeTargetResolver.php": 872,
     "src/Scan/LanguageScanRunner.php": 609,
     "src/Scanner/Worker/NdjsonRpcChannel.php": 636,
     "tests/phpunit/Boundary/BoundaryInferenceTest.php": 837,

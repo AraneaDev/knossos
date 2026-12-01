@@ -419,6 +419,7 @@ php	src/Reconciliation/EndpointRouteBinding.php
 php	src/Reconciliation/FullScanRequest.php
 php	src/Reconciliation/GraphAssembler.php
 php	src/Reconciliation/GraphReconciler.php
+php	src/Reconciliation/LaunchTargets.php
 php	src/Reconciliation/Milliseconds.php
 php	src/Reconciliation/NamedFileFilter.php
 php	src/Reconciliation/NamedFiles.php
@@ -429,8 +430,10 @@ php	src/Reconciliation/PreparedGraph.php
 php	src/Reconciliation/ReconciliationDiagnostics.php
 php	src/Reconciliation/ReconciliationException.php
 php	src/Reconciliation/ReconciliationResult.php
+php	src/Reconciliation/ReturnedMemberReferences.php
 php	src/Reconciliation/RouteTemplates.php
 php	src/Reconciliation/ScannerSetHash.php
+php	src/Reconciliation/TypeMemberLookup.php
 php	src/Reconciliation/UrlTemplate.php
 php	src/Result/PaneStatus.php
 php	src/Result/ResultEnvelope.php
