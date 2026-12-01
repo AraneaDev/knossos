@@ -300,6 +300,9 @@ php	src/Query/CreationBrief/SubtreeFacts.php
 php	src/Query/DashboardService.php
 php	src/Query/DeadCodeAnalysis.php
 php	src/Query/DeadCodeCandidates.php
+php	src/Query/DeadCodeConfidence.php
+php	src/Query/DeadCodeExclusions.php
+php	src/Query/DeadCodeReach.php
 php	src/Query/DependencyCycleQuery.php
 php	src/Query/DiagnosticSource.php
 php	src/Query/DiagnosticsQueryService.php

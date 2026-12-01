@@ -10,7 +10,6 @@
     "src/Mcp/ToolCatalog.php": 963,
     "src/Query/ArchitectureHealthQuery.php": 924,
     "src/Query/ComponentQueryService.php": 638,
-    "src/Query/DeadCodeAnalysis.php": 889,
     "src/Query/FlowQuery.php": 628,
     "src/Query/SnapshotMetrics.php": 631,
     "src/Reconciliation/EdgeTargetResolver.php": 872,
