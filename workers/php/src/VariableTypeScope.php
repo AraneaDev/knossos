@@ -106,11 +106,14 @@ final class VariableTypeScope
     /**
      * Remember a variable's inferred class so later calls on it can be resolved.
      *
-     * $template marks a class a docblock names by a `@template` parameter
-     * ({@see DocblockTypes::isTemplate()}), which names no class.
+     * $template marks a class a docblock names by a `@template` parameter,
+     * which names no class; a class {@see DocblockTypes::documentedClass()}
+     * marked as one ({@see DocblockTypes::isTemplate()}) is one too.
      */
     public function set(string $variable, string $type, string $confidence = 'certain', bool $template = false): void
     {
+        $template = $template || DocblockTypes::isTemplate($type);
+        $type = DocblockTypes::className($type);
         $variables = &$this->variables();
         $variables[$variable] = $template ? ['type' => $type, 'confidence' => $confidence, 'template' => true] : ['type' => $type, 'confidence' => $confidence];
     }

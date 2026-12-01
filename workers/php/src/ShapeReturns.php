@@ -111,7 +111,7 @@ final class ShapeReturns
             $class = $itemKey === null ? null : ($shape[$itemKey] ?? null);
             if ($class !== null) {
                 // Declared, but bound by local flow like `$x = $this->make()`.
-                $this->variables->set($item->value->name, $class, 'probable', $this->docblocks->isTemplate($class));
+                $this->variables->set($item->value->name, $class, 'probable');
             }
         }
     }

@@ -19,7 +19,13 @@ final class DeclarationFacts
     use ResolvesClassName;
     use ResolvesDeclarationName;
 
-    /** @var list<string> The `@template` parameters the class and the callable being read declare. */
+    /**
+     * The `@template` parameters in scope in each function-like node the
+     * traversal is inside, innermost last: a method's and its class's, a
+     * function's own, a closure's own and those around it.
+     *
+     * @var list<list<string>>
+     */
     private array $templates = [];
 
     public function __construct(
@@ -49,6 +55,24 @@ final class DeclarationFacts
         }
     }
 
+    /** Open a function-like node's `@template` scope, before its declaration is read. */
+    public function enterTemplates(Node\FunctionLike $node): void
+    {
+        $class = $this->scope->currentClass()['templates'] ?? [];
+        $around = match (true) {
+            $node instanceof Expr\Closure || $node instanceof Expr\ArrowFunction => $this->templates === [] ? $class : $this->templates[array_key_last($this->templates)],
+            $node instanceof Stmt\ClassMethod => $class,
+            default => [],
+        };
+        $this->templates[] = [...$around, ...DocblockTypes::templates($node->getDocComment()?->getText() ?? '')];
+    }
+
+    /** Close the innermost function-like node's `@template` scope. */
+    public function leaveTemplates(): void
+    {
+        array_pop($this->templates);
+    }
+
     /**
      * Remember the element shape a statement's `@var` gives a local list,
      * `@var list<array{X, Y}> $pairs` on a loop over it or on the assignment
@@ -59,7 +83,7 @@ final class DeclarationFacts
     {
         $class = $this->scope->currentClass()['name'] ?? null;
         foreach (DocblockTypes::documentedVariables($node->getDocComment()?->getText() ?? '') as $name => $type) {
-            $shape = $this->docblocks->documentedShape(DocblockTypes::elementShapeTypes($type), $this->scope->namespaceScope(), $this->scope->namespaceName(), $class, $this->templates);
+            $shape = $this->docblocks->documentedShape(DocblockTypes::elementShapeTypes($type), $this->scope->namespaceScope(), $this->scope->namespaceName(), $class, $this->templates === [] ? [] : $this->templates[array_key_last($this->templates)]);
             if ($shape !== []) {
                 $this->variables->setElementShape($name, $shape);
             }
@@ -234,7 +258,6 @@ final class DeclarationFacts
         $docComment = $node->getDocComment()?->getText() ?? '';
         // A name the class or the callable declares `@template` names no class.
         $templates = [...$class['templates'] ?? [], ...DocblockTypes::templates($docComment)];
-        $this->templates = $templates;
         foreach (DocblockTypes::documentedParameters($docComment) as $name => $type) {
             if (!isset($parameters[$name])) {
                 continue;

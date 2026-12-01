@@ -173,7 +173,7 @@ final class ReceiverTypeInference
         if ($read !== null) {
             // `$route = $candidate['template']`, `$first = self::own()[0]`: what
             // a docblock says the array holds there.
-            $this->variables->set($node->var->name, $read, 'probable', $this->docblocks->isTemplate($read));
+            $this->variables->set($node->var->name, $read, 'probable');
 
             return;
         }
@@ -274,6 +274,7 @@ final class ReceiverTypeInference
         // The loop rebinds its variables, whatever they held before.
         foreach ([$node->keyVar, $node->valueVar] as $bound) {
             if ($bound instanceof Expr\Variable && is_string($bound->name)) {
+                $this->variables->clear($bound->name);
                 $this->variables->clearPrefix($bound->name);
             }
         }
@@ -301,7 +302,7 @@ final class ReceiverTypeInference
         if ($element !== null) {
             // A parameter whose docblock names its element type, or a call to
             // a method of this file whose docblock returns a list of one.
-            $this->variables->set($node->valueVar->name, $element, 'probable', $this->docblocks->isTemplate($element));
+            $this->variables->set($node->valueVar->name, $element, 'probable');
 
             return;
         }

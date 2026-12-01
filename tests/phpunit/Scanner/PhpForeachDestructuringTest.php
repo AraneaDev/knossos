@@ -121,10 +121,149 @@ final class PhpForeachDestructuringTest extends KnossosTestCase
     }
 
     /**
-     * The targets of the `calls` edges the scanned file gives, and the member
-     * calls it could not type.
+     * A loop rebinds its key variable to something nothing types, so the
+     * key forgets what it held, with a destructured value or a plain one.
+     * The iterated value is read first: a call on the old variable there
+     * keeps its type.
+     */
+    public function testALoopForgetsWhatItsKeyVariableHeld(): void
+    {
+        $calls = $this->calls(<<<'PHP'
+            <?php
+            namespace App;
+
+            final class Walker
+            {
+                public function walk(array $pairs, array $list): void
+                {
+                    $key = new Stale();
+                    foreach ($pairs as $key => [$a]) {
+                        $key->destructuredKey();
+                    }
+                    $name = new Stale();
+                    foreach ($list as $name => $value) {
+                        $name->plainKey();
+                    }
+                    $self = new Stale();
+                    foreach ($self->pairs() as $self => $v) {
+                        $self->reboundKey();
+                    }
+                    $item = new Stale();
+                    foreach ($item->items() as $item) {
+                        $item->reboundValue();
+                    }
+                }
+            }
+            PHP);
+
+        assertArrayContains('php:method:App\Stale::pairs', $calls['typed']);
+        assertArrayContains('php:method:App\Stale::items', $calls['typed']);
+        $untyped = ['destructuredKey', 'plainKey', 'reboundKey', 'reboundValue'];
+        foreach ($untyped as $name) {
+            assertArrayContains($name, $calls['untyped']);
+        }
+        self::assertSame([], preg_grep('/::(' . implode('|', $untyped) . ')$/', $calls['typed']));
+    }
+
+    /**
+     * A `@template` name is a template only in the class or callable that
+     * declares it, a closure's own included. A same-named class read
+     * anywhere else, another method, a function or top-level code, keeps a
+     * plain edge.
+     */
+    public function testATemplateNameIsATemplateOnlyWhereItIsDeclared(): void
+    {
+        $calls = $this->calls(<<<'PHP'
+            <?php
+            namespace App;
+
+            final class Box
+            {
+                /** @param list<Item> $items */
+                public function real(array $items): void
+                {
+                    foreach ($items as $item) {
+                        $item->inOtherMethod();
+                    }
+                }
+
+                public function closures(array $other): void
+                {
+                    $run = /** @template U */ function (array $us): void {
+                        /** @var list<array{U}> $us */
+                        foreach ($us as [$u]) {
+                            $u->closureTemplate();
+                        }
+                    };
+                    /** @var list<array{U}> $other */
+                    foreach ($other as [$o]) {
+                        $o->outsideClosure();
+                    }
+                }
+
+                /**
+                 * @template Item
+                 * @param list<array{Item}> $xs
+                 */
+                public function generic(array $xs): void
+                {
+                    foreach ($xs as [$x]) {
+                        $x->methodTemplate();
+                    }
+                }
+            }
+
+            /** @var list<array{Item}> $rows */
+            foreach ($rows as [$row]) {
+                $row->topLevelCode();
+            }
+
+            /** @param list<Item> $items */
+            function top(array $items): void
+            {
+                foreach ($items as $item) {
+                    $item->inFunction();
+                }
+            }
+            PHP);
+
+        self::assertSame(['php:method:App\U::closureTemplate', 'php:method:App\Item::methodTemplate'], $calls['speculative']);
+        foreach (['Item::inOtherMethod', 'U::outsideClosure', 'Item::topLevelCode', 'Item::inFunction'] as $member) {
+            assertArrayContains('php:method:App\\' . $member, $calls['typed']);
+        }
+    }
+
+    /** `@phpstan-var` and `@psalm-var` win over a plain `@var` for the same variable. */
+    public function testAnAnalyserVarTagWinsOverAPlainOne(): void
+    {
+        $calls = $this->calls(<<<'PHP'
+            <?php
+            namespace App;
+
+            final class Walker
+            {
+                public function walk(array $pairs): void
+                {
+                    /**
+                     * @phpstan-var list<array{Precise}> $pairs
+                     * @var list<array{Loose}> $pairs
+                     */
+                    foreach ($pairs as [$p]) {
+                        $p->analysed();
+                    }
+                }
+            }
+            PHP);
+
+        assertArrayContains('php:method:App\Precise::analysed', $calls['typed']);
+        self::assertNotContains('php:method:App\Loose::analysed', $calls['typed']);
+    }
+
+    /**
+     * The targets of the `calls` edges the scanned file gives, those marked
+     * speculative, and the member calls it could not type.
      *
-     * @return array{typed: list<string>, untyped: list<string>}
+     * @return array{typed: list<string>, speculative: list<string>, untyped: list<string>}
      */
     private function calls(string $source): array
     {
@@ -141,11 +280,15 @@ final class PhpForeachDestructuringTest extends KnossosTestCase
             static fn(array $edge): string => $edge['target'],
             array_filter($contribution['edges'], static fn(array $edge): bool => $edge['kind'] === 'calls'),
         ));
+        $speculative = array_values(array_map(
+            static fn(array $edge): string => $edge['target'],
+            array_filter($contribution['edges'], static fn(array $edge): bool => $edge['kind'] === 'calls' && (((array) $edge['attributes'])['speculative'] ?? false) === true),
+        ));
         $untyped = array_merge([], ...array_map(
             static fn(array $node): array => array_values(((array) $node['attributes'])['unresolved_member_calls'] ?? []),
             $contribution['nodes'],
         ));
 
-        return ['typed' => $typed, 'untyped' => $untyped];
+        return ['typed' => $typed, 'speculative' => $speculative, 'untyped' => $untyped];
     }
 }

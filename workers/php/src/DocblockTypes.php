@@ -42,13 +42,13 @@ final class DocblockTypes
     private array $imports = [];
 
     /**
-     * The classes {@see self::documentedClass()} read from a `@template`
-     * parameter the enclosing class or callable declares, as the namespace
-     * would read the name: `list<T>` in `App` is `App\T`.
-     *
-     * @var array<string, true>
+     * Marks a class {@see self::documentedClass()} read from a `@template`
+     * parameter, `~App\T` for `T` in `App`. The mark travels with the name
+     * to where a variable is bound ({@see VariableTypeScope::set()}), so a
+     * template counts only where it was declared, never for a class of the
+     * same name read elsewhere in the file.
      */
-    private array $templates = [];
+    private const TEMPLATE_MARK = '~';
 
     /**
      * Record the class imports one namespace block's statements declare.
@@ -99,7 +99,8 @@ final class DocblockTypes
      *
      * $templates are the `@template` parameters the enclosing class and
      * callable declare ({@see self::templates()}): a name that is one of
-     * them is read in the namespace and remembered as a template.
+     * them is read in the namespace and marked as a template
+     * ({@see self::TEMPLATE_MARK}).
      *
      * @param list<string> $templates
      */
@@ -122,9 +123,7 @@ final class DocblockTypes
         $resolved = $namespace === '' ? $written : $namespace . '\\' . $written;
         if (in_array($written, $templates, true)) {
             // A template parameter shadows any class of that name.
-            $this->templates[$resolved] = true;
-
-            return $resolved;
+            return self::TEMPLATE_MARK . $resolved;
         }
 
         return $this->imported($scope, $written) ?? $resolved;
@@ -136,9 +135,15 @@ final class DocblockTypes
      * member the reconciler finds. Any other name, one nothing declares or
      * one whose member a vendor parent supplies included, is read as written.
      */
-    public function isTemplate(string $class): bool
+    public static function isTemplate(string $class): bool
     {
-        return isset($this->templates[$class]);
+        return str_starts_with($class, self::TEMPLATE_MARK);
+    }
+
+    /** The class name a {@see self::documentedClass()} result reads as, without its template mark. */
+    public static function className(string $class): string
+    {
+        return ltrim($class, self::TEMPLATE_MARK);
     }
 
     /**
@@ -174,16 +179,24 @@ final class DocblockTypes
 
     /**
      * Each `@var` tag's type by the variable it names, `@var list<X> $items`,
-     * as a docblock on a statement types a local variable.
+     * as a docblock on a statement types a local variable: `@phpstan-var`
+     * or `@psalm-var` over a plain `@var` for the same one.
      *
      * @return array<string, string>
      */
     public static function documentedVariables(string $docComment): array
     {
-        preg_match_all('/@(?:phpstan-|psalm-)?var\s+(' . self::DOC_TYPE . ')\s+\$([A-Za-z_][A-Za-z0-9_]*)/', $docComment, $tags, PREG_SET_ORDER);
+        preg_match_all('/@((?:phpstan-|psalm-)?)var\s+(' . self::DOC_TYPE . ')\s+\$([A-Za-z_][A-Za-z0-9_]*)/', $docComment, $tags, PREG_SET_ORDER);
         $types = [];
-        foreach ($tags as [, $type, $name]) {
-            $types[$name] = $type;
+        $analysed = [];
+        foreach ($tags as [, $analyser, $type, $name]) {
+            // An analyser's own tag wins over a plain `@var` for the same variable.
+            if ($analyser !== '' || !isset($analysed[$name])) {
+                $types[$name] = $type;
+            }
+            if ($analyser !== '') {
+                $analysed[$name] = true;
+            }
         }
 
         return $types;
