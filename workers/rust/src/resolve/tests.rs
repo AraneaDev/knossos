@@ -75,7 +75,7 @@ fn a_raw_identifier_is_named_without_its_prefix() {
 #[test]
 fn an_alias_resolves_to_its_full_path() {
     let mut aliases = super::Aliases::default();
-    aliases.insert("De".to_owned(), "serde::Deserialize".to_owned());
+    aliases.insert_gated("De".to_owned(), "serde::Deserialize".to_owned(), false);
 
     assert_eq!(Some("serde::Deserialize"), aliases.resolve("De").as_deref());
     assert_eq!(None, aliases.resolve("Unknown"));
@@ -84,7 +84,7 @@ fn an_alias_resolves_to_its_full_path() {
 #[test]
 fn a_leading_alias_segment_is_expanded_in_place() {
     let mut aliases = super::Aliases::default();
-    aliases.insert("http".to_owned(), "crate::net::http".to_owned());
+    aliases.insert_gated("http".to_owned(), "crate::net::http".to_owned(), false);
 
     assert_eq!(
         Some("crate::net::http::get"),
@@ -150,8 +150,8 @@ fn a_bare_use_self_with_no_prefix_names_nothing() {
 #[test]
 fn colliding_aliases_for_different_paths_become_unresolvable() {
     let mut aliases = super::Aliases::default();
-    aliases.insert("Widget".to_owned(), "foo::Widget".to_owned());
-    aliases.insert("Widget".to_owned(), "bar::Widget".to_owned());
+    aliases.insert_gated("Widget".to_owned(), "foo::Widget".to_owned(), false);
+    aliases.insert_gated("Widget".to_owned(), "bar::Widget".to_owned(), false);
 
     assert_eq!(None, aliases.resolve("Widget"));
 }
@@ -159,8 +159,8 @@ fn colliding_aliases_for_different_paths_become_unresolvable() {
 #[test]
 fn repeated_inserts_of_the_same_path_stay_resolvable() {
     let mut aliases = super::Aliases::default();
-    aliases.insert("Widget".to_owned(), "foo::Widget".to_owned());
-    aliases.insert("Widget".to_owned(), "foo::Widget".to_owned());
+    aliases.insert_gated("Widget".to_owned(), "foo::Widget".to_owned(), false);
+    aliases.insert_gated("Widget".to_owned(), "foo::Widget".to_owned(), false);
 
     assert_eq!(Some("foo::Widget"), aliases.resolve("Widget").as_deref());
 }

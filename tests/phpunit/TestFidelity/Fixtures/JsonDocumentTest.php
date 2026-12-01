@@ -36,7 +36,7 @@ final class JsonDocumentTest extends KnossosTestCase
         self::assertSame([Value::DICT, 1], [$root->kind, $root->line]);
         $users = $root->get('users');
         self::assertSame([Value::LIST, 2], [$users?->kind, $users?->line]);
-        [$first, $second] = $users?->items() ?? [null, null];
+        [$first, $second] = array_values($users->children ?? [null, null]);
         self::assertSame([3, 3, 3], [$first?->line, $first?->get('id')?->line, $first?->get('name')?->line]);
         self::assertSame([4, 5, 6], [$second?->line, $second?->get('id')?->line, $second?->get('email')?->line]);
         self::assertSame(['id', 'email'], $second?->keys());
@@ -45,7 +45,7 @@ final class JsonDocumentTest extends KnossosTestCase
     /** An object's items are its members' values as a list, in order, its keys dropped. */
     public function testAnObjectsItemsAreItsValuesAsAList(): void
     {
-        $items = JsonDocument::parse('{"b": 1, "a": "x"}')?->root->items() ?? [];
+        $items = array_values(JsonDocument::parse('{"b": 1, "a": "x"}')?->root->children ?? []);
 
         self::assertSame([[0, 1], [1, 'x']], [array_keys($items), array_map(static fn(Value $item): int|float|string|bool|null => $item->scalar, $items)]);
     }

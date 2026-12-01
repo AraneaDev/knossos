@@ -566,7 +566,6 @@ php	src/Store/SnapshotPayloadWriter.php
 php	src/Store/SqliteBusy.php
 php	src/Store/SqliteConnection.php
 php	src/Store/SqliteGraphPruner.php
-php	src/Store/SqliteGraphReader.php
 php	src/Store/SqliteGraphRepository.php
 php	src/Store/SqliteGraphWriter.php
 php	src/Store/SqliteScanLifecycle.php
@@ -1377,7 +1376,6 @@ php	tests/phpunit/Store/SnapshotPayloadBinaryTest.php
 php	tests/phpunit/Store/SnapshotPayloadTest.php
 php	tests/phpunit/Store/SqliteConnectionTest.php
 php	tests/phpunit/Store/SqliteGraphPrunerTest.php
-php	tests/phpunit/Store/SqliteGraphReaderTest.php
 php	tests/phpunit/Store/SqliteGraphRepositoryTest.php
 php	tests/phpunit/Store/SqliteGraphWriterTest.php
 php	tests/phpunit/Store/SqliteGraphWriterUpsertTest.php
