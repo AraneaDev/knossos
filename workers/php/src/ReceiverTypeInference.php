@@ -173,7 +173,7 @@ final class ReceiverTypeInference
         if ($read !== null) {
             // `$route = $candidate['template']`, `$first = self::own()[0]`: what
             // a docblock says the array holds there.
-            $this->variables->set($node->var->name, $read, 'probable', $this->docblocks->isTemplate($read));
+            $this->variables->set($node->var->name, $read, 'probable');
 
             return;
         }
@@ -263,10 +263,9 @@ final class ReceiverTypeInference
     }
 
     /**
-     * Type the value variable of `foreach (Enum::cases() as $case)`.
-     *
-     * `cases()` returns the enum's own cases, so each value is an instance of
-     * the enum; nothing else in the loop header says so.
+     * Type the variables a `foreach` binds: `Enum::cases()` yields the enum's
+     * own cases, a documented list its element, and a destructured element
+     * ({@see ShapeReturns::iterate()}) what its documented shape holds.
      *
      * @param array{name: string, parent: ?string, properties: array<string, string>, elements?: array<string, string>}|null $class
      */
@@ -275,8 +274,12 @@ final class ReceiverTypeInference
         // The loop rebinds its variables, whatever they held before.
         foreach ([$node->keyVar, $node->valueVar] as $bound) {
             if ($bound instanceof Expr\Variable && is_string($bound->name)) {
+                $this->variables->clear($bound->name);
                 $this->variables->clearPrefix($bound->name);
             }
+        }
+        if ($node->valueVar instanceof Expr\List_ || $node->valueVar instanceof Expr\Array_) {
+            $this->shapes->iterate($node->valueVar, $node->expr, $this->calledMethodKey($node->expr, $class));
         }
         if (!$node->valueVar instanceof Expr\Variable || !is_string($node->valueVar->name)) {
             return;
@@ -299,7 +302,7 @@ final class ReceiverTypeInference
         if ($element !== null) {
             // A parameter whose docblock names its element type, or a call to
             // a method of this file whose docblock returns a list of one.
-            $this->variables->set($node->valueVar->name, $element, 'probable', $this->docblocks->isTemplate($element));
+            $this->variables->set($node->valueVar->name, $element, 'probable');
 
             return;
         }

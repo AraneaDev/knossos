@@ -94,13 +94,15 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         unset($baseline['archived']);
         $after = $this->metrics->gateFigures($this->snapshots->facts($projectId, $current), $before);
         $actual = [
-            'new_cycles' => $after['new_cycles'],
+            'new_cycles' => count($after['new_cycles']),
             'error_diagnostics' => $after['metrics']['error_diagnostics'],
             'warning_diagnostics' => $after['metrics']['warning_diagnostics'],
             'hub_degree_growth' => max(0, $after['metrics']['max_degree'] - $before['metrics']['max_degree']),
             'unreferenced_candidates' => $after['metrics']['unreferenced_candidates'],
             'public_surface_changes' => count(array_diff_key($before['surface'], $after['surface'])) + count(array_diff_key($after['surface'], $before['surface'])),
         ];
+        // Each new cycle named, so a failed budget says which cycle broke it; dependency_cycles lists the same cycle.
+        $newCycleMembers = $after['new_cycles'];
         unset($before, $after);
         // Read after both graphs are let go, so the findings are never held beside one.
         // A project whose folder is gone has no knossos.json to suppress with; its stored findings still count.
@@ -155,7 +157,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
             $passed = $passed && $checkPassed;
         }
         $data = ['passed' => $passed, 'baseline_snapshot' => $baseline['scan_id'], 'active_snapshot' => $current['scan_id'],
-            'checks' => $checks, 'metrics' => $actual, 'suppressions_invalid' => $suppressions->invalid()];
+            'checks' => $checks, 'metrics' => $actual, 'new_cycle_members' => $newCycleMembers, 'suppressions_invalid' => $suppressions->invalid()];
         if ($proposeBaseline) {
             $data['proposed_baseline'] = ['budgets' => array_filter($actual, static fn(?int $value): bool => $value !== null), 'requires_review' => true, 'applied' => false];
         }
@@ -254,13 +256,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         usort($crossing, static fn(array $a, array $b): int => [$a['source']['boundary'], $a['target']['boundary'], $a['source']['canonical_name'], $a['target']['canonical_name']]
             <=> [$b['source']['boundary'], $b['target']['boundary'], $b['source']['canonical_name'], $b['target']['canonical_name']]);
 
-        $cycles = [];
-        foreach (SnapshotMetrics::newCycles($was['cycle_of'], $after['sccs'], $now, $was['cycle_kin']) as $members) {
-            $sorted = $members;
-            usort($sorted, static fn(string $a, string $b): int => [$nodes[$a]['canonical_name'], $now[$a]] <=> [$nodes[$b]['canonical_name'], $now[$b]]);
-            $cycles[] = ['size' => count($members), 'members' => array_map($item, array_slice($sorted, 0, $limit))];
-        }
-        usort($cycles, static fn(array $a, array $b): int => [$b['size'], $a['members'][0]['canonical_name']] <=> [$a['size'], $b['members'][0]['canonical_name']]);
+        $cycles = NewCycles::named(NewCycles::of($was['cycle_of'], $after['sccs'], $now, $was['cycle_kin']), $nodes, $now, $item, $limit);
 
         $idOf = array_flip($now);
         $grown = [];

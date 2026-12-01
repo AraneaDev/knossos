@@ -84,7 +84,7 @@ Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`
 
 ## `quality_gate`
 
-Check architecture budgets against a baseline in CI. Use to fail a build on regressions (new cycles, boundary breaks) rather than reviewing them by hand. `metrics.new_definite_test_findings` is null when the baseline kept no test findings and no budget names it; `suppressions_invalid` says why a malformed knossos.json suppressed nothing. Test findings count as distinct keys, not the dashboard's one row per finding.
+Check architecture budgets against a baseline in CI. Use to fail a build on regressions (new cycles, boundary breaks) rather than reviewing them by hand. `new_cycle_members` names each new cycle (its size and first 20 members), one `dependency_cycles` lists too. `metrics.new_definite_test_findings` is null when the baseline kept no test findings and no budget names it; `suppressions_invalid` says why a malformed knossos.json suppressed nothing. Test findings count as distinct keys, not the dashboard's one row per finding.
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |

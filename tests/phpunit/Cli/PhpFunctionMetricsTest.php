@@ -41,4 +41,42 @@ final class PhpFunctionMetricsTest extends KnossosTestCase
         self::assertArrayNotHasKey('a', $byName);
         self::assertSame(3, $byName['b']['lines']);
     }
+
+    /** Keywords in comments, strings and heredocs are not branches. */
+    #[Group('quality-tools')]
+    public function testKeywordsInCommentsAndStringsAreNotCounted(): void
+    {
+        $source = "<?php\n/** A match for if, for and && or ?? here. */\nfinal class A {\n    /** @var string the match if for && ? */\n    private string \$p = 'match if for && || ??';\n    // while case catch\n    # foreach elseif\n    function f(\$a) {\n        \$s = \"if for {\$a} && match\";\n        \$h = <<<T\n        while case catch\n        T;\n        return 1;\n    }\n}\n";
+
+        self::assertSame(0, \phpDecisionPoints($source));
+    }
+
+    /** A nowdoc and an attribute's string argument are text, not code. */
+    #[Group('quality-tools')]
+    public function testNowdocAndAttributeStringsAreNotCounted(): void
+    {
+        $source = "<?php\n#[Route('if match for && while')]\nfunction f() {\n    \$n = <<<'T'\n    if match foreach && || ?? catch\n    T;\n    return \$n;\n}\n";
+
+        self::assertSame(0, \phpDecisionPoints($source));
+    }
+
+    /** A method, function, variable or constant named like a keyword is not a branch. */
+    #[Group('quality-tools')]
+    public function testIdentifiersNamedLikeKeywordsAreNotCounted(): void
+    {
+        $source = "<?php\n\$x->match(1);\nfunction match() {}\n\$if = 1;\nA::for();\n\$y?->while();\n";
+
+        self::assertSame(0, \phpDecisionPoints($source));
+    }
+
+    /** Real branches count, a match among them, and the file figure equals the sum over its functions. */
+    #[Group('quality-tools')]
+    public function testRealBranchesCountAndAgreeWithTheFunctionFigure(): void
+    {
+        $source = "<?php\nfunction f(\$a, \$b) {\n    if (\$a && \$b) {\n        return 1;\n    }\n    return \$a ?? match (\$b) { 1 => 2, default => 3 };\n}\n";
+
+        self::assertSame(4, \phpDecisionPoints($source));
+        $metrics = \phpFunctionMetrics($source, 'x.php');
+        self::assertSame(4, $metrics[0]['complexity'] - 1);
+    }
 }

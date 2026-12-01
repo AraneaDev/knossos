@@ -76,7 +76,8 @@ final class ObjectLiteralContracts
     }
 
     /**
-     * The members some project interfaces declare, by interface and name.
+     * The members some project interfaces declare or inherit, by interface
+     * and name: those of the interfaces they `extend`, followed transitively.
      *
      * @param list<string> $interfaces
      * @return array<string, array<string, list<string>>> interface id => name => member ids
@@ -86,13 +87,64 @@ final class ObjectLiteralContracts
         if ($interfaces === []) {
             return [];
         }
-        $sql = 'SELECT e.source_id, m.id, m.display_name FROM edges e INDEXED BY edges_project_source_idx JOIN nodes m ON m.id = e.target_id '
-            . "WHERE e.project_id = ? AND e.kind = 'contains' AND e.source_id IN (%s)";
+        // An `extends` edge is followed to whatever it names, an interface that
+        // extends a class included: that class's members are inherited too, so
+        // crediting them is deliberate. `seen` and `found` end any cycle.
+        $sources = "SELECT e.source_id, e.target_id, e.kind FROM edges e INDEXED BY edges_project_source_idx WHERE e.project_id = ? AND e.kind IN ('contains', 'extends') AND e.source_id IN (%s)";
+        $declared = [];
+        $parents = [];
+        $pending = $interfaces;
+        $seen = array_fill_keys($interfaces, true);
+        while ($pending !== []) {
+            $next = [];
+            foreach (ChunkedInQuery::rows($pdo, $sources, $pending, [$projectId], mode: PDO::FETCH_NUM) as [$source, $target, $kind]) {
+                if ($kind === 'contains') {
+                    $declared[(string) $source][] = (string) $target;
+                    continue;
+                }
+                $parents[(string) $source][] = (string) $target;
+                if (!isset($seen[(string) $target])) {
+                    $seen[(string) $target] = true;
+                    $next[] = (string) $target;
+                }
+            }
+            $pending = $next;
+        }
+        $names = [];
+        foreach (ChunkedInQuery::rows($pdo, 'SELECT n.id, n.display_name FROM nodes n WHERE n.id IN (%s)', array_merge(...array_values($declared)) ?: [], mode: PDO::FETCH_NUM) as [$member, $name]) {
+            $names[(string) $member] = (string) $name;
+        }
         $members = [];
-        foreach (ChunkedInQuery::rows($pdo, $sql, $interfaces, [$projectId], mode: PDO::FETCH_NUM) as [$interface, $member, $name]) {
-            $members[(string) $interface][(string) $name][] = (string) $member;
+        foreach ($interfaces as $interface) {
+            foreach (self::ancestry($interface, $parents) as $each) {
+                foreach ($declared[$each] ?? [] as $member) {
+                    $members[$interface][$names[$member] ?? ''][] = $member;
+                }
+            }
         }
 
         return $members;
+    }
+
+    /**
+     * An interface and every interface it extends, once each.
+     *
+     * @param array<string, list<string>> $parents interface id => the ids it extends
+     * @return list<string>
+     */
+    private static function ancestry(string $interface, array $parents): array
+    {
+        $found = [$interface => true];
+        $queue = [$interface];
+        while ($queue !== []) {
+            foreach ($parents[array_shift($queue)] ?? [] as $parent) {
+                if (!isset($found[$parent])) {
+                    $found[$parent] = true;
+                    $queue[] = $parent;
+                }
+            }
+        }
+
+        return array_keys($found);
     }
 }

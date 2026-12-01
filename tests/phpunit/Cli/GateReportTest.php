@@ -45,6 +45,28 @@ final class GateReportTest extends KnossosTestCase
         assertContains('gate: 2 of 3 budgets failed: unreferenced_candidates, warning_diagnostics.', $errors);
     }
 
+    /** A failed new_cycles names each new cycle's members, so the log says which cycle to break. */
+    public function testAFailedNewCyclesCheckNamesEachNewCycle(): void
+    {
+        $member = static fn(string $name, string $path): array => ['name' => $name, 'canonical_name' => 'crate::' . $name, 'kind' => 'module', 'path' => $path, 'line' => 1];
+        [$exit, $output] = $this->report(false, [['metric' => 'new_cycles', 'actual' => 1, 'limit' => 0, 'passed' => false]], [
+            ['size' => 3, 'members' => [$member('a', 'src/a.rs'), $member('b', 'src/b.rs')]],
+        ]);
+
+        assertSame(1, $exit);
+        assertContains("gate: new cycle of 3: crate::a (src/a.rs:1), crate::b (src/b.rs:1), and 1 more\n", $output);
+    }
+
+    /** A passing new_cycles prints no members, though the result may list some under a higher limit. */
+    public function testAPassingNewCyclesCheckNamesNoCycle(): void
+    {
+        [, $output] = $this->report(true, [['metric' => 'new_cycles', 'actual' => 1, 'limit' => 1, 'passed' => true]], [
+            ['size' => 2, 'members' => [['name' => 'a', 'canonical_name' => 'crate::a', 'kind' => 'module', 'path' => null, 'line' => null]]],
+        ]);
+
+        self::assertStringNotContainsString('new cycle of', $output);
+    }
+
     public function testAnIndeterminateCheckFailsAndSaysWhy(): void
     {
         [$exit, $output] = $this->report(false, [
@@ -97,13 +119,14 @@ final class GateReportTest extends KnossosTestCase
 
     /**
      * @param list<array<string, mixed>> $checks
+     * @param list<array<string, mixed>>|null $newCycleMembers
      * @return array{0: int, 1: string, 2: string}
      */
-    private function report(bool $passed, array $checks): array
+    private function report(bool $passed, array $checks, ?array $newCycleMembers = null): array
     {
         file_put_contents($this->file, json_encode([
             'summary' => $passed ? 'Architecture quality budgets passed.' : 'Architecture quality budgets failed.',
-            'data' => ['passed' => $passed, 'checks' => $checks],
+            'data' => ['passed' => $passed, 'checks' => $checks] + ($newCycleMembers === null ? [] : ['new_cycle_members' => $newCycleMembers]),
         ], JSON_THROW_ON_ERROR));
 
         return $this->runFixtureCommandOutput([PHP_BINARY, self::guardTool('gate-report.php'), $this->file]);

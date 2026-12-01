@@ -192,6 +192,7 @@ final class QueryCommand implements CliCommand
             'architecture-trends' => $result->data['release_notes']['markdown'] ?? $result->summary,
             'export-diagram' => $result->data['diagram'],
             'export-agent-brief' => self::writeBrief($result, $context->options->single($options, 'out')),
+            'quality-gate' => self::gateLines($result),
             default => $result->summary,
         };
         $context->output($result->jsonSerialize(), $json, $text);
@@ -210,6 +211,19 @@ final class QueryCommand implements CliCommand
             'check-architecture' => ($result->data['bounds']['violation_count'] ?? count($result->data['violations'])) > 0 ? CliCommand::EXIT_GATE_FAILED : CliCommand::EXIT_OK,
             default => CliCommand::EXIT_OK,
         };
+    }
+
+    /** quality-gate's text: the summary, then one line per new cycle naming its members. */
+    private static function gateLines(ResultEnvelope $result): string
+    {
+        $lines = [$result->summary];
+        foreach ($result->data['new_cycle_members'] ?? [] as $cycle) {
+            $members = array_map(static fn(array $member): string => $member['canonical_name'] . ($member['path'] === null ? '' : sprintf(' (%s:%s)', $member['path'], $member['line'] ?? '?')), $cycle['members']);
+            $more = $cycle['size'] - count($members);
+            $lines[] = sprintf('New cycle of %d: %s%s', $cycle['size'], implode(', ', $members), $more > 0 ? sprintf(', and %d more', $more) : '');
+        }
+
+        return implode("\n", $lines);
     }
 
     /** untested-code's text: one line per file or component, then the summary. */

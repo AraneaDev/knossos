@@ -60,7 +60,8 @@ undefined`) and a loader-or-options one (`defineAsyncComponent`) are read
   passed at a parameter that declares its type, is a value of that type. When
   the type is a project interface or type alias, the literal's `implements`
   edge to it carries `declared_as` (`return` or `parameter`) and `members`, the
-  names of the literal's methods the type declares. `untested_code` and the
+  names of the literal's methods the type declares or inherits through
+  `extends`. `untested_code` and the
   test-impact tools read them (see
   [untested code](../guides/structure-analysis.md#untested-code)). An untyped
   function, `any`, a type parameter, a type from outside the project, an async

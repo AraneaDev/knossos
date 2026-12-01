@@ -217,10 +217,10 @@ final class PhpOptionalAndDocumentedReceiverTest extends KnossosTestCase
             'php:method:App\T::owned',
             'php:method:App\U::tick',
             'php:method:App\U::paired',
-            // A template is remembered by the name it reads as, so another
-            // class's `T` in that namespace reads as one too.
-            'php:method:App\T::spelled',
         ], $scan['speculative']);
+        // A template counts only where it is declared: another class's `T`
+        // reads as the class of that name.
+        assertArrayContains(['calls', 'php:method:App\Other::plain', 'php:method:App\T::spelled'], $scan['edges']);
         assertArrayContains(['calls', 'php:method:App\Batch::run', 'php:method:App\Sibling::check'], $scan['edges']);
         assertArrayContains(['calls', 'php:method:App\Batch::run', 'php:method:Vendor\Orm\Model::save'], $scan['edges']);
         assertArrayContains(['calls', 'php:method:App\Batch::run', 'php:method:Vendor\Queue\Job::fire'], $scan['edges']);

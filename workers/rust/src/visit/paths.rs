@@ -364,7 +364,23 @@ impl Walk<'_> {
     /// `pub use cfg::go;` is `crate::visit::cfg::go`. A chain of re-exports
     /// is followed to its end, within a bound a cycle cannot outrun. A path
     /// outside the project, or one nothing re-exports, is returned unchanged.
+    ///
+    /// A path whose re-exports are already being followed further up the
+    /// stack is returned unchanged too: the glob lookup below asks for it
+    /// again when a child glob-imports the parent re-exporting the child's
+    /// item, and the outer walk finishes it.
     pub(super) fn exported(&self, path: String) -> String {
+        if !self.exporting.borrow_mut().insert(path.clone()) {
+            return path;
+        }
+        let followed = self.follow_exports(path.clone());
+        self.exporting.borrow_mut().remove(&path);
+
+        followed
+    }
+
+    /// [`Walk::exported`] for a path not already being followed.
+    fn follow_exports(&self, path: String) -> String {
         /// Re-exports followed for one path at most.
         const MAX_HOPS: usize = 8;
         // `Declarations::exported` never rewrites a path through a prefix
@@ -377,14 +393,19 @@ impl Walk<'_> {
             if !self.in_project(&current) || !visited.insert(current.clone()) {
                 break;
             }
-            let Some(next) = self
-                .declarations
-                .exported(&current)
-                .or_else(|| self.through_glob_imports(&current))
-            else {
-                break;
+            let (next, globbed) = match self.declarations.exported(&current) {
+                Some(next) => (next, false),
+                None => match self.through_glob_imports(&current) {
+                    Some(next) => (next, true),
+                    None => break,
+                },
             };
             match self.renamed(next) {
+                // A glob leading back to a path this walk re-exported is a
+                // child's `use super::*;` meeting the parent's `pub use
+                // child::NAME;`: the child declares the item (a const or a
+                // static, which the index leaves out), so it stays here.
+                Some(next) if globbed && visited.contains(&next) => break,
                 Some(next) if next != current => current = next,
                 _ => break,
             }

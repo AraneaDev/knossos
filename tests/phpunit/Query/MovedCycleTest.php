@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Knossos\Tests\Phpunit\Query;
 
+use Knossos\Query\NewCycles;
 use Knossos\Query\RenameMatching;
-use Knossos\Query\SnapshotMetrics;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -116,6 +116,6 @@ final class MovedCycleTest extends KnossosTestCase
         }
         $sccs = array_map(static fn(array $members): array => array_map(static fn(string $name): string => 'id:' . $name, $members), $nowCycles);
 
-        return SnapshotMetrics::newCycles($baseCycleOf, $sccs, $keysNow, SnapshotMetrics::cycleKin($baseCycleOf, array_map($key, $baseNames)));
+        return NewCycles::of($baseCycleOf, $sccs, $keysNow, NewCycles::kin($baseCycleOf, array_map($key, $baseNames)));
     }
 }

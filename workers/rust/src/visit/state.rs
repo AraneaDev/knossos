@@ -5,6 +5,7 @@
 //! these types with its own `impl` blocks, while their fields stay private
 //! to `visit`.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::declarations::{Declarations, FieldType};
@@ -62,6 +63,11 @@ pub(super) struct Walk<'a> {
     pub(super) frameworks: &'a [String],
     /// Scan-wide declaration index, see [`Declarations`].
     pub(super) declarations: &'a Declarations,
+    /// The paths [`Walk::exported`] is following re-exports of right now.
+    /// The glob lookup it falls back on can ask for the same path again (a
+    /// parent's `pub use child::NAME;` and the child's `use super::*;`), and
+    /// that nested ask returns the path as it is instead of recursing.
+    pub(super) exporting: RefCell<BTreeSet<String>>,
     /// Route facts found during the walk, flushed in [`Walk::flush_routes`].
     pub(super) routes: Vec<RouteCandidate>,
     /// Framework roles discovered for handlers in this file, applied by
