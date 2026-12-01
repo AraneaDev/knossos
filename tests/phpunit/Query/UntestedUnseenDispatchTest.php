@@ -67,6 +67,35 @@ final class UntestedUnseenDispatchTest extends KnossosTestCase
     }
 
     /**
+     * A literal typed by an interface that extends another is reached through
+     * the members it inherits too: `exit`, which `Ending` takes from `Base`
+     * and a caller calls, is reached; `flush`, which nothing calls, stays
+     * listed.
+     */
+    #[Group('query')]
+    public function testAnInheritedInterfaceMemberCreditsTheLiteralsMethod(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanFiles([
+            'package.json' => self::LITERALS['package.json'],
+            'tsconfig.json' => self::LITERALS['tsconfig.json'],
+            'src/types.ts' => "export interface Base { exit(code: number): void; flush(): void }\nexport interface Ending extends Base { write(text: string): void }\n",
+            'src/client.ts' => "import type { Ending } from './types'\n"
+                . "export function ending(o: Ending): number { o.exit(0); return 0 }\n"
+                . "export function run(): number {\n  return ending({ exit(code) { void code }, flush() {}, write(text) { void text } })\n}\n",
+            'src/client.spec.ts' => "import { test } from 'vitest'\nimport { run } from './client'\ntest('runs', () => { run() })\n",
+        ]);
+        try {
+            $names = $this->untestedNames($pdo, $projectId);
+            self::assertNodesExist($pdo, $projectId, ['src/client.ts#run.{object}@4:17::exit']);
+            self::assertNotContains('src/client.ts#run.{object}@4:17::exit', $names);
+            self::assertContains('src/client.ts#run.{object}@4:17::flush', $names);
+            self::assertContains('src/client.ts#run.{object}@4:17::write', $names);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
      * The search behind test_impact reads the same stand-in backward: what
      * only a literal's method calls is reached by the test that builds the
      * literal, and what only an unbuilt literal calls by none. Over calls
