@@ -1,23 +1,7 @@
 //! The closures each function and method of the project takes, in the
 //! declaration index: the types a closure handed to one is called with.
 
-use std::collections::BTreeMap;
-
-use super::Declarations;
-
-/// The types a function's closure parameters are called with, by the
-/// parameter's position among its inputs (`self` first, for a method): the
-/// inputs of the `Fn`, `FnMut` or `FnOnce` bound its declaration states
-/// (`impl FnOnce(&mut Self, &str)`, `F: Fn(&Item)`, `&dyn Fn(&Item)`), as
-/// `Walk::receiver_type` states each, None for one it cannot.
-pub type ClosureInputs = BTreeMap<usize, Vec<Option<String>>>;
-
-/// The [`ClosureInputs`] of each function and method of one file, by
-/// canonical path, resolved through the file's own imports: empty for one
-/// that states none, which another file's declaration of the path with some
-/// disagrees with; `None` for a path the file declares twice with different
-/// ones.
-pub type FunctionClosures = BTreeMap<String, Option<ClosureInputs>>;
+use super::{ClosureInputs, Declarations, FunctionClosures};
 
 impl Declarations {
     /// Record one file's closure parameters, as
