@@ -31,6 +31,16 @@ the call is written in:
   `($kind === null ? null : Readers::json($kind))?->read()`, which types its
   receiver from the other branch
 - `$x = $y` when `$y`'s type is known, which is probable
+- variables destructured from a call whose docblock names an array shape:
+  `[$a, $b] = $this->pair()` under `@return array{Graph, Record}`, or
+  `['graph' => $g] = self::named()` under `@return array{graph: Graph}`, take
+  the class the shape names at that position or key, which is probable. The
+  method is one of the same file, as for other docblock returns. A shape that
+  mixes positions and keys is read by its keys only. A variable the shape does
+  not name, and every variable a destructuring of an undocumented value binds,
+  loses whatever type it held before
+- `($a ?? $b)->run()` when both operands have the same class, which is
+  probable; when they differ, or one is unknown, the receiver stays untyped
 - `$result = $run()` when `$run` holds a closure that declares its return type,
   or one returned by a method of the same file documented as
   `@return \Closure(): Foo`, which is probable

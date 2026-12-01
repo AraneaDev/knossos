@@ -251,17 +251,55 @@ A Rust type a test reaches reaches its impls of traits from outside the
 project, such as a `syn` visitor's overrides, which the trait's default methods
 call. A composition root that builds the application is reached but never
 walked out of, or every service would read as tested by a test that only boots
-the app. Test code is never taken for a composition root, however much it
+the app.
+
+Some methods run although no code in the graph names them, and are reached
+through a stand-in instead:
+
+- A PHP magic method (`__destruct`, `__toString`, `__get` and the others PHP
+  calls without the name being written) is reached where its class, or a
+  subclass that inherits it, is constructed or injected, or where another
+  method of the class is reached. Reading a class constant or naming the class
+  in a signature makes no instance, so it reaches none. This covers PHP only;
+  Python's dunder methods are not credited this way.
+- The methods of an object literal returned from a function that declares its
+  return type, or passed at a parameter that declares its type, are called
+  through that type. When the type is an interface, a literal's method is
+  reached where the interface's member is, so a method nobody calls stays
+  listed. When the type is a type alias, the graph has no member to reach, so
+  the literal's methods are reached wherever the literal is built, together
+  with what they call. That over-counts: a test that only builds the literal
+  reaches every method the alias declares.
+- An anonymous PHP class's override of a member of a vendor supertype, such as
+  a `NodeVisitorAbstract::enterNode`, is reached where the class is built, since
+  the vendor's code calls it. An override of a project supertype's member is
+  reached through that member as any other implementation is.
+
+`impact_analysis`, `change_impact`, `test_impact` and the blast radius read
+the same stand-ins backward, so a change to such a method finds the tests that
+reach it the same way.
+
+A class, interface, trait or enum is reached when one of its members is: a
+static call reaches the method and constructs nothing, and a service only a
+composition root builds is reached through the methods tests call on it. One
+none of whose members a test reaches stays listed. Test code is never taken for a composition root, however much it
 builds. A program a test runs as a process is reached when the test names the
 file it runs (a `launches` edge), which for Rust includes a binary named
 through `env!("CARGO_BIN_EXE_<name>")`; one whose path comes from an
 environment variable a script sets cannot be seen, and the result says so in
 its `warnings`.
 
-Test files, tool configs (`vitest.config.ts`, `conftest.py`), TypeScript
-declaration files, Rust files of only `mod` declarations, and support files
-that only a test-runner config names (a vitest or jest alias target or setup
-file) are left out: none holds code a test would reach. A
+Test files, tool configs (`vitest.config.ts`, `conftest.py`), declaration
+files (`.d.ts`, `.d.mts`, Python's `.pyi`), Rust files of only `mod`
+declarations, and support files that only a test-runner config names (a vitest
+or jest alias target or setup file) are left out: none holds code a test would
+reach. Among components, a declaration without a body is left out the same
+way: an interface's method, an abstract method, and whatever a declaration
+file or an ambient `declare module` / `declare global` block declares. They
+stay in the graph for usages, impact and dead code. So is a Rust binary's or
+build script's `fn main`, which Cargo runs and no test calls; what `main`
+calls is not reached through it, and a function named `main` in a library
+module is still listed. A
 component with `no_inbound_edge` has no inbound edge at all; whether that makes
 it dead is for [the dead-code report](dead-code-candidates.md) to say, since it
 knows the entry points and framework conventions.
