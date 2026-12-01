@@ -739,6 +739,7 @@ php	tests/phpunit/Cli/EnricherCommandTest.php
 php	tests/phpunit/Cli/GateReportTest.php
 php	tests/phpunit/Cli/GitIgnoreTest.php
 php	tests/phpunit/Cli/LauncherFileRolesTest.php
+php	tests/phpunit/Cli/MockGoldensTest.php
 php	tests/phpunit/Cli/MoveProjectCommandTest.php
 php	tests/phpunit/Cli/NotesTransferCommandTest.php
 php	tests/phpunit/Cli/PackagingTest.php
@@ -1525,6 +1526,7 @@ php	tools/lib/coverage-budgets.php
 php	tools/lib/dependency-fanout.php
 php	tools/lib/docblocks.php
 php	tools/lib/git-ignore.php
+php	tools/lib/mock-goldens.php
 php	tools/lib/php-function-metrics.php
 php	tools/lib/skipped-tests.php
 php	tools/lifecycle-restore-check.php
@@ -1820,7 +1822,9 @@ js	tools/capture/shots.mjs
 js	tools/capture/shots.spec.mjs
 js	tools/capture/worktree.mjs
 js	tools/capture/worktree.spec.mjs
+js	tools/chaos-loop-flags.mjs
 js	tools/chaos-loop.mjs
+js	tools/chaos-loop.spec.mjs
 js	tools/core-loads.mjs
 js	tools/core-loads.spec.mjs
 js	tools/coverage-badge.mjs
@@ -1915,6 +1919,8 @@ js	web/public/draw.mjs
 js	web/server.former.spec.ts
 js	web/server.spec.ts
 js	web/server.ts
+js	website/.vitepress/check-helpers.mjs
+js	website/.vitepress/check-helpers.spec.mjs
 js	website/.vitepress/config.mjs
 js	website/.vitepress/links.mjs
 js	website/.vitepress/links.spec.mjs
