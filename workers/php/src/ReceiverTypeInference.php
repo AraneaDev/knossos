@@ -263,10 +263,9 @@ final class ReceiverTypeInference
     }
 
     /**
-     * Type the value variable of `foreach (Enum::cases() as $case)`.
-     *
-     * `cases()` returns the enum's own cases, so each value is an instance of
-     * the enum; nothing else in the loop header says so.
+     * Type the variables a `foreach` binds: `Enum::cases()` yields the enum's
+     * own cases, a documented list its element, and a destructured element
+     * ({@see ShapeReturns::iterate()}) what its documented shape holds.
      *
      * @param array{name: string, parent: ?string, properties: array<string, string>, elements?: array<string, string>}|null $class
      */
@@ -277,6 +276,9 @@ final class ReceiverTypeInference
             if ($bound instanceof Expr\Variable && is_string($bound->name)) {
                 $this->variables->clearPrefix($bound->name);
             }
+        }
+        if ($node->valueVar instanceof Expr\List_ || $node->valueVar instanceof Expr\Array_) {
+            $this->shapes->iterate($node->valueVar, $node->expr, $this->calledMethodKey($node->expr, $class));
         }
         if (!$node->valueVar instanceof Expr\Variable || !is_string($node->valueVar->name)) {
             return;

@@ -127,6 +127,9 @@ final class FactCollector extends NodeVisitorAbstract
             // After the value is read: `$x = $x->next()` calls on the old `$x`.
             $this->receivers->assignment($node, $this->scope->currentClass());
             $this->eloquent->assignment($node);
+        } elseif ($node instanceof Stmt\Expression) {
+            // `/** @var list<array{X}> $rows */ $rows = …;` types `$rows` once bound.
+            $this->declarations->documentedLocals($node);
         }
         if ($node instanceof Node\FunctionLike) {
             $this->variables->leave();

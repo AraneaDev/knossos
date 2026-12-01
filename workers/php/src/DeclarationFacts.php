@@ -19,6 +19,9 @@ final class DeclarationFacts
     use ResolvesClassName;
     use ResolvesDeclarationName;
 
+    /** @var list<string> The `@template` parameters the class and the callable being read declare. */
+    private array $templates = [];
+
     public function __construct(
         private readonly string $relativePath,
         private readonly CollectedFacts $facts,
@@ -41,6 +44,25 @@ final class DeclarationFacts
             $this->traitUse($node);
         } elseif ($node instanceof Stmt\Property) {
             $this->property($node);
+        } elseif ($node instanceof Stmt\Foreach_) {
+            $this->documentedLocals($node);
+        }
+    }
+
+    /**
+     * Remember the element shape a statement's `@var` gives a local list,
+     * `@var list<array{X, Y}> $pairs` on a loop over it or on the assignment
+     * that binds it, so a loop destructuring its elements types what it binds.
+     * An assignment's is read once it has bound the variable.
+     */
+    public function documentedLocals(Stmt\Foreach_|Stmt\Expression $node): void
+    {
+        $class = $this->scope->currentClass()['name'] ?? null;
+        foreach (DocblockTypes::documentedVariables($node->getDocComment()?->getText() ?? '') as $name => $type) {
+            $shape = $this->docblocks->documentedShape(DocblockTypes::elementShapeTypes($type), $this->scope->namespaceScope(), $this->scope->namespaceName(), $class, $this->templates);
+            if ($shape !== []) {
+                $this->variables->setElementShape($name, $shape);
+            }
         }
     }
 
@@ -212,6 +234,7 @@ final class DeclarationFacts
         $docComment = $node->getDocComment()?->getText() ?? '';
         // A name the class or the callable declares `@template` names no class.
         $templates = [...$class['templates'] ?? [], ...DocblockTypes::templates($docComment)];
+        $this->templates = $templates;
         foreach (DocblockTypes::documentedParameters($docComment) as $name => $type) {
             if (!isset($parameters[$name])) {
                 continue;
@@ -225,15 +248,14 @@ final class DeclarationFacts
                 }
             }
             // `@param array{template: X} $candidate`: what `$candidate['template']` holds.
-            $keys = [];
-            foreach (DocblockTypes::shapeTypes($type) as $key => $keyType) {
-                $keyClass = $this->docblocks->documentedClass($keyType, $this->scope->namespaceScope(), $this->scope->namespaceName(), $class['name'] ?? null, $templates);
-                if ($keyClass !== null) {
-                    $keys[$key] = $keyClass;
-                }
-            }
+            $keys = $this->docblocks->documentedShape(DocblockTypes::shapeTypes($type), $this->scope->namespaceScope(), $this->scope->namespaceName(), $class['name'] ?? null, $templates);
             if ($keys !== []) {
                 $this->variables->setShape($name, $keys);
+            }
+            // `@param list<array{X, Y}> $pairs`: what a loop destructuring it binds.
+            $elements = $this->docblocks->documentedShape(DocblockTypes::elementShapeTypes($type), $this->scope->namespaceScope(), $this->scope->namespaceName(), $class['name'] ?? null, $templates);
+            if ($elements !== []) {
+                $this->variables->setElementShape($name, $elements);
             }
         }
     }

@@ -173,6 +173,23 @@ final class DocblockTypes
     }
 
     /**
+     * Each `@var` tag's type by the variable it names, `@var list<X> $items`,
+     * as a docblock on a statement types a local variable.
+     *
+     * @return array<string, string>
+     */
+    public static function documentedVariables(string $docComment): array
+    {
+        preg_match_all('/@(?:phpstan-|psalm-)?var\s+(' . self::DOC_TYPE . ')\s+\$([A-Za-z_][A-Za-z0-9_]*)/', $docComment, $tags, PREG_SET_ORDER);
+        $types = [];
+        foreach ($tags as [, $type, $name]) {
+            $types[$name] = $type;
+        }
+
+        return $types;
+    }
+
+    /**
      * The type a property's docblock gives it, `@var list<X>` or `@var array<K, X>`,
      * or null when it gives none.
      */
@@ -224,6 +241,47 @@ final class DocblockTypes
         }
 
         return $types === [] ? array_map(strval(...), $positions) : $types;
+    }
+
+    /**
+     * Each key's type in the shape a list's element is, as
+     * {@see self::shapeTypes()} reads one: `list<array{X, Y}>`,
+     * `array<K, array{k: X}>`, `iterable<array{…}>` or `array{…}[]`.
+     * Empty when the element is no shape.
+     *
+     * @return array<string, string>
+     */
+    public static function elementShapeTypes(string $type): array
+    {
+        $type = ltrim(trim($type), '?');
+        if (preg_match('/^(?:non-empty-)?(?:list|array|iterable)<(.*)>$/is', $type, $matches) === 1) {
+            $arguments = self::topLevelItems($matches[1]);
+
+            return count($arguments) > 2 ? [] : self::shapeTypes((string) end($arguments));
+        }
+
+        return preg_match('/^(.*)\[\]$/s', $type, $matches) === 1 ? self::shapeTypes($matches[1]) : [];
+    }
+
+    /**
+     * The class each key of a shape's types names, read as
+     * {@see self::documentedClass()} reads one. A key naming no class is left out.
+     *
+     * @param array<string, string> $types
+     * @param list<string> $templates
+     * @return array<string, string>
+     */
+    public function documentedShape(array $types, int $scope, string $namespace, ?string $class, array $templates = []): array
+    {
+        $classes = [];
+        foreach ($types as $key => $type) {
+            $resolved = $this->documentedClass($type, $scope, $namespace, $class, $templates);
+            if ($resolved !== null) {
+                $classes[$key] = $resolved;
+            }
+        }
+
+        return $classes;
     }
 
     /**

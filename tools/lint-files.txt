@@ -1258,6 +1258,7 @@ php	tests/phpunit/Scanner/PhpCallableReachTest.php
 php	tests/phpunit/Scanner/PhpClassPrefixInProcessTest.php
 php	tests/phpunit/Scanner/PhpCommandDispatchFactsTest.php
 php	tests/phpunit/Scanner/PhpFieldsTest.php
+php	tests/phpunit/Scanner/PhpForeachDestructuringTest.php
 php	tests/phpunit/Scanner/PhpLivewireBladeTest.php
 php	tests/phpunit/Scanner/PhpMemberNamesTest.php
 php	tests/phpunit/Scanner/PhpOptionalAndDocumentedReceiverTest.php
