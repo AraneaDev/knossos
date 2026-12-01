@@ -4,6 +4,7 @@
 //! `syn::visit::Visit`, because every node needs the canonical path of its
 //! parent and a visitor's callbacks do not carry one.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use syn::spanned::Spanned;
@@ -250,6 +251,7 @@ impl<'a> Walk<'a> {
             impl_segment: None,
             frameworks,
             declarations,
+            exporting: RefCell::new(BTreeSet::new()),
             routes: Vec::new(),
             role_marks: Vec::new(),
             struct_fields: BTreeMap::new(),
