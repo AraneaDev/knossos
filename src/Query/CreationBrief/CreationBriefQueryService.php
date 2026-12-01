@@ -7,6 +7,7 @@ namespace Knossos\Query\CreationBrief;
 use InvalidArgumentException;
 use Knossos\Configuration\ProjectConfiguration;
 use Knossos\Configuration\ProjectConfigurationLoader;
+use Knossos\Configuration\ProjectGate;
 use Knossos\Discovery\DiscoveryException;
 use Knossos\Query\AbstractArchitectureQueryService;
 use Knossos\Query\ProjectFile;
@@ -73,12 +74,10 @@ final readonly class CreationBriefQueryService extends AbstractArchitectureQuery
         $expected = self::expectedTest($relative, $basis, $role, $population);
         $test = $expected === null ? null : ['path' => $expected['path'], 'files' => $expected['files'], 'of' => $expected['of']];
         $goesWith = $this->goesWith($facts, $projectId, $root, $relative, $basis, $directory, $test['path'] ?? null);
-        $gates = [];
-        foreach ($configuration->gates as $gate) {
-            if ($gate->appliesTo($relative)) {
-                $gates[] = ['name' => $gate->name, 'command' => $gate->command];
-            }
-        }
+        $gates = array_values(array_map(
+            static fn(ProjectGate $gate): array => ['name' => $gate->name, 'command' => $gate->command],
+            array_filter($configuration->gates, static fn(ProjectGate $gate): bool => $gate->appliesTo($relative)),
+        ));
 
         $data = [
             'path' => $relative,

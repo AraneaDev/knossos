@@ -28,7 +28,10 @@ use PDOStatement;
  * process is as near the change as the script's own code, so the launching side
  * is read on the level of the script it launches.
  * A hook in a type's impl of a trait outside the project is reached as the
- * type is ({@see ExternalTraitImpls}): the trait's default methods run it unseen.
+ * type is: the trait's default methods run it unseen. So is an object
+ * literal's method handed out as a declared type, as the code building it is,
+ * and an anonymous PHP class's vendor override, as the class is
+ * ({@see UnseenDispatch}).
  * Its bounds are its own: visited nodes, edge rows examined and one deadline,
  * each named in `truncation_reasons` when it cut the walk. Stopping at the
  * depth horizon with dependants still unread is reported apart, as
@@ -62,12 +65,12 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
     private const CLOCK_EVERY = 64;
 
     /** Read once for every search this instance runs. */
-    private ExternalTraitImpls $traitImpls;
+    private UnseenDispatch $unseen;
 
     public function __construct(PDO $pdo, ?Closure $clock = null, private int $maxVisited = self::MAX_VISITED, private int $maxEdges = self::MAX_EDGES)
     {
         parent::__construct($pdo, $clock);
-        $this->traitImpls = new ExternalTraitImpls($pdo);
+        $this->unseen = new UnseenDispatch($pdo);
     }
 
     /**
@@ -275,9 +278,9 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
     }
 
     /**
-     * The {@see StandInExpansion stand-ins} of a set of nodes, and for a method of a type's impl of a trait
-     * outside the project, the type and its inherent methods ({@see ExternalTraitImpls}): the trait's unseen
-     * default methods run the hook, so what reaches the type reaches it.
+     * The {@see StandInExpansion stand-ins} of a set of nodes, and for a method code outside the graph calls,
+     * the stand-ins it is reached through ({@see UnseenDispatch}): for a hook in a type's impl of a trait
+     * outside the project, the type and its inherent methods, since the trait's unseen default methods run it.
      *
      * @param list<string> $ids @param list<string> $edgeKinds
      * @return array{through: list<array{0: string, 1: string}>, constructed: list<array{0: string, 1: string}>}
@@ -285,7 +288,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
     private function standIns(string $projectId, array $ids, array $edgeKinds): array
     {
         $standIns = StandInExpansion::of($this->pdo, $projectId, $ids, $edgeKinds);
-        foreach (array_intersect_key($this->traitImpls->of($projectId), array_flip($ids)) as $method => $stands) {
+        foreach ($this->unseen->ofMethods($projectId, $ids) as $method => $stands) {
             foreach ($stands as $id) {
                 $standIns['through'][] = [$id, (string) $method];
             }

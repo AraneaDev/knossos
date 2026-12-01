@@ -214,7 +214,7 @@ class ProductionCalls:
 
     def of_case(self, function: Function, klass: ast.ClassDef | None) -> Reach:
         """What a test runs: itself, its class's setups, and every fixture it requests or that applies itself."""
-        reach = self.of_function(function)
+        reach: Reach = self.of_function(function)
         if klass is not None:
             for statement in klass.body:
                 if isinstance(statement, FUNCTIONS) and statement.name in SETUP_METHODS:
@@ -266,7 +266,7 @@ class ProductionCalls:
         self._fixtures[key] = None  # a fixture that requests itself, through others, counts once
         scope = self.files.scope_of(function).node
         klass = scope if isinstance(scope, ast.ClassDef) else None
-        reach = self.of_function(function)
+        reach: Reach = self.of_function(function)
         for name in self.requested(function, klass):
             reach.add(self.fixture(name, klass))
         self._fixtures[key] = reach

@@ -202,7 +202,9 @@ final class DocblockTypes
     /**
      * Each key's type in an array shape as a docblock writes it,
      * `array{template: X, 'owner'?: ?Y}`, keyed by the key without its quotes.
-     * Empty for any other type.
+     * A shape of positions alone, `array{X, ?Y}`, is keyed by index; in one
+     * that mixes positions and keys, only the keys are read. Empty for any
+     * other type.
      *
      * @return array<string, string>
      */
@@ -212,13 +214,16 @@ final class DocblockTypes
             return [];
         }
         $types = [];
+        $positions = [];
         foreach (self::topLevelItems($matches[1]) as $item) {
             if (preg_match('/^([\'"]?)([A-Za-z0-9_-]+)\1\??\s*:\s*(.+)$/s', $item, $entry) === 1) {
                 $types[$entry[2]] = trim($entry[3]);
+            } else {
+                $positions[] = $item;
             }
         }
 
-        return $types;
+        return $types === [] ? array_map(strval(...), $positions) : $types;
     }
 
     /**

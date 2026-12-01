@@ -271,6 +271,7 @@ php	src/Query/AbstractArchitectureQueryService.php
 php	src/Query/AgentBriefService.php
 php	src/Query/AnnotationNotes.php
 php	src/Query/AnnotationService.php
+php	src/Query/AnonymousVendorOverrides.php
 php	src/Query/ArchitectureContextService.php
 php	src/Query/ArchitectureHealthQuery.php
 php	src/Query/ArchitecturePolicyQueryService.php
@@ -299,6 +300,9 @@ php	src/Query/CreationBrief/SubtreeFacts.php
 php	src/Query/DashboardService.php
 php	src/Query/DeadCodeAnalysis.php
 php	src/Query/DeadCodeCandidates.php
+php	src/Query/DeadCodeConfidence.php
+php	src/Query/DeadCodeExclusions.php
+php	src/Query/DeadCodeReach.php
 php	src/Query/DependencyCycleQuery.php
 php	src/Query/DiagnosticSource.php
 php	src/Query/DiagnosticsQueryService.php
@@ -338,10 +342,12 @@ php	src/Query/InheritanceGraph.php
 php	src/Query/JsTestRunner.php
 php	src/Query/LedgeredScanner.php
 php	src/Query/LocationSuggestionService.php
+php	src/Query/MagicMethods.php
 php	src/Query/NoTestNeeded.php
 php	src/Query/NoteMoveSearchStopped.php
 php	src/Query/NoteMoveSuggestions.php
 php	src/Query/NotesService.php
+php	src/Query/ObjectLiteralContracts.php
 php	src/Query/OneTypeCycles.php
 php	src/Query/Page.php
 php	src/Query/PaneCommands.php
@@ -403,6 +409,7 @@ php	src/Query/TestFindingsDiff.php
 php	src/Query/TestReachSearch.php
 php	src/Query/Truncation.php
 php	src/Query/TurnBriefService.php
+php	src/Query/UnseenDispatch.php
 php	src/Query/UntestedQueryService.php
 php	src/Reconciliation/CaseInsensitiveReferences.php
 php	src/Reconciliation/EdgeCollapse.php
@@ -412,6 +419,7 @@ php	src/Reconciliation/EndpointRouteBinding.php
 php	src/Reconciliation/FullScanRequest.php
 php	src/Reconciliation/GraphAssembler.php
 php	src/Reconciliation/GraphReconciler.php
+php	src/Reconciliation/LaunchTargets.php
 php	src/Reconciliation/Milliseconds.php
 php	src/Reconciliation/NamedFileFilter.php
 php	src/Reconciliation/NamedFiles.php
@@ -422,8 +430,10 @@ php	src/Reconciliation/PreparedGraph.php
 php	src/Reconciliation/ReconciliationDiagnostics.php
 php	src/Reconciliation/ReconciliationException.php
 php	src/Reconciliation/ReconciliationResult.php
+php	src/Reconciliation/ReturnedMemberReferences.php
 php	src/Reconciliation/RouteTemplates.php
 php	src/Reconciliation/ScannerSetHash.php
+php	src/Reconciliation/TypeMemberLookup.php
 php	src/Reconciliation/UrlTemplate.php
 php	src/Result/PaneStatus.php
 php	src/Result/ResultEnvelope.php
@@ -626,6 +636,8 @@ php	src/TestFidelity/StaleCategories.php
 php	src/TestFidelity/Synthesis/ExampleValue.php
 php	src/TestFidelity/Synthesis/FrameworkChoice.php
 php	src/TestFidelity/Synthesis/MockMember.php
+php	src/TestFidelity/Synthesis/MockMemberRules.php
+php	src/TestFidelity/Synthesis/MockMemberWalk.php
 php	src/TestFidelity/Synthesis/MockMembers.php
 php	src/TestFidelity/Synthesis/MockTemplate.php
 php	src/TestFidelity/Synthesis/PhpTemplate.php
@@ -1094,6 +1106,7 @@ php	tests/phpunit/Query/TypescriptContractCandidatesTest.php
 php	tests/phpunit/Query/UnreadablePolicyConfigTest.php
 php	tests/phpunit/Query/UnscannedProjectFileTest.php
 php	tests/phpunit/Query/UntestedQueryTest.php
+php	tests/phpunit/Query/UntestedUnseenDispatchTest.php
 php	tests/phpunit/Query/UntestedWalkPlanTest.php
 php	tests/phpunit/Query/UntypedReceiverTest.php
 php	tests/phpunit/Query/ViteGlobImportTest.php
@@ -1550,6 +1563,7 @@ php	workers/php/src/ReferenceFacts.php
 php	workers/php/src/RefusedAfterReadException.php
 php	workers/php/src/ResolvesClassName.php
 php	workers/php/src/ResolvesDeclarationName.php
+php	workers/php/src/ShapeReturns.php
 php	workers/php/src/Signature.php
 php	workers/php/src/SymfonyFactCollector.php
 php	workers/php/src/TestFacts/AssertionSyntax.php
@@ -1936,6 +1950,7 @@ js	workers/typescript/src/__tests__/module-mock-options.test.js
 js	workers/typescript/src/__tests__/module-mock-specifiers.test.js
 js	workers/typescript/src/__tests__/nestjs-handlers.test.js
 js	workers/typescript/src/__tests__/nestjs-routes.test.js
+js	workers/typescript/src/__tests__/object-literal-contracts.test.js
 js	workers/typescript/src/__tests__/overloads.test.js
 js	workers/typescript/src/__tests__/path-literals.test.js
 js	workers/typescript/src/__tests__/program-environment.test.js
@@ -1991,6 +2006,7 @@ js	workers/typescript/src/input-hashes-parts.js
 js	workers/typescript/src/input-reads.js
 js	workers/typescript/src/language-fact-collector.js
 js	workers/typescript/src/launch-facts.js
+js	workers/typescript/src/literal-contracts.js
 js	workers/typescript/src/location-keys.js
 js	workers/typescript/src/module-entry.js
 js	workers/typescript/src/module-targets.js

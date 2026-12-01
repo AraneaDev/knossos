@@ -136,6 +136,7 @@ class DoubleRecord:
         returns: dict[str, list[dict[str, Any]]] = {}
         matchers: dict[str, list[dict[str, Any]]] = {}
         params: dict[str, list[dict[str, Any]]] = {}
+        pin: Pin
         for pin in self.pins:
             named = pin.member or self.self_member
             if named is not None and named in self.members:

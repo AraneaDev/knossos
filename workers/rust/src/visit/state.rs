@@ -74,6 +74,10 @@ pub(super) struct Walk<'a> {
     /// [`Walk::receiver_type`] states it, by canonical path: what a binding
     /// of a call's result holds (`let trie = sample_trie();`).
     pub(super) function_returns: super::declarations::FunctionReturns,
+    /// The closure parameters of each function and method this file
+    /// declares, by canonical path: what a closure handed to one is called
+    /// with (see [`FunctionClosures`](super::declarations::FunctionClosures)).
+    pub(super) function_closures: super::declarations::FunctionClosures,
     /// Where the project's crates are, which names each `mod` declaration's
     /// module (see [`mod_child`](super::placement::mod_child)).
     pub(super) layout: &'a Layout,
@@ -164,10 +168,11 @@ pub(super) struct Calls<'a, 'b> {
     /// The type of the value the `match` whose arm is about to be walked
     /// matches, for the arm's pattern to bind against.
     pub(super) scrutinee: Option<String>,
-    /// The type of what the adapter whose closure argument is about to be
-    /// walked hands that closure's first parameter
-    /// (`values.iter().any(|v| ..)`).
-    pub(super) closure_element: Option<String>,
+    /// The types the call whose closure argument is about to be walked
+    /// hands that closure's parameters, in order: what an adapter yields
+    /// (`values.iter().any(|v| ..)`), or what the callee's declaration
+    /// states (`impl FnOnce(&mut Self, &str)`).
+    pub(super) closure_inputs: Option<Vec<Option<String>>>,
     /// How many `cfg` alternatives of a binding the walk is replaying the
     /// rest of a block for besides the first (see
     /// [`Calls::visit_statements`]): what a replay records once already is

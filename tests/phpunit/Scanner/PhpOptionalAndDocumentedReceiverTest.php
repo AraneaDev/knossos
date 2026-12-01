@@ -11,7 +11,9 @@ use PHPUnit\Framework\Attributes\Group;
  * Receivers the PHP scanner types from a declaration it already reads, driven
  * in-process: a loop over a promoted constructor parameter whose docblock names
  * its element type, and a nullsafe call on a value declared `?Foo`, whether
- * returned by a call or picked out of a ternary with a null branch. Each
+ * returned by a call or picked out of a ternary with a null branch; variables
+ * destructured from a documented return shape, and a `??` whose operands
+ * agree on one class. Each
  * negative case is a receiver nothing declares, and stays untyped.
  */
 #[Group('php-scanner')]
@@ -362,6 +364,186 @@ final class PhpOptionalAndDocumentedReceiverTest extends KnossosTestCase
         self::assertSame([], array_values(array_filter(
             $scan['edges'],
             static fn(array $edge): bool => $edge[0] === 'calls' && preg_match('/^php:method:.*::(unknownCall|chainedCall|unionCall|ternaryCall|shortCall)$/', $edge[2]) === 1,
+        )));
+    }
+
+    /**
+     * `[$a, $b] = $this->pair()` binds each variable to what the method's
+     * docblock shape says sits at that position or key. Anything the shape
+     * does not name, and every variable a destructuring of an undocumented
+     * value binds, is untyped afterwards, whatever it held before.
+     */
+    public function testADestructuredDocumentedShapeTypesEachVariable(): void
+    {
+        $scan = $this->scan(<<<'PHP'
+            <?php
+            namespace App;
+
+            use App\Records\Record;
+
+            final class Reader
+            {
+                public function read(): void
+                {
+                    [$source, $double, $value] = $this->provenance();
+                    $double->positional();
+                    $source->sourceCall();
+                    $value->valueCall();
+                    [, $second] = self::pair();
+                    $second->skippedFirst();
+                    list($first) = self::pair();
+                    $first->listForm();
+                    ['graph' => $graph, 'missing' => $missing] = $this->named();
+                    $graph->keyed();
+                    $missing->missingCall();
+                    $held = new Record();
+                    [$held] = $this->undocumented();
+                    $held->staleCall();
+                    $kept = new Record();
+                    [[$kept]] = $this->nested();
+                    $kept->nestedCall();
+                    [$mixed] = $this->mixed();
+                    $mixed->mixedCall();
+                    [$elsewhere] = Other::pair();
+                    $elsewhere->otherFileCall();
+                }
+
+                /** @return array{string, ?Record, ?string} */
+                private function provenance(): array
+                {
+                    return ['', null, null];
+                }
+
+                /** @return array{0: Graph, 1: Record} */
+                private static function pair(): array
+                {
+                    return [new Graph(), new Record()];
+                }
+
+                /** @return array{graph: Graph} */
+                private function named(): array
+                {
+                    return ['graph' => new Graph()];
+                }
+
+                private function undocumented(): array
+                {
+                    return [];
+                }
+
+                /** @return array{array{Record}} */
+                private function nested(): array
+                {
+                    return [[new Record()]];
+                }
+
+                /** @return array{Record, key: Graph} */
+                private function mixed(): array
+                {
+                    return [new Record(), 'key' => new Graph()];
+                }
+            }
+            PHP);
+
+        assertArrayContains(['calls', 'php:method:App\Reader::read', 'php:method:App\Records\Record::positional'], $scan['edges']);
+        assertArrayContains(['calls', 'php:method:App\Reader::read', 'php:method:App\Records\Record::skippedFirst'], $scan['edges']);
+        assertArrayContains(['calls', 'php:method:App\Reader::read', 'php:method:App\Graph::listForm'], $scan['edges']);
+        assertArrayContains(['calls', 'php:method:App\Reader::read', 'php:method:App\Graph::keyed'], $scan['edges']);
+        self::assertSame('probable', $scan['confidence']['php:method:App\Reader::read php:method:App\Records\Record::positional']);
+        self::assertSame([], $scan['speculative']);
+        // A scalar, a key the shape lacks, an undocumented or nested value, a
+        // shape mixing positions and keys, and a method of another file.
+        $untyped = ['sourceCall', 'valueCall', 'missingCall', 'staleCall', 'nestedCall', 'mixedCall', 'otherFileCall'];
+        foreach ($untyped as $name) {
+            assertArrayContains($name, $scan['untyped']);
+        }
+        self::assertSame([], array_values(array_filter(
+            $scan['edges'],
+            static fn(array $edge): bool => $edge[0] === 'calls' && preg_match('/::(' . implode('|', $untyped) . ')$/', $edge[2]) === 1,
+        )));
+    }
+
+    /**
+     * An assignment binds its variables after its value is read, so a value
+     * computed from the variable it replaces calls on the old one:
+     * `[$x, $y] = $x->split()` and `$x = $x->next()` both call `Foo`.
+     */
+    public function testAnAssignmentRebindsAfterItsValueIsRead(): void
+    {
+        $scan = $this->scan(<<<'PHP'
+            <?php
+            namespace App;
+
+            final class Foo
+            {
+                public function split(): array { return []; }
+                public function next(): Foo { return $this; }
+            }
+
+            final class Probe
+            {
+                public function destructured(): void
+                {
+                    $x = new Foo();
+                    [$x, $y] = $x->split();
+                    $x->afterSelf();
+                }
+
+                public function plain(): void
+                {
+                    $x = new Foo();
+                    $x = $x->next();
+                    $x->afterNext();
+                }
+            }
+            PHP);
+
+        assertArrayContains(['calls', 'php:method:App\Probe::destructured', 'php:method:App\Foo::split'], $scan['edges']);
+        assertArrayContains(['calls', 'php:method:App\Probe::plain', 'php:method:App\Foo::next'], $scan['edges']);
+        // The new `$x` is what `next()` returns, for the reconciler to resolve.
+        assertArrayContains(['calls', 'php:method:App\Probe::plain', 'php:method_of_return:App\Foo::next::afterNext'], $scan['edges']);
+        // `split` declares no shape, so its destructured result is untyped.
+        assertArrayContains('afterSelf', $scan['untyped']);
+        self::assertSame([], array_values(array_filter(
+            $scan['edges'],
+            static fn(array $edge): bool => $edge[0] === 'calls' && preg_match('/(::next::next|::split::split|::afterSelf)$/', $edge[2]) === 1,
+        )));
+    }
+
+    /**
+     * `($this->service ?? new Service())->run()` calls whichever operand is
+     * set, so it is typed when both operands are the same class, and untyped
+     * when they differ or one is unknown.
+     */
+    public function testACoalescedReceiverOfOneClassIsTyped(): void
+    {
+        $scan = $this->scan(<<<'PHP'
+            <?php
+            namespace App;
+
+            final class Unit
+            {
+                public function __construct(private ?Service $service = null, private ?Other $other = null) {}
+
+                public function run($unknown): void
+                {
+                    ($this->service ?? new Service())->agreed();
+                    ($this->other ?? new Service())->disagreed();
+                    ($unknown ?? new Service())->unknownLeft();
+                    ($this->service ?? $unknown)->unknownRight();
+                }
+            }
+            PHP);
+
+        assertArrayContains(['calls', 'php:method:App\Unit::run', 'php:method:App\Service::agreed'], $scan['edges']);
+        self::assertSame('probable', $scan['confidence']['php:method:App\Unit::run php:method:App\Service::agreed']);
+        $untyped = ['disagreed', 'unknownLeft', 'unknownRight'];
+        foreach ($untyped as $name) {
+            assertArrayContains($name, $scan['untyped']);
+        }
+        self::assertSame([], array_values(array_filter(
+            $scan['edges'],
+            static fn(array $edge): bool => $edge[0] === 'calls' && preg_match('/::(' . implode('|', $untyped) . ')$/', $edge[2]) === 1,
         )));
     }
 

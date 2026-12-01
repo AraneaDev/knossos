@@ -210,6 +210,22 @@ whole index when a call looks it up, so the caller's file reads the glob
 sources it consulted. `#[cfg]` alternatives of one struct keep only the field
 types they agree on.
 
+A few standard shapes carry a type through as well:
+
+- `OnceCell<T>` and `OnceLock<T>` hold a `T`, so `cell.get_or_init(..)` returns
+  a `T`. A `OnceCell` or `OnceLock` the project declares itself is read as that
+  type, with its own methods.
+- A tuple type carries its elements' types. A tuple pattern in a `let`, a
+  `for`, a `match` arm or a closure parameter binds each element, and `zip`
+  and `enumerate` yield tuples. A pattern whose arity does not match the tuple
+  binds nothing.
+- A closure handed to a function or method whose parameter is declared
+  `impl Fn(..)`, `dyn Fn(..)` or a type parameter bound by `Fn(..)` (`FnMut`
+  and `FnOnce` too) takes the declared input types for its parameters, both
+  for a callee in the same file and one the declaration index holds. Where
+  `#[cfg]` alternatives declare the callee in different files and their bounds
+  disagree, the closure's parameters stay untyped.
+
 A path that reaches an item through a re-export (`crate::visit::collect()`
 under `pub use cfg::collect;` in `visit`) names the item where it is declared,
 `crate::visit::cfg::collect`, so the edge lands on the node the graph holds.

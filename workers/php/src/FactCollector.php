@@ -123,6 +123,11 @@ final class FactCollector extends NodeVisitorAbstract
     #[\Override]
     public function leaveNode(Node $node): ?int
     {
+        if ($node instanceof Expr\Assign) {
+            // After the value is read: `$x = $x->next()` calls on the old `$x`.
+            $this->receivers->assignment($node, $this->scope->currentClass());
+            $this->eloquent->assignment($node);
+        }
         if ($node instanceof Node\FunctionLike) {
             $this->variables->leave();
             $this->eloquent->leaveFunction();
@@ -190,10 +195,7 @@ final class FactCollector extends NodeVisitorAbstract
     /** Infer the classes the variables an assignment, `??=`, `foreach` or `catch` binds hold. */
     private function inferReceiverTypes(Node $node): void
     {
-        if ($node instanceof Expr\Assign) {
-            $this->receivers->assignment($node, $this->scope->currentClass());
-            $this->eloquent->assignment($node);
-        } elseif ($node instanceof Expr\AssignOp\Coalesce) {
+        if ($node instanceof Expr\AssignOp\Coalesce) {
             $this->receivers->coalescingAssignment($node, $this->scope->currentClass());
         } elseif ($node instanceof Stmt\Foreach_) {
             $this->receivers->foreachLoop($node, $this->scope->currentClass());
