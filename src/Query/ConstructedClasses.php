@@ -80,8 +80,9 @@ final class ConstructedClasses
         $noOwn = " AND NOT EXISTS (SELECT 1 FROM edges own JOIN nodes m ON m.id = own.target_id WHERE own.project_id = edges.project_id AND own.source_id = edges.source_id AND own.kind = 'contains' AND m.kind = 'method' AND m.display_name IN ({$names}))";
         $users = EdgeWalk::reach($pdo, $projectId, ['uses_trait'], Direction::Incoming, [$trait], self::MAX_DEPTH, $noOwn);
         $found = array_values(array_unique(array_merge(...array_values($users) ?: [[]])));
-        $sql = "SELECT id FROM nodes WHERE project_id = ? AND kind = 'class' AND id IN (%s)";
-        $classes = array_map('strval', iterator_to_array(ChunkedInQuery::rows($pdo, $sql, $found, [$projectId], mode: PDO::FETCH_COLUMN), false));
+        // `+` keeps the kind and project off the planner: given several ids it read every class of the project instead.
+        $sql = "SELECT id FROM nodes WHERE id IN (%s) AND +project_id = ? AND +kind = 'class'";
+        $classes = array_map('strval', iterator_to_array(ChunkedInQuery::rows($pdo, $sql, $found, [], [$projectId], mode: PDO::FETCH_COLUMN), false));
         sort($classes, SORT_STRING);
 
         return $classes;
