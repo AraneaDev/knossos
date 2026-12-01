@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.54.0](https://github.com/AraneaDev/knossos/compare/v0.53.1...v0.54.0) (2026-12-01)
+
+
+### Features
+
+* one cycle definition for the gate and dependency_cycles with named new cycles; fix a Rust worker stack overflow on glob re-exports; type PHP foreach destructuring ([#560](https://github.com/AraneaDev/knossos/issues/560)) ([bdf1520](https://github.com/AraneaDev/knossos/commit/bdf15203286138c611d3ed40469a86fd0b322ee9))
+
 ## [0.53.1](https://github.com/AraneaDev/knossos/compare/v0.53.0...v0.53.1) (2026-12-01)
 
 
