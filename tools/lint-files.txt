@@ -129,6 +129,7 @@ php	src/Cli/Command/ServeCommand.php
 php	src/Cli/Command/SessionCommand.php
 php	src/Cli/Command/SessionDiffCommand.php
 php	src/Cli/Command/TuiCommand.php
+php	src/Cli/Command/WarmMetricsCommand.php
 php	src/Cli/Command/WatchCommand.php
 php	src/Cli/Command/WebCommand.php
 php	src/Cli/DirectoryArgument.php
@@ -396,6 +397,7 @@ php	src/Query/SnapshotDiffQuery.php
 php	src/Query/SnapshotGraphReader.php
 php	src/Query/SnapshotMetrics.php
 php	src/Query/SnapshotMetricsCache.php
+php	src/Query/SnapshotMetricsWarmer.php
 php	src/Query/SnapshotResolver.php
 php	src/Query/SnapshotTooLargeException.php
 php	src/Query/SourceExcerptReader.php
@@ -484,6 +486,7 @@ php	src/Scan/LanguageScanResult.php
 php	src/Scan/LanguageScanRunner.php
 php	src/Scan/LanguageWorkerPool.php
 php	src/Scan/LeftOutFiles.php
+php	src/Scan/MetricsWarmSpawner.php
 php	src/Scan/OrphanedProjectHint.php
 php	src/Scan/OversizedBatch.php
 php	src/Scan/PartitionContext.php
@@ -775,6 +778,7 @@ php	tests/phpunit/Cli/SettingsDirectoryTest.php
 php	tests/phpunit/Cli/TestFidelityCommandContractTest.php
 php	tests/phpunit/Cli/TestHomeIsolationTest.php
 php	tests/phpunit/Cli/TuiCommandTest.php
+php	tests/phpunit/Cli/WarmMetricsCommandTest.php
 php	tests/phpunit/Cli/WatchCommandTest.php
 php	tests/phpunit/Cli/WebCommandTest.php
 php	tests/phpunit/Configuration/EnrichersFileTest.php
@@ -1042,6 +1046,7 @@ php	tests/phpunit/Query/LedgeredWritersTest.php
 php	tests/phpunit/Query/LibraryPublicApiTest.php
 php	tests/phpunit/Query/ListUsagesSupertypeTest.php
 php	tests/phpunit/Query/ListUsagesTest.php
+php	tests/phpunit/Query/LiveTrendPointTest.php
 php	tests/phpunit/Query/LocationScoringTest.php
 php	tests/phpunit/Query/LocationTokenMatchingTest.php
 php	tests/phpunit/Query/ManifestLibraryApiTest.php
@@ -1107,6 +1112,7 @@ php	tests/phpunit/Query/SnapshotGraphReaderBlobStreamTest.php
 php	tests/phpunit/Query/SnapshotGraphReaderMalformedPayloadTest.php
 php	tests/phpunit/Query/SnapshotGraphReaderTest.php
 php	tests/phpunit/Query/SnapshotMetricsCacheTest.php
+php	tests/phpunit/Query/SnapshotMetricsWarmerTest.php
 php	tests/phpunit/Query/SourceExcerptTest.php
 php	tests/phpunit/Query/StalenessProbeBoundaryTest.php
 php	tests/phpunit/Query/StalenessProbeRootsTest.php
@@ -1225,6 +1231,7 @@ php	tests/phpunit/Scan/Laravel13LivewireFixtureTest.php
 php	tests/phpunit/Scan/LeftOutFilesTest.php
 php	tests/phpunit/Scan/MalformedFactScanTest.php
 php	tests/phpunit/Scan/MalformedTypescriptFileScanTest.php
+php	tests/phpunit/Scan/MetricsWarmSpawnerTest.php
 php	tests/phpunit/Scan/NamedFileComponentsTest.php
 php	tests/phpunit/Scan/NestedPackageFallbackTest.php
 php	tests/phpunit/Scan/OrphanedProjectHintTest.php

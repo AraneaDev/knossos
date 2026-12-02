@@ -21,6 +21,7 @@ final readonly class ProjectConfiguration
      * @param array<string, string> $webRoots URL path prefix (`/static/`) => the project folder a web server serves it from (`web/public/`)
      * @param list<string> $enrichers names of installation-defined enrichers the project asks for
      * @param list<ProjectGate> $gates commands the project runs before a commit, in the order it declared them
+     * @param bool|null $warmMetrics false keeps a scan from starting the metrics warmer; null for its default, on
      */
     public function __construct(
         public ?string $path = null,
@@ -42,5 +43,6 @@ final readonly class ProjectConfiguration
         public array $diagnosticSuppressions = [],
         public array $gates = [],
         public array $testFindingSuppressions = [],
+        public ?bool $warmMetrics = null,
     ) {}
 }

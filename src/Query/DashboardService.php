@@ -58,14 +58,17 @@ final readonly class DashboardService
     private const LARGEST_CYCLES = 10;
     /** Members listed per cycle as `nodes`; `members` keeps every name the cycle search returned. */
     private const CYCLE_NODES = 40;
-    private const TREND_POINTS = 20;
+    /** The snapshots the trend draws, newest first; the warmer computes the figures of the same ones ({@see SnapshotMetricsWarmer}). */
+    public const TREND_POINTS = 20;
     /**
      * How far into the read the trend may go on computing archives its cache
      * misses. The pane's read is killed at 30 s, and an archive of 263,000
      * facts takes about 5 s: an unbounded trend of five could not finish, and
      * stored nothing. Computed last, it starts no archive it expects to end
      * past this, then computes the live graph's point; what it computed is
-     * kept, so each read leaves less for the next.
+     * kept, so each read leaves less for the next. After every scan a
+     * detached warmer computes the same figures ({@see SnapshotMetricsWarmer}),
+     * so a read after it finds them kept, the live point included.
      */
     private const TREND_DEADLINE_MS = 18_000;
     /** The files that depend on a listed component or file most, named per entry: what the pane's hover card shows. */

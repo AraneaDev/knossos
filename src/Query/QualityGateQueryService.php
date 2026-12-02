@@ -220,12 +220,14 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
      * The baseline's gate figures ({@see SnapshotMetrics::gateFigures()}).
      * A retained archive never changes, so they are computed from it once and
      * then read back ({@see SnapshotMetricsCache}); the archive is decoded
-     * again only when the code that computes them has changed.
+     * again only when the code that computes them has changed. Public for the
+     * warmer, which computes the default baseline's ahead of the next review
+     * ({@see SnapshotMetricsWarmer}).
      *
      * @param array{scan_id: string, is_active: bool, archived: array<string, mixed>|null} $baseline
      * @return array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>}
      */
-    private function baselineFigures(string $projectId, array $baseline): array
+    public function baselineFigures(string $projectId, array $baseline): array
     {
         $archive = $baseline['is_active'] ? null : $baseline['archived'];
         $cache = new SnapshotMetricsCache($this->pdo);
@@ -368,8 +370,9 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
      *
      * With `$timeoutMs`, no archive is computed past that budget, nor inside
      * the one read: its point says `time_limit` and carries no figures, `bounds.time_limited` is set
-     * and the envelope is truncated. The active snapshot is always computed.
-     * Without it, every archive is.
+     * and the envelope is truncated. The active snapshot is always there: read
+     * back while its scan stays active ({@see SnapshotMetricsCache::live()}),
+     * otherwise computed. Without it, every archive is.
      *
      * @param int|null $timeoutMs the time the archives' figures may take, in milliseconds; null for no bound
      */
@@ -399,7 +402,11 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
             }
         }
         foreach ($computed as [$scanId, $capturedAt, $byteSize, $figures]) {
-            $cache->put($scanId, $capturedAt, $byteSize, $figures);
+            if ($capturedAt === null) {
+                $cache->putLive($projectId, $scanId, $figures);
+            } else {
+                $cache->put($scanId, $capturedAt, (int) $byteSize, $figures);
+            }
         }
         return $trends;
     }
@@ -449,7 +456,8 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
      * The trend, and the archived figures it computed for the cache to store.
      *
      * @param array<string, array{0: string, 1: int, 2: array{counts: array<string, int>, metrics: array<string, int>}}> $stored archives' figures already computed, by scan id ({@see self::storeArchives()})
-     * @return array{0: ResultEnvelope, 1: list<array{0: string, 1: string, 2: int, 3: array{counts: array<string, int>, metrics: array<string, int>}}>}
+     * @return array{0: ResultEnvelope, 1: list<array{0: string, 1: string|null, 2: int|null, 3: array{counts: array<string, int>, metrics: array<string, int>}}>}
+     *         the trend, and what it computed: an archive with its captured_at and byte size, the active snapshot with nulls
      */
     private function trendsInOneRead(SnapshotMetricsCache $cache, string $projectId, int $limit, ?string $releaseFrom, array $stored, ?int $deadline): array
     {
@@ -467,9 +475,9 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
                 continue;
             }
             // A complete archive never changes, so its figures are computed once (see SnapshotMetricsCache);
-            // the active snapshot is the live tables, computed every time.
+            // the active snapshot is the live tables, which change only with the active scan id: computed once per scan.
             $archived = !$snapshot['active'] && $snapshot['complete_archive'] === true;
-            $figures = null;
+            $figures = $snapshot['active'] ? $cache->live($projectId, (string) $snapshot['scan_id']) : null;
             if ($archived) {
                 // Computed before this read, while the listing names the same archive; else whatever the cache holds.
                 $kept = $stored[$snapshot['scan_id']] ?? null;
@@ -493,9 +501,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
                         + self::partialPoint($tooLarge->reason(), CountedSnapshotFigures::of($this->pdo, $projectId));
                     continue;
                 }
-                if ($archived) {
-                    $computed[] = [$snapshot['scan_id'], (string) $snapshot['captured_at'], (int) $snapshot['byte_size'], $figures];
-                }
+                $computed[] = $archived ? [$snapshot['scan_id'], (string) $snapshot['captured_at'], (int) $snapshot['byte_size'], $figures] : [$snapshot['scan_id'], null, null, $figures];
             }
             $series[] = ['scan_id' => $snapshot['scan_id'], 'active' => $snapshot['active'], 'complete' => true,
                 'finished_at' => $snapshot['finished_at'], 'scanner_set_hash' => $snapshot['scanner_set_hash'],

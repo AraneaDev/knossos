@@ -1,0 +1,149 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Knossos\Tests\Phpunit\Cli;
+
+use Knossos\Cli\CliCommand;
+use Knossos\Cli\CliCommandContext;
+use Knossos\Cli\CliInputLoader;
+use Knossos\Cli\CliOptionParser;
+use Knossos\Cli\Command\WarmMetricsCommand;
+use Knossos\Query\ArchitectureQueryService;
+use Knossos\Runtime\RuntimeFactory;
+use Knossos\Scan\ProjectScanService;
+use Knossos\Scan\ScanOptions;
+use Knossos\Store\MigrationRunner;
+use Knossos\Store\SqliteConnection;
+use Knossos\Tests\Phpunit\KnossosTestCase;
+use PDO;
+use PHPUnit\Framework\Attributes\Group;
+
+/**
+ * `knossos warm-metrics`: one warmer per project, run to the end in the
+ * foreground, after which the trend needs no time to be whole.
+ */
+final class WarmMetricsCommandTest extends KnossosTestCase
+{
+    private string $directory;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->directory = self::scratchPath('knossos-stale-warm-cli');
+        mkdir($this->directory, 0o700, true);
+    }
+
+    protected function tearDown(): void
+    {
+        $this->removeTempTree($this->directory);
+        parent::tearDown();
+    }
+
+    private function database(): string
+    {
+        return $this->directory . '/knossos.sqlite';
+    }
+
+    /**
+     * Runs the command and decodes what it printed.
+     *
+     * @param array<string, list<string>> $options
+     * @return array{0: int, 1: array<string, mixed>}
+     */
+    private function warm(string $projectId, array $options): array
+    {
+        $context = new CliCommandContext(new CliOptionParser(), new CliInputLoader(), new RuntimeFactory(self::repositoryRoot()), $this->database());
+        ob_start();
+        try {
+            $exit = (new WarmMetricsCommand())->run('warm-metrics', [$projectId], $options + ['json' => ['1']], $context);
+        } finally {
+            $printed = (string) ob_get_clean();
+        }
+
+        return [$exit, json_decode($printed, true, 512, JSON_THROW_ON_ERROR)];
+    }
+
+    /**
+     * Three scans of a project, each publishing: two retained archives and the active snapshot.
+     *
+     * @return array{0: PDO, 1: string}
+     */
+    private function scannedThrice(): array
+    {
+        $root = $this->directory . '/project';
+        $this->copyTree(self::repositoryRoot() . '/tests/Fixtures/turn-brief', $root);
+        $pdo = SqliteConnection::open($this->database());
+        (new MigrationRunner($pdo, self::repositoryRoot() . '/migrations'))->migrate();
+        $service = new ProjectScanService($pdo, self::repositoryRoot(), [$root]);
+        $result = $service->scan($root, new ScanOptions(snapshotRetention: 5));
+        $service->scan($root, new ScanOptions(snapshotRetention: 6));
+        $service->scan($root, new ScanOptions(snapshotRetention: 5));
+
+        return [$pdo, $result->projectId];
+    }
+
+    /**
+     * After a warm in the foreground, a trend given no time to compute
+     * anything has every point whole: nothing is left out for `time_limit`.
+     */
+    #[Group('cli')]
+    public function testAForegroundWarmLeavesTheTrendWholeWithNoTimeToCompute(): void
+    {
+        [$pdo, $project] = $this->scannedThrice();
+        $cold = ArchitectureQueryService::forDatabase($pdo)->services()->gateQueries->architectureTrends($project, 20, timeoutMs: 0);
+        assertSame(['time_limit', 'time_limit'], array_values(array_filter(array_column($cold->data['series'], 'reason'))));
+        $pdo->exec('DELETE FROM live_snapshot_metrics');
+
+        [$exit, $report] = $this->warm($project, ['foreground' => ['1']]);
+
+        assertSame(CliCommand::EXIT_OK, $exit);
+        assertSame('warmed', $report['status']);
+        assertSame(null, $report['stopped']);
+        assertSame(4, count($report['warmed']));
+        $warm = ArchitectureQueryService::forDatabase($pdo)->services()->gateQueries->architectureTrends($project, 20, timeoutMs: 0);
+        assertSame([true, true, true], array_column($warm->data['series'], 'complete'));
+        assertSame([], array_values(array_filter(array_column($warm->data['series'], 'reason'))));
+        assertSame(false, $warm->data['bounds']['time_limited']);
+        unset($pdo);
+    }
+
+    /** A second warmer for a project whose warm lock is held exits at once, successfully, having done nothing. */
+    #[Group('cli')]
+    public function testTheLockRefusesASecondWarmer(): void
+    {
+        [$pdo, $project] = $this->scannedThrice();
+        $pdo->exec('DELETE FROM snapshot_metrics');
+        $held = WarmMetricsCommand::lock($this->database(), $project);
+        assertSame(true, is_resource($held));
+        try {
+            assertSame(null, WarmMetricsCommand::lock($this->database(), $project));
+
+            [$exit, $report] = $this->warm($project, ['foreground' => ['1']]);
+
+            assertSame(CliCommand::EXIT_OK, $exit);
+            assertSame('busy', $report['status']);
+            assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM snapshot_metrics')->fetchColumn());
+        } finally {
+            fclose($held);
+        }
+        // Released, it is the next warmer's.
+        $again = WarmMetricsCommand::lock($this->database(), $project);
+        assertSame(true, is_resource($again));
+        fclose($again);
+        unset($pdo);
+    }
+
+    /**
+     * Without `--foreground` it starts a detached warmer, which the suite's
+     * KNOSSOS_NO_WARM keeps from happening; with it and no database, there is
+     * nothing to warm.
+     */
+    #[Group('cli')]
+    public function testWithWarmingOffOrNoDatabaseNothingRuns(): void
+    {
+        assertSame([CliCommand::EXIT_OK, ['project_id' => 'p', 'status' => 'not_started']], $this->warm('p', []));
+        assertSame([CliCommand::EXIT_OK, ['project_id' => 'p', 'status' => 'no_database']], $this->warm('p', ['foreground' => ['1']]));
+        assertSame(false, is_file($this->database()));
+    }
+}

@@ -1,0 +1,220 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Knossos\Query;
+
+use Closure;
+use Knossos\Store\ProjectRepository;
+use PDO;
+use Throwable;
+
+/**
+ * Computes, after a scan, the figures the pane's trend and the next review's
+ * quality gate would otherwise compute while someone waits for them.
+ *
+ * The scan that publishes a snapshot archives the one before it, whose
+ * figures no cache holds yet, and the live graph's trend point is new too.
+ * Each is a few seconds on a large project, and the dashboard the pane reads
+ * through a 30 s wrapper spends them first. Run off the scan's critical path
+ * (`knossos warm-metrics`, started detached by every scan that publishes;
+ * {@see \Knossos\Scan\MetricsWarmSpawner}), this computes them in a bounded
+ * order and stores each as it finishes:
+ *
+ * 1. the live graph's trend point ({@see SnapshotMetricsCache::live()});
+ * 2. the quality gate's figures of the newest retained archive, the baseline
+ *    `review_diff` and `quality_gate` default to after a scan;
+ * 3. every complete archive among the trend's newest
+ *    {@see DashboardService::TREND_POINTS} whose trend figures the cache
+ *    misses, newest first, since the pane's deltas compare the newest.
+ *
+ * It starts no item it expects to end past its wall budget, stops at the
+ * first item that fails, and stops once the project's active scan is no
+ * longer the one it started for: the scan that moved it starts a warmer of
+ * its own. Each figure set is read in a read transaction of its own, so it
+ * never holds the write lock while it computes and a scan is never kept
+ * waiting; its stores are the cache's, which never wait either.
+ */
+final readonly class SnapshotMetricsWarmer
+{
+    /** How long one warm may go on starting work, in milliseconds. */
+    public const BUDGET_MS = 120_000;
+
+    private SnapshotResolver $snapshots;
+    private SnapshotMetrics $metrics;
+    private SnapshotMetricsCache $cache;
+
+    /**
+     * @param QualityGateQueryService $gate whose baseline figures are warmed
+     * @param ProjectCatalogQueryService $catalog the snapshot listing the trend walks
+     * @param Closure|null $clock nanosecond clock, injectable so the budget is testable
+     * @param int $budgetMs how long a warm may go on starting work
+     */
+    public function __construct(
+        private PDO $pdo,
+        private QualityGateQueryService $gate,
+        private ProjectCatalogQueryService $catalog,
+        private ?Closure $clock = null,
+        private int $budgetMs = self::BUDGET_MS,
+    ) {
+        $this->snapshots = new SnapshotResolver($pdo);
+        $this->metrics = new SnapshotMetrics($pdo, $clock);
+        $this->cache = new SnapshotMetricsCache($pdo);
+    }
+
+    /** A warmer over the services of one database. */
+    public static function of(QueryServices $services, ?Closure $clock = null, int $budgetMs = self::BUDGET_MS): self
+    {
+        return new self($services->pdo, $services->gateQueries, $services->catalogQueries, $clock, $budgetMs);
+    }
+
+    /**
+     * Computes and stores what the caches miss for `$projectId`'s active
+     * snapshot, in the order above, until done, past the budget, at a
+     * failure, or once another scan is active.
+     *
+     * @return array{project_id: string, scan_id: string|null, warmed: list<string>, skipped: list<string>, stopped: string|null}
+     *         what it stored, by item (`live`, `baseline:<scan>`, `archive:<scan>`), the items it
+     *         could not read whole (past the row cap), and why it stopped early: `time_limit`,
+     *         `superseded`, `failed`, `no_active_scan`, or null when it finished
+     */
+    public function warm(string $projectId): array
+    {
+        $deadline = $this->now() + $this->budgetMs * 1_000_000;
+        $scanId = $this->activeScan($projectId);
+        $report = ['project_id' => $projectId, 'scan_id' => $scanId, 'warmed' => [], 'skipped' => [], 'stopped' => null];
+        if ($scanId === null) {
+            return array_replace($report, ['stopped' => 'no_active_scan']);
+        }
+        $longest = 0;
+        foreach ($this->missing($projectId, $scanId) as $item => $work) {
+            $started = $this->now();
+            // Never start what, taking as long as the longest so far, would end past the budget.
+            if ($started + $longest >= $deadline) {
+                return array_replace($report, ['stopped' => 'time_limit']);
+            }
+            if ($this->activeScan($projectId) !== $scanId) {
+                return array_replace($report, ['stopped' => 'superseded']);
+            }
+            try {
+                $report[$work() ? 'warmed' : 'skipped'][] = $item;
+            } catch (Throwable) {
+                // An unreadable archive, a database gone away: what was stored stays, nothing else is.
+                return array_replace($report, ['stopped' => 'failed']);
+            }
+            $longest = max($longest, $this->now() - $started);
+        }
+
+        return $report;
+    }
+
+    /**
+     * The work the caches miss, in order, by item name: each computes one
+     * figure set and stores it, and says false when the snapshot is past
+     * what is read whole.
+     *
+     * @return array<string, Closure(): bool>
+     */
+    private function missing(string $projectId, string $scanId): array
+    {
+        $work = [];
+        if ($this->cache->live($projectId, $scanId) === null) {
+            $work['live'] = fn(): bool => $this->warmLive($projectId, $scanId);
+        }
+        $archives = array_values(array_filter(
+            $this->catalog->listSnapshots($projectId, DashboardService::TREND_POINTS)->data['snapshots'],
+            static fn(array $snapshot): bool => !$snapshot['active'] && $snapshot['complete_archive'] === true,
+        ));
+        $newest = $archives[0] ?? null;
+        if ($newest !== null && $this->cache->gateFigures((string) $newest['scan_id'], (string) $newest['captured_at'], (int) $newest['byte_size']) === null) {
+            $work['baseline:' . $newest['scan_id']] = fn(): bool => $this->warmBaseline($projectId, $scanId, (string) $newest['scan_id']);
+        }
+        foreach ($archives as $archive) {
+            [$archived, $capturedAt, $byteSize] = [(string) $archive['scan_id'], (string) $archive['captured_at'], (int) $archive['byte_size']];
+            if ($this->cache->get($archived, $capturedAt, $byteSize) === null) {
+                $work['archive:' . $archived] = fn(): bool => $this->warmArchive($projectId, $archived, $capturedAt, $byteSize);
+            }
+        }
+
+        return $work;
+    }
+
+    /** The live graph's trend point, read in one transaction with the scan id it belongs to. */
+    private function warmLive(string $projectId, string $scanId): bool
+    {
+        $figures = $this->inRead(function () use ($projectId, $scanId): ?array {
+            // The live tables and the active scan id, read in the same transaction: the figures are that scan's.
+            return $this->activeScan($projectId) === $scanId
+                ? $this->metrics->snapshotFigures($this->snapshots->facts($projectId, $this->snapshots->resolve($projectId, 'active', $scanId)))
+                : null;
+        });
+        if ($figures === null) {
+            return false;
+        }
+        $this->cache->putLive($projectId, $scanId, $figures);
+
+        return true;
+    }
+
+    /** The trend figures of one retained archive, as the trend computes them. */
+    private function warmArchive(string $projectId, string $archived, string $capturedAt, int $byteSize): bool
+    {
+        // No active scan named: an archive the listing found is resolved as one.
+        $figures = $this->inRead(fn(): array => $this->metrics->snapshotFigures($this->snapshots->facts($projectId, $this->snapshots->resolve($projectId, $archived, ''))));
+        if ($figures === null) {
+            return false;
+        }
+        $this->cache->put($archived, $capturedAt, $byteSize, $figures);
+
+        return true;
+    }
+
+    /**
+     * The gate's figures of `$archived` as a baseline, computed and kept the
+     * way the gate keeps them ({@see QualityGateQueryService::baselineFigures()}).
+     * An archive never changes, so this needs no transaction of its own, and
+     * the gate stores the figures as it computes them.
+     */
+    private function warmBaseline(string $projectId, string $scanId, string $archived): bool
+    {
+        try {
+            $this->gate->baselineFigures($projectId, $this->snapshots->resolve($projectId, $archived, $scanId));
+        } catch (SnapshotTooLargeException) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * `$read` in a read transaction of its own, null when the snapshot it
+     * reads is past what is read whole.
+     *
+     * @template T
+     * @param Closure(): (T|null) $read
+     * @return T|null
+     */
+    private function inRead(Closure $read): mixed
+    {
+        $this->pdo->beginTransaction();
+        try {
+            return $read();
+        } catch (SnapshotTooLargeException) {
+            return null;
+        } finally {
+            $this->pdo->commit();
+        }
+    }
+
+    /** The project's active scan id, or null when it has none (or is gone). */
+    private function activeScan(string $projectId): ?string
+    {
+        return (new ProjectRepository($this->pdo))->activeScanOf($projectId);
+    }
+
+    /** The clock, in nanoseconds. */
+    private function now(): int
+    {
+        return $this->clock === null ? hrtime(true) : ($this->clock)();
+    }
+}

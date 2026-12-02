@@ -23,7 +23,9 @@ use ReflectionClass;
  * deletes both. A row answers only while the archive's
  * `captured_at` and `byte_size` and the {@see self::fingerprint()} of the code
  * that computed it all still match; anything else is a miss, recomputed by the
- * caller. Never the active snapshot: its facts are the live tables.
+ * caller. The active snapshot's trend figures are kept apart, in
+ * `live_snapshot_metrics`, for as long as its scan stays active
+ * ({@see self::live()}).
  *
  * Writing is best effort and never waits: a reader (the dashboard) must not
  * stall behind a scan that holds the write lock, so a store that would block
@@ -256,6 +258,46 @@ final readonly class SnapshotMetricsCache
     }
 
     /**
+     * The stored trend figures of `$projectId`'s active snapshot, or null
+     * unless `$scanId` is still its active scan and this code computed them.
+     * The live tables a trend point is counted from change only in the
+     * transaction that moves the active scan id (migration 030), so while the
+     * id is the same the figures are the live graph's.
+     *
+     * @return array{counts: array<string, int>, metrics: array<string, int>}|null
+     */
+    public function live(string $projectId, string $scanId): ?array
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT l.fingerprint, l.payload_json FROM live_snapshot_metrics l JOIN projects p ON p.id = l.project_id ' .
+            'WHERE l.project_id = :project AND l.scan_id = :scan AND p.active_scan_id = l.scan_id',
+        );
+        $statement->execute(['project' => $projectId, 'scan' => $scanId]);
+        $row = $statement->fetch();
+        $entry = is_array($row) ? $this->decoded($row, ['counts', 'metrics']) : null;
+
+        return $entry === null ? null : ['counts' => $entry['counts'], 'metrics' => $entry['metrics']];
+    }
+
+    /**
+     * Stores the active snapshot's figures, replacing the project's older
+     * row, the way {@see self::put()} stores an archive's: only while
+     * `$scanId` is still the project's active scan, so figures a read
+     * computed for a scan that has since been replaced are never kept.
+     *
+     * @param array{counts: array<string, int>, metrics: array<string, int>} $entry
+     */
+    public function putLive(string $projectId, string $scanId, array $entry): void
+    {
+        $this->attempt(
+            'INSERT OR REPLACE INTO live_snapshot_metrics(project_id, scan_id, fingerprint, payload_json) ' .
+            'SELECT id, :scan, :fingerprint, :payload FROM projects WHERE id = :project AND active_scan_id = :active',
+            ['project' => $projectId, 'scan' => $scanId, 'active' => $scanId],
+            $entry,
+        );
+    }
+
+    /**
      * The row `$table` keeps for that archive, decoded, when it was computed by
      * this code from that archive and holds every one of `$keys` as an array.
      *
@@ -267,7 +309,24 @@ final readonly class SnapshotMetricsCache
         $statement = $this->pdo->prepare('SELECT fingerprint, captured_at, byte_size, payload_json FROM ' . $table . ' WHERE scan_id = :scan');
         $statement->execute(['scan' => $scanId]);
         $row = $statement->fetch();
-        if (!is_array($row) || $row['fingerprint'] !== $this->fingerprint || $row['captured_at'] !== $capturedAt || (int) $row['byte_size'] !== $byteSize) {
+        if (!is_array($row) || $row['captured_at'] !== $capturedAt || (int) $row['byte_size'] !== $byteSize) {
+            return null;
+        }
+
+        return $this->decoded($row, $keys);
+    }
+
+    /**
+     * A stored row's payload, decoded, when this code computed it and it holds
+     * every one of `$keys` as an array; otherwise null.
+     *
+     * @param array<string, mixed> $row with `fingerprint` and `payload_json`
+     * @param list<string> $keys
+     * @return array<string, array<mixed>>|null
+     */
+    private function decoded(array $row, array $keys): ?array
+    {
+        if ($row['fingerprint'] !== $this->fingerprint) {
             return null;
         }
         try {
@@ -297,18 +356,27 @@ final readonly class SnapshotMetricsCache
      */
     private function write(string $table, string $scanId, string $capturedAt, int $byteSize, array $entry): void
     {
+        $this->attempt(
+            'INSERT OR REPLACE INTO ' . $table . '(scan_id, fingerprint, captured_at, byte_size, payload_json) VALUES (:scan, :fingerprint, :captured, :size, :payload)',
+            ['scan' => $scanId, 'captured' => $capturedAt, 'size' => $byteSize],
+            $entry,
+        );
+    }
+
+    /**
+     * Runs the write `$sql` with `$parameters`, this code's fingerprint and
+     * `$entry` as the payload, when the database takes it at once; otherwise
+     * writes nothing.
+     *
+     * @param array<string, string|int> $parameters
+     * @param array<string, mixed> $entry
+     */
+    private function attempt(string $sql, array $parameters, array $entry): void
+    {
         $timeout = (int) $this->pdo->query('PRAGMA busy_timeout')->fetchColumn();
         $this->pdo->exec('PRAGMA busy_timeout = 0');
         try {
-            $this->pdo->prepare(
-                'INSERT OR REPLACE INTO ' . $table . '(scan_id, fingerprint, captured_at, byte_size, payload_json) VALUES (:scan, :fingerprint, :captured, :size, :payload)',
-            )->execute([
-                'scan' => $scanId,
-                'fingerprint' => $this->fingerprint,
-                'captured' => $capturedAt,
-                'size' => $byteSize,
-                'payload' => json_encode($entry, JSON_THROW_ON_ERROR),
-            ]);
+            $this->pdo->prepare($sql)->execute($parameters + ['fingerprint' => $this->fingerprint, 'payload' => json_encode($entry, JSON_THROW_ON_ERROR)]);
         } catch (PDOException|JsonException) {
             // Locked, read-only, the archive went in between, or figures JSON cannot hold: the next call computes again.
         } finally {

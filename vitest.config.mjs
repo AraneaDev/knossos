@@ -37,6 +37,8 @@ export default defineConfig({
             "tui/**/*.spec.ts",
         ],
         environment: "node",
+        // A knossos scan a spec runs starts no detached metrics warmer, which would outlive the run.
+        env: { KNOSSOS_NO_WARM: "1" },
         // hooks/register.tsx is outside this measurement because the engine loads it; tools/quality type-checks it and runs register.test.ts through `claude plugin test`.
         // The web host's server side is measured with the hooks; its page (web/public) is not. The suite has no DOM: its pure functions are tested, and `start` runs against a hand-made document (app.start.spec.mjs).
         // web/main.ts runs only as a process of its own (main.spec spawns it), which this measurement cannot see into; what it decides is in args.ts, life.ts and lock.ts.

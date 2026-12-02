@@ -38,8 +38,8 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
      * this repository's own graph (about 38,000 components, 156,000
      * dependencies, 24 policies, 41 changed files): about 7 s once the
      * baseline's gate figures are kept, and about 11 s the first time, which
-     * decodes the baseline archive. The first review after every scan is
-     * that first time, since the previous scan is the baseline, so the
+     * decodes the baseline archive. The first review after a scan is that
+     * first time unless the scan's warmer has kept the figures, so the
      * default holds it with room to spare. 1,000 ms, the old default, held
      * no gate here even warm; it was never enforced on the gate, which ran
      * for 10 s.

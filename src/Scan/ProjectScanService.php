@@ -52,6 +52,9 @@ final class ProjectScanService implements ProjectScanner
      *        the companions' git run without a subprocess.
      * @param ?TestFidelityAnalysis $testFidelity the test-fidelity rules, injected
      *        so a test can run stand-in rules end to end; production runs its own.
+     * @param ?MetricsWarmSpawner $warmer what starts the metrics warmer after a scan
+     *        that publishes a snapshot; null starts none, as for a database that is
+     *        no file or a test.
      */
     public function __construct(
         private PDO $pdo,
@@ -63,6 +66,7 @@ final class ProjectScanService implements ProjectScanner
         private ?ScanFailureLog $failures = null,
         ?FolderCompanionsBuilder $companions = null,
         ?TestFidelityAnalysis $testFidelity = null,
+        private ?MetricsWarmSpawner $warmer = null,
     ) {
         $this->planner = new ScanPlanner($pdo, $allowedRoots, $gitHead, $dirtyPaths);
         $this->workerPool = new LanguageWorkerPool();
@@ -138,7 +142,8 @@ final class ProjectScanService implements ProjectScanner
         $cancellation->throwIfCancelled();
         $projectId = self::projectIdOf($preparation->discovery->rootRealpath);
         $existed = $this->projectExists($projectId);
-        $envelope = $this->withWriterLease($projectId, $options->lease, function (ProjectWriterLease $lease) use ($preparation, $options, $cancellation, $clock, $projectId, $planningStarted, $startedAt): ResultEnvelope {
+        $published = false;
+        $envelope = $this->withWriterLease($projectId, $options->lease, function (ProjectWriterLease $lease) use ($preparation, $options, $cancellation, $clock, $projectId, $planningStarted, $startedAt, &$published): ResultEnvelope {
             $effectiveMode = 'full';
             // One repository for the whole scan, built per scan rather than held by
             // the service: a service lives across scans (a watcher, the MCP server),
@@ -200,6 +205,7 @@ final class ProjectScanService implements ProjectScanner
                     $result->scanId,
                     (int) round(Milliseconds::since($startedAt)),
                 );
+                $published = true;
 
                 return $this->resultFactory->create($plan, $language, $result, $startedAt, $clock->stages(), analysisWarnings: $analysis->warnings);
             } catch (\Throwable $error) {
@@ -208,7 +214,28 @@ final class ProjectScanService implements ProjectScanner
             }
         });
 
+        if ($published) {
+            $this->warm($projectId, $preparation->configuration);
+        }
+
         return $existed ? $envelope : $this->orphanHint($envelope, $preparation->discovery->rootRealpath);
+    }
+
+    /**
+     * Starts the metrics warmer for the snapshot this scan published, unless
+     * warming is off ({@see MetricsWarmSpawner::disabled()}). The scan has
+     * succeeded by now, so nothing here may fail it.
+     */
+    private function warm(string $projectId, \Knossos\Configuration\ProjectConfiguration $configuration): void
+    {
+        if ($this->warmer === null || MetricsWarmSpawner::disabled($configuration)) {
+            return;
+        }
+        try {
+            $this->warmer->spawn($projectId);
+        } catch (\Throwable) {
+            // The figures are computed by the next read that needs them instead.
+        }
     }
 
     /**

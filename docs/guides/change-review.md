@@ -75,11 +75,14 @@ does (see below).
 
 The baseline's gate figures are computed from its archive once and kept, since
 a retained archive never changes. The first review against a new baseline
-decodes the archive. That is usually the first review after each scan, because
-the previous scan is the default baseline; a `refresh_if_stale` rescan counts,
-so the review right after one is the slow one. Later reviews read the kept figures.
-On this repository (about 38,000 components and 156,000 dependencies) a review
-takes about 11 s the first time and about 7 s after that. The gate also counts
+decodes the archive unless the figures are already kept. After each scan, the
+previous scan becomes the default baseline, and the warmer the scan starts in
+the background computes its figures within seconds
+([`limits.warm_metrics`](../get-started/project-configuration.md#limits)).
+A review that runs before the warmer is done, or with warming off, decodes the
+archive itself. Later reviews read the kept figures. On this repository (about
+38,000 components and 156,000 dependencies) a review takes about 10 s when it
+decodes the archive and about 6.5 s when it reads the kept figures. The gate also counts
 boundary violations from the policy section's whole-project check, so the
 project is checked once rather than twice.
 
