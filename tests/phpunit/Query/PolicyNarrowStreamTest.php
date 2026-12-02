@@ -111,6 +111,14 @@ final class PolicyNarrowStreamTest extends KnossosTestCase
      * The verdict is the check's own (a run that ran out of time names
      * `time_limit`), and a busy host gets three tries: the wide read never
      * fits, so a retry cannot hide a regression to it.
+     *
+     * Under pcov coverage, as every CI shard runs, the budget is 2000 ms. Coverage
+     * nearly doubles the check (0.5 s to 0.9-1.0 s in the quality image), and
+     * a throttled core there stopped at 104k edges of the default second.
+     * Without coverage the wide read (1.2 s in the image, 2.3 s on SQLite
+     * 3.54) fails the default second; under coverage it takes about 1.9 s, so
+     * there the time alone no longer tells the two apart, and the plan tests
+     * (WholeProjectOrderPlanTest, PolicyStreamPlanTest) pin the narrow read.
      */
     #[RunInSeparateProcess]
     #[Group('slow')]
@@ -130,9 +138,12 @@ final class PolicyNarrowStreamTest extends KnossosTestCase
         $total = (int) $pdo->query("SELECT COUNT(*) FROM edges WHERE kind IN ('calls', 'imports')")->fetchColumn();
         $policies = [['id' => 'odd-not-even', 'from_boundary' => $odd, 'deny_targets' => [$even]], ['id' => 'even-not-odd', 'from_boundary' => $even, 'deny_targets' => [$odd]]];
 
+        // Collecting, as tools/pcov-prepend.php does when this is set. pcov loaded but idle costs about a third (0.7 s), inside the second.
+        $timeoutMs = extension_loaded('pcov') && (bool) ini_get('pcov.enabled') && (string) getenv('KNOSSOS_PHP_COVERAGE_DIR') !== '' ? 2000 : 1000;
+
         $bounds = [];
         for ($try = 0; $try < 3; ++$try) {
-            $bounds = ArchitectureQueryService::forDatabase($pdo)->services()->policyQueries->checkArchitecture($project, $policies)->data['bounds'];
+            $bounds = ArchitectureQueryService::forDatabase($pdo)->services()->policyQueries->checkArchitecture($project, $policies, timeoutMs: $timeoutMs)->data['bounds'];
             if ($bounds['truncation_reasons'] === ['result_limit']) {
                 break;
             }

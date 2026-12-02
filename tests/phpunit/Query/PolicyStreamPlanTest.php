@@ -15,21 +15,23 @@ use PHPUnit\Framework\Attributes\Group;
  * The reads around the policy check's narrow edge stream: the membership map,
  * the per-target lookup for targets in no boundary, and the fill-in of the
  * listed violations. Each names its index, so it seeks on SQLite 3.46 as on
- * 3.54, and the fill-in reads the listed edges and no others.
+ * 3.54, and the fill-in reads the listed edges and no others. Each is found
+ * by its text without the hint, so a hint taken away shows as a changed plan
+ * rather than as a statement that never ran.
  */
 #[Group('query')]
 final class PolicyStreamPlanTest extends KnossosTestCase
 {
     public function testTheMembershipMapIsReadFromTheCoveringIndex(): void
     {
-        $plans = $this->plansOf('FROM boundary_memberships INDEXED BY', 100);
+        $plans = $this->plansOf('SELECT node_id, boundary_id FROM boundary_memberships ', 100);
 
         self::assertStringContainsString('USING COVERING INDEX boundary_memberships_project_node_idx (project_id=?)', $plans[0][0]);
     }
 
     public function testTheListingOrderOfBoundariesIsReadFromTheProjectIndex(): void
     {
-        $plans = $this->plansOf('FROM boundaries INDEXED BY', 100);
+        $plans = $this->plansOf('SELECT id FROM boundaries ', 100);
 
         self::assertStringContainsString('SEARCH boundaries USING INDEX boundaries_project_idx (project_id=?)', $plans[0][0]);
     }
@@ -46,7 +48,7 @@ final class PolicyStreamPlanTest extends KnossosTestCase
 
     public function testOnlyTheListedViolationsAreFilledInByKey(): void
     {
-        $plans = $this->plansOf('INDEXED BY sqlite_autoindex_edges_1', 2);
+        $plans = $this->plansOf('target.canonical_name AS target_name FROM edges e ', 2);
 
         self::assertCount(1, $plans);
         self::assertStringContainsString('SEARCH e USING INDEX sqlite_autoindex_edges_1 (id=?)', $plans[0][0]);

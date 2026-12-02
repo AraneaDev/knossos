@@ -191,7 +191,13 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
         $violations = [];
         $evidence = [];
         foreach ($listed as [$policyId, $edgeId, $reasons]) {
-            $edge = $edges[$edgeId];
+            // Inside the check's read transaction every listed edge is there;
+            // a caller's own transaction could still lose one, which is then
+            // left out of the listing rather than failing the check.
+            $edge = $edges[$edgeId] ?? null;
+            if ($edge === null) {
+                continue;
+            }
             $violations[] = self::violationRecord($policyId, $edge, $boundaries, $reasons);
             if ($edge['relative_path'] !== null && count($evidence) < $limit) {
                 $evidence[] = [
