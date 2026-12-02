@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use Knossos\Configuration\ProjectConfigurationLoader;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Scanner\Protocol\ConfidenceRank;
+use Knossos\Store\ChunkedInQuery;
 use Knossos\Store\EdgeQueries;
 use Knossos\Store\EnrichedFacts;
 use Knossos\Store\SharedNodeKinds;
@@ -134,6 +135,11 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
      * by the edge count. An edge `$include` drops still counts against the
      * edge budget.
      *
+     * Rows are read a chunk at a time, so the targets in no boundary that a
+     * chunk meets are looked up together ({@see PolicyVerdicts::lookAhead()});
+     * each edge is then weighed in stream order exactly as before. A row read
+     * into a chunk past where the walk stops is neither counted nor weighed.
+     *
      * @param Closure(): bool $late whether the time budget is spent
      * @param (Closure(array<string, mixed>): bool)|null $include
      * @return array{listed: list<array{0: string, 1: string, 2: list<array{type: string, targets: list<string>}>}>, violation_count: int, edges_examined: int, truncation: Truncation}
@@ -144,34 +150,55 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
         $listed = [];
         $violationCount = 0;
         $edgesExamined = 0;
-        while (($edge = $statement->fetch(\PDO::FETCH_ASSOC)) !== false) {
-            if ($edgesExamined >= $maxEdges) {
-                $truncation->add('edge_limit');
-                break;
-            }
-            ++$edgesExamined;
-            if ($late()) {
-                $truncation->add('time_limit');
-                break;
-            }
-            if ($include !== null && !$include($edge)) {
-                continue;
-            }
-            foreach ($verdicts->of((string) $edge['kind'], (string) $edge['source_id'], (string) $edge['target_id']) as [$policyId, $reasons]) {
-                // Keep an exact count past the collection limit so callers (e.g.
-                // quality_gate) can compare a budget against the true violation
-                // total rather than the capped, collected subset.
-                ++$violationCount;
-                if (count($listed) >= $limit) {
-                    $truncation->add('result_limit');
+        $stopped = false;
+        while (!$stopped && ($chunk = self::nextChunk($statement)) !== []) {
+            $verdicts->lookAhead($chunk);
+            foreach ($chunk as $edge) {
+                if ($edgesExamined >= $maxEdges) {
+                    $truncation->add('edge_limit');
+                    $stopped = true;
+                    break;
+                }
+                ++$edgesExamined;
+                if ($late()) {
+                    $truncation->add('time_limit');
+                    $stopped = true;
+                    break;
+                }
+                if ($include !== null && !$include($edge)) {
                     continue;
                 }
-                $listed[] = [$policyId, (string) $edge['id'], $reasons];
+                foreach ($verdicts->of((string) $edge['kind'], (string) $edge['source_id'], (string) $edge['target_id']) as [$policyId, $reasons]) {
+                    // Keep an exact count past the collection limit so callers (e.g.
+                    // quality_gate) can compare a budget against the true violation
+                    // total rather than the capped, collected subset.
+                    ++$violationCount;
+                    if (count($listed) >= $limit) {
+                        $truncation->add('result_limit');
+                        continue;
+                    }
+                    $listed[] = [$policyId, (string) $edge['id'], $reasons];
+                }
             }
         }
         $statement->closeCursor();
 
         return ['listed' => $listed, 'violation_count' => $violationCount, 'edges_examined' => $edgesExamined, 'truncation' => $truncation];
+    }
+
+    /**
+     * The stream's next rows, as many as one chunked lookup binds; empty at its end.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function nextChunk(\PDOStatement $statement): array
+    {
+        $chunk = [];
+        while (count($chunk) < ChunkedInQuery::SIZE && ($edge = $statement->fetch(\PDO::FETCH_ASSOC)) !== false) {
+            $chunk[] = $edge;
+        }
+
+        return $chunk;
     }
 
     /**
@@ -276,21 +303,23 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
     /**
      * How a policy names a target in no boundary: `@external` for vendor code
      * (an `external_*` stand-in, or a node a worker marks external, such as an
-     * npm package), else `@unassigned`. Read per target, by primary key, for
-     * the targets the check meets without a boundary (943 on this repository).
+     * npm package), else `@unassigned`. Read by primary key for the targets
+     * the check meets without a boundary (943 on this repository), a chunk of
+     * the stream's targets per statement rather than one statement each.
      *
-     * @return Closure(string): string
+     * @return Closure(list<string>): array<string, string> each id's name; an id not found is `@unassigned`
      */
     private function outsiderNames(): Closure
     {
-        $statement = $this->pdo->prepare("SELECT kind, json_extract(attributes_json, '$.external') AS external FROM nodes INDEXED BY sqlite_autoindex_nodes_1 WHERE id = ?");
+        $pdo = $this->pdo;
 
-        return static function (string $nodeId) use ($statement): string {
-            $statement->execute([$nodeId]);
-            $node = $statement->fetch(\PDO::FETCH_ASSOC);
-            $statement->closeCursor();
+        return static function (array $nodeIds) use ($pdo): array {
+            $names = [];
+            foreach (ChunkedInQuery::rows($pdo, "SELECT id, kind, json_extract(attributes_json, '$.external') AS external FROM nodes INDEXED BY sqlite_autoindex_nodes_1 WHERE id IN (%s)", $nodeIds) as $node) {
+                $names[(string) $node['id']] = str_starts_with((string) $node['kind'], SharedNodeKinds::EXTERNAL_PREFIX) || (int) $node['external'] === 1 ? '@external' : '@unassigned';
+            }
 
-            return is_array($node) && (str_starts_with((string) $node['kind'], SharedNodeKinds::EXTERNAL_PREFIX) || (int) $node['external'] === 1) ? '@external' : '@unassigned';
+            return $names;
         };
     }
 

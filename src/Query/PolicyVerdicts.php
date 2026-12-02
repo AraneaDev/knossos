@@ -14,7 +14,8 @@ use Closure;
  * none), so each distinct combination is judged once: on this repository's
  * graph 123k edges came to 470 combinations. The target's kind and `external`
  * flag are asked for only when it has no boundary, through `$outside`, and
- * only the first time that target is seen.
+ * only the first time that target is seen: for a chunk of edges at once
+ * through {@see self::lookAhead()}.
  */
 final class PolicyVerdicts
 {
@@ -40,7 +41,7 @@ final class PolicyVerdicts
      * @param list<array{id: string, from_id: string, allow: list<string>, deny: list<string>, edge_kinds: list<string>}> $compiled
      * @param array<string, list<string>> $memberships each node's boundary ids, in any one order per set
      * @param list<string> $order the boundary ids in the order the check lists a component's boundaries
-     * @param Closure(string): string $outside a boundary-less target's reserved name, `@external` or `@unassigned`
+     * @param Closure(list<string>): array<string, string> $outside boundary-less targets' reserved names, `@external` or `@unassigned`, by id
      */
     public function __construct(array $compiled, private readonly array $memberships, array $order, private readonly Closure $outside)
     {
@@ -55,25 +56,64 @@ final class PolicyVerdicts
     }
 
     /**
+     * Look up together the targets these edges reach that have no boundary and
+     * have not been seen, for the edges a policy governs; {@see self::of()}
+     * then finds them known. An id the lookup does not return is `@unassigned`,
+     * as it is when looked up alone.
+     *
+     * @param list<array<string, mixed>> $edges rows with `source_id` and `target_id`
+     */
+    public function lookAhead(array $edges): void
+    {
+        $wanted = [];
+        foreach ($edges as $edge) {
+            $targetId = (string) $edge['target_id'];
+            if (isset($this->memberships[$targetId]) || isset($this->outsiders[$targetId]) || isset($wanted[$targetId]) || $this->policiesOf((string) $edge['source_id']) === []) {
+                continue;
+            }
+            $wanted[$targetId] = $targetId;
+        }
+        if ($wanted === []) {
+            return;
+        }
+        $names = ($this->outside)(array_values($wanted));
+        foreach ($wanted as $targetId) {
+            $this->outsiders[$targetId] = $names[$targetId] ?? '@unassigned';
+        }
+    }
+
+    /**
      * The policies the edge breaks, in the policy list's order, each with its reasons.
      *
      * @return list<array{0: string, 1: list<array{type: string, targets: list<string>}>}> policy id and reasons
      */
     public function of(string $kind, string $sourceId, string $targetId): array
     {
-        $sourceKey = $this->keys[$sourceId] ??= implode(',', $this->memberships[$sourceId] ?? []);
-        if (($this->applicable[$sourceKey] ??= $this->applicableTo($this->memberships[$sourceId] ?? [])) === []) {
+        $applicable = $this->policiesOf($sourceId);
+        if ($applicable === []) {
             return [];
         }
         if (isset($this->memberships[$targetId])) {
             $targets = $this->memberships[$targetId];
             $targetKey = $this->keys[$targetId] ??= implode(',', $targets);
         } else {
-            $targetKey = $this->outsiders[$targetId] ??= ($this->outside)($targetId);
+            $targetKey = $this->outsiders[$targetId] ??= ($this->outside)([$targetId])[$targetId] ?? '@unassigned';
             $targets = [$targetKey];
         }
 
-        return $this->memo[$kind . "\0" . $sourceKey . "\0" . $targetKey] ??= $this->judge($this->applicable[$sourceKey], $kind, $this->memberships[$sourceId], $targets);
+        return $this->memo[$kind . "\0" . $this->keys[$sourceId] . "\0" . $targetKey] ??= $this->judge($applicable, $kind, $this->memberships[$sourceId], $targets);
+    }
+
+    /**
+     * The policies governing the node's boundaries, judged once per distinct boundary set.
+     *
+     * @return array<int, array{id: string, from_id: string, allow: list<string>, deny: list<string>, edge_kinds: list<string>}>
+     */
+    private function policiesOf(string $sourceId): array
+    {
+        $sourceKey = $this->keys[$sourceId] ??= implode(',', $this->memberships[$sourceId] ?? []);
+
+        return $this->applicable[$sourceKey] ??= $this->applicableTo($this->memberships[$sourceId] ?? []);
     }
 
     /**

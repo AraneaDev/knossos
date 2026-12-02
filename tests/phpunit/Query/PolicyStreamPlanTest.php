@@ -36,14 +36,21 @@ final class PolicyStreamPlanTest extends KnossosTestCase
         self::assertStringContainsString('SEARCH boundaries USING INDEX boundaries_project_idx (project_id=?)', $plans[0][0]);
     }
 
-    public function testATargetInNoBoundaryIsLookedUpByItsKeyOnce(): void
+    /**
+     * Found by its columns, not its hint: without the hint the planner still
+     * seeks the primary key, and a lookup that lost its `id IN` seed, or the
+     * key it seeks, scans the nodes and fails here.
+     */
+    public function testTargetsInNoBoundaryAreLookedUpByTheirKeysTogether(): void
     {
-        $plans = $this->plansOf("json_extract(attributes_json, '$.external')", 100);
+        $plans = $this->plansOf("SELECT id, kind, json_extract(attributes_json, '$.external') AS external FROM nodes ", 100);
 
         self::assertStringContainsString('SEARCH nodes USING INDEX sqlite_autoindex_nodes_1 (id=?)', $plans[0][0]);
-        // One statement for the check, run once per distinct target: the vendor class and InvoiceService.
+        self::assertStringNotContainsString('SCAN nodes', $plans[0][0]);
+        // One statement for the check, run once for both distinct targets: the vendor class and InvoiceService.
         self::assertCount(1, $plans);
-        self::assertSame(2, $plans[0][1]);
+        self::assertSame(1, $plans[0][1]);
+        self::assertCount(2, $plans[0][2]);
     }
 
     public function testOnlyTheListedViolationsAreFilledInByKey(): void
@@ -54,17 +61,17 @@ final class PolicyStreamPlanTest extends KnossosTestCase
         self::assertStringContainsString('SEARCH e USING INDEX sqlite_autoindex_edges_1 (id=?)', $plans[0][0]);
         self::assertStringNotContainsString('SCAN e', $plans[0][0]);
         // Three edges break the policy; a page of two reads two.
-        self::assertCount(2, json_decode((string) $plans[0][2], true, flags: JSON_THROW_ON_ERROR));
+        self::assertCount(2, json_decode((string) $plans[0][2][0], true, flags: JSON_THROW_ON_ERROR));
     }
 
     /**
      * The distinct plans of the statements containing `$needle` a check with
-     * page size `$limit` runs, each with how often it ran and its first parameter.
+     * page size `$limit` runs, each with how often it ran and its first run's parameters.
      *
      * Checkout (in Backend) calls InvoiceService (in none) once and a vendor
      * class twice; the policy denies both kinds of outsider.
      *
-     * @return list<array{0: string, 1: int, 2: mixed}>
+     * @return list<array{0: string, 1: int, 2: array<mixed>}>
      */
     private function plansOf(string $needle, int $limit): array
     {
@@ -94,7 +101,7 @@ final class PolicyStreamPlanTest extends KnossosTestCase
         foreach (RecordingStatement::drain() as [$sql, $params]) {
             if (str_contains($sql, $needle)) {
                 $plan = implode(' | ', RecordingStatement::plan($pdo, $sql, $params));
-                $plans[$plan] ??= [$plan, 0, $params[0] ?? null];
+                $plans[$plan] ??= [$plan, 0, $params ?? []];
                 ++$plans[$plan][1];
             }
         }

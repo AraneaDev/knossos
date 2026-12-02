@@ -13,6 +13,7 @@ use Knossos\Tests\Phpunit\KnossosTestCase;
 use Knossos\Tests\Phpunit\Support\SyntheticGraph;
 use Knossos\Tests\Phpunit\Support\WidePolicyOracle;
 use PDO;
+use PDOStatement;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
@@ -104,6 +105,44 @@ final class PolicyNarrowStreamTest extends KnossosTestCase
     }
 
     /**
+     * A listed violation whose edge is gone by the fill-in, as a caller's own
+     * transaction can lose one, is left out of the listing rather than failing
+     * the check; the count still holds it, as the stream saw it.
+     */
+    public function testAListedEdgeGoneBeforeTheFillInIsLeftOut(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $project = $ids['project'];
+        $backend = StableId::boundary($project, 'Backend', 'explicit');
+        $repository->saveBoundary($backend, $project, 'Backend', ['path_prefix' => 'src'], 'explicit', $ids['scan']);
+        $repository->saveBoundaryMembership($backend, $project, $ids['checkout'], $ids['scan']);
+        $repository->completeScan($project, $ids['scan']);
+        $policies = [['id' => 'no-unplaced', 'from_boundary' => $backend, 'deny_targets' => ['@unassigned']]];
+        $policyQueries = ArchitectureQueryService::forDatabase($pdo)->services()->policyQueries;
+        $whole = $policyQueries->checkArchitecture($project, $policies);
+        self::assertCount(1, $whole->data['violations']);
+        $lost = $whole->data['violations'][0]['relationship']['id'];
+
+        // The caller's transaction, in which the check runs: the edge goes once the stream has listed it.
+        $pdo->beginTransaction();
+        try {
+            $result = $policyQueries->checkArchitecture($project, $policies, include: static function (array $edge) use ($pdo, $lost): bool {
+                if ($edge['id'] === $lost) {
+                    $pdo->prepare('DELETE FROM edges WHERE id = ?')->execute([$lost]);
+                }
+
+                return true;
+            });
+        } finally {
+            $pdo->rollBack();
+        }
+
+        self::assertSame([], $result->data['violations']);
+        self::assertSame([], $result->evidence);
+        self::assertSame(1, $result->data['bounds']['violation_count']);
+    }
+
+    /**
      * 150,000 edges, every one governed by a policy, are judged inside the
      * default second: the wide read took about 2.3 s for them on a developer
      * machine and stopped short.
@@ -117,8 +156,9 @@ final class PolicyNarrowStreamTest extends KnossosTestCase
      * a throttled core there stopped at 104k edges of the default second.
      * Without coverage the wide read (1.2 s in the image, 2.3 s on SQLite
      * 3.54) fails the default second; under coverage it takes about 1.9 s, so
-     * there the time alone no longer tells the two apart, and the plan tests
-     * (WholeProjectOrderPlanTest, PolicyStreamPlanTest) pin the narrow read.
+     * there the time alone no longer tells the two apart. What does is the
+     * statements: only the fill-in reads a name, and for at most a page of
+     * edges, where the wide read named both ends of every edge it streamed.
      */
     #[RunInSeparateProcess]
     #[Group('slow')]
@@ -142,15 +182,28 @@ final class PolicyNarrowStreamTest extends KnossosTestCase
         $timeoutMs = extension_loaded('pcov') && (bool) ini_get('pcov.enabled') && (string) getenv('KNOSSOS_PHP_COVERAGE_DIR') !== '' ? 2000 : 1000;
 
         $bounds = [];
-        for ($try = 0; $try < 3; ++$try) {
-            $bounds = ArchitectureQueryService::forDatabase($pdo)->services()->policyQueries->checkArchitecture($project, $policies, timeoutMs: $timeoutMs)->data['bounds'];
-            if ($bounds['truncation_reasons'] === ['result_limit']) {
-                break;
+        $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [RecordingStatement::class]);
+        RecordingStatement::drain();
+        try {
+            for ($try = 0; $try < 3; ++$try) {
+                $bounds = ArchitectureQueryService::forDatabase($pdo)->services()->policyQueries->checkArchitecture($project, $policies, timeoutMs: $timeoutMs)->data['bounds'];
+                if ($bounds['truncation_reasons'] === ['result_limit']) {
+                    break;
+                }
             }
+        } finally {
+            $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [PDOStatement::class]);
         }
+        $named = array_values(array_filter(RecordingStatement::drain(), static fn(array $run): bool => str_contains($run[0], 'canonical_name')));
 
         self::assertGreaterThan(145_000, $total);
         self::assertSame([$total, ['result_limit']], [$bounds['edges_examined'], $bounds['truncation_reasons']]);
+        // A timing-free guard: each run read names once, for the hundred listed edges alone.
+        self::assertNotSame([], $named);
+        foreach ($named as [$sql, $params]) {
+            self::assertStringContainsString('json_each', $sql);
+            self::assertCount(100, json_decode((string) ($params[0] ?? '[]'), true, flags: JSON_THROW_ON_ERROR));
+        }
     }
 
     /**
