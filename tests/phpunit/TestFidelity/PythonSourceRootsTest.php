@@ -49,6 +49,36 @@ final class PythonSourceRootsTest extends KnossosTestCase
         assertSame([], self::findings($pdo, $projectId));
     }
 
+    /**
+     * A `tox.ini` `[pytest]` `pythonpath` is a source root the same way: the
+     * planted ghost fires under the short module name, and once the line
+     * goes the module is `bin.pkg.io` again and the rule falls silent.
+     */
+    public function testAPatchUnderAToxIniPythonpathRootIsJudged(): void
+    {
+        $root = self::scratchPath('knossos-python-tox-roots');
+        foreach ([
+            'tox.ini' => "[tox]\nenvlist = py311\n\n[pytest]\npythonpath = bin\n",
+            'bin/pkg/__init__.py' => '',
+            'bin/pkg/io.py' => "def read(path, limit):\n    return b\"\"\n",
+            'tests/test_io.py' => "from unittest.mock import patch\nfrom pkg import io\n\ndef test_ghost():\n    with patch(\"pkg.io.ghost\"):\n        io.read(\"a\", 1)\n",
+        ] as $path => $body) {
+            is_dir(dirname($root . '/' . $path)) || mkdir(dirname($root . '/' . $path), 0o777, true);
+            file_put_contents($root . '/' . $path, $body);
+        }
+        $pdo = $this->freshTestDatabase();
+        $service = new ProjectScanService($pdo, self::repositoryRoot(), [$root]);
+        $projectId = $service->scan($root)->projectId;
+
+        assertSame(['GHOST_MEMBER/missing_export@tests/test_io.py:5'], self::findings($pdo, $projectId));
+
+        // tox.ini is no discovered unit: its recorded read is what makes the edit reach the reused contributions.
+        file_put_contents($root . '/tox.ini', "[tox]\nenvlist = py311\n\n[pytest]\n");
+        $service->scan($root);
+
+        assertSame([], self::findings($pdo, $projectId));
+    }
+
     /** @return list<string> */
     private static function findings(PDO $pdo, string $projectId): array
     {
