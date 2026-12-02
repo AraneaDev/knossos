@@ -27,7 +27,7 @@ final class YamlDocumentTest extends KnossosTestCase
 
         return match ($value->kind) {
             Value::DICT => array_map(self::plain(...), $value->children),
-            Value::LIST => array_map(self::plain(...), $value->items()),
+            Value::LIST => array_map(self::plain(...), array_values($value->children)),
             default => $value->scalar,
         };
     }
@@ -53,9 +53,9 @@ final class YamlDocumentTest extends KnossosTestCase
             'shipments' => [['id' => 'A-1', 'weight' => 12.5, 'tags' => ['fragile', 'urgent']], ['id' => 'A-2', 'weight' => 3]],
             'owner' => ['name' => 'Ada'],
         ], self::plain($root));
-        $second = $root?->get('shipments')?->items()[1];
+        $second = array_values($root?->get('shipments')->children ?? [])[1];
         self::assertSame([2, 3, 4, 8, 9, 10, 11], [
-            $root?->get('shipments')?->line, $root?->get('shipments')?->items()[0]->line, $root?->get('shipments')?->items()[0]->get('weight')?->line,
+            $root?->get('shipments')?->line, array_values($root?->get('shipments')->children ?? [])[0]->line, array_values($root?->get('shipments')->children ?? [])[0]->get('weight')?->line,
             $second?->get('id')?->line, $second?->get('weight')?->line, $root?->get('owner')?->line, $root?->get('owner')?->get('name')?->line,
         ]);
     }
@@ -108,7 +108,7 @@ final class YamlDocumentTest extends KnossosTestCase
             self::assertSame([Value::AMBIGUOUS, $word], [$root?->get('k' . $at)?->kind, $root?->get('k' . $at)?->scalar], $word);
         }
         // In a flow collection too; and the core schema's own kinds stay as they were.
-        self::assertSame([Value::AMBIGUOUS, Value::AMBIGUOUS], array_column(array_map(static fn(Value $item): array => ['kind' => $item->kind], YamlDocument::parse('[yes, 1_000]')?->root->items() ?? []), 'kind'));
+        self::assertSame([Value::AMBIGUOUS, Value::AMBIGUOUS], array_column(array_map(static fn(Value $item): array => ['kind' => $item->kind], array_values(YamlDocument::parse('[yes, 1_000]')?->root->children ?? [])), 'kind'));
         $plain = YamlDocument::parse("a: 0\nb: 10\nc: true\nd: 0x1F\ne: yesterday\nf: '010'\ng: 1.5\nh: 1.5e+3\ni: .5e-3\nj: -1.0E+3\n")?->root;
         self::assertSame([Value::INT, Value::INT, Value::BOOL, Value::INT, Value::STRING, Value::STRING, Value::FLOAT, Value::FLOAT, Value::FLOAT, Value::FLOAT], array_map(static fn(string $key): ?string => $plain?->get($key)?->kind, ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']));
     }
@@ -118,7 +118,7 @@ final class YamlDocumentTest extends KnossosTestCase
     {
         // A flow sequence over 30,000 lines: each line's brackets are scanned once, not all the text so far.
         $sequence = static fn(int $lines): string => "[\n" . str_repeat("1,\n", $lines) . "1]\n";
-        self::assertSame(30_001, count(YamlDocument::parse($sequence(30_000))?->root->items() ?? []));
+        self::assertSame(30_001, count(YamlDocument::parse($sequence(30_000))?->root->children ?? []));
         $map = static fn(int $lines): string => "{\n" . implode(",\n", array_map(static fn(int $at): string => "'k" . $at . "': \"v\"", range(1, $lines))) . "}\n";
         self::assertSame(30_000, count(YamlDocument::parse($map(30_000))?->root->keys() ?? []));
         // Thirty-two times the lines take about 33 times as long when the read is linear (measured 33-35)

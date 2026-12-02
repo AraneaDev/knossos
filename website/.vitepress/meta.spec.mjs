@@ -6,6 +6,7 @@ import {
     SITE_URL,
     THEME_COLOR,
     absoluteUrl,
+    paneCropStyle,
     describe as describePage,
     routeOfPage,
 } from "./meta.mjs";
@@ -129,5 +130,36 @@ describe("describe", () => {
                 "# T\n\nThis file is generated from x.\n\n## Entry\n\nEntry text.\n",
             ),
         ).toBe("");
+    });
+});
+
+describe("paneCropStyle", () => {
+    const crop = { x: 100, y: 50, width: 400, height: 300 };
+    const frame = { width: 224, padding: 10 };
+    const card = { height: 630 };
+
+    it("scales the crop to the frame's inside and centres the frame on the card", () => {
+        // 224 - 2 * 10 - 2 = 202 wide inside, so a scale of 0.505 and a 152 + 22 = 174px frame.
+        expect(paneCropStyle({ crop, frame, shotWidth: 1000, card }))
+            .toBe(`<style>
+.pane { top: 228px; height: 174px; }
+.pane .view { inset: 10px; }
+.pane img {
+    --crop-left: -50.50px;
+    --crop-top: -25.25px;
+    --crop-width: 505.00px;
+}
+</style>`);
+    });
+
+    it("moves the frame up as the crop gets taller, keeping it centred", () => {
+        const taller = paneCropStyle({
+            crop: { ...crop, height: 600 },
+            frame,
+            shotWidth: 1000,
+            card,
+        });
+        // 303 + 22 = 325px high, so its top is (630 - 325) / 2 = 152.5, rounded.
+        expect(taller).toContain(".pane { top: 153px; height: 325px; }");
     });
 });

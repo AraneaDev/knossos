@@ -71,4 +71,53 @@ final class DeadCodeCandidatePlanTest extends KnossosTestCase
         assertNotSame(0, $edgeQueries, 'The search read no edges by endpoint, so this test checked nothing.');
         assertSame([], $perKindSeeks);
     }
+
+    /**
+     * Whether a module candidate's file declares something reached from
+     * outside is read file, then its nodes, then each node's inbound edges.
+     *
+     * SQLite chose to read the project's inbound edges through the target index
+     * seeking the project alone and to match each to the file's nodes after:
+     * about 1.1 s per module on a 300,000-edge graph, 7.7 s of a dashboard read.
+     */
+    #[Group('query')]
+    public function testAModulesFileIsReadNodeByNodeRatherThanThroughEveryInboundEdge(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $project = $ids['project'];
+        $node = static function (string $path, string $kind, string $name) use ($repository, $project, $ids): string {
+            $file = StableId::file($project, $path);
+            $repository->saveFile($file, $project, $path, hash('sha256', $path), 100, 1, 'rust', '0.1.0', $ids['scan']);
+            $id = StableId::symbol($project, 'rust', $kind, $name);
+            $repository->saveNode($id, $project, 'rust', $kind, $name, $name, null, $file, 1, 1, 'ast', 'certain', [], "rust:file:{$path}", $ids['scan']);
+
+            return $id;
+        };
+        $node('src/broker/owned.rs', 'module', 'crate::broker::owned');
+        $method = $node('src/broker/owned.rs', 'method', 'crate::broker::State::accepted');
+        $caller = $node('src/broker.rs', 'function', 'crate::broker::go');
+        $repository->saveEdge(StableId::edge($project, 'calls', $caller, $method, 'k'), $project, 'calls', $caller, $method, $ids['file'], 2, 2, 'ast', 'certain', [], 'rust:file:src/broker.rs', $ids['scan']);
+        $repository->completeScan($project, $ids['scan']);
+
+        $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [RecordingStatement::class]);
+        RecordingStatement::drain();
+        try {
+            ArchitectureQueryService::forDatabase($pdo)->services()->healthQueries->architectureHealth($project, limit: 10);
+        } finally {
+            $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [PDOStatement::class]);
+        }
+
+        $plans = [];
+        foreach (RecordingStatement::drain() as [$sql, $params]) {
+            if (str_contains($sql, 'FROM files f') && str_contains($sql, 'usage')) {
+                $plans[] = RecordingStatement::plan($pdo, $sql, $params);
+            }
+        }
+
+        assertNotSame([], $plans, 'No module file was read, so this test checked nothing.');
+        foreach ($plans as $plan) {
+            assertSame(true, (bool) preg_grep('/SEARCH n USING INDEX nodes_file_idx \(file_id=\?\)/', $plan), implode("\n", $plan));
+            assertSame(true, (bool) preg_grep('/SEARCH usage USING INDEX edges_project_target_idx \(project_id=\? AND target_id=\?\)/', $plan), implode("\n", $plan));
+        }
+    }
 }

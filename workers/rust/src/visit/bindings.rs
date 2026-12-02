@@ -221,6 +221,7 @@ impl Calls<'_, '_> {
             let alternatives = cfg_alternatives(&statements[index..]);
             if alternatives < 2 || self.replaying >= MAX_REPLAYS {
                 self.visit_stmt(statement);
+                self.await_push(statement, &statements[index + 1..]);
                 continue;
             }
             let rest = &statements[index + alternatives..];

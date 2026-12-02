@@ -13,8 +13,8 @@ use PDO;
  * A thin facade over the collaborators that actually own each concern:
  * `SqliteTransactions` owns BEGIN IMMEDIATE, savepoint nesting and the bulk
  * integrity check; `SqliteStatementCache` owns prepared-statement caching;
- * `SqliteGraphReader`/`SqliteGraphWriter`/`SqliteGraphPruner` own reads,
- * writes and rescan pruning; `SqliteScanLifecycle` owns projects and scans;
+ * `SqliteGraphWriter`/`SqliteGraphPruner` own writes and rescan
+ * pruning; `SqliteScanLifecycle` owns projects and scans;
  * `SqliteSnapshotArchive` owns retained snapshots. This class wires them
  * together and forwards the `GraphRepository` contract.
  */
@@ -25,9 +25,6 @@ final class SqliteGraphRepository implements GraphRepository
 
     /** The one transaction state this connection has: nesting depends on it being shared. */
     private readonly SqliteTransactions $transactions;
-
-    /** Reads over the stored graph. */
-    private readonly SqliteGraphReader $reader;
 
     /** Every row a scan writes. */
     private readonly SqliteGraphWriter $writer;
@@ -63,7 +60,6 @@ final class SqliteGraphRepository implements GraphRepository
     {
         $this->statements = new SqliteStatementCache($pdo);
         $this->transactions = new SqliteTransactions($pdo);
-        $this->reader = new SqliteGraphReader($pdo);
         $this->writer = new SqliteGraphWriter($this->statements);
         $this->pruner = new SqliteGraphPruner($this->statements);
         $this->lifecycle = new SqliteScanLifecycle($this->statements, $this->transactions);
@@ -377,16 +373,6 @@ final class SqliteGraphRepository implements GraphRepository
     }
 
     /**
-     * Look up nodes by canonical or display name.
-     *
-     * @return list<array<string, mixed>>
-     */
-    public function findNodesByName(string $projectId, string $name, int $limit = 20): array
-    {
-        return $this->reader->findNodesByName($projectId, $name, $limit);
-    }
-
-    /**
      * Record an inferred role for a node, attributed to the rule that inferred it.
      *
      * @param array<string, mixed> $attributes
@@ -436,25 +422,5 @@ final class SqliteGraphRepository implements GraphRepository
     public function replaceContributionCache(string $projectId, array $entries, array $readGroups = []): void
     {
         $this->writer->replaceContributionCache($projectId, $entries, $readGroups);
-    }
-
-    /**
-     * Edges leaving a node.
-     *
-     * @return list<array<string, mixed>>
-     */
-    public function outgoing(string $projectId, string $nodeId, ?string $kind = null, int $limit = 100): array
-    {
-        return $this->reader->outgoing($projectId, $nodeId, $kind, $limit);
-    }
-
-    /**
-     * Edges arriving at a node.
-     *
-     * @return list<array<string, mixed>>
-     */
-    public function incoming(string $projectId, string $nodeId, ?string $kind = null, int $limit = 100): array
-    {
-        return $this->reader->incoming($projectId, $nodeId, $kind, $limit);
     }
 }

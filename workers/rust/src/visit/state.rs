@@ -188,6 +188,11 @@ pub(super) struct Calls<'a, 'b> {
     /// arguments are being walked, outermost first: a route declared inside
     /// one is served under all of them.
     pub(super) prefixes: Vec<String>,
+    /// What the `push` each untyped `Vec` binding awaits has told of its
+    /// element, by the placeholder the binding holds among `receivers`
+    /// (see [`Calls::await_push`]). Kept outside `receivers`, so a `push`
+    /// in a loop or a block still types the `Vec` after it.
+    pub(super) pushed: BTreeMap<String, Pushed>,
 }
 
 /// One route fact discovered while walking, emitted after the walk.
@@ -215,4 +220,14 @@ pub(super) struct RouteCandidate {
     pub(super) router: Option<String>,
     /// Where the routing statement is, for evidence.
     pub(super) span: proc_macro2::Span,
+}
+
+/// What the `push` a binding awaits has told of its element so far.
+pub(super) enum Pushed {
+    /// The `push` has not been walked yet.
+    Awaiting,
+    /// The `Vec`'s type, its element as the `push` states it.
+    Holds(String),
+    /// The `push` states no type, or a replay of it another.
+    Unknown,
 }

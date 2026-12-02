@@ -31,7 +31,9 @@ use PDOStatement;
  * type is: the trait's default methods run it unseen. So is an object
  * literal's method handed out as a declared type, as the code building it is,
  * and an anonymous PHP class's vendor override, as the class is
- * ({@see UnseenDispatch}).
+ * ({@see UnseenDispatch}). A test that loads a Claude Code plugin's hooks
+ * module through the engine's harness is a dependant of the module's
+ * `register` ({@see PluginHarness}).
  * Its bounds are its own: visited nodes, edge rows examined and one deadline,
  * each named in `truncation_reasons` when it cut the walk. Stopping at the
  * depth horizon with dependants still unread is reported apart, as
@@ -67,10 +69,14 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
     /** Read once for every search this instance runs. */
     private UnseenDispatch $unseen;
 
+    /** Each plugin's harness tests, read once for every search this instance runs. */
+    private PluginHarness $harness;
+
     public function __construct(PDO $pdo, ?Closure $clock = null, private int $maxVisited = self::MAX_VISITED, private int $maxEdges = self::MAX_EDGES)
     {
         parent::__construct($pdo, $clock);
         $this->unseen = new UnseenDispatch($pdo);
+        $this->harness = new PluginHarness($pdo);
     }
 
     /**
@@ -218,6 +224,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
                     break;
                 }
             }
+            $reason ??= $launchesOnly ? null : $this->meetLoaders($projectId, $reading, $roots, $walk, $found, $next);
             $this->markTests($projectId, $launched, $level, $walk['tests']);
             $reading = $launched;
         }
@@ -226,6 +233,41 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
         $this->markTests($projectId, $next, $level + 1, $walk['tests']);
 
         return [$next, $reason];
+    }
+
+    /**
+     * Meet the tests that load a hooks entry among `$reading` through the
+     * engine's harness ({@see PluginHarness}) as its dependants, on the next
+     * level as a caller would be; the bound that cut it, or null.
+     *
+     * @param list<string> $reading
+     * @param array<string, mixed> $roots the composition roots among what this level reads
+     * @param array{seen: array<string, true>, passed: array<string, true>, wired: array<string, bool>, tests: array<string, int>, examined: int} $walk
+     * @param array<string, true> $found
+     * @param array<string, true> $next
+     */
+    private function meetLoaders(string $projectId, array $reading, array $roots, array &$walk, array &$found, array &$next): ?string
+    {
+        foreach ($this->harness->ofEntries($projectId, $reading) as $entry => $loaders) {
+            $viaWiring = isset($roots[$entry]) || ($walk['wired'][$entry] ?? false);
+            foreach ($loaders as $test) {
+                if (isset($walk['seen'][$test])) {
+                    if (isset($found[$test]) && !$viaWiring) {
+                        $walk['wired'][$test] = false;
+                    }
+                    continue;
+                }
+                if (count($walk['seen']) >= $this->maxVisited) {
+                    return 'visit_limit';
+                }
+                $walk['seen'][$test] = true;
+                $found[$test] = true;
+                $walk['wired'][$test] = $viaWiring;
+                $next[$test] = true;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -245,6 +287,11 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
     {
         if ($this->now() > $deadline) {
             return [true, null];
+        }
+        foreach ($this->harness->ofEntries($projectId, $frontier) as $loaders) {
+            if (array_diff_key(array_flip($loaders), $seen) !== []) {
+                return [true, null];
+            }
         }
         $standIns = $this->standIns($projectId, $frontier, $edgeKinds);
         $budget = self::HORIZON_ROWS;

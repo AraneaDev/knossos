@@ -98,7 +98,13 @@ is a string literal, or the literal a concatenation ends with, so
 counts only with a script's extension. A path a call builds, such as
 `self::helper('x.php')`, is known only by its tail, the literal the call is
 given last, and a method of the class that only returns such a call
-(`$this->tool()`) is read through it. A leading `env`, `nice`, `timeout`,
+(`$this->tool()`) is read through it. When the helper is a method given just
+that literal, and it (or the method it inherits, from any file) joins its one
+parameter below a literal directory, as
+`(getenv('TOOLS') ?: $root . '/tools') . '/' . $name` does, the core puts that
+directory before the tail: `self::guardTool('x.php')` names `tools/x.php` and no
+other `x.php`, and `self::guardTool('coverage')` names `tools/coverage` though
+the bare name alone names nothing. A leading `env`, `nice`, `timeout`,
 `exec` or `nohup` runs the command after it, `sh -c SCRIPT NAME ARGS` runs the
 files its ARGS name, and `-d auto_prepend_file=` names a file PHP loads before
 the script. The core resolves a path to the module of the project file at that

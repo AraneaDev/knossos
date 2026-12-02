@@ -18,6 +18,8 @@ use PDO;
  * cannot make the pane slow to refresh: hubs and hotspots to the top 50, the
  * largest cycles to 3 out of a search that stops at 50 cycles (or at its time
  * and edge limits), the trend to 20 snapshots and the fan-in map to 500 files.
+ * The trend computes the archives its cache misses only until 18 s into the
+ * read (`trend_truncated` when it left some out), keeping what it computed.
  * A bound never reads as an exact figure: `cycles.truncated` with its
  * `truncation_reasons`, `hubs_truncated` with `hubs_truncation_reasons` (the
  * degree walk stopped at its node, edge or time limit, so hubs and hotspots
@@ -57,6 +59,15 @@ final readonly class DashboardService
     /** Members listed per cycle as `nodes`; `members` keeps every name the cycle search returned. */
     private const CYCLE_NODES = 40;
     private const TREND_POINTS = 20;
+    /**
+     * How far into the read the trend may go on computing archives its cache
+     * misses. The pane's read is killed at 30 s, and an archive of 263,000
+     * facts takes about 5 s: an unbounded trend of five could not finish, and
+     * stored nothing. Computed last, it starts no archive it expects to end
+     * past this, then computes the live graph's point; what it computed is
+     * kept, so each read leaves less for the next.
+     */
+    private const TREND_DEADLINE_MS = 18_000;
     /** The files that depend on a listed component or file most, named per entry: what the pane's hover card shows. */
     private const TOP_DEPENDENTS = 3;
     /** Boundaries listed with their member counts. */
@@ -76,6 +87,8 @@ final readonly class DashboardService
      * @param Closure|null $clock nanosecond clock handed to the query services, so time limits are testable
      * @param int $healthTimeoutMs the degree walk's time budget; the health query's own default of one second
      *                             cut a cold first dashboard of a large project short
+     * @param int $trendDeadlineMs how far into the read the trend may go on computing archives its cache
+     *                             misses ({@see QualityGateQueryService::architectureTrends()})
      */
     public function __construct(
         private PDO $pdo,
@@ -83,6 +96,7 @@ final readonly class DashboardService
         private int $fanInCap = 500,
         private ?Closure $clock = null,
         private int $healthTimeoutMs = 5000,
+        private int $trendDeadlineMs = self::TREND_DEADLINE_MS,
     ) {}
 
     /**
@@ -113,6 +127,9 @@ final readonly class DashboardService
      */
     private function dashboardOf(array $project, string $absolute, int $fanInThreshold, int $boundaryAxes): array
     {
+        // Real time, not the injected clock: the pane's limit the trend's deadline serves is. Only the
+        // remaining duration is handed on; the trend measures it on the injected clock, as its other bounds.
+        $started = hrtime(true);
         $id = $project['id'];
         $root = $project['root'];
         $queries = QueryServices::wire($this->pdo, $this->clock);
@@ -128,11 +145,6 @@ final readonly class DashboardService
         $cycles = array_values(array_filter($everyCycle, static fn(array $c): bool => $c['within_type'] !== true));
         $inside = array_values(array_filter($everyCycle, static fn(array $c): bool => $c['within_type'] === true));
         $fanIn = (new FileFanInQuery($this->pdo))->aboveThreshold($id, $fanInThreshold, $this->fanInCap + 1);
-        $series = $queries->gateQueries->architectureTrends($id, self::TREND_POINTS)->data['series'];
-        $trend = self::trend($series);
-        // The live graph past the rows the trend reads a snapshot whole within: its point is missing, and this says why.
-        $activePoint = array_values(array_filter($series, static fn(array $point): bool => ($point['active'] ?? false) === true))[0] ?? null;
-        $trendLimit = $activePoint['reason'] ?? null;
         $labels = BoundaryLabels::load($this->pdo, $id);
         $findings = new ProjectFindings($this->pdo, $this->clock, $queries);
         $ranked = [...array_column($health['hubs'], 'component'), ...array_column($health['static_hotspots'], 'component')];
@@ -148,7 +160,7 @@ final readonly class DashboardService
         $matrix = (new BoundaryMatrix($this->pdo, $this->clock))->build($id, $labels, FileViolationQuery::policies($root, null)['policies'], min($boundaryAxes, BoundaryMatrix::AXES), $labelled);
         unset($labelled);
 
-        return [
+        $dashboard = [
             'status' => 'ok',
             'path' => $absolute,
             'project_root' => $root,
@@ -191,9 +203,11 @@ final readonly class DashboardService
             ],
             // The Overview's line about notes: how many, and how many need the person.
             'notes' => (new NotesService($this->pdo))->counts($id),
-            'trend' => $trend,
-            'trend_limit' => $trendLimit,
-            'deltas' => self::deltas($trend),
+            // Filled in last, below.
+            'trend' => [],
+            'trend_limit' => null,
+            'trend_truncated' => false,
+            'deltas' => null,
             'in_degree' => ['buckets' => $health['in_degree_histogram'], 'truncated' => $hubLimits !== []],
             'fan_in' => array_map(static fn(array $f): array => isset($fanInTop[$f['path']]) ? $f + ['top_dependents' => $fanInTop[$f['path']]] : $f, $fanInListed),
             'fan_in_truncated' => count($fanIn) > $this->fanInCap,
@@ -205,6 +219,35 @@ final readonly class DashboardService
             'over_budget' => $findings->overBudget($id, $root),
             'policy' => $findings->policy($id, $root, $labels),
             'test_findings' => DashboardTestFindings::of($this->pdo, $id, $root),
+        ];
+
+        // Last, so the time the trend may spend on archives its cache misses is what the rest left of the read's.
+        return array_replace($dashboard, $this->trendOf($queries, $id, $started));
+    }
+
+    /**
+     * The trend, its `deltas`, `trend_limit` (why the live graph has no
+     * point) and `trend_truncated` (archives left out for want of time).
+     * Archives the cache misses are computed only until
+     * {@see self::$trendDeadlineMs} into the read that began at `$started`
+     * (an hrtime() reading).
+     *
+     * @return array{trend: list<array<string, mixed>>, trend_limit: mixed, trend_truncated: bool, deltas: array<string, mixed>|null}
+     */
+    private function trendOf(QueryServices $queries, string $id, int $started): array
+    {
+        $timeoutMs = max(0, $this->trendDeadlineMs - intdiv(hrtime(true) - $started, 1_000_000));
+        $trends = $queries->gateQueries->architectureTrends($id, self::TREND_POINTS, timeoutMs: $timeoutMs)->data;
+        $trend = self::trend($trends['series']);
+        // The live graph past the rows the trend reads a snapshot whole within: its point is missing, and this says why.
+        $activePoint = array_values(array_filter($trends['series'], static fn(array $point): bool => ($point['active'] ?? false) === true))[0] ?? null;
+
+        return [
+            'trend' => $trend,
+            'trend_limit' => $activePoint['reason'] ?? null,
+            // Archives the trend had no time for are left out of it, not drawn as zero; their figures come on a later read.
+            'trend_truncated' => $trends['bounds']['time_limited'],
+            'deltas' => self::deltas($trend),
         ];
     }
 
@@ -506,7 +549,7 @@ final readonly class DashboardService
             'hubs' => [], 'hubs_truncated' => false, 'hubs_truncation_reasons' => [], 'hotspots' => [], 'dead_code_candidates' => 0, 'dead_code_truncated' => false,
             'cycles' => ['count' => 0, 'truncated' => false, 'truncation_reasons' => [], 'within_type' => 0, 'within_type_truncated' => false, 'largest' => []],
             'notes' => ['total' => 0, 'missing' => 0, 'stale' => 0, 'flagged' => 0],
-            'trend' => [], 'deltas' => null, 'in_degree' => ['buckets' => [], 'truncated' => false], 'fan_in' => [], 'fan_in_truncated' => false, 'dead_code' => [],
+            'trend' => [], 'trend_truncated' => false, 'deltas' => null, 'in_degree' => ['buckets' => [], 'truncated' => false], 'fan_in' => [], 'fan_in_truncated' => false, 'dead_code' => [],
             'boundary_matrix' => ['boundaries' => [], 'members' => [], 'labelled' => 0, 'boundaries_truncated' => false, 'cells' => [], 'forbidden' => [], 'flows' => [], 'edges' => 0, 'truncated' => false, 'truncation_reasons' => []],
             'test_findings' => DashboardTestFindings::none(),
         ] + ProjectFindings::none();

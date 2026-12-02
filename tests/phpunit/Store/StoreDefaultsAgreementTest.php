@@ -17,7 +17,7 @@ use ReflectionMethod;
  * The facade restates every default of GraphRepository, because PHP does not
  * inherit them, and the collaborators behind it declare none, so the facade's
  * copy is the one that takes effect. Nothing compared the two copies: the
- * facade could default findNodesByName() to 19 rows while the interface
+ * facade could default a limit to 19 rows while the interface
  * promised 20.
  */
 final class StoreDefaultsAgreementTest extends KnossosTestCase

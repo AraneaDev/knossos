@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import puppeteer from "puppeteer-core";
-import { OG_IMAGE } from "./.vitepress/meta.mjs";
+import { OG_IMAGE, paneCropStyle } from "./.vitepress/meta.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(here, "..");
@@ -28,17 +28,12 @@ const CROP = { x: 2046, y: 66, width: 1592, height: 1360 };
 // The frame the crop sits in on the card: its width and the gap around the crop.
 const FRAME = { width: 548, padding: 14 };
 
-const scale = (FRAME.width - 2 * FRAME.padding - 2) / CROP.width;
-const frameHeight = Math.round(CROP.height * scale) + 2 * FRAME.padding + 2;
-const crop = `<style>
-.pane { top: ${Math.round((OG_IMAGE.height - frameHeight) / 2)}px; height: ${frameHeight}px; }
-.pane .view { inset: ${FRAME.padding}px; }
-.pane img {
-    --crop-left: ${(-CROP.x * scale).toFixed(2)}px;
-    --crop-top: ${(-CROP.y * scale).toFixed(2)}px;
-    --crop-width: ${(3672 * scale).toFixed(2)}px;
-}
-</style>`;
+const crop = paneCropStyle({
+    crop: CROP,
+    frame: FRAME,
+    shotWidth: 3672,
+    card: OG_IMAGE,
+});
 
 const sigil = fs
     .readFileSync(path.join(repositoryRoot, "web/public/icon.svg"), "utf8")

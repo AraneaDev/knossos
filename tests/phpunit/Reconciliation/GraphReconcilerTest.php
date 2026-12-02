@@ -2979,21 +2979,4 @@ final class FakeGraphRepository implements GraphRepository
     {
         $this->contributionCaches[] = [$projectId, $entries];
     }
-
-    public function findNodesByName(string $projectId, string $name, int $limit = 20): array
-    {
-        return [];
-    }
-
-    public function outgoing(string $projectId, string $nodeId, ?string $kind = null, int $limit = 100): array
-    {
-        return [];
-    }
-
-    public function incoming(string $projectId, string $nodeId, ?string $kind = null, int $limit = 100): array
-    {
-        return [];
-    }
-
-
 }

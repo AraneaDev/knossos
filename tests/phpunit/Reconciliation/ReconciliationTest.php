@@ -40,8 +40,9 @@ final class ReconciliationTest extends KnossosTestCase
         assertSame(1, $result->unresolvedNodes);
         assertSame(1, $result->diagnostics);
 
-        $repository = new SqliteGraphRepository($pdo);
-        assertSame(2, count($repository->findNodesByName($result->projectId, 'CheckoutService')));
+        $named = $pdo->prepare('SELECT COUNT(*) FROM nodes WHERE project_id = :project AND (canonical_name = :name OR display_name = :name)');
+        $named->execute(['project' => $result->projectId, 'name' => 'CheckoutService']);
+        assertSame(2, (int) $named->fetchColumn());
 
         $crossLanguage = $pdo->query(
             'SELECT e.kind, source.attributes_json AS source_attributes, target.attributes_json AS target_attributes ' .

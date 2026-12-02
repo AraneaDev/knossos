@@ -42,15 +42,6 @@ final class DocblockTypes
     private array $imports = [];
 
     /**
-     * Marks a class {@see self::documentedClass()} read from a `@template`
-     * parameter, `~App\T` for `T` in `App`. The mark travels with the name
-     * to where a variable is bound ({@see VariableTypeScope::set()}), so a
-     * template counts only where it was declared, never for a class of the
-     * same name read elsewhere in the file.
-     */
-    private const TEMPLATE_MARK = '~';
-
-    /**
      * Record the class imports one namespace block's statements declare.
      *
      * Function and constant imports are skipped: a docblock type names a class.
@@ -99,23 +90,23 @@ final class DocblockTypes
      *
      * $templates are the `@template` parameters the enclosing class and
      * callable declare ({@see self::templates()}): a name that is one of
-     * them is read in the namespace and marked as a template
-     * ({@see self::TEMPLATE_MARK}).
+     * them is read in the namespace and flagged as a template
+     * ({@see DocumentedClass::$template}).
      *
      * @param list<string> $templates
      */
-    public function documentedClass(string $written, int $scope, string $namespace, ?string $class, array $templates = []): ?string
+    public function documentedClass(string $written, int $scope, string $namespace, ?string $class, array $templates = []): ?DocumentedClass
     {
         $written = ltrim($written, '?');
         if (preg_match('/^\\\\?[A-Za-z_][A-Za-z0-9_]*(?:\\\\[A-Za-z_][A-Za-z0-9_]*)*$/', $written) !== 1) {
             return null;
         }
         if (str_starts_with($written, '\\')) {
-            return substr($written, 1);
+            return new DocumentedClass(substr($written, 1));
         }
         $lower = strtolower($written);
         if ($lower === 'self' || $lower === 'static') {
-            return $class;
+            return $class === null ? null : new DocumentedClass($class);
         }
         if (in_array($lower, self::DOC_PSEUDO_TYPES, true)) {
             return null;
@@ -123,27 +114,10 @@ final class DocblockTypes
         $resolved = $namespace === '' ? $written : $namespace . '\\' . $written;
         if (in_array($written, $templates, true)) {
             // A template parameter shadows any class of that name.
-            return self::TEMPLATE_MARK . $resolved;
+            return new DocumentedClass($resolved, true);
         }
 
-        return $this->imported($scope, $written) ?? $resolved;
-    }
-
-    /**
-     * Whether a class {@see self::documentedClass()} returned is a `@template`
-     * parameter: it names no class, so a call on it is only as good as the
-     * member the reconciler finds. Any other name, one nothing declares or
-     * one whose member a vendor parent supplies included, is read as written.
-     */
-    public static function isTemplate(string $class): bool
-    {
-        return str_starts_with($class, self::TEMPLATE_MARK);
-    }
-
-    /** The class name a {@see self::documentedClass()} result reads as, without its template mark. */
-    public static function className(string $class): string
-    {
-        return ltrim($class, self::TEMPLATE_MARK);
+        return new DocumentedClass($this->imported($scope, $written) ?? $resolved);
     }
 
     /**
@@ -282,7 +256,7 @@ final class DocblockTypes
      *
      * @param array<string, string> $types
      * @param list<string> $templates
-     * @return array<string, string>
+     * @return array<string, DocumentedClass>
      */
     public function documentedShape(array $types, int $scope, string $namespace, ?string $class, array $templates = []): array
     {

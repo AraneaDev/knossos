@@ -55,4 +55,47 @@ final class UntypedReceiverTest extends KnossosTestCase
             self::assertSame('probable', $confidence[$unused] ?? null, $unused);
         }
     }
+
+    /**
+     * A test calling a member on a receiver it never typed cannot make the
+     * product reach that member, so for a candidate only tests reach, the
+     * doubt counts only untyped calls outside tests: `findByName`, which
+     * tests alone call untyped, stays probable. `incoming`, which product
+     * code also calls untyped, and `orphan`, which nothing references but a
+     * test calls untyped, stay possible.
+     */
+    public function testAnUntypedCallFromATestLeavesATestOnlyCandidateProbable(): void
+    {
+        $root = self::scratchPath('knossos-stale-untyped-test-only');
+        mkdir($root . '/src', 0o777, true);
+        mkdir($root . '/tests', 0o777, true);
+        $files = [
+            'src/Store.php' => "<?php\nnamespace App;\nfinal class Store\n{\n    public function findByName(): int { return 1; }\n    public function incoming(): int { return 2; }\n    public function orphan(): int { return 3; }\n}\n",
+            'src/Loop.php' => "<?php\nnamespace App;\nfinal class Loop\n{\n    public function run(\$any): int { return \$any->incoming(); }\n}\n",
+            'tests/StoreTest.php' => "<?php\nnamespace App\\Tests;\nuse App\\Store;\nuse PHPUnit\\Framework\\TestCase;\nfinal class StoreTest extends TestCase\n{\n"
+                . "    public function testTyped(): void { \$store = new Store(); self::assertSame(3, \$store->findByName() + \$store->incoming()); }\n"
+                . "    public function testUntyped(): void { \$this->check(\$this->make()); }\n"
+                . "    private function check(\$any): void { self::assertSame(6, \$any->findByName() + \$any->incoming() + \$any->orphan()); }\n"
+                . "    private function make(): object { return new Store(); }\n}\n",
+        ];
+        foreach ($files as $relative => $contents) {
+            file_put_contents($root . '/' . $relative, $contents);
+        }
+
+        try {
+            $pdo = $this->freshTestDatabase();
+            $projectId = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root)->projectId;
+            $data = ArchitectureQueryService::forDatabase($pdo)->services()->healthQueries->architectureHealth($projectId, limit: 100, includeUntypedReceiver: true)->data;
+        } finally {
+            $this->removeTempTree($root);
+        }
+
+        $byName = [];
+        foreach ($data['dead_code_candidates'] as $candidate) {
+            $byName[$candidate['component']['display_name']] = [$candidate['reachability'], $candidate['confidence'], $candidate['reason_code']];
+        }
+        self::assertSame(['test_only', 'probable', 'test_only'], $byName['findByName'] ?? null);
+        self::assertSame(['test_only', 'possible', 'untyped_receiver'], $byName['incoming'] ?? null);
+        self::assertSame(['unreferenced', 'possible', 'untyped_receiver'], $byName['orphan'] ?? null);
+    }
 }

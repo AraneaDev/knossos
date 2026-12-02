@@ -166,6 +166,46 @@ final class PhpForeachDestructuringTest extends KnossosTestCase
     }
 
     /**
+     * An assignment inside the iterated expression runs before the loop
+     * binds: `foreach ($y = new C() as $y)` leaves `$y` an element of `C`,
+     * not a `C`. A variable the loop does not bind keeps the assigned type,
+     * and a closure iterated there is left before the loop binds.
+     */
+    public function testALoopBindsAfterAnAssignmentInItsIteratedValue(): void
+    {
+        $calls = $this->calls(<<<'PHP'
+            <?php
+            namespace App;
+
+            final class Walker
+            {
+                public function walk(): void
+                {
+                    foreach ($y = new Rows() as $y) {
+                        $y->reboundValue();
+                    }
+                    foreach ($k = new Rows() as $k => $v) {
+                        $k->reboundKey();
+                    }
+                    foreach ($kept = new Rows() as $row) {
+                        $kept->assignedOnly();
+                    }
+                    $f = new Rows();
+                    foreach (function () use ($f): void {} as $f) {
+                        $f->reboundOutsideClosure();
+                    }
+                }
+            }
+            PHP);
+
+        assertArrayContains('php:method:App\Rows::assignedOnly', $calls['typed']);
+        assertArrayContains('reboundValue', $calls['untyped']);
+        assertArrayContains('reboundKey', $calls['untyped']);
+        assertArrayContains('reboundOutsideClosure', $calls['untyped']);
+        self::assertSame([], preg_grep('/::(reboundValue|reboundKey|reboundOutsideClosure)$/', $calls['typed']));
+    }
+
+    /**
      * A `@template` name is a template only in the class or callable that
      * declares it, a closure's own included. A same-named class read
      * anywhere else, another method, a function or top-level code, keeps a

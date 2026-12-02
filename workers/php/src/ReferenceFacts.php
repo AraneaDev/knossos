@@ -57,15 +57,25 @@ final class ReferenceFacts
      * The files an argv the code builds runs ({@see LaunchArgv}). Each is a speculative
      * `launches` edge naming the file by path, which the core resolves to that file's module
      * and drops when the project holds no such file; a path known only by its tail is marked
-     * `suffix`, for the one project file ending with it. Where the process is started does
-     * not matter: the code that names what runs is what a change to that file affects.
+     * `suffix`, for the one project file ending with it, and one a method of the class built
+     * names that method (`helper`), whose directory the core puts before the tail; a `bare`
+     * name, which names a file only so, is dropped without a class to name the helper by.
+     * Where the process is started does not matter: the code that names what runs is what a
+     * change to that file affects.
      */
     private function launchedFile(Expr\Array_ $array): void
     {
-        foreach ($this->launchArgv->launches($array) as [$path, $suffix, $named]) {
-            $attributes = $suffix ? ['speculative' => true, 'suffix' => true] : ['speculative' => true];
+        $class = $this->scope->currentClass();
+        foreach ($this->launchArgv->launches($array) as [$path, $suffix, $named, $helper, $bare]) {
+            $through = $helper === null || $class === null ? [] : ['helper' => CollectedFacts::reference('method', $class['name'] . '::' . $helper)] + ($bare ? ['bare' => true] : []);
+            if ($bare && $through === []) {
+                continue;
+            }
+            $attributes = ($suffix ? ['speculative' => true, 'suffix' => true] : ['speculative' => true]) + $through;
             $this->facts->addEdge('launches', $this->scope->currentSource(), CollectedFacts::reference('launched_file', $path), $array, 'probable', $attributes);
-            $this->launchedCommand($path, $named, $array);
+            if (!$bare) {
+                $this->launchedCommand($path, $named, $array);
+            }
         }
     }
 

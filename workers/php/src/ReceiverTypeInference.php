@@ -46,7 +46,7 @@ final class ReceiverTypeInference
      * {@see self::$returnTypes} is, for a method whose docblock declares
      * `@return \Closure(): X`. The native type says only `\Closure`.
      *
-     * @var array<string, string>
+     * @var array<string, DocumentedClass>
      */
     private array $closureReturns = [];
 
@@ -55,7 +55,7 @@ final class ReceiverTypeInference
      * {@see self::$returnTypes} is, for a method whose docblock declares
      * `@return list<X>`. The native type says only `array`.
      *
-     * @var array<string, string>
+     * @var array<string, DocumentedClass>
      */
     private array $elementReturns = [];
 
@@ -173,7 +173,7 @@ final class ReceiverTypeInference
         if ($read !== null) {
             // `$route = $candidate['template']`, `$first = self::own()[0]`: what
             // a docblock says the array holds there.
-            $this->variables->set($node->var->name, $read, 'probable');
+            $this->variables->setDocumented($node->var->name, $read, 'probable');
 
             return;
         }
@@ -188,7 +188,7 @@ final class ReceiverTypeInference
         $invoked = $this->invokedType($node->expr);
         if ($invoked !== null) {
             // `$result = $run()` where `$run` holds a closure whose result type is declared.
-            $this->variables->set($node->var->name, $invoked, 'probable');
+            $this->variables->setDocumented($node->var->name, $invoked, 'probable');
 
             return;
         }
@@ -267,7 +267,7 @@ final class ReceiverTypeInference
      * own cases, a documented list its element, and a destructured element
      * ({@see ShapeReturns::iterate()}) what its documented shape holds.
      *
-     * @param array{name: string, parent: ?string, properties: array<string, string>, elements?: array<string, string>}|null $class
+     * @param array{name: string, parent: ?string, properties: array<string, string>, elements?: array<string, DocumentedClass>}|null $class
      */
     public function foreachLoop(Stmt\Foreach_ $node, ?array $class): void
     {
@@ -302,7 +302,7 @@ final class ReceiverTypeInference
         if ($element !== null) {
             // A parameter whose docblock names its element type, or a call to
             // a method of this file whose docblock returns a list of one.
-            $this->variables->set($node->valueVar->name, $element, 'probable');
+            $this->variables->setDocumented($node->valueVar->name, $element, 'probable');
 
             return;
         }
@@ -458,7 +458,7 @@ final class ReceiverTypeInference
      *
      * @param array{name: string, parent: ?string, properties: array<string, string>}|null $class
      */
-    private function returnedElementType(Expr $expression, ?array $class): ?string
+    private function returnedElementType(Expr $expression, ?array $class): ?DocumentedClass
     {
         $key = $this->calledMethodKey($expression, $class);
 
@@ -473,7 +473,7 @@ final class ReceiverTypeInference
      *
      * @param array{name: string, parent: ?string, properties: array<string, string>}|null $class
      */
-    private function readElementType(Expr $expression, ?array $class): ?string
+    private function readElementType(Expr $expression, ?array $class): ?DocumentedClass
     {
         if (!$expression instanceof Expr\ArrayDimFetch) {
             return null;
@@ -494,7 +494,7 @@ final class ReceiverTypeInference
      * What `$run()` yields when `$run` holds a closure whose result type was
      * declared, by the method that returned it or by the closure itself.
      */
-    private function invokedType(Expr $expression): ?string
+    private function invokedType(Expr $expression): ?DocumentedClass
     {
         if (!$expression instanceof Expr\FuncCall || !$expression->name instanceof Expr\Variable || !is_string($expression->name->name)) {
             return null;
@@ -510,10 +510,10 @@ final class ReceiverTypeInference
      *
      * @param array{name: string, parent: ?string, properties: array<string, string>}|null $class
      */
-    private function closureResult(Expr $expression, ?array $class): ?string
+    private function closureResult(Expr $expression, ?array $class): ?DocumentedClass
     {
         if (($expression instanceof Expr\Closure || $expression instanceof Expr\ArrowFunction) && $expression->returnType instanceof Name) {
-            return $this->resolvedClassNameIn($expression->returnType, $class);
+            return new DocumentedClass($this->resolvedClassNameIn($expression->returnType, $class));
         }
         $key = $this->calledMethodKey($expression, $class);
 
