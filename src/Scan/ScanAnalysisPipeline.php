@@ -301,6 +301,22 @@ final readonly class ScanAnalysisPipeline
      */
     private static function publishedApi(ScanPlan $plan, array $contributions): array
     {
+        $published = self::publicEntryPoints($plan);
+        if ($published === []) {
+            return [[], []];
+        }
+        [$exported, $reExports] = self::exportsAndReExports($contributions);
+
+        return [self::followReExports($published, $reExports), $exported];
+    }
+
+    /**
+     * Every non-private package's public entries, each publishing all it exports.
+     *
+     * @return array<string, true>
+     */
+    private static function publicEntryPoints(ScanPlan $plan): array
+    {
         $published = [];
         foreach ($plan->preparation->discovery->units as $unit) {
             foreach ($unit->metadata['public_entry_points'] ?? [] as $path) {
@@ -309,9 +325,19 @@ final readonly class ScanAnalysisPipeline
                 }
             }
         }
-        if ($published === []) {
-            return [[], []];
-        }
+
+        return $published;
+    }
+
+    /**
+     * The exported declarations, and each TypeScript module's re-exports: the
+     * module it re-exports from with the names it passes on, null for `export *`.
+     *
+     * @param list<object> $contributions
+     * @return array{0: array<string, true>, 1: array<string, list<array{0: string, 1: ?array<mixed>}>>}
+     */
+    private static function exportsAndReExports(array $contributions): array
+    {
         $reExports = [];
         $exported = [];
         foreach ($contributions as $contribution) {
@@ -330,6 +356,21 @@ final readonly class ScanAnalysisPipeline
                 $reExports[substr($edge->sourceReference, 10)][] = [substr($edge->targetReference, 10), $names];
             }
         }
+
+        return [$exported, $reExports];
+    }
+
+    /**
+     * What each file publishes once re-exports are followed from the public
+     * entries: a named re-export passes on its names, `export *` passes on
+     * what its source publishes.
+     *
+     * @param array<string, true|array<string, true>> $published
+     * @param array<string, list<array{0: string, 1: ?array<mixed>}>> $reExports
+     * @return array<string, true|array<string, true>>
+     */
+    private static function followReExports(array $published, array $reExports): array
+    {
         $pending = array_keys($published);
         while ($pending !== []) {
             $source = array_pop($pending);
@@ -354,6 +395,6 @@ final readonly class ScanAnalysisPipeline
             }
         }
 
-        return [$published, $exported];
+        return $published;
     }
 }

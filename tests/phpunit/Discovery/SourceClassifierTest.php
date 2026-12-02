@@ -283,4 +283,143 @@ final class SourceClassifierTest extends \Knossos\Tests\Phpunit\KnossosTestCase
             self::assertNotNull(SourceClassifier::classify('src/a.' . strtoupper($extension))['language'], $extension);
         }
     }
+
+    /**
+     * Every basename the old chain of `if`s branched on, with near misses and
+     * case, folder and separator variants, gets the same unit kind from the
+     * exact-name map and ordered rules as from the chain it replaced.
+     */
+    public function testTheUnitKindByNameMatchesTheChainItReplacedOnEveryBranch(): void
+    {
+        $names = [
+            '.gitignore', 'gitignore', 'README.md', 'readme.en.md', 'readme.EN.md', 'readme-dev.md', 'readme.md.txt', 'readme', 'guide.md', 'a.MD',
+            'build.sh', 'run.bash', 'x.shell', 'Dockerfile', 'dockerfile.dev', 'api.Dockerfile', 'dockerfiles', 'composer.json', 'composer.lock',
+            'knossos.json', 'knossos.jsonc', 'knossos.yaml', 'package.json', 'package-lock.json', 'function.json', 'functions.json', 'index.html', 'page.htm', 'a.xhtml',
+            'docker-compose.yml', 'ci.yaml', 'a.yml.dist', 'phpstan.neon', 'phpstan.neon.dist', 'neon', 'hooks.json', '.mcp.json', 'mcp.json', 'plugin.json',
+            'settings.json', 'settings.local.json', 'knip.json', 'knip.jsonc', '.knip.json', '.knip.jsonc', 'knip.config.ts', 'pyproject.toml', 'requirements.txt',
+            'requirements-dev.txt', 'requirements-.txt', 'requirements_dev.txt', 'requirements-dev.in', 'tsconfig.json', 'tsconfig.build.json', 'tsconfig.json5',
+            'jsconfig.json', 'jsconfig.app.json', 'tsconfig', 'Cargo.toml', 'cargo.lock', 'vite.config.ts', 'jest.config.js', 'vitest.config.mts', 'cypress.json',
+            'webpack.config.cjs', 'index.ts', 'main.py', 'lib.rs', 'Makefile', 'LICENSE', '.env', 'config.js',
+        ];
+        $folders = ['', 'sub/', 'a/b/', '.claude/', 'x/.claude/', '.vitepress/', '.vitepress/theme/', 'Sub\\Dir\\', '.claude\\'];
+        $compared = 0;
+        foreach ($names as $name) {
+            foreach ([$name, strtoupper($name)] as $spelled) {
+                foreach ($folders as $folder) {
+                    $path = $folder . $spelled;
+                    self::assertSame(self::unitKindByNameBeforeTheMap($path), SourceClassifier::unitKindFor($path), $path);
+                    ++$compared;
+                }
+            }
+        }
+        self::assertSame(count($names) * 2 * count($folders), $compared);
+    }
+
+    /**
+     * The oracle: unitKindByName as it was before it became an exact-name map
+     * and an ordered rule list, kept verbatim so the property test above
+     * compares the two on every branch.
+     */
+    private static function unitKindByNameBeforeTheMap(string $relativePath): ?string
+    {
+        $basename = strtolower(basename($relativePath));
+        if ($basename === '.gitignore') {
+            return \Knossos\Discovery\UnitKind::Gitignore->value;
+        }
+        // A README writes down the command that runs a one-off script.
+        if (preg_match('/^readme(?:\.[a-z]+)?\.md$/', $basename) === 1) {
+            return \Knossos\Discovery\UnitKind::Readme->value;
+        }
+        // A VitePress or VuePress page compiles to a Vue component, and its
+        // `<script setup>` is the only thing that reaches the components it
+        // imports. Read as a unit for those imports, as an HTML page is;
+        // whether the page is in a site at all is decided once every file
+        // is known ({@see \Knossos\Discovery\EntryPointResolver}).
+        if (str_ends_with($basename, '.md')) {
+            return \Knossos\Discovery\UnitKind::Markdown->value;
+        }
+        // A shell script starts the programs it runs, which nothing imports.
+        if (str_ends_with($basename, '.sh') || str_ends_with($basename, '.bash')) {
+            return \Knossos\Discovery\UnitKind::Shell->value;
+        }
+        // A container's CMD and ENTRYPOINT start a script nothing imports.
+        if ($basename === 'dockerfile' || str_starts_with($basename, 'dockerfile.') || str_ends_with($basename, '.dockerfile')) {
+            return \Knossos\Discovery\UnitKind::Dockerfile->value;
+        }
+        if ($basename === 'composer.json') {
+            return \Knossos\Discovery\UnitKind::Composer->value;
+        }
+        if ($basename === 'knossos.json' || $basename === 'knossos.jsonc') {
+            return \Knossos\Discovery\UnitKind::Knossos->value;
+        }
+        if ($basename === 'package.json') {
+            return \Knossos\Discovery\UnitKind::Node->value;
+        }
+        // An Azure Functions binding manifest. The basename is generic enough
+        // that another tool could own it, so the reader below asks for the
+        // `scriptFile` key rather than assuming the shape; a function.json that
+        // is something else contributes no entry points and costs one unit.
+        if ($basename === 'function.json') {
+            return \Knossos\Discovery\UnitKind::AzureFunction->value;
+        }
+        // An HTML shell is the only thing that reaches a single-page
+        // application's entry module, and nothing in the project imports it.
+        // Read as a unit rather than as a file: it contributes entry points,
+        // not nodes, and no scanner parses HTML.
+        if (str_ends_with($basename, '.html') || str_ends_with($basename, '.htm')) {
+            return \Knossos\Discovery\UnitKind::Html->value;
+        }
+        // Compose files, CI workflows and deployment manifests all name source
+        // files by path. Read for those paths only; no YAML parser is involved
+        // and none is needed, for the same reason the Composer script reader
+        // tokenises shell commands crudely.
+        if (str_ends_with($basename, '.yml') || str_ends_with($basename, '.yaml')) {
+            return \Knossos\Discovery\UnitKind::Yaml->value;
+        }
+        // NEON, PHPStan's config format, is YAML's shape: the rules and
+        // extensions it registers are class names nothing in PHP references.
+        if (str_ends_with($basename, '.neon') || str_ends_with($basename, '.neon.dist')) {
+            return \Knossos\Discovery\UnitKind::Yaml->value;
+        }
+        // A Claude Code plugin runs its hooks and MCP servers from commands in
+        // these files, which name the scripts by path; nothing imports them.
+        $normalized = str_replace('\\', '/', $relativePath);
+        if (in_array($basename, ['hooks.json', '.mcp.json', 'plugin.json'], true)
+            || preg_match('#(?:^|/)\.claude/settings(?:\.[a-z]+)?\.json$#', strtolower($normalized)) === 1) {
+            return \Knossos\Discovery\UnitKind::AgentConfig->value;
+        }
+        if (in_array($basename, ['knip.json', 'knip.jsonc', '.knip.json', '.knip.jsonc'], true)) {
+            return \Knossos\Discovery\UnitKind::Knip->value;
+        }
+        if ($basename === 'pyproject.toml') {
+            return \Knossos\Discovery\UnitKind::Python->value;
+        }
+        // requirements.txt and its per-environment siblings (requirements-dev.txt,
+        // requirements-prod.txt) are the legacy Python dependency manifest — the
+        // pyproject.toml of projects that never migrated to PEP 621. Recorded as
+        // their own unit so an edit invalidates the analyzer cache the way a
+        // composer.json edit does.
+        if ($basename === 'requirements.txt' || (str_starts_with($basename, 'requirements-') && str_ends_with($basename, '.txt'))) {
+            return \Knossos\Discovery\UnitKind::Requirements->value;
+        }
+        // A jsconfig.json is a tsconfig for JavaScript: the TypeScript worker reads it the same way.
+        foreach (['tsconfig', 'jsconfig'] as $config) {
+            if ($basename === $config . '.json' || (str_starts_with($basename, $config . '.') && str_ends_with($basename, '.json'))) {
+                return \Knossos\Discovery\UnitKind::Typescript->value;
+            }
+        }
+        if ($basename === 'cargo.toml') {
+            return \Knossos\Discovery\UnitKind::Cargo->value;
+        }
+
+        // A tool config is read TWICE: as an ordinary source module by the
+        // language worker, and as a unit here for the files it tells its tool
+        // to load. The two `if` blocks in discover() are independent, so one
+        // file may be both — which is why this needs no scanner change.
+        if (\Knossos\Classification\ToolConfigModuleRule::isToolConfigPath($relativePath) || $basename === 'cypress.json') {
+            return \Knossos\Discovery\UnitKind::ToolConfig->value;
+        }
+
+        return null;
+    }
 }
