@@ -450,7 +450,8 @@ keep the field names (`alias`, `flatten`, `tag`, `untagged`, `transparent`,
 `from` and the rest), a `rename_all` rule serde does not know, a rename value
 that is not a plain string literal, a second `rename` or `rename_all` (serde
 reads a second one as an alias), a `rename` or `rename_all` a `cfg_attr`
-applies, two fields read under one key, a
+applies unless that `cfg_attr` also holds the type's only
+`derive(Deserialize)`, two fields read under one key, a
 derive other than `Clone`, `Copy`, `Debug`, `Default`, `Eq`, `Hash`, `Ord`,
 `PartialEq`, `PartialOrd`, `Serialize` and `Deserialize`, any other attribute
 that may be a macro, a `cfg` on a field, a `cfg_attr` applying any of these,

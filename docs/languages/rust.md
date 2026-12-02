@@ -711,12 +711,19 @@ enum's `rename_all` and a variant's `rename`, and keep the variant names.
 The list is open for any other `serde` key not known to keep the field names
 (`alias`, `flatten`, `tag`, `untagged` and the rest), a `rename_all` rule
 serde does not know, a second `rename` or `rename_all`, one that a `cfg_attr`
-applies, two fields renamed to one key, a derive outside the standard set and
+applies (unless that `cfg_attr` holds the type's only `derive(Deserialize)`,
+as in `cfg_attr(feature = "serde", derive(Deserialize), serde(rename_all =
+"camelCase"))`), two fields renamed to one key, a derive outside the standard set and
 `Serialize`/`Deserialize`, an attribute that may be a macro, a `cfg` on a
 field, and a second declaration of the same path. Any other serde attribute on
 an enum or a variant drops its cases, `#[serde(other)]` included. A derive
 named `Deserialize` but imported from another crate is trusted. The full rules
 are in the [scanner protocol](../reference/scanner-protocol-v1.md#field-lists).
+
+serde matches a key exactly, so a fixture checked against a Rust list gets no
+case-style tolerance: a `tracking_code` key for a `rename_all = "camelCase"`
+struct is an unknown key, with `trackingCode` suggested, and the missing
+`trackingCode` is reported too.
 
 ## Limits
 

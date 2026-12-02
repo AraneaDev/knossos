@@ -284,3 +284,48 @@ fn a_camel_case_rule_serde_would_panic_on_opens_the_list() {
 
     assert_eq!(Some(&json!(true)), class("User", source).get("fields_open"));
 }
+
+#[test]
+fn a_rename_in_the_cfg_attr_that_derives_deserialize_applies() {
+    // The rename holds whenever the type deserialises at all.
+    let source = "#[cfg_attr(feature = \"serde\", derive(serde::Serialize, serde::Deserialize), serde(rename_all = \"camelCase\"))]\npub struct User {\n    foo_bar: u64,\n}\n";
+    let attributes = class("User", source);
+    assert!(attributes.get("fields_open").is_none(), "{attributes}");
+    assert_eq!(vec![("fooBar".to_owned(), true)], required(&attributes));
+
+    let source = "#[derive(Debug)]\n#[cfg_attr(feature = \"serde\", derive(Deserialize), serde(rename_all = \"snake_case\"))]\npub enum Lane { FastLane, Slow }\n";
+    assert_eq!(
+        json!([
+            {"name": "FastLane", "value": "fast_lane"},
+            {"name": "Slow", "value": "slow"},
+        ]),
+        class("Lane", source)["cases"]
+    );
+}
+
+#[test]
+fn a_rename_under_another_condition_than_the_derive_opens() {
+    let containers = [
+        // The derive holds without the rename's condition.
+        "#[derive(Deserialize)]\n#[cfg_attr(feature = \"wire\", serde(rename_all = \"camelCase\"))]",
+        "#[cfg_attr(feature = \"a\", derive(Deserialize))]\n#[cfg_attr(feature = \"b\", serde(rename_all = \"camelCase\"))]",
+        "#[derive(Deserialize)]\n#[cfg_attr(feature = \"wire\", derive(Deserialize), serde(rename_all = \"camelCase\"))]",
+        "#[cfg_attr(feature = \"a\", derive(Deserialize))]\n#[cfg_attr(feature = \"b\", derive(Deserialize), serde(rename_all = \"camelCase\"))]",
+        // A nested `cfg_attr` adds a condition the derive does not have.
+        "#[cfg_attr(feature = \"a\", derive(Deserialize), cfg_attr(feature = \"b\", serde(rename_all = \"camelCase\")))]",
+    ];
+    for attribute in containers {
+        let source = format!("{attribute}\npub struct User {{\n    user_id: u64,\n}}\n");
+        assert_eq!(
+            Some(&json!(true)),
+            class("User", &source).get("fields_open"),
+            "{attribute}"
+        );
+    }
+    // A field's own `cfg_attr` never shares the container's derive.
+    let source = "#[cfg_attr(feature = \"serde\", derive(Deserialize))]\npub struct User {\n    #[cfg_attr(feature = \"serde\", serde(rename = \"userId\"))]\n    user_id: u64,\n}\n";
+    assert_eq!(Some(&json!(true)), class("User", source).get("fields_open"));
+    // Nor does a variant's.
+    let source = "#[cfg_attr(feature = \"serde\", derive(Deserialize))]\npub enum Lane { #[cfg_attr(feature = \"serde\", serde(rename = \"fast\"))] Fast, Slow }\n";
+    assert!(class("Lane", source).get("cases").is_none());
+}

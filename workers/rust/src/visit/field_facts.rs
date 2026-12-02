@@ -14,8 +14,9 @@
 //! `serde` key this module does not know to leave the keys alone (`alias`,
 //! `flatten`, `tag`, `untagged`, `transparent`, `from` and the rest), a
 //! `rename_all` rule serde does not know, a second `rename` or `rename_all`,
-//! a `rename` or `rename_all` a `cfg_attr` applies, two fields read under one
-//! key, a derive outside the frozen standard and serde set (Ruling F28), any
+//! a `rename` or `rename_all` a `cfg_attr` applies (but one the struct's
+//! only `derive(Deserialize)` shares a `cfg_attr` with, which holds whenever
+//! the struct deserialises), two fields read under one key, a derive outside the frozen standard and serde set (Ruling F28), any
 //! other attribute that may be a macro, a `cfg` on a field, and a `cfg_attr`
 //! that applies any of these. A field is not required when it is an
 //! `Option`, an alias the file declares of one (`type Maybe<T> =
@@ -43,6 +44,7 @@ use serde_json::{json, Map, Value};
 use syn::spanned::Spanned;
 use syn::{Item, Meta};
 
+use super::optional_fields::{is_option, is_param, names_alias, optional_aliases, type_aliases};
 use super::serde_case::{deserialize_name, RenameRule};
 use crate::facts::Facts;
 use crate::resolve::ident_name;
@@ -107,7 +109,9 @@ struct Reading {
     open: bool,
     /// `#[serde(default)]`, `skip` or `skip_deserializing`: the key may be missing.
     default: bool,
-    /// Some `serde` key other than `rename` and `rename_all` was read.
+    /// Some `serde` key was read other than the renames taken: a field's or
+    /// variant's `rename` and a container's `rename_all` (a container's
+    /// `rename` and a field's or variant's `rename_all` set it).
     serde: bool,
     /// `with` or `deserialize_with`: the wire value is not the declared type.
     untyped: bool,
@@ -123,15 +127,22 @@ struct Reading {
     renamed: bool,
     /// Reading what a `cfg_attr` applies, which may not apply.
     conditional: bool,
+    /// Reading a `cfg_attr` that also derives `Deserialize`: what it
+    /// applies holds whenever that derive does.
+    with_derive: bool,
+    /// The `derive` attributes that derive `Deserialize`.
+    derives: usize,
+    /// A rename was taken from a `cfg_attr` that derives `Deserialize`: it
+    /// holds only when no other derive gives `Deserialize` without it.
+    shared: bool,
 }
 
 impl Reading {
     /// Take a `rename`'s name for deserialising; none when it names only
-    /// one for serialising. A second rename, or one a `cfg_attr` applies,
-    /// opens.
+    /// one for serialising. A second rename, or one a `cfg_attr` applies
+    /// that does not itself derive `Deserialize`, opens.
     fn rename(&mut self, name: Option<String>) {
-        self.open |= self.renamed || self.conditional;
-        self.renamed = true;
+        self.take_rename();
         if name.is_some() {
             self.rename = name;
         }
@@ -140,13 +151,32 @@ impl Reading {
     /// Take a `rename_all`'s rule for deserialising, as [`Self::rename`]
     /// does; a rule serde does not know opens.
     fn rename_all(&mut self, rule: Option<String>) {
-        self.open |= self.renamed || self.conditional;
-        self.renamed = true;
+        self.take_rename();
         if let Some(text) = rule {
             self.rule = RenameRule::named(&text);
             self.open |= self.rule.is_none();
         }
     }
+
+    /// Note a rename read, opening on a second one or a conditional one
+    /// whose `cfg_attr` does not derive `Deserialize` too.
+    fn take_rename(&mut self) {
+        self.open |= self.renamed || (self.conditional && !self.with_derive);
+        self.renamed = true;
+        self.shared |= self.with_derive;
+    }
+}
+
+/// Read a struct's or an enum's own attributes; a rename shared with one
+/// `cfg_attr`'s `derive(Deserialize)` opens when another derive gives
+/// `Deserialize` too, which may apply without it.
+fn read_item(attrs: &[syn::Attribute]) -> Reading {
+    let mut container = Reading::default();
+    for attr in attrs {
+        read_container(&attr.meta, &mut container);
+    }
+    container.open |= container.shared && container.derives != 1;
+    container
 }
 
 /// Queue the `fields` and `cases` of every struct and enum in `items`,
@@ -168,56 +198,6 @@ pub(super) fn attach(facts: &mut Facts, module: &str, items: &[Item]) {
             }
         }
     }
-}
-
-/// Every `type` alias in `items`, inline modules included, by its name.
-fn type_aliases<'i>(items: &'i [Item], found: &mut Vec<(String, &'i syn::Type)>) {
-    for item in items {
-        match item {
-            Item::Type(alias) => found.push((ident_name(&alias.ident), &alias.ty)),
-            Item::Mod(node) => {
-                if let Some((_, inner)) = &node.content {
-                    type_aliases(inner, found);
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-/// The names of the `aliases` that name an `Option` (see [`is_option`]),
-/// directly or through another of them (`type Maybe<T> = Option<T>;`):
-/// serde reads a missing key of one as `None` (G6-08e). By name alone, so
-/// an alias in any of the file's modules counts, which only ever makes a
-/// field not required. An alias in another file is not seen.
-fn optional_aliases(aliases: &[(String, &syn::Type)]) -> BTreeSet<String> {
-    let mut optional = BTreeSet::new();
-    loop {
-        let more: Vec<&String> = aliases
-            .iter()
-            .filter(|(name, ty)| {
-                !optional.contains(name) && (is_option(ty) || names_alias(ty, &optional))
-            })
-            .map(|(name, _)| name)
-            .collect();
-        if more.is_empty() {
-            return optional;
-        }
-        optional.extend(more.into_iter().cloned());
-    }
-}
-
-/// Whether a type's path ends in one of `aliases`.
-fn names_alias(ty: &syn::Type, aliases: &BTreeSet<String>) -> bool {
-    let syn::Type::Path(path) = strip(ty) else {
-        return false;
-    };
-    path.qself.is_none()
-        && path
-            .path
-            .segments
-            .last()
-            .is_some_and(|last| aliases.contains(&ident_name(&last.ident)))
 }
 
 /// The attributes of every struct, enum and union in `items`, by path, a
@@ -284,10 +264,7 @@ fn struct_fields(node: &syn::ItemStruct, aliases: &BTreeSet<String>) -> Map<Stri
     let syn::Fields::Named(named) = &node.fields else {
         return Map::new();
     };
-    let mut container = Reading::default();
-    for attr in &node.attrs {
-        read_container(&attr.meta, &mut container);
-    }
+    let container = read_item(&node.attrs);
     if !container.deserialize {
         return Map::new();
     }
@@ -340,10 +317,7 @@ fn struct_fields(node: &syn::ItemStruct, aliases: &BTreeSet<String>) -> Map<Stri
 /// it from; nothing when a variant carries data, two variants read one
 /// string, or anything else may rename one.
 fn enum_cases(node: &syn::ItemEnum) -> Map<String, Value> {
-    let mut container = Reading::default();
-    for attr in &node.attrs {
-        read_container(&attr.meta, &mut container);
-    }
+    let container = read_item(&node.attrs);
     if container.open || container.serde || !container.deserialize {
         return Map::new();
     }
@@ -423,18 +397,25 @@ fn read_field(meta: &Meta, reading: &mut Reading) {
     }
 }
 
-/// Read the attributes a `cfg_attr` applies, as if it applied them; one that
-/// does not parse opens.
+/// Read the attributes a `cfg_attr` applies, as if it applied them, noting
+/// whether it derives `Deserialize` itself; one that does not parse opens.
 fn applied(meta: &Meta, reading: &mut Reading, read: fn(&Meta, &mut Reading)) {
     let parsed = meta.require_list().and_then(|list| {
         list.parse_args_with(syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated)
     });
     match parsed {
         Ok(metas) => {
-            let outer = reading.conditional;
+            let outer = (reading.conditional, reading.with_derive);
             reading.conditional = true;
+            reading.with_derive = metas.iter().skip(1).any(|meta| {
+                let mut probe = Reading::default();
+                meta.path().is_ident("derive") && {
+                    read_derive(meta, &mut probe);
+                    probe.deserialize
+                }
+            });
             metas.iter().skip(1).for_each(|meta| read(meta, reading));
-            reading.conditional = outer;
+            (reading.conditional, reading.with_derive) = outer;
         }
         Err(_) => reading.open = true,
     }
@@ -453,6 +434,7 @@ fn read_derive(meta: &Meta, reading: &mut Reading) {
         reading.open = true;
         return;
     };
+    let mut deserialize = false;
     for path in &paths {
         let segments: Vec<String> = path
             .segments
@@ -463,11 +445,13 @@ fn read_derive(meta: &Meta, reading: &mut Reading) {
         if DERIVES.contains(&last)
             && (segments.len() == 1 || DERIVE_CRATES.contains(&segments[0].as_str()))
         {
-            reading.deserialize |= last == "Deserialize";
+            deserialize |= last == "Deserialize";
         } else {
             reading.open = true;
         }
     }
+    reading.deserialize |= deserialize;
+    reading.derives += usize::from(deserialize);
 }
 
 /// Read a `serde(...)` attribute's keys: a field's or variant's `rename`
@@ -525,62 +509,5 @@ fn is_inert(path: &syn::Path) -> bool {
         Some(tool) if path.segments.len() > 1 => INERT_TOOLS.contains(&tool.as_str()),
         Some(name) => INERT.contains(&name.as_str()),
         None => false,
-    }
-}
-
-/// Whether a type is `Option<_>`, bare or as `std::option::Option` or
-/// `core::option::Option`, or a `Box`, `Rc` or `Arc` of one: serde reads a
-/// missing key as `None`, and those pointers hand the read on.
-fn is_option(ty: &syn::Type) -> bool {
-    let syn::Type::Path(path) = strip(ty) else {
-        return false;
-    };
-    let segments: Vec<String> = path
-        .path
-        .segments
-        .iter()
-        .map(|segment| ident_name(&segment.ident))
-        .collect();
-    let Some(syn::PathArguments::AngleBracketed(arguments)) =
-        path.path.segments.last().map(|segment| &segment.arguments)
-    else {
-        return false;
-    };
-    let spelled = match segments.as_slice() {
-        [option] => option == "Option",
-        [root, module, option] => {
-            matches!(root.as_str(), "std" | "core") && module == "option" && option == "Option"
-        }
-        _ => false,
-    };
-    let pointer = segments
-        .last()
-        .is_some_and(|last| matches!(last.as_str(), "Box" | "Rc" | "Arc"));
-    let pointee = match arguments.args.first() {
-        Some(syn::GenericArgument::Type(inner)) if arguments.args.len() == 1 => Some(inner),
-        _ => None,
-    };
-    path.qself.is_none() && (spelled || (pointer && pointee.is_some_and(is_option)))
-}
-
-/// Whether a type is one of the struct's own type parameters, bare: an
-/// `Option` for some uses of the struct.
-fn is_param(ty: &syn::Type, params: &BTreeSet<String>) -> bool {
-    let syn::Type::Path(path) = strip(ty) else {
-        return false;
-    };
-    path.qself.is_none()
-        && path
-            .path
-            .get_ident()
-            .is_some_and(|ident| params.contains(&ident_name(ident)))
-}
-
-/// A type without the parentheses or invisible groups around it.
-fn strip(ty: &syn::Type) -> &syn::Type {
-    match ty {
-        syn::Type::Paren(inner) => strip(&inner.elem),
-        syn::Type::Group(inner) => strip(&inner.elem),
-        other => other,
     }
 }

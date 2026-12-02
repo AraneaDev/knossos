@@ -32,6 +32,7 @@ mod item_types;
 mod labels;
 mod launches;
 mod macros;
+mod optional_fields;
 mod paths;
 mod placement;
 mod pushes;
