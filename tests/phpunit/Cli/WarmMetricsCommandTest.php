@@ -15,6 +15,7 @@ use Knossos\Runtime\RuntimeFactory;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Scan\ScanOptions;
 use Knossos\Store\MigrationRunner;
+use Knossos\Store\ProjectRepository;
 use Knossos\Store\SqliteConnection;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PDO;
@@ -172,6 +173,98 @@ final class WarmMetricsCommandTest extends KnossosTestCase
         $trend = ArchitectureQueryService::forDatabase($pdo)->services()->gateQueries->architectureTrends($project, 20, timeoutMs: 0);
         assertSame(false, $trend->data['bounds']['time_limited']);
         unset($pdo);
+    }
+
+    /**
+     * A scan that publishes after the warmer's last look at the active scan,
+     * before the lock is released: its own warmer finds the lock taken and
+     * exits, and the warmer, once it has released the lock, sees the new scan,
+     * takes the lock again and warms it.
+     */
+    #[Group('cli')]
+    public function testAScanPublishedBeforeTheLockIsReleasedIsWarmedAfterIt(): void
+    {
+        [$pdo, $project] = $this->scannedThrice();
+        $root = $this->directory . '/project';
+        $services = ArchitectureQueryService::forDatabase($pdo)->services();
+        $lock = WarmMetricsCommand::lock($this->database(), $project);
+        assertSame(true, is_resource($lock));
+        $published = null;
+        $budgets = [];
+        $warm = function (int $budgetMs) use (&$published, &$budgets, $services, $pdo, $root, $project): array {
+            $budgets[] = $budgetMs;
+            $report = SnapshotMetricsWarmer::of($services, budgetMs: $budgetMs)->warm($project);
+            if ($published === null) {
+                // Past the warmer's last look, the lock still held: scan B publishes and B's warmer runs.
+                $published = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root, new ScanOptions(snapshotRetention: 6))->snapshotId;
+                assertSame([CliCommand::EXIT_OK, ['project_id' => $project, 'status' => 'busy']], $this->warm($project, ['foreground' => ['1']]));
+            }
+
+            return $report;
+        };
+
+        $report = WarmMetricsCommand::warmHeld($lock, $this->database(), $project, $warm, static fn(): ?string => (new ProjectRepository($pdo))->activeScanOf($project), static fn(): int => hrtime(true));
+
+        assertSame(true, is_string($published));
+        assertSame(2, count($budgets));
+        assertSame([$published, null], [$report['scan_id'], $report['stopped']]);
+        assertSame(1, count($report['superseded']));
+        assertSame([$published], $pdo->query('SELECT scan_id FROM live_snapshot_metrics')->fetchAll(PDO::FETCH_COLUMN));
+        // Released at the end: the next warmer's.
+        $again = WarmMetricsCommand::lock($this->database(), $project);
+        assertSame(true, is_resource($again));
+        fclose($again);
+        unset($pdo);
+    }
+
+    /**
+     * After the release the hand-over is only tried: a lock another warmer
+     * took meanwhile is that warmer's scan to warm, and a spent budget or an
+     * unmoved scan ends the run.
+     */
+    #[Group('cli')]
+    public function testTheHandOverYieldsToAnotherWarmerAndToTheBudget(): void
+    {
+        $round = static fn(string $scan): array => ['project_id' => 'p', 'scan_id' => $scan, 'warmed' => ['live:' . $scan], 'skipped' => [], 'superseded' => [], 'stopped' => null];
+        $database = $this->database();
+        $held = null;
+        $cases = [
+            // The new scan's warmer took the lock between the release and the look.
+            'lock taken' => [function () use (&$held, $database): string {
+                $held = WarmMetricsCommand::lock($database, 'p');
+
+                return 'b';
+            }, static fn(int $now): int => $now, 1],
+            // Past the 120 s budget, counted from the first warm.
+            'budget spent' => [static fn(): string => 'b', static fn(int $now): int => $now === 0 ? 0 : 120_000 * 1_000_000, 1],
+            'scan unmoved' => [static fn(): string => 'a', static fn(int $now): int => $now, 1],
+            'scan moved' => [static fn(): string => 'b', static fn(int $now): int => 0, 2],
+        ];
+        foreach ($cases as $case => [$active, $clockAt, $rounds]) {
+            $warms = [];
+            $reads = 0;
+            $report = WarmMetricsCommand::warmHeld(
+                WarmMetricsCommand::lock($database, 'p'),
+                $database,
+                'p',
+                static function (int $budgetMs) use (&$warms, $round): array {
+                    $warms[] = $budgetMs;
+
+                    return $round(count($warms) === 1 ? 'a' : 'b');
+                },
+                $active,
+                static function () use (&$reads, $clockAt): int {
+                    return $clockAt($reads++);
+                },
+            );
+            if (is_resource($held)) {
+                fclose($held);
+                $held = null;
+            }
+
+            assertSame($rounds, count($warms), $case);
+            assertSame($rounds === 2 ? ['b', ['a'], ['live:a', 'live:b']] : ['a', [], ['live:a']], [$report['scan_id'], $report['superseded'], $report['warmed']], $case);
+        }
     }
 
     /**

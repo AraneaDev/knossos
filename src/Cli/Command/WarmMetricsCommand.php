@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Knossos\Cli\Command;
 
+use Closure;
 use InvalidArgumentException;
 use Knossos\Cli\CliCommand;
 use Knossos\Cli\CliCommandContext;
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\SnapshotMetricsWarmer;
 use Knossos\Scan\MetricsWarmSpawner;
+use Knossos\Store\ProjectRepository;
 
 /**
  * Computes the trend and baseline figures a scan left uncached, so the pane's
@@ -21,7 +23,8 @@ use Knossos\Scan\MetricsWarmSpawner;
  * returns at once. With it, it warms in this process, holding the project's
  * warm lock (`<db>.warm.<project>.lock`) for the run: a second warmer for the
  * same project finds the lock taken and exits at once, with status `busy` and
- * exit code 0.
+ * exit code 0; the warmer holding it warms that one's scan instead
+ * ({@see self::warmHeld()}).
  */
 final class WarmMetricsCommand implements CliCommand
 {
@@ -59,15 +62,65 @@ final class WarmMetricsCommand implements CliCommand
 
             return CliCommand::EXIT_OK;
         }
-        try {
-            $report = SnapshotMetricsWarmer::of(ArchitectureQueryService::forDatabase($context->database())->services())->warm($projectId);
-        } finally {
-            flock($lock, LOCK_UN);
-            fclose($lock);
-        }
+        $services = ArchitectureQueryService::forDatabase($context->database())->services();
+        $report = self::warmHeld(
+            $lock,
+            $context->databasePath(),
+            $projectId,
+            static fn(int $budgetMs): array => SnapshotMetricsWarmer::of($services, budgetMs: $budgetMs)->warm($projectId),
+            static fn(): ?string => (new ProjectRepository($services->pdo))->activeScanOf($projectId),
+            static fn(): int => hrtime(true),
+        );
         $context->output(['status' => 'warmed'] + $report, $json, sprintf('Warmed %d figure set%s%s.', count($report['warmed']), count($report['warmed']) === 1 ? '' : 's', $report['stopped'] === null ? '' : ', then stopped: ' . $report['stopped']));
 
         return CliCommand::EXIT_OK;
+    }
+
+    /**
+     * Warms under the held `$lock`, releases it, and hands over to a scan that
+     * published too late for the warmer to see.
+     *
+     * The warmer goes on with a scan that publishes while it works, but one
+     * that publishes after its last look at the active scan and before the
+     * lock is released is missed twice: by this warmer, which is done, and by
+     * that scan's own, which found the lock taken and exited. So once the lock
+     * is released the active scan is read again. When it moved and the budget
+     * ({@see SnapshotMetricsWarmer::BUDGET_MS}, counted from the first warm)
+     * is not spent, the lock is taken again, without waiting, and the new scan
+     * warmed with what is left; when it cannot be taken, another warmer holds
+     * it and that one warms the new scan.
+     *
+     * @param resource $lock the project's warm lock, held
+     * @param Closure(int): array{project_id: string, scan_id: string|null, warmed: list<string>, skipped: list<string>, superseded: list<string>, stopped: string|null} $warm one warm, given its budget in milliseconds
+     * @param Closure(): (string|null) $activeScan the project's active scan
+     * @param Closure(): int $clock nanoseconds
+     * @return array{project_id: string, scan_id: string|null, warmed: list<string>, skipped: list<string>, superseded: list<string>, stopped: string|null} every round's report, as one
+     */
+    public static function warmHeld(mixed $lock, string $databasePath, string $projectId, Closure $warm, Closure $activeScan, Closure $clock): array
+    {
+        $deadline = $clock() + SnapshotMetricsWarmer::BUDGET_MS * 1_000_000;
+        $report = null;
+        while (true) {
+            try {
+                $round = $warm(max(1, intdiv($deadline - $clock(), 1_000_000)));
+            } finally {
+                flock($lock, LOCK_UN);
+                fclose($lock);
+            }
+            $report = $report === null ? $round : array_replace($round, [
+                'warmed' => [...$report['warmed'], ...$round['warmed']],
+                'skipped' => [...$report['skipped'], ...$round['skipped']],
+                'superseded' => [...$report['superseded'], (string) $report['scan_id'], ...$round['superseded']],
+            ]);
+            $active = $activeScan();
+            if ($round['stopped'] !== null || $active === null || $active === $round['scan_id'] || $clock() >= $deadline) {
+                return $report;
+            }
+            $lock = self::lock($databasePath, $projectId);
+            if ($lock === null) {
+                return $report;
+            }
+        }
     }
 
     /**
