@@ -9,6 +9,7 @@ use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\Direction;
 use Knossos\Query\EdgePage;
 use Knossos\Query\Truncation;
+use Knossos\Store\StableId;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
@@ -66,6 +67,65 @@ final class EdgePagingTest extends KnossosTestCase
 
         self::assertSame(['time_limit'], $truncation->reasons());
         self::assertSame(2 * EdgePage::PAGE, count($rows));
+    }
+
+    /**
+     * A class read with its members reads each member once, as one page does,
+     * even when two `contains` edges name the same member.
+     */
+    public function testAMemberContainedTwiceIsReadOnce(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $project = $ids['project'];
+        $pay = StableId::symbol($project, 'php', 'method', 'App\\Checkout::pay');
+        $repository->saveNode($pay, $project, 'php', 'method', 'App\\Checkout::pay', 'pay', null, $ids['file'], 4, 5, 'ast', 'certain', [], 'php:file:src/Checkout.php', $ids['scan']);
+        foreach (['first', 'second'] as $key) {
+            $repository->saveEdge(StableId::edge($project, 'contains', $ids['checkout'], $pay, $key), $project, 'contains', $ids['checkout'], $pay, $ids['file'], 4, 4, 'ast', 'certain', [], 'php:file:src/Checkout.php', $ids['scan']);
+        }
+        $repository->saveEdge(StableId::edge($project, 'calls', $ids['invoice'], $pay, 'pays'), $project, 'calls', $ids['invoice'], $pay, $ids['file'], 9, 9, 'ast', 'certain', [], 'php:file:src/Checkout.php', $ids['scan']);
+        $repository->completeScan($project, $ids['scan']);
+        $kinds = AbstractArchitectureQueryService::IMPACT_EDGE_KINDS;
+
+        $page = EdgePage::fetch($pdo, $project, Direction::Incoming, $ids['checkout'], $kinds, 1, new Truncation(), withMembers: true);
+        $all = EdgePage::fetchAll($pdo, $project, $ids['checkout'], $kinds, 1, static fn(): bool => false, new Truncation(), withMembers: true);
+
+        self::assertSame(1, count(array_filter($all, static fn(array $edge): bool => $edge['target_id'] === $pay && $edge['kind'] === 'calls')));
+        self::assertSame($page, $all);
+    }
+
+    /**
+     * A review whose clock runs out between two pages of the hub's callers
+     * reports its change truncated with `time_limit`, never evaluated on the
+     * page it read. The clock is in time for its first `$k` reads, for each
+     * `$k` in turn: some runs stop inside the hub's read (500 or 1,000 callers
+     * reached), and a run whose deadline is set past the jump reads all 1,200.
+     * A run that reads all 1,200 but stops before their own dependants is
+     * truncated too.
+     */
+    public function testAReviewCutBetweenTwoPagesIsTruncated(): void
+    {
+        [$pdo, $ids] = $this->hub();
+        $reached = [];
+        for ($k = 0; $k <= 60; ++$k) {
+            $reads = 0;
+            $clock = static function () use (&$reads, $k): int {
+                return $reads++ < $k ? 0 : 1_000_000_000_000;
+            };
+            $change = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->reviewQueries
+                ->reviewDiff($ids['project'], files: ['src/Checkout.php'], policies: [], budgets: [], timeoutMs: 15_000)->data['change'];
+
+            self::assertSame($change['truncation_reasons'] === [] ? 'evaluated' : 'truncated', $change['status'], "k=$k");
+            if ($change['status'] === 'truncated') {
+                self::assertSame(['time_limit'], $change['truncation_reasons'], "k=$k");
+            } else {
+                self::assertSame(self::CALLERS, $change['impacted_total'], "k=$k");
+            }
+            $reached[$change['status'] . ' ' . $change['impacted_total']] = true;
+        }
+        // Cut inside the hub's read, after its first page and after its second, and read whole.
+        foreach (['truncated ' . EdgePage::PAGE, 'truncated ' . 2 * EdgePage::PAGE, 'evaluated ' . self::CALLERS] as $outcome) {
+            self::assertSame(true, isset($reached[$outcome]), $outcome . ' never occurred: ' . implode(', ', array_keys($reached)));
+        }
     }
 
     /**

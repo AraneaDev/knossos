@@ -130,7 +130,7 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
             $project['active_scan_id'],
             self::summaryLine($change, count($impactedIds), $policyCheck->data, $qualityGate->data),
             [
-                // A change whose analysis was cut (its time share, an edge page, Git's or the components' cap)
+                // A change whose analysis was cut (its time share, Git's or the components' cap)
                 // was matched in part: truncated, naming the bounds, never evaluated. A list cut at `limit`
                 // is neither: `impacted_total` says how many it was cut from.
                 'change' => ['status' => $changeReasons === [] ? 'evaluated' : 'truncated']

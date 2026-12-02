@@ -13,7 +13,8 @@ use PDOStatement;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
- * Each page of a node's inbound edges is sought on `edges_target_idx` from
+ * A class's members are sought by the class on `edges_project_source_idx`,
+ * and each page of a node's inbound edges is sought on `edges_target_idx` from
  * the last rowid read: a keyset, so a page costs its own rows, never a read
  * of the node's earlier edges or of the project's.
  */
@@ -24,6 +25,9 @@ final class EdgePagingPlanTest extends KnossosTestCase
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
         $repository->completeScan($ids['project'], $ids['scan']);
+        // A covering index the planner would take for the members if the read did not name its own:
+        // without the hint the plan below changes, so the test sees the hint go.
+        $pdo->exec('CREATE INDEX test_members_lure ON edges(project_id, source_id, kind, target_id)');
         $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [RecordingStatement::class]);
         RecordingStatement::drain();
         try {
@@ -32,7 +36,15 @@ final class EdgePagingPlanTest extends KnossosTestCase
             $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [PDOStatement::class]);
         }
 
-        $pages = array_values(array_filter(RecordingStatement::drain(), static fn(array $run): bool => str_contains($run[0], 'e.rowid > ?')));
+        $recorded = RecordingStatement::drain();
+        // The class's members, sought by the class on the source index.
+        $members = array_values(array_filter($recorded, static fn(array $run): bool => str_starts_with($run[0], 'SELECT target_id FROM edges')));
+        self::assertSame(1, count($members));
+        self::assertSame(
+            ['SEARCH edges USING INDEX edges_project_source_idx (project_id=? AND source_id=? AND kind=?)'],
+            array_map('strval', RecordingStatement::plan($pdo, $members[0][0], $members[0][1])),
+        );
+        $pages = array_values(array_filter($recorded, static fn(array $run): bool => str_contains($run[0], 'e.rowid > ?')));
         self::assertNotSame([], $pages, 'No page was read, so this test checked nothing.');
         foreach ($pages as [$sql, $params]) {
             $plan = array_map('strval', RecordingStatement::plan($pdo, $sql, $params));

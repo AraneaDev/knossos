@@ -90,11 +90,13 @@ final class EdgePage
     {
         $targets = [$nodeId];
         if ($withMembers) {
+            // Unordered: the rows are sorted once all are read.
             $members = $pdo->prepare(
-                "SELECT target_id FROM edges INDEXED BY edges_project_source_idx WHERE project_id = ? AND source_id = ? AND kind = 'contains' ORDER BY target_id",
+                "SELECT target_id FROM edges INDEXED BY edges_project_source_idx WHERE project_id = ? AND source_id = ? AND kind = 'contains'",
             );
             $members->execute([$projectId, $nodeId]);
-            array_push($targets, ...array_map('strval', $members->fetchAll(PDO::FETCH_COLUMN)));
+            // Once each, as fetch()'s IN reads them: two `contains` edges to one member would read its edges twice.
+            $targets = array_values(array_unique([...$targets, ...array_map('strval', $members->fetchAll(PDO::FETCH_COLUMN))]));
         }
         $statement = $pdo->prepare(
             'SELECT e.rowid AS page_key, e.*, ' . EdgeEvidencePath::sql() . ' AS relative_path, source.display_name AS source_name, target.display_name AS target_name ' .
