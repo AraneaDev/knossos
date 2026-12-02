@@ -167,7 +167,8 @@ target and owner, keeping the surest site's evidence (see
 These get an attribute, so they stay off the
 [dead-code candidates](../guides/dead-code-candidates.md) list:
 
-- A crate-root `fn main` marks its module `executable`. Manifest entry-point
+- A crate-root `fn main` marks its module `executable` and itself `root_main`
+  (a `main` in an inline `mod` gets neither). Manifest entry-point
   classification can additionally mark every node from an exact binary path with
   `application.entry_point`.
 - A function exported to a foreign caller (`#[no_mangle]`, `#[export_name]`,

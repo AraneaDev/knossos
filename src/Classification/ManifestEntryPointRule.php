@@ -84,14 +84,15 @@ final readonly class ManifestEntryPointRule implements ClassificationRule
     }
 
     /**
-     * Whether the node is a `main` function or the file's root module, the
-     * one module the Rust scanner marks `executable` (a crate root with a
+     * Whether the node is the crate-root `main` function (the scanner marks it
+     * `root_main`, so a `main` in an inline `mod` is not) or the file's root
+     * module, the one module the Rust scanner marks `executable` (a crate root with a
      * `fn main`, or a target a manifest declares).
      */
     private static function isMainOrItsModule(NodeFact $node): bool
     {
         return match ($node->kind) {
-            'function' => $node->displayName === 'main',
+            'function' => $node->displayName === 'main' && ($node->attributes['root_main'] ?? false) === true,
             'module' => ($node->attributes['executable'] ?? false) === true,
             default => false,
         };

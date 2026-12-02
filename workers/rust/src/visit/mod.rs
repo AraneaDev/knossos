@@ -398,6 +398,10 @@ impl Walk<'_> {
         // whole entry point reads as dead code.
         if container == self.module && name == "main" {
             self.facts.mark_executable();
+            // Only this one is what a Cargo example, test or bench runs: a
+            // `main` in an inline `mod` is an ordinary function.
+            self.facts
+                .node_attribute(&canonical, "root_main", serde_json::Value::Bool(true));
         }
         // Exported to a foreign caller: the host embedding the library
         // calls it by its symbol, and nothing in Rust ever does.
