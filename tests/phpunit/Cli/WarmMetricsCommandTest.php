@@ -242,13 +242,17 @@ final class WarmMetricsCommandTest extends KnossosTestCase
         ];
         foreach ($cases as $case => [$active, $clockAt, $rounds]) {
             $warms = [];
+            $carried = [];
             $reads = 0;
             $report = WarmMetricsCommand::warmHeld(
                 WarmMetricsCommand::lock($database, 'p'),
                 $database,
                 'p',
-                static function (int $budgetMs) use (&$warms, $round): array {
+                static function (int $budgetMs, int &$longest) use (&$warms, &$carried, $round): array {
                     $warms[] = $budgetMs;
+                    // The first round met a 7 s item; the next starts knowing it.
+                    $carried[] = $longest;
+                    $longest = max($longest, 7_000_000_000);
 
                     return $round(count($warms) === 1 ? 'a' : 'b');
                 },
@@ -263,6 +267,7 @@ final class WarmMetricsCommandTest extends KnossosTestCase
             }
 
             assertSame($rounds, count($warms), $case);
+            assertSame($rounds === 2 ? [0, 7_000_000_000] : [0], $carried, $case);
             assertSame($rounds === 2 ? ['b', ['a'], ['live:a', 'live:b']] : ['a', [], ['live:a']], [$report['scan_id'], $report['superseded'], $report['warmed']], $case);
         }
     }

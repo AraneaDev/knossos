@@ -67,7 +67,7 @@ final class WarmMetricsCommand implements CliCommand
             $lock,
             $context->databasePath(),
             $projectId,
-            static fn(int $budgetMs): array => SnapshotMetricsWarmer::of($services, budgetMs: $budgetMs)->warm($projectId),
+            static fn(int $budgetMs, int &$longest): array => SnapshotMetricsWarmer::of($services, budgetMs: $budgetMs)->warm($projectId, $longest),
             static fn(): ?string => (new ProjectRepository($services->pdo))->activeScanOf($projectId),
             static fn(): int => hrtime(true),
         );
@@ -88,10 +88,12 @@ final class WarmMetricsCommand implements CliCommand
      * ({@see SnapshotMetricsWarmer::BUDGET_MS}, counted from the first warm)
      * is not spent, the lock is taken again, without waiting, and the new scan
      * warmed with what is left; when it cannot be taken, another warmer holds
-     * it and that one warms the new scan.
+     * it and that one warms the new scan. The longest item so far is carried
+     * from round to round, so a later round starts no item that, taking as
+     * long, would end past the budget.
      *
      * @param resource $lock the project's warm lock, held
-     * @param Closure(int): array{project_id: string, scan_id: string|null, warmed: list<string>, skipped: list<string>, superseded: list<string>, stopped: string|null} $warm one warm, given its budget in milliseconds
+     * @param Closure(int, int): array{project_id: string, scan_id: string|null, warmed: list<string>, skipped: list<string>, superseded: list<string>, stopped: string|null} $warm one warm, given its budget in milliseconds and the longest item so far in nanoseconds, which it updates
      * @param Closure(): (string|null) $activeScan the project's active scan
      * @param Closure(): int $clock nanoseconds
      * @return array{project_id: string, scan_id: string|null, warmed: list<string>, skipped: list<string>, superseded: list<string>, stopped: string|null} every round's report, as one
@@ -100,9 +102,10 @@ final class WarmMetricsCommand implements CliCommand
     {
         $deadline = $clock() + SnapshotMetricsWarmer::BUDGET_MS * 1_000_000;
         $report = null;
+        $longest = 0;
         while (true) {
             try {
-                $round = $warm(max(1, intdiv($deadline - $clock(), 1_000_000)));
+                $round = $warm(max(1, intdiv($deadline - $clock(), 1_000_000)), $longest);
             } finally {
                 flock($lock, LOCK_UN);
                 fclose($lock);

@@ -120,6 +120,25 @@ final class SnapshotMetricsWarmerTest extends KnossosTestCase
     }
 
     /**
+     * The longest item is read in and left updated: a run handed a history of
+     * items as long as its whole budget starts none, and a run that warmed
+     * leaves the longest it met for the next.
+     */
+    #[Group('query')]
+    public function testTheLongestItemIsCarriedInAndOut(): void
+    {
+        [$pdo, $project] = $this->threeArchives();
+        $longest = 8_000 * 1_000_000;
+
+        $report = self::warmer($pdo, self::ticking(), 7500)->warm($project, $longest);
+
+        assertSame([[], 'time_limit'], [$report['warmed'], $report['stopped']]);
+        $fresh = 0;
+        self::warmer($pdo, self::ticking(), 7500)->warm($project, $fresh);
+        assertSame(true, $fresh > 0);
+    }
+
+    /**
      * Once another scan is active, the warmer finishes its item and goes on
      * with that scan: the newer scan's own warmer finds the lock taken and
      * exits, so this one must warm it.

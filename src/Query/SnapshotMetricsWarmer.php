@@ -79,17 +79,22 @@ final readonly class SnapshotMetricsWarmer
      * the project's lock that one finds it taken and exits: this one is the
      * newer scan's warmer too.
      *
+     * `$longest` is the longest item so far, in nanoseconds, the estimate the
+     * budget check starts no item past. It is read and left updated, so a
+     * later run under the same budget (a hand-over after the lock is
+     * released) keeps that history instead of starting from nothing.
+     *
+     * @param int $longest the longest item so far, in nanoseconds, carried in and out
      * @return array{project_id: string, scan_id: string|null, warmed: list<string>, skipped: list<string>, superseded: list<string>, stopped: string|null}
      *         the scan it warmed last, what it stored, by item (`live:<scan>`, `baseline:<scan>`, `archive:<scan>`),
      *         the items it could not read whole (past the row cap), the scans it left for a newer one,
      *         and why it stopped early: `time_limit`, `failed`, `no_active_scan`, or null when it finished
      */
-    public function warm(string $projectId): array
+    public function warm(string $projectId, int &$longest = 0): array
     {
         $deadline = $this->now() + $this->budgetMs * 1_000_000;
         $scanId = $this->activeScan($projectId);
         $report = ['project_id' => $projectId, 'scan_id' => $scanId, 'warmed' => [], 'skipped' => [], 'superseded' => [], 'stopped' => null];
-        $longest = 0;
         while ($scanId !== null) {
             $next = $this->warmScan($projectId, $scanId, $deadline, $longest, $report);
             if ($next === $scanId || $report['stopped'] !== null) {
