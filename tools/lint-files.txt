@@ -238,6 +238,7 @@ php	src/Mcp/AuditTestsToolDefinition.php
 php	src/Mcp/BoundaryLegend.php
 php	src/Mcp/ComponentLegend.php
 php	src/Mcp/CreationBriefToolDefinition.php
+php	src/Mcp/GraphWalkToolDefinitions.php
 php	src/Mcp/HttpEndpoint.php
 php	src/Mcp/HttpSessionStore.php
 php	src/Mcp/JsonRpc.php

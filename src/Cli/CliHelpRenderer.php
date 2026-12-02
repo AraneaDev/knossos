@@ -35,7 +35,13 @@ final class CliHelpRenderer
     /** Print the canonical help text, which is also the source of the generated CLI reference. */
     public function render(): void
     {
-        fwrite($this->stream, <<<'TEXT'
+        fwrite($this->stream, implode("\n", [self::projectUsage(), self::scanUsage(), self::analysisUsage(), self::paneUsage(), self::serverUsage()]) . PHP_EOL);
+    }
+
+    /** The title, and the commands that list, inspect, move and maintain projects, their snapshots and notes. */
+    private static function projectUsage(): string
+    {
+        return <<<'TEXT'
 Knossos architecture intelligence
 
 Usage:
@@ -64,6 +70,13 @@ Usage:
   knossos maintain-database <integrity|checkpoint|optimize|vacuum|backup>
                             [--backup-name=NAME.sqlite] [--execute] [--db=PATH]
                             [--json]
+TEXT;
+    }
+
+    /** The commands that scan and watch a project, move its graph as a bundle, and look up components and tests. */
+    private static function scanUsage(): string
+    {
+        return <<<'TEXT'
   knossos scan <path> [--mode=auto|full|incremental] [--name=NAME]
                       [--boundary=NAME:path:PREFIX] [--snapshot-retention=N]
                       [--max-files=N] [--max-file-bytes=N]
@@ -95,6 +108,13 @@ Usage:
   knossos check-fixtures <path|project-id> [PATH...] [--limit=N] [--offset=N] [--json]
   knossos synthesize-mock <path|project-id> <symbol> [--framework=F] [--language=L]
                           [--no-values] [--json]
+TEXT;
+    }
+
+    /** The commands that analyse the graph: flows, impact, cycles, health, policy, placement, change and diagrams. */
+    private static function analysisUsage(): string
+    {
+        return <<<'TEXT'
   knossos explain-flow <path|project-id> <from> <to> [--max-depth=N] [--max-paths=N]
                        [--edge-kind=KIND] [--min-confidence=LEVEL] [--timeout-ms=N]
                        [--both-directions] [--profile=NAME] [--json]
@@ -150,6 +170,13 @@ Usage:
                          [--boundary=ID_OR_NAME] [--edge-kind=KIND]
                          [--direction=LR|TB] [--max-nodes=N] [--max-edges=N]
                          [--min-confidence=LEVEL] [--json]
+TEXT;
+    }
+
+    /** The commands the pane and the agent plugin call: briefs, details, notes and the plugin's install. */
+    private static function paneUsage(): string
+    {
+        return <<<'TEXT'
   knossos export-agent-brief <path|project-id> [--max-chars=N] [--out=FILE] [--json]
   knossos session-brief [path] [--db=FILE] [--json]
   knossos turn-brief [path] [--files=PATH]... [--policies=FILE] [--no-policies]
@@ -185,6 +212,13 @@ Usage:
                                [--no-register] [--execute] [--json]
   knossos install-agent-plugin --out=DIR --data=HOSTPATH [--image=NAME] [--json]
                 (--db=PATH is accepted by both and has no effect)
+TEXT;
+    }
+
+    /** The boundary, search and note commands, the server and its roots, maintenance of the install, and the Docker note. */
+    private static function serverUsage(): string
+    {
+        return <<<'TEXT'
   knossos list-boundaries <path|project-id> [--source=explicit|inferred] [--limit=N]
                           [--offset=N] [--json]
   knossos search-architecture <path|project-id> <query> [--kind=KIND] [--role=ROLE]
@@ -230,6 +264,6 @@ Usage:
 
 Docker supplies PHP, Node, Composer, and SQLite; mount source read-only at an
 allowed path and graph data read-write at /data.
-TEXT . PHP_EOL);
+TEXT;
     }
 }

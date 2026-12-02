@@ -262,6 +262,16 @@ final class ToolBindings
      */
     private static function componentTools(): array
     {
+        return [...self::lookupTools(), ...self::testTools(), ...self::noteTools()];
+    }
+
+    /**
+     * The tools that find, inspect and search components, and measure files.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function lookupTools(): array
+    {
         return [
             'find_component' => [
                 'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->findComponent(...$v),
@@ -303,6 +313,17 @@ final class ToolBindings
                     'path_contains' => self::as('path'), 'language' => [], 'sort_by' => [], 'order' => [], 'limit' => [], 'offset' => [],
                 ],
             ],
+        ];
+    }
+
+    /**
+     * The tools about tests: untested code, the creation brief and the test-fidelity audits.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function testTools(): array
+    {
+        return [
             'untested_code' => [
                 'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->untestedQueries->untested(...$v),
                 'arguments' => [
@@ -351,6 +372,17 @@ final class ToolBindings
                     'framework' => [], 'language' => [], 'include_values' => self::as('no-values'),
                 ],
             ],
+        ];
+    }
+
+    /**
+     * The tools that read a file's context, list and write notes, and export the agent brief.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function noteTools(): array
+    {
+        return [
             // MCP only: the CLI's file-context is the pane's, a different answer.
             'file_context' => [
                 'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->fileContext(...$v),
