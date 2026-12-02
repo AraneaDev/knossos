@@ -226,12 +226,13 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
     private function rank(array $boundaryRows, array $membersByBoundary, array $roles, array $tokens, array $cohesion, int $deadline, Truncation $truncation): array
     {
         $candidates = [];
+        $matcher = new LocationTokenMatcher($tokens);
         foreach ($boundaryRows as $boundary) {
             if ($this->now() > $deadline) {
                 $truncation->add('time_limit');
                 break;
             }
-            $candidates[] = self::scoreBoundary($boundary, $membersByBoundary[$boundary['id']] ?? [], $roles, $tokens, $cohesion[$boundary['id']]);
+            $candidates[] = self::scoreBoundary($boundary, $membersByBoundary[$boundary['id']] ?? [], $roles, $matcher, $cohesion[$boundary['id']]);
         }
 
         return $candidates;
@@ -243,26 +244,25 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
      * @param array<string, mixed> $boundary
      * @param list<array<string, mixed>> $members
      * @param array<string, list<array<string, mixed>>> $roles
-     * @param list<string> $tokens
      * @param array{internal: int, incident: int} $cohesion
      *
      * @return array<string, mixed>
      */
-    private static function scoreBoundary(array $boundary, array $members, array $roles, array $tokens, array $cohesion): array
+    private static function scoreBoundary(array $boundary, array $members, array $roles, LocationTokenMatcher $matcher, array $cohesion): array
     {
         $matchedTokens = [];
         $related = [];
         $memberScore = $roleScore = 0;
-        $nameMatches = self::matchingTokens(self::identifierWords($boundary['name']), $tokens);
+        $nameMatches = $matcher->matching($boundary['name']);
         $nameScore = 12 * count($nameMatches);
         foreach ($nameMatches as $token) {
             $matchedTokens[$token] = true;
         }
         foreach ($members as $member) {
-            $memberMatches = self::matchingTokens(self::identifierWords($member['canonical_name'] . ' ' . $member['display_name']), $tokens);
+            $memberMatches = $matcher->matching($member['canonical_name'] . ' ' . $member['display_name']);
             $roleMatches = [];
             foreach ($roles[$member['id']] ?? [] as $role) {
-                array_push($roleMatches, ...self::matchingTokens(self::identifierWords($role['role']), $tokens));
+                array_push($roleMatches, ...$matcher->matching($role['role']));
             }
             foreach ([...$memberMatches, ...$roleMatches] as $token) {
                 $matchedTokens[$token] = true;
@@ -306,19 +306,6 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
                 array_slice($members, 0, 100),
             )), 0, 4000),
         ];
-    }
-
-    /**
-     * The tokens that name one of these words, in token order.
-     *
-     * @param list<string> $words
-     * @param list<string> $tokens
-     *
-     * @return list<string>
-     */
-    private static function matchingTokens(array $words, array $tokens): array
-    {
-        return array_values(array_filter($tokens, static fn(string $token): bool => self::matchesWord($words, $token)));
     }
 
     /**
@@ -439,7 +426,8 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
             $projectId,
             $project['active_scan_id'],
             sprintf('Ranked %d existing architecture location candidate%s.', count($candidates), count($candidates) === 1 ? '' : 's')
-                . ($truncationReasons === [] ? '' : sprintf(' The ranking was truncated (%s).', implode(', ', $truncationReasons))),
+                . ($truncationReasons === [] ? '' : sprintf(' The ranking was truncated (%s).', implode(', ', $truncationReasons)))
+                . (in_array('member_limit', $truncationReasons, true) ? sprintf(' member_limit is a bound of its own: only the first %d boundary members were scored (max_members, up to 50000); a larger project always reaches it.', $bounds['max_members']) : ''),
             [
                 'feature_description' => $featureDescription, 'tokens' => $tokens, 'ranking' => $ranking, 'candidates' => $candidates,
                 'bounds' => $bounds + [
@@ -478,56 +466,13 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
     }
 
     /**
-     * Split an identifier into its lowercase words, across case and separators.
-     *
-     * `NdjsonRpcChannel` yields ndjson/rpc/channel, and
-     * `testRunWithVersionAndJsonFlagReturnsZero` yields …/and/json/… — which is
-     * the whole point: matching tokens as bare substrings made "ndjson" match
-     * the latter, because "AndJson" contains it across a word boundary.
-     *
-     * @return list<string>
-     */
-    private static function identifierWords(string $text): array
-    {
-        $spaced = preg_replace(
-            // camelCase, then an acronym run followed by a word (NDJSONChannel).
-            ['/(\p{Ll}|\p{N})(\p{Lu})/u', '/(\p{Lu}+)(\p{Lu}\p{Ll})/u'],
-            ['$1 $2', '$1 $2'],
-            $text,
-        ) ?? $text;
-        $words = preg_split('/[^\pL\pN]+/u', mb_strtolower($spaced), -1, PREG_SPLIT_NO_EMPTY);
-
-        return is_array($words) ? $words : [];
-    }
-
-    /**
-     * Whether a token names one of these words.
-     *
-     * A token matches a whole word or the start of one, so "worker" still finds
-     * `workers` — a prefix at a word boundary is a real match, unlike a
-     * substring that begins mid-word.
-     *
-     * @param list<string> $words
-     */
-    private static function matchesWord(array $words, string $token): bool
-    {
-        foreach ($words as $word) {
-            if (str_starts_with($word, $token)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
      * Tokenise a feature description into the terms ranking scores against.
      *
      * @return list<string>
      */
     private function featureTokens(string $description): array
     {
-        // `mb_strtolower`, matching identifierWords(): ASCII-only lowering left
+        // `mb_strtolower`, matching LocationTokenMatcher::words(): ASCII-only lowering left
         // an accented query token in a case no indexed word is ever written in,
         // so it could never match the identifier it names.
         $parts = preg_split('/[^\pL\pN]+/u', mb_strtolower($description), -1, PREG_SPLIT_NO_EMPTY);

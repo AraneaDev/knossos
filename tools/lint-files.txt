@@ -346,6 +346,7 @@ php	src/Query/InheritanceGraph.php
 php	src/Query/JsTestRunner.php
 php	src/Query/LedgeredScanner.php
 php	src/Query/LocationSuggestionService.php
+php	src/Query/LocationTokenMatcher.php
 php	src/Query/MagicMethods.php
 php	src/Query/NewCycles.php
 php	src/Query/NoTestNeeded.php
@@ -1041,6 +1042,7 @@ php	tests/phpunit/Query/LibraryPublicApiTest.php
 php	tests/phpunit/Query/ListUsagesSupertypeTest.php
 php	tests/phpunit/Query/ListUsagesTest.php
 php	tests/phpunit/Query/LocationScoringTest.php
+php	tests/phpunit/Query/LocationTokenMatchingTest.php
 php	tests/phpunit/Query/ManifestLibraryApiTest.php
 php	tests/phpunit/Query/MemberDeclaredInTest.php
 php	tests/phpunit/Query/MovedCycleTest.php
