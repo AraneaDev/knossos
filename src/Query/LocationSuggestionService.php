@@ -125,38 +125,122 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
     /**
      * Boundary members, indexed both ways, with the roles ranking scores against.
      *
-     * Streamed and bounded by the deadline as well as by `max_members`: a
-     * fetchAll() of up to 50,000 rows finished before the deadline was first
-     * consulted.
+     * `max_members` is shared out across the boundaries ({@see self::quotas()}),
+     * so a cap leaves every boundary scored on some of its members rather than
+     * the first boundaries by id on all of theirs and the rest on none. Each
+     * boundary's share is read from the membership index by boundary, members
+     * in index order, then put in name order here: the read sorted every
+     * membership by name in SQL with the node's file joined, a second of the
+     * default budget on this repository, before the first row came back.
+     *
+     * Bounded by the deadline as well, checked as the rows arrive: a fetchAll()
+     * of up to 50,000 rows finished before the deadline was first consulted.
      *
      * @return array{0: list<array<string, mixed>>, 1: array<string, list<array<string, mixed>>>, 2: array<string, list<string>>, 3: array<string, list<array<string, mixed>>>}
      */
     private function members(string $projectId, int $maxMembers, int $deadline, Truncation $truncation): array
     {
+        $countStatement = $this->pdo->prepare('SELECT boundary_id, COUNT(*) FROM boundary_memberships INDEXED BY boundary_memberships_project_boundary_idx WHERE project_id = ? GROUP BY boundary_id ORDER BY boundary_id');
+        $countStatement->execute([$projectId]);
+        $counts = array_map(intval(...), $countStatement->fetchAll(PDO::FETCH_KEY_PAIR));
+        if (array_sum($counts) > $maxMembers) {
+            $truncation->add('member_limit');
+        }
         $memberStatement = $this->pdo->prepare(
-            'SELECT bm.boundary_id, n.id, n.kind, n.canonical_name, n.display_name, n.start_line, n.end_line, f.relative_path ' .
-            'FROM boundary_memberships bm JOIN nodes n ON n.id = bm.node_id LEFT JOIN files f ON f.id = n.file_id AND ' . SharedNodeKinds::ownedByFileSql('n.kind') . ' ' .
-            'WHERE bm.project_id = :project ORDER BY bm.boundary_id, n.canonical_name, n.id LIMIT :limit',
+            'SELECT bm.boundary_id, n.id, n.kind, n.canonical_name, n.display_name, n.start_line, n.end_line ' .
+            'FROM boundary_memberships bm INDEXED BY boundary_memberships_project_boundary_idx JOIN nodes n ON n.id = bm.node_id ' .
+            'WHERE bm.project_id = ? AND bm.boundary_id = ? LIMIT ?',
         );
-        $memberStatement->bindValue(':project', $projectId);
-        $memberStatement->bindValue(':limit', $maxMembers + 1, PDO::PARAM_INT);
-        $memberStatement->execute();
-        $memberRows = [];
-        $reasons = $this->streamBounded($memberStatement, $maxMembers, $deadline, static function (array $row) use (&$memberRows): bool {
-            $memberRows[] = $row;
-
-            return true;
-        }, 'member_limit');
-        $truncation->add(...$reasons);
         $membersByBoundary = [];
+        foreach (self::quotas($counts, $maxMembers) as $boundaryId => $quota) {
+            if ($quota === 0) {
+                continue;
+            }
+            $memberStatement->bindValue(1, $projectId);
+            $memberStatement->bindValue(2, (string) $boundaryId);
+            $memberStatement->bindValue(3, $quota, PDO::PARAM_INT);
+            $memberStatement->execute();
+            $members = [];
+            $reasons = $this->streamBounded($memberStatement, $quota, $deadline, static function (array $row) use (&$members): bool {
+                $members[] = $row;
+
+                return true;
+            });
+            // The name order the ranking reads members in: its first matches, its first hundred names.
+            usort($members, static fn(array $a, array $b): int => strcmp((string) $a['canonical_name'], (string) $b['canonical_name']) ?: strcmp((string) $a['id'], (string) $b['id']));
+            if ($members !== []) {
+                $membersByBoundary[(string) $boundaryId] = $members;
+            }
+            if ($reasons !== []) {
+                $truncation->add(...$reasons);
+                break;
+            }
+        }
+        $memberRows = $membersByBoundary === [] ? [] : array_merge(...array_values($membersByBoundary));
         $boundariesByNode = [];
         foreach ($memberRows as $member) {
-            $membersByBoundary[$member['boundary_id']][] = $member;
             $boundariesByNode[$member['id']][] = $member['boundary_id'];
         }
         $roles = $this->roles(array_values(array_unique(array_column($memberRows, 'id'))));
 
         return [$memberRows, $membersByBoundary, $boundariesByNode, $roles];
+    }
+
+    /**
+     * How many of each boundary's members to score: all of them when the
+     * project's memberships fit `$maxMembers`; else an even share each, a
+     * boundary smaller than its share passing what it leaves to the others,
+     * and a share that does not divide evenly going one each to the first
+     * boundaries by id.
+     *
+     * @param array<string, int> $counts each boundary's member count, by boundary id in order
+     * @return array<string, int>
+     */
+    private static function quotas(array $counts, int $maxMembers): array
+    {
+        if (array_sum($counts) <= $maxMembers) {
+            return $counts;
+        }
+        $quotas = array_map(static fn(int $count): int => 0, $counts);
+        $open = $counts;
+        $left = $maxMembers;
+        while ($left > 0 && $open !== []) {
+            $share = intdiv($left, count($open));
+            foreach ($open as $boundaryId => $count) {
+                $take = $share === 0 ? 1 : min($share, $count - $quotas[$boundaryId]);
+                $quotas[$boundaryId] += $take;
+                $left -= $take;
+                if ($quotas[$boundaryId] === $count) {
+                    unset($open[$boundaryId]);
+                }
+                if ($left === 0) {
+                    break;
+                }
+            }
+        }
+
+        return $quotas;
+    }
+
+    /**
+     * The file each of these members is declared in, for its evidence: read
+     * for the few members a page cites, not joined to every member read.
+     *
+     * @param list<string> $nodeIds
+     * @return array<string, string>
+     */
+    private function memberPaths(array $nodeIds): array
+    {
+        if ($nodeIds === []) {
+            return [];
+        }
+        $statement = $this->pdo->prepare(
+            'SELECT n.id, f.relative_path FROM nodes n INDEXED BY sqlite_autoindex_nodes_1 JOIN files f ON f.id = n.file_id ' .
+            'WHERE n.id IN (SELECT value FROM json_each(?)) AND ' . SharedNodeKinds::ownedByFileSql('n.kind'),
+        );
+        $statement->execute([json_encode($nodeIds, JSON_THROW_ON_ERROR)]);
+
+        return array_map(strval(...), $statement->fetchAll(PDO::FETCH_KEY_PAIR));
     }
 
     /**
@@ -396,6 +480,7 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
         if ($cut) {
             $truncation->add('result_limit');
         }
+        $paths = $this->memberPaths(array_values(array_unique(array_merge([], ...array_map(static fn(array $candidate): array => array_column($candidate['related_members'], 'id'), $candidates)))));
         $evidence = [];
         foreach ($candidates as $candidateIndex => $candidate) {
             foreach ($candidate['related_members'] as $related) {
@@ -406,9 +491,9 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
                         break;
                     }
                 }
-                if ($member !== null && $member['relative_path'] !== null) {
+                if ($member !== null && isset($paths[$member['id']])) {
                     $evidence[] = [
-                        'candidate_index' => $candidateIndex, 'component_id' => $member['id'], 'path' => $member['relative_path'],
+                        'candidate_index' => $candidateIndex, 'component_id' => $member['id'], 'path' => $paths[$member['id']],
                         'start_line' => $member['start_line'], 'end_line' => $member['end_line'],
                     ];
                 }
@@ -427,7 +512,7 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
             $project['active_scan_id'],
             sprintf('Ranked %d existing architecture location candidate%s.', count($candidates), count($candidates) === 1 ? '' : 's')
                 . ($truncationReasons === [] ? '' : sprintf(' The ranking was truncated (%s).', implode(', ', $truncationReasons)))
-                . (in_array('member_limit', $truncationReasons, true) ? sprintf(' member_limit is a bound of its own: only the first %d boundary members were scored (max_members, up to 50000); a larger project always reaches it.', $bounds['max_members']) : ''),
+                . (in_array('member_limit', $truncationReasons, true) ? sprintf(' member_limit is a bound of its own, not the time budget: the project has more boundary members than max_members (%d, up to 50000), so that many were scored, shared evenly across the boundaries.', $bounds['max_members']) : ''),
             [
                 'feature_description' => $featureDescription, 'tokens' => $tokens, 'ranking' => $ranking, 'candidates' => $candidates,
                 'bounds' => $bounds + [

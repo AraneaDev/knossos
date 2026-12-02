@@ -36,6 +36,12 @@ final class LocationTokenMatchingTest extends KnossosTestCase
         ) {
             yield $text => [$text, $tokens];
         }
+        // Invalid UTF-8, as a name read from a file in another encoding can be:
+        // the /u split fails on it, and the matcher must fail the same way.
+        yield 'invalid UTF-8 inside a word' => ["Billing\xC3\x28Worker", $tokens];
+        yield 'invalid UTF-8 lead bytes' => ["\xFF\xFEjsonChannel", $tokens];
+        yield 'a truncated sequence at the end' => ["parseHttp\xE2\x82", $tokens];
+        yield 'an overlong encoding' => ["\xC0\xAFworker", $tokens];
     }
 
     /**
@@ -72,7 +78,7 @@ final class LocationTokenMatchingTest extends KnossosTestCase
     }
 
     /**
-     * member_limit reads like a failure when a big project always reaches it,
+     * member_limit reads like a failure when a big project reaches it,
      * so the result names it as a bound of its own, apart from the time budget.
      */
     #[Group('query')]
@@ -94,7 +100,7 @@ final class LocationTokenMatchingTest extends KnossosTestCase
         assertSame(['member_limit'], $capped->data['bounds']['truncation_reasons']);
         assertSame(1, $capped->data['bounds']['members_examined']);
         assertSame(true, $capped->truncated);
-        assertSame(true, str_contains($capped->summary, 'member_limit is a bound of its own: only the first 1 boundary members were scored'), $capped->summary);
+        assertSame(true, str_contains($capped->summary, 'member_limit is a bound of its own, not the time budget: the project has more boundary members than max_members (1, up to 50000)'), $capped->summary);
         assertSame([], $whole->data['bounds']['truncation_reasons']);
         assertSame(false, str_contains($whole->summary, 'member_limit'));
     }

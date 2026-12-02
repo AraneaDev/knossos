@@ -62,7 +62,6 @@ final class InfectionExclusionsTest extends KnossosTestCase
             '.*bindValue\\(\':limit\', \\$\\w+ \\+ 1, PDO::PARAM_INT\\).*' => [
                 'src/Query/ComponentQueryService.php:198',
                 'src/Query/GraphSummaryQuery.php:83',
-                'src/Query/LocationSuggestionService.php:142',
                 'src/Query/ProjectCatalogQueryService.php:141',
                 'src/Store/ProjectRepository.php:234',
                 'src/Store/ProjectRepository.php:258',

@@ -1047,6 +1047,7 @@ php	tests/phpunit/Query/LibraryPublicApiTest.php
 php	tests/phpunit/Query/ListUsagesSupertypeTest.php
 php	tests/phpunit/Query/ListUsagesTest.php
 php	tests/phpunit/Query/LiveTrendPointTest.php
+php	tests/phpunit/Query/LocationMemberPlanTest.php
 php	tests/phpunit/Query/LocationScoringTest.php
 php	tests/phpunit/Query/LocationTokenMatchingTest.php
 php	tests/phpunit/Query/ManifestLibraryApiTest.php

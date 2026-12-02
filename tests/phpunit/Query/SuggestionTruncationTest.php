@@ -38,6 +38,43 @@ final class SuggestionTruncationTest extends KnossosTestCase
         assertSame(1, $over->data['bounds']['members_examined'], 'Only the members within the limit are examined.');
     }
 
+    /**
+     * A member cap is shared across the boundaries: it used to take the first
+     * memberships by boundary id, so the first boundaries were scored on all
+     * their members and the last on none. Ten, three and ten members under a
+     * cap of twelve: four each, the small boundary passing on what it cannot
+     * use, and the one left over to the first boundary by id.
+     */
+    #[Group('query')]
+    public function testTheMemberLimitIsSharedFairlyAcrossBoundaries(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $project = $ids['project'];
+        $sizes = ['Alpha' => 10, 'Beta' => 3, 'Gamma' => 10];
+        foreach ($sizes as $name => $size) {
+            $boundary = StableId::boundary($project, $name, 'explicit');
+            $repository->saveBoundary($boundary, $project, $name, ['path_prefix' => 'src/' . $name], 'explicit', $ids['scan']);
+            for ($index = 0; $index < $size; ++$index) {
+                $node = StableId::symbol($project, 'php', 'class', "App\\{$name}\\Part{$index}");
+                $repository->saveNode($node, $project, 'php', 'class', "App\\{$name}\\Part{$index}", "Part{$index}", null, $ids['file'], 1, 2, 'ast', 'certain', [], 'php:file:src/Checkout.php', $ids['scan']);
+                $repository->saveBoundaryMembership($boundary, $project, $node, $ids['scan']);
+            }
+        }
+        $repository->completeScan($project, $ids['scan']);
+        $large = [StableId::boundary($project, 'Alpha', 'explicit'), StableId::boundary($project, 'Gamma', 'explicit')];
+        sort($large, SORT_STRING);
+
+        $result = ArchitectureQueryService::forDatabase($pdo)->services()->locationQueries->suggestLocation($project, 'part alpha', 5, 12);
+        $scored = [];
+        foreach ($result->data['candidates'] as $candidate) {
+            $scored[$candidate['boundary']['id']] = $candidate['factors']['boundary_members'];
+        }
+
+        assertSame(12, $result->data['bounds']['members_examined']);
+        assertSame(['member_limit'], $result->data['bounds']['truncation_reasons']);
+        assertSame([5, 3, 4], [$scored[$large[0]], $scored[StableId::boundary($project, 'Beta', 'explicit')], $scored[$large[1]]]);
+    }
+
     #[Group('query')]
     public function testTheEdgeLimitTruncatesOnlyWhenEdgesExceedIt(): void
     {
