@@ -167,11 +167,14 @@ final readonly class NamedFiles
     {
         $paths = [];
         $tails = [];
+        $helpers = new LaunchHelpers($contributions);
         foreach ($contributions as $contribution) {
             foreach ($contribution->edges as $edge) {
-                $at = strpos($edge->targetReference, self::LAUNCHED);
-                if ($edge->kind === 'launches' && $at !== false) {
-                    $path = substr($edge->targetReference, $at + strlen(self::LAUNCHED));
+                // A tail is named below the directory of the helper that built it, when that is known.
+                $reference = $edge->kind === 'launches' ? $helpers->reference($edge) : null;
+                $at = $reference === null ? false : strpos($reference, self::LAUNCHED);
+                if ($at !== false) {
+                    $path = substr((string) $reference, $at + strlen(self::LAUNCHED));
                     if (($edge->attributes['suffix'] ?? false) === true) {
                         $tails[$path] = true;
                     } else {

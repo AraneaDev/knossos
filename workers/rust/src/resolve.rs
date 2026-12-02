@@ -177,18 +177,13 @@ pub struct Aliases {
 }
 
 impl Aliases {
-    /// Record one imported name.
+    /// Record one imported name; `gated` marks a `use` under a `cfg`, which
+    /// keeps the name's alternatives.
     ///
     /// Inserting a full path that differs from what this alias already
     /// resolved to poisons it (see the struct docs). Inserting the same full
     /// path again, or inserting into an alias that is already poisoned, is a
     /// no-op.
-    pub fn insert(&mut self, alias: String, full_path: String) {
-        self.insert_gated(alias, full_path, false);
-    }
-
-    /// [`Aliases::insert`] for a binding whose `use` is gated by a `cfg`
-    /// when `gated` is set, which keeps the name's alternatives.
     pub fn insert_gated(&mut self, alias: String, full_path: String, gated: bool) {
         let alternatives = self
             .gated

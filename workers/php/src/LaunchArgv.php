@@ -7,6 +7,7 @@ namespace KnossosPhpScanner;
 use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Stmt;
+use PhpParser\NodeFinder;
 
 /**
  * The project files an argv the code builds runs: `[PHP_BINARY, ..., $root . '/bin/worker']`,
@@ -18,6 +19,9 @@ use PhpParser\Node\Stmt;
  * `sh -c SCRIPT NAME ARGS…` the files its ARGS name. A path a call builds
  * (`self::guardTool('x.php')`) is known only by its tail, the literal the call is given
  * last; a method of the class that only returns such a call is read through, one level.
+ * A method called with that one literal is named as the launch's helper, whose directory
+ * ({@see directory()}) the core puts before the tail, since the helper may be inherited
+ * from another file.
  */
 final class LaunchArgv
 {
@@ -60,10 +64,63 @@ final class LaunchArgv
     }
 
     /**
+     * The directory a path helper joins its one parameter below, as `tools/`: the method
+     * returns, as its one `return` and last statement, `<root> . '/tools' . '/' . $p` or
+     * `<root> . '/tools/' . $p`, the root part possibly a ternary one of whose branches
+     * ends in the directory, so a stand-in root read at run time does not hide it. A
+     * directory must be joined to something and must not step up (`..`).
+     */
+    public static function directory(Stmt\ClassMethod $method): ?string
+    {
+        $parameter = count($method->params) === 1 ? $method->params[0] : null;
+        $body = $method->stmts ?? [];
+        $return = end($body);
+        if ($parameter === null || $parameter->variadic || $parameter->byRef || !$return instanceof Stmt\Return_ || count((new NodeFinder())->findInstanceOf($body, Stmt\Return_::class)) !== 1) {
+            return null;
+        }
+        $value = $return->expr;
+        if (!$value instanceof Expr\BinaryOp\Concat || !$value->right instanceof Expr\Variable || !$parameter->var instanceof Expr\Variable || $value->right->name !== $parameter->var->name) {
+            return null;
+        }
+        $joint = $value->left instanceof Expr\BinaryOp\Concat ? self::literal($value->left->right) : null;
+        if ($joint === null || !str_ends_with($joint, '/')) {
+            return null;
+        }
+
+        return $joint === '/' ? self::joinedDirectory($value->left->left) : self::directoryLiteral($joint);
+    }
+
+    /** The directory a root expression ends in: `<root> . '/tools'`, or the one a ternary's branches agree on. */
+    private static function joinedDirectory(Expr $value): ?string
+    {
+        if ($value instanceof Expr\BinaryOp\Concat) {
+            $literal = self::literal($value->right);
+
+            return $literal === null ? null : self::directoryLiteral($literal);
+        }
+        if (!$value instanceof Expr\Ternary) {
+            return null;
+        }
+        $directories = array_unique(array_filter([self::joinedDirectory($value->if ?? $value->cond), self::joinedDirectory($value->else)]));
+
+        return count($directories) === 1 ? reset($directories) : null;
+    }
+
+    /** `/tools` or `/tools/lib/` as `tools/` or `tools/lib/`: a joined literal of plain directory names. */
+    private static function directoryLiteral(string $literal): ?string
+    {
+        $directory = trim($literal, '/') . '/';
+
+        return str_starts_with($literal, '/') && preg_match('#^(?:(?!\.\.?/)[A-Za-z0-9_.-]+/)+$#', $directory) === 1 ? $directory : null;
+    }
+
+    /**
      * What the argv launches, the script or program first: each path, whether only its
-     * tail is known, and the argument after it, when that is known to follow it.
+     * tail is known, the argument after it, when that is known to follow it, the method of
+     * the class that built it, and whether it is a bare name that names a file only below
+     * that helper's directory. A bare name does not end the search for the script.
      *
-     * @return list<array{0: string, 1: bool, 2: ?Expr}>
+     * @return list<array{0: string, 1: bool, 2: ?Expr, 3: ?string, 4: bool}>
      */
     public function launches(Expr\Array_ $array): array
     {
@@ -92,14 +149,18 @@ final class LaunchArgv
         $word = self::literal($first);
         if ($word !== null && in_array(basename($word), self::SHELLS, true) && self::literal($values[$start + 1] ?? null) === '-c') {
             // SCRIPT and its `$0` name come first; the files are in what follows.
+            $launches = [];
             foreach (array_slice($values, $start + 4) as $value) {
                 $path = $this->path($value, false);
                 if ($path !== null) {
-                    return [[$path[0], $path[1], null]];
+                    $launches[] = [$path[0], $path[1], null, $path[2], $path[3]];
+                    if (!$path[3]) {
+                        break;
+                    }
                 }
             }
 
-            return [];
+            return $launches;
         }
         $php = ($first instanceof Expr\ConstFetch && $first->name->toString() === 'PHP_BINARY') || ($word !== null && basename($word) === 'php');
         $interpreter = $php || ($word !== null && in_array(basename($word), self::INTERPRETERS, true));
@@ -107,9 +168,9 @@ final class LaunchArgv
             // A call in first place builds a path only behind a prefix (`env A=1 self::bin('x')`):
             // at the head of any other array it is just a value, and not a program at all.
             $literal = $start > 0 ? null : self::argvPath($first, true);
-            $path = $start > 0 ? $this->path($first, true) : ($literal === null ? null : [$literal, false]);
+            $path = $start > 0 ? $this->path($first, true) : ($literal === null ? null : [$literal, false, null, false]);
 
-            return $path === null ? [] : [[$path[0], $path[1], self::following($values, $afterSpread, $start + 1)]];
+            return $path === null ? [] : [[$path[0], $path[1], self::following($values, $afterSpread, $start + 1), $path[2], $path[3]]];
         }
         $launches = [];
         $prepended = [];
@@ -129,13 +190,14 @@ final class LaunchArgv
             }
             $path = $this->path($values[$at], false);
             if ($path !== null) {
-                $launches[] = [$path[0], $path[1], self::following($values, $afterSpread, $at + 1)];
-
-                break;
+                $launches[] = [$path[0], $path[1], self::following($values, $afterSpread, $at + 1), $path[2], $path[3]];
+                if (!$path[3]) {
+                    break;
+                }
             }
         }
         foreach (array_filter($prepended) as $prepend) {
-            $launches[] = [$prepend, false, null];
+            $launches[] = [$prepend, false, null, null, false];
         }
 
         return $launches;
@@ -166,15 +228,17 @@ final class LaunchArgv
     /**
      * The path a value names and whether only its tail is known: a literal or a concatenation
      * ending in one ({@see argvPath()}), else a call given a path-shaped literal last. A
-     * method of this class called with nothing is read through its one `return`, once.
+     * method of this class called with nothing is read through its one `return`, once. A
+     * method called with one literal is the helper (third), and through it a bare name
+     * (`coverage`) is kept, marked (fourth) as naming a file only below its directory.
      *
-     * @return ?array{0: string, 1: bool}
+     * @return ?array{0: string, 1: bool, 2: ?string, 3: bool}
      */
     private function path(Expr $value, bool $program, bool $unwrap = true): ?array
     {
         $literal = self::argvPath($value, $program);
         if ($literal !== null) {
-            return [$literal, false];
+            return [$literal, false, null, false];
         }
         $call = self::helperCall($value);
         if ($call === null || $call->isFirstClassCallable()) {
@@ -183,9 +247,14 @@ final class LaunchArgv
         $arguments = $call->getArgs();
         $last = end($arguments);
         if ($last !== false) {
-            $tail = $last->value instanceof Node\Scalar\String_ && !$last->unpack ? self::shaped($last->value->value) : null;
+            $given = $last->value instanceof Node\Scalar\String_ && !$last->unpack ? $last->value->value : null;
+            $helper = $given !== null && count($call->args) === 1 && $last->name === null && $call->name instanceof Node\Identifier && !$call instanceof Expr\FuncCall ? $call->name->toString() : null;
+            $tail = $given === null ? null : self::shaped($given);
+            if ($tail !== null) {
+                return [$tail, true, $helper, false];
+            }
 
-            return $tail === null ? null : [$tail, true];
+            return $helper !== null && preg_match('#^[A-Za-z0-9_][A-Za-z0-9_.-]*$#', (string) $given) === 1 ? [(string) $given, true, $helper, true] : null;
         }
         $name = $call instanceof Expr\FuncCall ? null : $call->name;
         $returned = $unwrap && $name instanceof Node\Identifier ? (end($this->returns) ?: [])[$name->toLowerString()] ?? null : null;

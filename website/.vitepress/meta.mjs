@@ -17,6 +17,24 @@ export const OG_IMAGE = {
     alt: "The Knossos sigil and name beside the Knossos pane in Claude Code, open on its Overview tab with the project's counts, composition and dependency concentration.",
 };
 
+/**
+ * The style that frames `crop` (a box in the screenshot, `shotWidth` wide) on the card: the frame is
+ * `frame.width` wide with `frame.padding` around the crop and a 1px border, and sits at the card's middle.
+ */
+export function paneCropStyle({ crop, frame, shotWidth, card }) {
+    const scale = (frame.width - 2 * frame.padding - 2) / crop.width;
+    const frameHeight = Math.round(crop.height * scale) + 2 * frame.padding + 2;
+    return `<style>
+.pane { top: ${Math.round((card.height - frameHeight) / 2)}px; height: ${frameHeight}px; }
+.pane .view { inset: ${frame.padding}px; }
+.pane img {
+    --crop-left: ${(-crop.x * scale).toFixed(2)}px;
+    --crop-top: ${(-crop.y * scale).toFixed(2)}px;
+    --crop-width: ${(shotWidth * scale).toFixed(2)}px;
+}
+</style>`;
+}
+
 // The browser chrome colour, per appearance, as the site's own background.
 export const THEME_COLOR = { dark: "#08090b", light: "#fbfcfd" };
 

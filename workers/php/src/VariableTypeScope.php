@@ -28,14 +28,14 @@ final class VariableTypeScope
      * last: their variables, the bindings a closure captured by reference, and
      * the namespace prefixes held in their variables.
      *
-     * @var list<array{variables: array<string, array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, element_shape?: array<string, string>, invokes?: string, template?: true}>, by_reference: array<string, ?array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, element_shape?: array<string, string>, invokes?: string, template?: true}>, prefixes: array<string, string>}>
+     * @var list<array{variables: array<string, array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: DocumentedClass, shape?: array<string, DocumentedClass>, element_shape?: array<string, DocumentedClass>, invokes?: DocumentedClass, template?: true}>, by_reference: array<string, ?array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: DocumentedClass, shape?: array<string, DocumentedClass>, element_shape?: array<string, DocumentedClass>, invokes?: DocumentedClass, template?: true}>, prefixes: array<string, string>}>
      */
     private array $scopes = [];
 
     /**
      * The variables of code no callable encloses.
      *
-     * @var array<string, array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, element_shape?: array<string, string>, invokes?: string, template?: true}>
+     * @var array<string, array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: DocumentedClass, shape?: array<string, DocumentedClass>, element_shape?: array<string, DocumentedClass>, invokes?: DocumentedClass, template?: true}>
      */
     private array $fileVariables = [];
 
@@ -97,25 +97,49 @@ final class VariableTypeScope
     {
         $scope = array_pop($this->scopes);
         foreach ($scope['by_reference'] ?? [] as $variable => $captured) {
-            if (($scope['variables'][$variable] ?? null) !== $captured) {
+            if (self::comparable($scope['variables'][$variable] ?? null) !== self::comparable($captured)) {
                 $this->clear($variable);
             }
         }
     }
 
     /**
+     * A binding as `===` compares it by value: each documented class as its
+     * name and template flag, since two reads of the same docblock type are
+     * two objects.
+     *
+     * @param array<string, mixed>|null $binding
+     * @return array<string, mixed>|null
+     */
+    private static function comparable(?array $binding): ?array
+    {
+        if ($binding !== null) {
+            array_walk_recursive($binding, static function (mixed &$value): void {
+                if ($value instanceof DocumentedClass) {
+                    $value = [$value->name, $value->template];
+                }
+            });
+        }
+
+        return $binding;
+    }
+
+    /**
      * Remember a variable's inferred class so later calls on it can be resolved.
      *
      * $template marks a class a docblock names by a `@template` parameter,
-     * which names no class; a class {@see DocblockTypes::documentedClass()}
-     * marked as one ({@see DocblockTypes::isTemplate()}) is one too.
+     * which names no class.
      */
     public function set(string $variable, string $type, string $confidence = 'certain', bool $template = false): void
     {
-        $template = $template || DocblockTypes::isTemplate($type);
-        $type = DocblockTypes::className($type);
         $variables = &$this->variables();
         $variables[$variable] = $template ? ['type' => $type, 'confidence' => $confidence, 'template' => true] : ['type' => $type, 'confidence' => $confidence];
+    }
+
+    /** Remember the class a docblock gives a variable, a `@template` parameter or not ({@see self::set()}). */
+    public function setDocumented(string $variable, DocumentedClass $class, string $confidence = 'certain'): void
+    {
+        $this->set($variable, $class->name, $confidence, $class->template);
     }
 
     /**
@@ -149,7 +173,7 @@ final class VariableTypeScope
      * keeping whatever else is known about the variable and an element type
      * it already has.
      */
-    public function setElement(string $variable, string $element): void
+    public function setElement(string $variable, DocumentedClass $element): void
     {
         $variables = &$this->variables();
         $variables[$variable] = ($variables[$variable] ?? ['type' => null, 'confidence' => 'probable']) + ['element' => $element];
@@ -159,7 +183,7 @@ final class VariableTypeScope
      * Remember the class each key of a variable's array holds, as its
      * docblock's shape gives it, keeping whatever else is known about it.
      *
-     * @param array<string, string> $keys
+     * @param array<string, DocumentedClass> $keys
      */
     public function setShape(string $variable, array $keys): void
     {
@@ -171,7 +195,7 @@ final class VariableTypeScope
      * Remember the class each key of the shape a variable's list holds names,
      * as a docblock gives it, keeping whatever else is known about it.
      *
-     * @param array<string, string> $keys
+     * @param array<string, DocumentedClass> $keys
      */
     public function setElementShape(string $variable, array $keys): void
     {
@@ -180,7 +204,7 @@ final class VariableTypeScope
     }
 
     /** Remember what calling the closure a variable holds yields. */
-    public function setInvokes(string $variable, string $yields): void
+    public function setInvokes(string $variable, DocumentedClass $yields): void
     {
         $variables = &$this->variables();
         $variables[$variable]['invokes'] = $yields;
@@ -224,13 +248,13 @@ final class VariableTypeScope
     }
 
     /** The class each element of the list a variable holds is, when its docblock says. */
-    public function element(string $variable): ?string
+    public function element(string $variable): ?DocumentedClass
     {
         return $this->variables()[$variable]['element'] ?? null;
     }
 
     /** The class a key of the array a variable holds is, when its docblock's shape says. */
-    public function shapeKey(string $variable, string $key): ?string
+    public function shapeKey(string $variable, string $key): ?DocumentedClass
     {
         return $this->variables()[$variable]['shape'][$key] ?? null;
     }
@@ -238,7 +262,7 @@ final class VariableTypeScope
     /**
      * The class each key of the shape a variable's list holds names, when a docblock says.
      *
-     * @return array<string, string>
+     * @return array<string, DocumentedClass>
      */
     public function elementShape(string $variable): array
     {
@@ -246,7 +270,7 @@ final class VariableTypeScope
     }
 
     /** What calling the closure a variable holds yields, when that is declared. */
-    public function invokes(string $variable): ?string
+    public function invokes(string $variable): ?DocumentedClass
     {
         return $this->variables()[$variable]['invokes'] ?? null;
     }
@@ -281,7 +305,7 @@ final class VariableTypeScope
      * A function does not see the file's variables, which is why each
      * callable keeps its own.
      *
-     * @return array<string, array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: string, shape?: array<string, string>, element_shape?: array<string, string>, invokes?: string, template?: true}>
+     * @return array<string, array{type: ?string, confidence: string, returned_by?: string, held_in?: string, element?: DocumentedClass, shape?: array<string, DocumentedClass>, element_shape?: array<string, DocumentedClass>, invokes?: DocumentedClass, template?: true}>
      */
     private function &variables(): array
     {

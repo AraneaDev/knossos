@@ -95,16 +95,6 @@ final readonly class Value
     }
 
     /**
-     * An array's items, or an object's members' values; empty for a scalar.
-     *
-     * @return list<self>
-     */
-    public function items(): array
-    {
-        return array_values($this->children);
-    }
-
-    /**
      * The objects a value holds: itself when it is one, an array's items that are.
      *
      * @return list<self>

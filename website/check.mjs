@@ -15,6 +15,15 @@ import {
     absoluteUrl,
     describe,
 } from "./.vitepress/meta.mjs";
+import {
+    builtFile,
+    htmlFilesUnder,
+    idIndex,
+    metaOf,
+    pngSize,
+    prose,
+    unescape,
+} from "./.vitepress/check-helpers.mjs";
 import { githubSlug } from "./.vitepress/slug.mjs";
 import {
     allPages,
@@ -56,23 +65,10 @@ if (asked !== undefined && detected !== undefined && asked !== detected) {
     );
 }
 
-/** The built file of a page's Markdown source. */
-function builtFile(page) {
-    if (page === "README.md") {
-        return path.join(dist, "all-pages.html");
-    }
-    return path.join(dist, page.replace(/\.md$/, ".html"));
-}
-
-/** Markdown outside fenced code. */
-function prose(source) {
-    return source.replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gm, "");
-}
-
 const pages = allPages(docsDir);
 const html = new Map(); // page -> built html
 for (const page of pages) {
-    const file = builtFile(page);
+    const file = builtFile(dist, page);
     if (!fs.existsSync(file)) {
         fail(`${page}: not built (${path.relative(dist, file)} is missing)`);
         continue;
@@ -135,35 +131,8 @@ if (
 
 // 2. Every internal link of every built page lands on a built page, and its
 // anchor on an element with that id: this covers anchors and directory indexes.
-const files = [];
-(function walk(directory) {
-    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-        const full = path.join(directory, entry.name);
-        if (entry.isDirectory()) {
-            if (path.relative(dist, full) !== "assets") {
-                walk(full);
-            }
-        } else if (entry.name.endsWith(".html")) {
-            files.push(full);
-        }
-    }
-})(dist);
-const ids = new Map();
-const idsOf = (file) => {
-    if (!ids.has(file)) {
-        ids.set(
-            file,
-            new Set(
-                [
-                    ...fs
-                        .readFileSync(file, "utf8")
-                        .matchAll(/\sid="([^"]+)"/g),
-                ].map((match) => match[1]),
-            ),
-        );
-    }
-    return ids.get(file);
-};
+const files = htmlFilesUnder(dist);
+const idsOf = idIndex();
 let internal = 0;
 let anchors = 0;
 let indexes = 0;
@@ -310,27 +279,6 @@ for (const [text, slug] of [
 
 // 7. Every page names its own address once as canonical, describes itself, and
 // points link previews at a social card the build carries at the stated size.
-const unescape = (value) =>
-    value
-        .replace(/&quot;/g, '"')
-        .replace(/&#39;/g, "'")
-        .replace(/&lt;/g, "<")
-        .replace(/&gt;/g, ">")
-        .replace(/&amp;/g, "&");
-const metaOf = (built, key, name) =>
-    [
-        ...built.matchAll(
-            new RegExp(`<meta ${key}="${name}" content="([^"]*)">`, "g"),
-        ),
-    ].map((match) => unescape(match[1]));
-/** The width and height a PNG's header gives, or null for anything else. */
-function pngSize(file) {
-    const bytes = fs.readFileSync(file);
-    if (bytes.toString("latin1", 1, 4) !== "PNG") {
-        return null;
-    }
-    return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
-}
 const sitemapFile = path.join(dist, "sitemap.xml");
 const sitemap = fs.existsSync(sitemapFile)
     ? new Set(

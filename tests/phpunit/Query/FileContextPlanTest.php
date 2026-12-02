@@ -38,7 +38,11 @@ final class FileContextPlanTest extends KnossosTestCase
         $this->root = self::scratchPath('knossos-stale-file-context-plan');
         mkdir($this->root . '/src', 0o777, true);
         mkdir($this->root . '/tests', 0o777, true);
-        file_put_contents($this->root . '/src/Ledger.php', "<?php\nnamespace App;\nfinal class Ledger { public function total(): int { return 1; } }\n");
+        file_put_contents($this->root . '/src/Ledger.php', "<?php\nnamespace App;\nfinal class Ledger { use Squeeze; public function total(): int { return 1; } }\n");
+        // A trait's constructor runs for the classes using it: they are sought from the trait.
+        file_put_contents($this->root . '/src/Squeeze.php', "<?php\nnamespace App;\ntrait Squeeze { private function __construct() {} }\n");
+        // Three users or more: SQLite then picked the project's kind index over the ids.
+        file_put_contents($this->root . '/src/Pressed.php', "<?php\nnamespace App;\nfinal class Pressed { use Squeeze; }\nfinal class Flattened { use Squeeze; }\ntrait Folded { use Squeeze; }\nfinal class Creased { use Folded; }\n");
         file_put_contents($this->root . '/src/Checkout.php', "<?php\nnamespace App;\nfinal class Checkout { public function run(Ledger \$ledger): int { return \$ledger->total(); } }\n");
         file_put_contents($this->root . '/src/tally.php', "<?php\nnamespace App;\nfunction tally(): int { return 2; }\n");
         file_put_contents($this->root . '/src/Report.php', "<?php\nnamespace App;\nfinal class Report { public function run(): int { return tally(); } }\n");
@@ -64,12 +68,12 @@ final class FileContextPlanTest extends KnossosTestCase
             // to the tests scanned the source index to spare itself a sort.
             $statuses = array_map(
                 static fn(string $path): string => ArchitectureQueryService::forDatabase($pdo)->fileContext($projectId, $path)->data['status'],
-                ['src/Ledger.php', 'src/tally.php'],
+                ['src/Ledger.php', 'src/tally.php', 'src/Squeeze.php'],
             );
         } finally {
             $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [PDOStatement::class]);
         }
-        assertSame(['ok', 'ok'], $statuses);
+        assertSame(['ok', 'ok', 'ok'], $statuses);
 
         $edgeReads = 0;
         $scans = [];
@@ -85,6 +89,10 @@ final class FileContextPlanTest extends KnossosTestCase
                 }
                 // Nor every node of the project, to keep the file's.
                 if (preg_match('/^SEARCH \w+ USING (COVERING )?INDEX nodes_project_\w+ \(project_id=\?\)$/', $detail) === 1) {
+                    $scans[] = $detail . '  <=  ' . substr((string) preg_replace('/\s+/', ' ', $sql), 0, 120);
+                }
+                // The classes using a trait are sought by id, never read by kind.
+                if (str_contains($sql, "kind = 'class'") && str_contains($sql, 'id IN (?') && str_contains($detail, 'nodes_project_kind_idx')) {
                     $scans[] = $detail . '  <=  ' . substr((string) preg_replace('/\s+/', ' ', $sql), 0, 120);
                 }
                 if (str_contains($sql, 'AS members') && str_contains($detail, 'TEMP B-TREE FOR GROUP BY')) {

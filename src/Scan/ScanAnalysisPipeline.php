@@ -19,6 +19,7 @@ use Knossos\Classification\{
     NameSuffixRule,
     NestJsRoleRule,
     PhpClassHierarchy,
+    PluginHooksEntryRule,
     PythonFrameworkRoleRule,
     RustFrameworkRoleRule,
     SymfonyRoleRule,
@@ -75,7 +76,8 @@ final readonly class ScanAnalysisPipeline
             new TestModuleRule(),
             new ExampleModuleRule(),
             new ToolConfigModuleRule(),
-            new ManifestEntryPointRule(self::manifestEntryPoints($plan)),
+            new ManifestEntryPointRule(self::manifestEntryPoints($plan), self::manifestEntryPoints($plan, 'main_entry_points')),
+            new PluginHooksEntryRule(self::hookModules($plan)),
             FrameworkFileConventionRule::svelteKit(self::svelteKitRoots($plan)),
             new LibraryPublicApiRule(...self::publishedApi($plan, $contributions)),
             new ManifestLibraryApiRule(self::libraryRoots($plan, 'composer'), self::libraryRoots($plan, 'python')),
@@ -179,13 +181,18 @@ final readonly class ScanAnalysisPipeline
      * First claimant wins, and units arrive sorted by kind and path, so the
      * attribution is deterministic across scans of the same tree.
      *
+     * `main_entry_points` holds the files of which only the module and its
+     * `fn main` are entered from outside: a Cargo example's, test's or
+     * benchmark's.
+     *
+     * @param string $key the unit metadata listing the paths
      * @return array<string, string> entry-point path => path of the file naming it
      */
-    private static function manifestEntryPoints(ScanPlan $plan): array
+    private static function manifestEntryPoints(ScanPlan $plan, string $key = 'entry_points'): array
     {
         $paths = [];
         foreach ($plan->preparation->discovery->units as $unit) {
-            foreach ($unit->metadata['entry_points'] ?? [] as $path) {
+            foreach ($unit->metadata[$key] ?? [] as $path) {
                 if (is_string($path) && $path !== '' && !isset($paths[$path])) {
                     $paths[$path] = $unit->configPath;
                 }
@@ -194,6 +201,26 @@ final readonly class ScanAnalysisPipeline
         ksort($paths, SORT_STRING);
 
         return $paths;
+    }
+
+    /**
+     * Each hooks module a plugin's `hooks/hooks.json` names, mapped to that
+     * manifest; the first to name one wins, as for the entry points.
+     *
+     * @return array<string, string> module path => path of the `hooks/hooks.json` naming it
+     */
+    private static function hookModules(ScanPlan $plan): array
+    {
+        $modules = [];
+        foreach ($plan->preparation->discovery->units as $unit) {
+            foreach ($unit->metadata['hook_modules'] ?? [] as $path) {
+                if (is_string($path) && !isset($modules[$path])) {
+                    $modules[$path] = $unit->configPath;
+                }
+            }
+        }
+
+        return $modules;
     }
 
     /**

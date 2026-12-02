@@ -132,12 +132,6 @@ final class FactCollector extends NodeVisitorAbstract
     #[\Override]
     public function leaveNode(Node $node): ?int
     {
-        $loop = $this->loops[spl_object_id($node)] ?? null;
-        if ($loop !== null) {
-            // After the iterated value is read: `foreach ($x->all() as $x)` calls on the old `$x`.
-            unset($this->loops[spl_object_id($node)]);
-            $this->receivers->foreachLoop($loop, $this->scope->currentClass());
-        }
         if ($node instanceof Expr\Assign) {
             // After the value is read: `$x = $x->next()` calls on the old `$x`.
             $this->receivers->assignment($node, $this->scope->currentClass());
@@ -156,6 +150,13 @@ final class FactCollector extends NodeVisitorAbstract
         } elseif ($node instanceof Stmt\ClassLike) {
             $this->scope->leaveClass();
             $this->launchArgv->leaveClass();
+        }
+        $loop = $this->loops[spl_object_id($node)] ?? null;
+        if ($loop !== null) {
+            // Last, once the iterated value is read: `foreach ($x->all() as $x)` calls on the
+            // old `$x`, and `foreach ($y = new C() as $y)` rebinds `$y` after assigning it.
+            unset($this->loops[spl_object_id($node)]);
+            $this->receivers->foreachLoop($loop, $this->scope->currentClass());
         }
 
         return null;

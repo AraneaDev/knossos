@@ -91,6 +91,7 @@ php	src/Classification/ManifestLibraryApiRule.php
 php	src/Classification/NameSuffixRule.php
 php	src/Classification/NestJsRoleRule.php
 php	src/Classification/PhpClassHierarchy.php
+php	src/Classification/PluginHooksEntryRule.php
 php	src/Classification/PythonFrameworkRoleRule.php
 php	src/Classification/RustFrameworkRoleRule.php
 php	src/Classification/SymfonyRoleRule.php
@@ -354,6 +355,7 @@ php	src/Query/Page.php
 php	src/Query/PaneCommands.php
 php	src/Query/PaneProject.php
 php	src/Query/PathBetweenService.php
+php	src/Query/PluginHarness.php
 php	src/Query/PolicyScope.php
 php	src/Query/ProjectCatalogQueryService.php
 php	src/Query/ProjectFile.php
@@ -421,6 +423,7 @@ php	src/Reconciliation/EndpointRouteBinding.php
 php	src/Reconciliation/FullScanRequest.php
 php	src/Reconciliation/GraphAssembler.php
 php	src/Reconciliation/GraphReconciler.php
+php	src/Reconciliation/LaunchHelpers.php
 php	src/Reconciliation/LaunchTargets.php
 php	src/Reconciliation/Milliseconds.php
 php	src/Reconciliation/NamedFileFilter.php
@@ -563,7 +566,6 @@ php	src/Store/SnapshotPayloadWriter.php
 php	src/Store/SqliteBusy.php
 php	src/Store/SqliteConnection.php
 php	src/Store/SqliteGraphPruner.php
-php	src/Store/SqliteGraphReader.php
 php	src/Store/SqliteGraphRepository.php
 php	src/Store/SqliteGraphWriter.php
 php	src/Store/SqliteScanLifecycle.php
@@ -702,6 +704,7 @@ php	tests/phpunit/Classification/ManifestLibraryApiRuleTest.php
 php	tests/phpunit/Classification/NameSuffixRuleTest.php
 php	tests/phpunit/Classification/NestJsRoleRuleTest.php
 php	tests/phpunit/Classification/PhpClassHierarchyTest.php
+php	tests/phpunit/Classification/PluginHooksEntryRuleTest.php
 php	tests/phpunit/Classification/PythonFrameworkRoleRuleTest.php
 php	tests/phpunit/Classification/RustFrameworkRoleRuleTest.php
 php	tests/phpunit/Classification/SvelteKitConventionsTest.php
@@ -736,6 +739,7 @@ php	tests/phpunit/Cli/EnricherCommandTest.php
 php	tests/phpunit/Cli/GateReportTest.php
 php	tests/phpunit/Cli/GitIgnoreTest.php
 php	tests/phpunit/Cli/LauncherFileRolesTest.php
+php	tests/phpunit/Cli/MockGoldensTest.php
 php	tests/phpunit/Cli/MoveProjectCommandTest.php
 php	tests/phpunit/Cli/NotesTransferCommandTest.php
 php	tests/phpunit/Cli/PackagingTest.php
@@ -794,6 +798,8 @@ php	tests/phpunit/Discovery/IgnoreMatcherClaudeWorktreesTest.php
 php	tests/phpunit/Discovery/IgnoreMatcherTest.php
 php	tests/phpunit/Discovery/JsonConfigStripperTest.php
 php	tests/phpunit/Discovery/JsonConfigTest.php
+php	tests/phpunit/Discovery/Manifest/AgentConfigManifestTest.php
+php	tests/phpunit/Discovery/Manifest/CargoTargetEntryPointsTest.php
 php	tests/phpunit/Discovery/Manifest/DockerfileManifestTest.php
 php	tests/phpunit/Discovery/Manifest/HtmlManifestTest.php
 php	tests/phpunit/Discovery/Manifest/InlineScriptImportsTest.php
@@ -1032,6 +1038,7 @@ php	tests/phpunit/Query/MemberDeclaredInTest.php
 php	tests/phpunit/Query/MovedCycleTest.php
 php	tests/phpunit/Query/NotesServiceTest.php
 php	tests/phpunit/Query/ObjectLiteralCallbackTest.php
+php	tests/phpunit/Query/ObjectLiteralContractsPlanTest.php
 php	tests/phpunit/Query/ObjectLiteralImplementationTest.php
 php	tests/phpunit/Query/OneTypeCycleTest.php
 php	tests/phpunit/Query/PageTest.php
@@ -1039,6 +1046,7 @@ php	tests/phpunit/Query/PaneCommandsTest.php
 php	tests/phpunit/Query/PaneCoreAgreementTest.php
 php	tests/phpunit/Query/PaneNotesTransferTest.php
 php	tests/phpunit/Query/PaneProjectTest.php
+php	tests/phpunit/Query/PluginHarnessPlanTest.php
 php	tests/phpunit/Query/PolicyBoundaryReferencesTest.php
 php	tests/phpunit/Query/PolicyTest.php
 php	tests/phpunit/Query/PolicyValidationBoundsTest.php
@@ -1101,6 +1109,7 @@ php	tests/phpunit/Query/TestImpactReportTest.php
 php	tests/phpunit/Query/TestImpactTest.php
 php	tests/phpunit/Query/TestReachSearchTest.php
 php	tests/phpunit/Query/TestSupportCandidatesTest.php
+php	tests/phpunit/Query/TrendProgressTest.php
 php	tests/phpunit/Query/TrendRowLimitTest.php
 php	tests/phpunit/Query/TrendSnapshotConsistencyTest.php
 php	tests/phpunit/Query/TurnBriefServiceTest.php
@@ -1108,7 +1117,10 @@ php	tests/phpunit/Query/TurnBriefTestFindingsTest.php
 php	tests/phpunit/Query/TypescriptContractCandidatesTest.php
 php	tests/phpunit/Query/UnreadablePolicyConfigTest.php
 php	tests/phpunit/Query/UnscannedProjectFileTest.php
+php	tests/phpunit/Query/UntestedOutsideTypeLiteralTest.php
+php	tests/phpunit/Query/UntestedPluginHarnessTest.php
 php	tests/phpunit/Query/UntestedQueryTest.php
+php	tests/phpunit/Query/UntestedTraitConstructorTest.php
 php	tests/phpunit/Query/UntestedUnseenDispatchTest.php
 php	tests/phpunit/Query/UntestedWalkPlanTest.php
 php	tests/phpunit/Query/UntypedReceiverTest.php
@@ -1257,6 +1269,7 @@ php	tests/phpunit/Scanner/PhpAuditFixturesTest.php
 php	tests/phpunit/Scanner/PhpCallableReachTest.php
 php	tests/phpunit/Scanner/PhpClassPrefixInProcessTest.php
 php	tests/phpunit/Scanner/PhpCommandDispatchFactsTest.php
+php	tests/phpunit/Scanner/PhpDocumentedClassTest.php
 php	tests/phpunit/Scanner/PhpFieldsTest.php
 php	tests/phpunit/Scanner/PhpForeachDestructuringTest.php
 php	tests/phpunit/Scanner/PhpLivewireBladeTest.php
@@ -1366,7 +1379,6 @@ php	tests/phpunit/Store/SnapshotPayloadBinaryTest.php
 php	tests/phpunit/Store/SnapshotPayloadTest.php
 php	tests/phpunit/Store/SqliteConnectionTest.php
 php	tests/phpunit/Store/SqliteGraphPrunerTest.php
-php	tests/phpunit/Store/SqliteGraphReaderTest.php
 php	tests/phpunit/Store/SqliteGraphRepositoryTest.php
 php	tests/phpunit/Store/SqliteGraphWriterTest.php
 php	tests/phpunit/Store/SqliteGraphWriterUpsertTest.php
@@ -1516,6 +1528,7 @@ php	tools/lib/coverage-budgets.php
 php	tools/lib/dependency-fanout.php
 php	tools/lib/docblocks.php
 php	tools/lib/git-ignore.php
+php	tools/lib/mock-goldens.php
 php	tools/lib/php-function-metrics.php
 php	tools/lib/skipped-tests.php
 php	tools/lifecycle-restore-check.php
@@ -1542,6 +1555,7 @@ php	workers/php/src/CollectedFacts.php
 php	workers/php/src/DeclarationFacts.php
 php	workers/php/src/DeclarationScope.php
 php	workers/php/src/DocblockTypes.php
+php	workers/php/src/DocumentedClass.php
 php	workers/php/src/FactCollector.php
 php	workers/php/src/Fields.php
 php	workers/php/src/FrameworkFactStore.php
@@ -1811,7 +1825,9 @@ js	tools/capture/shots.mjs
 js	tools/capture/shots.spec.mjs
 js	tools/capture/worktree.mjs
 js	tools/capture/worktree.spec.mjs
+js	tools/chaos-loop-flags.mjs
 js	tools/chaos-loop.mjs
+js	tools/chaos-loop.spec.mjs
 js	tools/core-loads.mjs
 js	tools/core-loads.spec.mjs
 js	tools/coverage-badge.mjs
@@ -1879,6 +1895,7 @@ js	tui/terminal.ts
 js	types/index.d.ts
 js	vitest.config.mjs
 js	web/app.spec.mjs
+js	web/app.start.spec.mjs
 js	web/args.spec.ts
 js	web/args.ts
 js	web/browser.ts
@@ -1906,6 +1923,8 @@ js	web/public/draw.mjs
 js	web/server.former.spec.ts
 js	web/server.spec.ts
 js	web/server.ts
+js	website/.vitepress/check-helpers.mjs
+js	website/.vitepress/check-helpers.spec.mjs
 js	website/.vitepress/config.mjs
 js	website/.vitepress/links.mjs
 js	website/.vitepress/links.spec.mjs

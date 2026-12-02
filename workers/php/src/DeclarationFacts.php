@@ -201,6 +201,7 @@ final class DeclarationFacts
             'php_attributes' => $attributes,
             ...(MethodConventions::isVirtualProperty($node, $attributes) || MethodConventions::isEloquentConvention($this->scope->typeNames($node->returnType), $attributes) ? ['runtime_invoked' => true] : []),
             ...(MethodConventions::overridesSupertypeMember($node, $attributes, $class) ? ['overrides' => true] : []),
+            ...(($directory = LaunchArgv::directory($node)) !== null ? ['path_prefix' => $directory] : []),
         ]);
         $this->facts->addEdge('contains', $class['id'], $id, $node);
         $this->scope->enterCallable($id);

@@ -132,7 +132,11 @@ The figures of each complete retained snapshot are computed once and cached
 in the graph database (`snapshot_metrics` rows, keyed by the archive and the
 code that computed them), so a trends call is not a pure read: the first call
 over a snapshot writes its row, and later calls read it instead of decoding
-the archive. A write that would wait on a running scan is skipped.
+the archive. A write that would wait on a running scan is skipped. Each row is
+written as soon as its snapshot is computed, newest first, so a call stopped
+partway still leaves the next one less to do. The pane's dashboard computes
+uncached snapshots only until 18 seconds into its read: those it had no time
+for are left out of its trend (`trend_truncated`) and added by a later read.
 
 Incomplete retained snapshots remain visible as incomplete timeline points but
 are not interpreted as metric data. Scanner or configuration fingerprint

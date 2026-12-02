@@ -42,8 +42,12 @@ final class LaunchTargets
      * it (an argv joins the path to a root the scanner cannot read); a `$suffix` launch, known
      * only by its tail, the file at exactly that tail when it has a directory, else the one file
      * at or ending with it. Null when none, or several, match.
+     *
+     * A tail `$joined` to the directory of the helper that built it is not at that path
+     * from the project root for certain: the helper joins the directory to a root of its
+     * own (`__DIR__`), so it, too, binds only to the one file at or ending with it.
      */
-    public function launchedFileTarget(string $reference, bool $suffix): ?string
+    public function launchedFileTarget(string $reference, bool $suffix, bool $joined = false): ?string
     {
         $parts = explode(':', $reference, 3);
         if (count($parts) !== 3 || $parts[1] !== 'launched_file') {
@@ -51,7 +55,7 @@ final class LaunchTargets
         }
         $this->modulesByPath ??= self::modulesByPath($this->contributions);
         $path = $parts[2];
-        $module = $suffix && !str_contains($path, '/') ? null : $this->modulesByPath[$path] ?? null;
+        $module = $joined || ($suffix && !str_contains($path, '/')) ? null : $this->modulesByPath[$path] ?? null;
         if ($module === null) {
             // A suffix counts every scanned file, so one with no module still makes the tail ambiguous.
             $endings = array_values(array_filter(array_keys($this->modulesByPath), fn(string $known): bool => ($suffix || $this->modulesByPath[$known] !== null) && (($suffix && $known === $path) || str_ends_with($known, '/' . $path))));

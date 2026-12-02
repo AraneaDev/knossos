@@ -138,15 +138,9 @@ final class StoreTest extends KnossosTestCase
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
 
-        $byCanonical = $repository->findNodesByName($ids['project'], 'App\\Checkout');
-        assertSame($ids['checkout'], $byCanonical[0]['id']);
-        $byDisplay = $repository->findNodesByName($ids['project'], 'InvoiceService');
-        assertSame($ids['invoice'], $byDisplay[0]['id']);
-
-        $outgoing = $repository->outgoing($ids['project'], $ids['checkout'], 'calls');
-        assertSame($ids['invoice'], $outgoing[0]['target_id']);
-        $incoming = $repository->incoming($ids['project'], $ids['invoice']);
-        assertSame($ids['checkout'], $incoming[0]['source_id']);
+        $edge = $pdo->prepare('SELECT target_id FROM edges WHERE project_id = :project AND source_id = :source AND kind = :kind');
+        $edge->execute(['project' => $ids['project'], 'source' => $ids['checkout'], 'kind' => 'calls']);
+        assertSame($ids['invoice'], $edge->fetchColumn());
 
         $repository->completeScan($ids['project'], $ids['scan']);
         assertSame($ids['scan'], $repository->findProject($ids['project'])['active_scan_id']);
@@ -178,7 +172,7 @@ final class StoreTest extends KnossosTestCase
     #[Group('store')]
     public function testRepositoryTransactionRollsBackAllWrites(): void
     {
-        [, $repository, $ids] = $this->storeFixture();
+        [$pdo, $repository, $ids] = $this->storeFixture();
 
         assertThrows(
             function () use ($repository, $ids): void {
@@ -207,7 +201,9 @@ final class StoreTest extends KnossosTestCase
             RuntimeException::class,
         );
 
-        assertSame([], $repository->findNodesByName($ids['project'], 'App\\RolledBack'));
+        $left = $pdo->prepare('SELECT COUNT(*) FROM nodes WHERE project_id = :project AND canonical_name = :name');
+        $left->execute(['project' => $ids['project'], 'name' => 'App\\RolledBack']);
+        assertSame(0, (int) $left->fetchColumn());
     }
 
     #[Group('store')]

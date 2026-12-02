@@ -111,6 +111,53 @@ final class ManifestEntryPointRuleTest extends TestCase
         assertSame('frontend/index.html', $facts[0]->attributes['named_by']);
     }
 
+    /**
+     * Cargo runs an example's or a benchmark's `fn main`, but the helpers
+     * beside it are called like any other function: of such a file only the
+     * root module (the one the scanner marks executable) and `main` are
+     * entry points.
+     */
+    #[Group('classification')]
+    public function testOfAMainOnlyFileOnlyTheModuleAndMainAreEntryPoints(): void
+    {
+        $rule = new ManifestEntryPointRule([], ['benches/speed.rs' => 'Cargo.toml', 'examples/tour.rs' => 'Cargo.toml']);
+        $node = static fn(string $kind, string $name, string $path, array $attributes = []): NodeFact => new NodeFact(
+            'rust:' . $kind . ':' . $name,
+            $kind,
+            $name,
+            substr((string) strrchr(':' . $name, ':'), 1),
+            Origin::Ast,
+            Confidence::Certain,
+            new Evidence($path, 1, 1),
+            $attributes,
+        );
+
+        $main = $rule->classify($node('function', 'benches::speed::main', 'benches/speed.rs'));
+        assertSame(1, count($main));
+        assertSame('application.entry_point', $main[0]->role);
+        assertSame('Cargo.toml', $main[0]->attributes['named_by']);
+        assertSame(1, count($rule->classify($node('module', 'examples::tour', 'examples/tour.rs', ['executable' => true]))));
+        assertSame(1, count($rule->classify($node('function', 'examples::tour::main', 'examples/tour.rs'))));
+
+        assertSame([], $rule->classify($node('function', 'benches::speed::helper', 'benches/speed.rs')));
+        assertSame([], $rule->classify($node('function', 'examples::tour::helper', 'examples/tour.rs')));
+        assertSame([], $rule->classify($node('module', 'examples::tour::inner', 'examples/tour.rs')));
+        assertSame([], $rule->classify($node('struct', 'examples::tour::main', 'examples/tour.rs')));
+    }
+
+    /** A file a manifest names whole keeps every declaration, even when it is named main-only too. */
+    #[Group('classification')]
+    public function testAWholeFileEntryPointWinsOverAMainOnlyOne(): void
+    {
+        $rule = new ManifestEntryPointRule(['examples/tour.rs' => 'Cargo.toml'], ['examples/tour.rs' => 'other/Cargo.toml']);
+        $helper = new NodeFact('h', 'function', 'examples::tour::helper', 'helper', Origin::Ast, Confidence::Certain, new Evidence('examples/tour.rs', 1, 1), []);
+
+        $facts = $rule->classify($helper);
+
+        assertSame(1, count($facts));
+        assertSame('Cargo.toml', $facts[0]->attributes['named_by']);
+    }
+
     private function makeNode(string $relativePath): NodeFact
     {
         return new NodeFact(

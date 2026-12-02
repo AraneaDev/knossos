@@ -79,8 +79,6 @@ export type OverviewData = {
   notes: NoteCounts | null
 }
 
-export const NO_OVERVIEW: OverviewData = { grow: width => width, composition: [], buckets: [], bucketsPartial: false, health: [], healthLimit: [], flows: [], flowEdges: 0, flowsPartial: false, notes: null }
-
 /** The most parts a stacked bar names before the rest become "other": boundaries keep their colours, the others three textures. */
 const BOUNDARY_PARTS = 5
 const OTHER_PARTS = 3

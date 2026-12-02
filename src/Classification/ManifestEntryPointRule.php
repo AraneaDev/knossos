@@ -37,10 +37,17 @@ final readonly class ManifestEntryPointRule implements ClassificationRule
     /** @var array<string, string> entry-point path => path of the file naming it */
     private array $entryPoints;
 
-    /** @param array<string, string> $entryPoints Project-relative paths named by a manifest, mapped to the manifest naming each. */
-    public function __construct(array $entryPoints)
+    /** @var array<string, string> path whose module and `main` alone are entered => path of the file naming it */
+    private array $mainEntryPoints;
+
+    /**
+     * @param array<string, string> $entryPoints Project-relative paths named by a manifest, mapped to the manifest naming each.
+     * @param array<string, string> $mainEntryPoints Paths of which only the module and its `main` are entry points (a Cargo example, test or benchmark), mapped the same way.
+     */
+    public function __construct(array $entryPoints, array $mainEntryPoints = [])
     {
         $this->entryPoints = $entryPoints;
+        $this->mainEntryPoints = $mainEntryPoints;
     }
 
     /** {@inheritDoc} */
@@ -53,9 +60,13 @@ final readonly class ManifestEntryPointRule implements ClassificationRule
     public function classify(NodeFact $node): array
     {
         // Every declaration inside an entry-point file is reached the same way
-        // the file is, so the role is keyed on the file it came from.
+        // the file is, so the role is keyed on the file it came from. Of a
+        // Cargo example, test or benchmark only the crate root and its
+        // `fn main` are: the helpers beside `main` are ordinary functions.
         $path = $node->evidence->relativePath;
-        if (!isset($this->entryPoints[$path])) {
+        $namedBy = $this->entryPoints[$path]
+            ?? (isset($this->mainEntryPoints[$path]) && self::isMainOrItsModule($node) ? $this->mainEntryPoints[$path] : null);
+        if ($namedBy === null) {
             return [];
         }
 
@@ -67,8 +78,22 @@ final readonly class ManifestEntryPointRule implements ClassificationRule
                 Origin::Derived,
                 Confidence::Probable,
                 $node->evidence,
-                ['matched_path' => $path, 'named_by' => $this->entryPoints[$path]],
+                ['matched_path' => $path, 'named_by' => $namedBy],
             ),
         ];
+    }
+
+    /**
+     * Whether the node is a `main` function or the file's root module, the
+     * one module the Rust scanner marks `executable` (a crate root with a
+     * `fn main`, or a target a manifest declares).
+     */
+    private static function isMainOrItsModule(NodeFact $node): bool
+    {
+        return match ($node->kind) {
+            'function' => $node->displayName === 'main',
+            'module' => ($node->attributes['executable'] ?? false) === true,
+            default => false,
+        };
     }
 }

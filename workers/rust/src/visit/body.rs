@@ -140,6 +140,7 @@ impl syn::visit::Visit<'_> for Calls<'_, '_> {
 
     fn visit_expr_method_call(&mut self, node: &syn::ExprMethodCall) {
         self.command_argument(node);
+        self.note_push(node);
         // A `route(...)` method call is how axum and actix declare routes.
         if node.method == "route" {
             self.call_routes(node);
@@ -381,6 +382,7 @@ impl Walk<'_> {
             scrutinee: None,
             closure_inputs: None,
             replaying: 0,
+            pushed: BTreeMap::new(),
         };
         visitor.visit_signature(signature);
         let outer = visitor.walk.enter_block_uses(container, &block.stmts);
@@ -409,6 +411,7 @@ impl Walk<'_> {
             scrutinee: None,
             closure_inputs: None,
             replaying: 0,
+            pushed: BTreeMap::new(),
         };
         visitor.serde_references(attrs);
         for fields in fields {
@@ -446,6 +449,7 @@ impl Walk<'_> {
             scrutinee: None,
             closure_inputs: None,
             replaying: 0,
+            pushed: BTreeMap::new(),
         };
         visitor.visit_token_calls(tokens.clone());
     }
@@ -463,6 +467,7 @@ impl Walk<'_> {
             scrutinee: None,
             closure_inputs: None,
             replaying: 0,
+            pushed: BTreeMap::new(),
         };
         visitor.visit_type(ty);
         visitor.visit_expr(expr);

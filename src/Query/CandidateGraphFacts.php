@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Query;
 
+use Knossos\Classification\ExampleModuleRule;
 use Knossos\Classification\TestModuleRule;
 use Knossos\Scanner\Protocol\ConfidenceRank;
 use Knossos\Store\EdgeQueries;
@@ -64,6 +65,17 @@ final class CandidateGraphFacts
      * @var array<string, true>
      */
     private array $untypedCaseless = [];
+
+    /**
+     * The same two maps for the calls outside test and example code, the
+     * only ones that can make the product reach a member.
+     *
+     * @var array<string, array<string, true>>
+     */
+    private array $productByLanguage = [];
+
+    /** @var array<string, true> */
+    private array $productCaseless = [];
 
     /**
      * The project's interfaces, by language: each one's name and its members
@@ -251,17 +263,18 @@ final class CandidateGraphFacts
     {
         if ($this->untyped === null) {
             $this->untyped = [];
-            $statement = $this->pdo->prepare("SELECT language, attributes_json FROM nodes WHERE project_id = ? AND attributes_json LIKE '%unresolved_member_calls%'");
-            $statement->execute([$this->projectId]);
+            // Test and example code is told apart as the test-only search tells it.
+            $statement = $this->pdo->prepare(
+                'SELECT n.language, n.attributes_json, EXISTS (SELECT 1 FROM classifications c WHERE c.node_id = n.id AND c.role IN (?, ?)) AS test '
+                . "FROM nodes n WHERE n.project_id = ? AND n.attributes_json LIKE '%unresolved_member_calls%'",
+            );
+            $statement->execute([TestModuleRule::ROLE, ExampleModuleRule::ROLE, $this->projectId]);
             foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
                 $calls = json_decode((string) $row['attributes_json'], true)['unresolved_member_calls'] ?? null;
                 foreach (is_array($calls) ? $calls : [] as $name) {
                     if (is_string($name)) {
                         $this->untyped[$name] = true;
-                        $this->untypedByLanguage[(string) $row['language']][$name] = true;
-                        if ($row['language'] === 'php') {
-                            $this->untypedCaseless[strtolower($name)] = true;
-                        }
+                        $this->noteUntyped((string) $row['language'], $name, (int) $row['test'] === 0);
                     }
                 }
             }
@@ -275,13 +288,33 @@ final class CandidateGraphFacts
      * Whether a member of this name, in this language, is called somewhere on
      * a receiver no scanner could type: by its own spelling, or for PHP, which
      * reads method names without regard to case, by a PHP call in any case.
+     * With `$outsideTests`, only a call outside test and example code counts:
+     * a test cannot make the product reach what it calls.
      */
-    public function mayBeCalledUntyped(string $language, string $name): bool
+    public function mayBeCalledUntyped(string $language, string $name, bool $outsideTests = false): bool
     {
         $this->untypedMemberNames();
+        [$byLanguage, $caseless] = $outsideTests
+            ? [$this->productByLanguage, $this->productCaseless]
+            : [$this->untypedByLanguage, $this->untypedCaseless];
 
-        return isset($this->untypedByLanguage[$language][$name])
-            || ($language === 'php' && isset($this->untypedCaseless[strtolower($name)]));
+        return isset($byLanguage[$language][$name])
+            || ($language === 'php' && isset($caseless[strtolower($name)]));
+    }
+
+    /** Record one untyped call by name, among the product's too when `$product`. */
+    private function noteUntyped(string $language, string $name, bool $product): void
+    {
+        $this->untypedByLanguage[$language][$name] = true;
+        if ($product) {
+            $this->productByLanguage[$language][$name] = true;
+        }
+        if ($language === 'php') {
+            $this->untypedCaseless[strtolower($name)] = true;
+            if ($product) {
+                $this->productCaseless[strtolower($name)] = true;
+            }
+        }
     }
 
     /**

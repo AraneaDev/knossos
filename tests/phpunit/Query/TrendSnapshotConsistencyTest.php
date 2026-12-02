@@ -69,8 +69,8 @@ final class TrendSnapshotConsistencyTest extends KnossosTestCase
 
 /**
  * A connection that runs `publishAfterListing` once, on the first statement
- * prepared after the trend's snapshot listing: the moment a concurrent scan
- * could commit between the listing and the figures read for it.
+ * prepared after the snapshot listing in the trend's one read: the moment a
+ * concurrent scan could commit between the listing and the figures read for it.
  */
 final class PublishingPdo extends PDO
 {
@@ -106,6 +106,7 @@ final class PublishingPdo extends PDO
             ($this->publishAfterListing)();
             return;
         }
-        $this->listed = str_contains($query, 'FROM scans s LEFT JOIN scan_snapshots');
+        // The listing inside the trend's one read: archives are computed and stored before it, each in a read of its own.
+        $this->listed = $this->inTransaction() && str_contains($query, 'FROM scans s LEFT JOIN scan_snapshots');
     }
 }

@@ -27,7 +27,7 @@ final class YamlDocumentEdgesTest extends KnossosTestCase
 
         return match ($value->kind) {
             Value::DICT => array_map(self::plain(...), $value->children),
-            Value::LIST => array_map(self::plain(...), $value->items()),
+            Value::LIST => array_map(self::plain(...), array_values($value->children)),
             default => $value->scalar,
         };
     }
@@ -64,7 +64,7 @@ final class YamlDocumentEdgesTest extends KnossosTestCase
     public function testEveryValueStandsAtItsOwnLine(): void
     {
         $root = YamlDocument::parse("items:\n  - 1\n\n  - two\n  -\n  - |\n    text\nempty:\nlast: x\n")?->root;
-        $items = $root?->get('items')?->items() ?? [];
+        $items = array_values($root?->get('items')->children ?? []);
         self::assertSame([2, 4, 5, 6], array_map(static fn(Value $item): int => $item->line, $items));
         self::assertSame([1, 8, 9], [$root?->get('items')?->line, $root?->get('empty')?->line, $root?->get('last')?->line]);
         self::assertSame([1, 'two', null, "text\n"], array_map(static fn(Value $item): mixed => $item->scalar, $items));

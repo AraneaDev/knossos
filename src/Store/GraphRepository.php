@@ -255,25 +255,4 @@ interface GraphRepository
      * @param array<string, array<string, ?string>> $readGroups group id to the reads it shares
      */
     public function replaceContributionCache(string $projectId, array $entries, array $readGroups = []): void;
-
-    /**
-     * Return bounded exact and display-name component matches.
-     *
-     * @return list<array<string, mixed>>
-     */
-    public function findNodesByName(string $projectId, string $name, int $limit = 20): array;
-
-    /**
-     * Return bounded outgoing adjacency rows for one node.
-     *
-     * @return list<array<string, mixed>>
-     */
-    public function outgoing(string $projectId, string $nodeId, ?string $kind = null, int $limit = 100): array;
-
-    /**
-     * Return bounded incoming adjacency rows for one node.
-     *
-     * @return list<array<string, mixed>>
-     */
-    public function incoming(string $projectId, string $nodeId, ?string $kind = null, int $limit = 100): array;
 }

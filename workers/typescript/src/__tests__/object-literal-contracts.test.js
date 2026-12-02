@@ -24,8 +24,8 @@ afterEach(() => {
 const TSCONFIG =
     '{"compilerOptions":{"strict":true,"lib":["ES2022"]},"include":["src/**/*.ts"]}';
 
-/** The `implements` edges out of object literals, by source, with their attributes. */
-function literalContracts(source) {
+/** The contributions of a scan of `src/code.ts` beside the project's types. */
+function scan(source) {
     const root = fs.realpathSync(
         fs.mkdtempSync(join(tmpdir(), "knossos-ts-literal-contract-")),
     );
@@ -54,8 +54,13 @@ function literalContracts(source) {
         },
         (c) => contributions.push(c),
     );
+    return contributions;
+}
+
+/** The `implements` edges out of object literals, by source, with their attributes. */
+function literalContracts(source) {
     return Object.fromEntries(
-        contributions
+        scan(source)
             .flatMap((c) => c.edges)
             .filter(
                 (e) => e.kind === "implements" && e.source.includes("{object}"),
@@ -65,6 +70,22 @@ function literalContracts(source) {
                 {
                     declared_as: e.attributes?.declared_as ?? null,
                     members: e.attributes?.members ?? null,
+                },
+            ]),
+    );
+}
+
+/** The `declared_as` and `members` attributes of object literal nodes, by name, for those that carry them. */
+function inlineContracts(source) {
+    return Object.fromEntries(
+        scan(source)
+            .flatMap((c) => c.nodes)
+            .filter((n) => n.kind === "object" && n.attributes?.declared_as)
+            .map((n) => [
+                n.canonical_name,
+                {
+                    declared_as: n.attributes.declared_as,
+                    members: n.attributes.members,
                 },
             ]),
     );
@@ -146,8 +167,8 @@ describe("an object literal's declared contract", () => {
         ]);
     });
 
-    it("is not marked where no declared project type meets the literal", () => {
-        const contracts = literalContracts([
+    it("is not marked where no declared type meets the literal", () => {
+        const source = [
             "import type { Client, Ending } from './types'",
             // No declared return type: nothing says what the literal is.
             "export function untyped() { return { input(chunk: string) { void chunk }, close() {} } }",
@@ -157,32 +178,80 @@ describe("an object literal's declared contract", () => {
             // A type parameter is the literal's own type.
             "export function generic<T>(o: T): T { return o }",
             "generic({ exit(code: number) { void code } })",
-            // A type from outside the project.
-            "export const box = new Proxy({}, { get() { return 1 } })",
             // A binding's annotation is neither a return nor a parameter.
             "export const held: Client = { input(chunk) { void chunk }, close() {} }",
             // Async: the declared type is the promise, not the literal's.
             "export async function later(): Promise<Client> { return { input(chunk) { void chunk }, close() {} } }",
-            // `unknown`, an inline type and a mapped one name no project type.
+            // `unknown` names no type.
             "export function opaque(): unknown { return { input(chunk: string) { void chunk } } }",
-            "export function inline(): { input(chunk: string): void } { return { input(chunk) { void chunk } } }",
-            "export function partial(): Partial<Client> { return { input(chunk) { void chunk } } }",
             // A literal nested in an argument is not the argument.
             "export function take(o: { inner: Ending }): void { void o }",
             "take({ inner: { exit(code) { void code }, write(text) { void text } } })",
             "",
-        ]);
+        ];
+        const contracts = literalContracts(source);
 
         // The literals still implement what their context says; none is marked.
         expect(Object.keys(contracts).sort()).toEqual([
-            "src/code.ts#later.{object}@9:57 -> ts:external_class:PromiseLike",
-            "src/code.ts#later.{object}@9:57 -> ts:type_alias:src/types.ts#Client",
-            "src/code.ts#partial.{object}@12:53 -> ts:external_class:Partial",
-            "src/code.ts#{object}@14:15 -> ts:interface:src/types.ts#Ending",
-            "src/code.ts#{object}@7:34 -> ts:external_class:ProxyHandler",
+            "src/code.ts#later.{object}@8:57 -> ts:external_class:PromiseLike",
+            "src/code.ts#later.{object}@8:57 -> ts:type_alias:src/types.ts#Client",
+            "src/code.ts#{object}@11:15 -> ts:interface:src/types.ts#Ending",
         ]);
+        // Nor is any literal itself, as one an inline type meets would be.
+        expect(inlineContracts(source)).toEqual({});
         for (const attributes of Object.values(contracts)) {
             expect(attributes).toEqual({ declared_as: null, members: null });
         }
+    });
+});
+
+// A type from outside the project or an inline type literal has no members
+// in the graph, so the core credits what the literal's contract names where
+// the literal is built.
+describe("a literal of a type the project does not declare", () => {
+    it("is marked on a literal handed to a type from outside the project, with the members it declares", () => {
+        const contracts = literalContracts([
+            "export function wrap<T extends object>(target: T): T {",
+            "  return new Proxy(target, { get(on, key) { return Reflect.get(on, key) }, stray() {} })",
+            "}",
+            "export function partial(): Partial<import('./types').Client> { return { input(chunk) { void chunk } } }",
+            "",
+        ]);
+
+        expect(contracts).toEqual({
+            // `stray` is no member of `ProxyHandler`.
+            "src/code.ts#wrap.{object}@2:28 -> ts:external_class:ProxyHandler":
+                { declared_as: "parameter", members: ["get"] },
+            "src/code.ts#partial.{object}@4:71 -> ts:external_class:Partial": {
+                declared_as: "return",
+                members: ["input"],
+            },
+        });
+    });
+
+    it("is marked on the literal itself where an inline type literal is declared", () => {
+        const marked = inlineContracts([
+            "export function mode(): { enter(): void; leave(): void } | null {",
+            "  return { enter() {}, leave() {}, stray() {} }",
+            "}",
+            "export function take(o: { run(): void }): void { o.run() }",
+            "take({ run() {}, other() {} })",
+            // Untyped: no declared type, so nothing is marked.
+            "export function untyped() { return { enter() {}, leave() {} } }",
+            "export function loose(o: any): void { void o }",
+            "loose({ run() {} })",
+            "",
+        ]);
+
+        expect(marked).toEqual({
+            "src/code.ts#mode.{object}@2:10": {
+                declared_as: "return",
+                members: ["enter", "leave"],
+            },
+            "src/code.ts#{object}@5:6": {
+                declared_as: "parameter",
+                members: ["run"],
+            },
+        });
     });
 });

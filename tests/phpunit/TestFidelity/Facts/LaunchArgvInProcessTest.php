@@ -86,20 +86,22 @@ final class LaunchArgvInProcessTest extends KnossosTestCase
             }
         }
         $suffix = ['speculative' => true, 'suffix' => true];
+        // A method of the class given the one literal is the launch's helper.
+        $guard = $suffix + ['helper' => 'php:method:App\\Launches::guard'];
         $plain = ['speculative' => true];
         assertSame([
-            'guarded' => [['a.php', $suffix]],
-            'ruby' => [['job.rb', $suffix]],
+            'guarded' => [['a.php', $guard]],
+            'ruby' => [['job.rb', $guard]],
             'function' => [['js/w.js', $suffix]],
-            'wrapped' => [['lint.php', $suffix]],
+            'wrapped' => [['lint.php', $guard]],
             'unwrapped' => [['plain.php', $plain]],
-            'prefixedCall' => [['c.php', $suffix]],
+            'prefixedCall' => [['c.php', $guard]],
             'program' => [['target/release/tool', $plain]],
             'env' => [['tools/x.php', $plain]],
             'chain' => [['tools/y.php', $plain]],
             'timeoutOnly' => [['js/t.js', $plain]],
             'shell' => [['tools/run.sh', $plain]],
-            'shellHelper' => [['s.sh', $suffix]],
+            'shellHelper' => [['s.sh', $guard]],
             'prepended' => [['tools/x.php', $plain], ['tools/pre.php', $plain]],
             'prependedLiteral' => [['tools/x.php', $plain], ['tools/lit.php', $plain]],
             'inline' => [['tools/run.php', $plain], ['tools/pre2.php', $plain]],
@@ -108,6 +110,80 @@ final class LaunchArgvInProcessTest extends KnossosTestCase
             'debug' => [['tools/debug.rb', $plain]],
             'spread' => [['tools/after.php', $plain]],
         ], $launched);
+    }
+
+    /**
+     * A path helper that joins its one parameter below a literal directory
+     * (`$root . '/tools' . '/' . $relative`, or either branch of a ternary
+     * whose other branch is a root read at run time) records that directory on
+     * its method node, and a launch through a method of the class marks the
+     * helper, a bare name included. Any other helper shape records nothing.
+     */
+    public function testAPathHelperRecordsItsDirectoryAndALaunchNamesItsHelper(): void
+    {
+        $helpers = [
+            'tool' => "\$t = getenv('T');\n        return (is_string(\$t) ? rtrim(\$t, '/') : self::root() . '/tools') . '/' . \$p;",
+            'lib' => "return __DIR__ . '/tools/lib/' . \$p;",
+            'short' => "return (getenv('T') ?: __DIR__ . '/bin') . '/' . \$p;",
+            'same' => "return (\$x ? \$a . '/w' : \$b . '/w') . '/' . \$p;",
+            // Silent: two directories, a parent step, no root, a second return, another value last.
+            'two' => "return (\$x ? \$a . '/w' : \$b . '/v') . '/' . \$p;",
+            'parent' => "return __DIR__ . '/../tools/' . \$p;",
+            'rootless' => "return 'tools/' . \$p;",
+            'returns' => "if (\$p === '') {\n            return '';\n        }\n        return __DIR__ . '/tools/' . \$p;",
+            'other' => "return __DIR__ . '/tools/' . \$q;",
+            'unjoined' => 'return $p;',
+            'nothing' => 'echo $p;',
+        ];
+        $body = '';
+        foreach ($helpers as $name => $code) {
+            $body .= "    protected static function {$name}(string \$p): string\n    {\n        {$code}\n    }\n";
+        }
+        $scan = $this->scan('src/Helpers.php', <<<PHP
+            <?php
+            namespace App;
+
+            abstract class Helpers
+            {
+            {$body}    protected static function pair(string \$a, string \$p): string { return __DIR__ . '/tools/' . \$p; }
+                public function script(): array { return [PHP_BINARY, self::tool('x.php')]; }
+                public function bare(\$root): array { return ['sh', '-c', 'exec sh "\$2"', 'sh', \$root, static::tool('coverage'), self::lib('y.sh')]; }
+                public function bareFirst(): array { return ['php', \$this->tool('quiet'), 'tools/z.php']; }
+                public function paired(): array { return [PHP_BINARY, self::pair('a', 'p.php'), self::pair('a', 'bare')]; }
+                public function named(): array { return [PHP_BINARY, self::lib(p: 'n.php')]; }
+                public function fromFunction(): array { return [PHP_BINARY, helper('bare')]; }
+            }
+            PHP);
+
+        $prefixes = [];
+        foreach ($scan['nodes'] as $node) {
+            $attributes = (array) $node['attributes'];
+            if ($node['kind'] === 'method' && isset($attributes['path_prefix'])) {
+                $prefixes[$node['display_name']] = $attributes['path_prefix'];
+            }
+        }
+        assertSame(['tool' => 'tools/', 'lib' => 'tools/lib/', 'short' => 'bin/', 'same' => 'w/'], $prefixes);
+
+        $launched = [];
+        foreach ($scan['edges'] as $edge) {
+            if ($edge['kind'] === 'launches') {
+                $source = substr($edge['source'], (int) strrpos($edge['source'], '::') + 2);
+                $launched[$source][] = [substr($edge['target'], strlen('php:launched_file:')), (array) $edge['attributes']];
+            }
+        }
+        $through = static fn(string $helper, bool $bare = false): array => ['speculative' => true, 'suffix' => true, 'helper' => 'php:method:App\\Helpers::' . $helper] + ($bare ? ['bare' => true] : []);
+        assertSame([
+            'script' => [['x.php', $through('tool')]],
+            'bare' => [['coverage', $through('tool', true)], ['y.sh', $through('lib')]],
+            'bareFirst' => [['quiet', $through('tool', true)], ['tools/z.php', ['speculative' => true]]],
+            'paired' => [['p.php', ['speculative' => true, 'suffix' => true]]],
+            'named' => [['n.php', ['speculative' => true, 'suffix' => true]]],
+        ], $launched);
+
+        // Outside a class no helper is named, so a bare name is dropped and a script kept by its tail.
+        $scan = $this->scan('src/run.php', "<?php\nfunction run(\$root): array { return ['sh', '-c', 'x', 'sh', \$root, self::tool('coverage'), self::tool('x.php')]; }\n");
+        $edges = array_map(static fn(array $edge): array => [$edge['target'], (array) $edge['attributes']], array_values(array_filter($scan['edges'], static fn(array $edge): bool => $edge['kind'] === 'launches')));
+        assertSame([['php:launched_file:x.php', ['speculative' => true, 'suffix' => true]]], $edges);
     }
 
     /** @return array{nodes: list<array<string, mixed>>, edges: list<array<string, mixed>>} */

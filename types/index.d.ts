@@ -163,6 +163,8 @@ export type Dashboard = {
   trend: { snapshot_id: string; cycles: number | null; max_degree: number | null; dead_code?: number | null; diagnostics?: number; components?: number }[]
   /** Why the live graph has only counted figures: the table past the row cap, its rows and the cap (absent from an older knossos). */
   trend_limit?: { code: string; table: string; rows: number; limit: number } | null
+  /** Retained snapshots the read had no time to count are left out of `trend`; a later read adds them (absent from an older knossos). */
+  trend_truncated?: boolean
   fan_in: FanIn[]
   fan_in_truncated: boolean
   // Optional from here on: a knossos older than the mod sends none of them.

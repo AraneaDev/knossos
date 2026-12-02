@@ -16,7 +16,7 @@ impl Calls<'_, '_> {
     /// sits under.
     pub(super) fn receiver_owner(&self, expression: &syn::Expr) -> Option<String> {
         if let Some(name) = receiver_name(expression) {
-            return self.receivers.get(&name).cloned();
+            return self.bound_type(&name);
         }
         let mut current = expression;
         loop {

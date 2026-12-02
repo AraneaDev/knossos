@@ -33,7 +33,7 @@ impl Walk<'_> {
     /// file it appears in produces a true edge whichever block declared it.
     /// That flatness has a cost the map itself owns up to: two different `use`
     /// lines in different modules that import different full paths under the
-    /// same local name collide. See `Aliases::insert` for how that collision
+    /// same local name collide. See `Aliases::insert_gated` for how that collision
     /// is handled without ever emitting a silently wrong edge.
     ///
     /// `flatten_use` renders a `self`- or `super`-rooted leaf literally

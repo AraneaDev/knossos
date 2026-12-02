@@ -794,68 +794,6 @@ final class SqliteGraphRepositoryTest extends \Knossos\Tests\Phpunit\KnossosTest
         assertSame(null, $row['end_line']);
     }
 
-    // ----- findNodesByName() -----
-
-    public function testFindNodesByNameReturnsExactMatchesFirstThenDisplayMatches(): void
-    {
-        $this->seedProject('proj-find');
-        $this->seedScan('proj-find', 'scan-find');
-
-        for ($i = 0; $i < 3; ++$i) {
-            $this->repository->saveNode(
-                "n-displ-$i",
-                'proj-find',
-                'php',
-                'class',
-                "Other$i",
-                'Target',
-                null,
-                null,
-                null,
-                null,
-                Origin::Ast->value,
-                'certain',
-                [],
-                'owner',
-                'scan-find',
-            );
-        }
-        $this->repository->saveNode(
-            'n-canonical',
-            'proj-find',
-            'php',
-            'class',
-            'Target',
-            'Target',
-            null,
-            null,
-            null,
-            null,
-            Origin::Ast->value,
-            'certain',
-            [],
-            'owner',
-            'scan-find',
-        );
-
-        $rows = $this->repository->findNodesByName('proj-find', 'Target', limit: 50);
-
-        assertSame(4, count($rows));
-        assertSame('n-canonical', $rows[0]['id']);
-    }
-
-    public function testFindNodesByNameRejectsInvalidLimit(): void
-    {
-        $this->seedProject('proj-limit');
-
-        $error = captureThrows(
-            fn() => $this->repository->findNodesByName('proj-limit', 'x', limit: 0),
-            InvalidArgumentException::class,
-        );
-
-        assertSame('Query limit must be between 1 and 1000.', $error->getMessage());
-    }
-
     // ----- saveClassification() -----
 
     public function testSaveClassificationRoundtripsItsFields(): void
@@ -926,41 +864,6 @@ final class SqliteGraphRepositoryTest extends \Knossos\Tests\Phpunit\KnossosTest
         $rows = $this->pdo->query("SELECT file_path FROM contribution_cache WHERE project_id = 'proj-cache' ORDER BY file_path")->fetchAll(\PDO::FETCH_COLUMN);
 
         assertSame(['src/New.php'], array_map('strval', $rows));
-    }
-
-    // ----- outgoing() + incoming() -----
-
-    public function testOutgoingReturnsEdgesOriginatingAtNodeAndAcceptsKindFilter(): void
-    {
-        $this->seedProject('proj-out');
-        $this->seedScan('proj-out', 'scan-out');
-        $this->repository->saveNode('a', 'proj-out', 'php', 'class', 'A', 'A', null, null, null, null, Origin::Ast->value, 'certain', [], 'owner', 'scan-out');
-        $this->repository->saveNode('b', 'proj-out', 'php', 'class', 'B', 'B', null, null, null, null, Origin::Ast->value, 'certain', [], 'owner', 'scan-out');
-        $this->repository->saveNode('c', 'proj-out', 'php', 'class', 'C', 'C', null, null, null, null, Origin::Ast->value, 'certain', [], 'owner', 'scan-out');
-
-        $this->repository->saveEdge('e-calls', 'proj-out', 'calls', 'a', 'b', null, null, null, Origin::Ast->value, 'certain', [], 'owner', 'scan-out');
-        $this->repository->saveEdge('e-imports', 'proj-out', 'imports', 'a', 'c', null, null, null, Origin::Ast->value, 'certain', [], 'owner', 'scan-out');
-
-        $all = $this->repository->outgoing('proj-out', 'a', limit: 50);
-        $onlyCalls = $this->repository->outgoing('proj-out', 'a', kind: 'calls', limit: 50);
-        $incomingToB = $this->repository->incoming('proj-out', 'b', limit: 50);
-
-        assertSame(2, count($all));
-        assertSame(1, count($onlyCalls));
-        assertSame('calls', $onlyCalls[0]['kind']);
-        assertSame('e-calls', $incomingToB[0]['id']);
-    }
-
-    public function testOutgoingRejectsInvalidLimit(): void
-    {
-        $this->seedProject('proj-out-limit');
-
-        $error = captureThrows(
-            fn() => $this->repository->outgoing('proj-out-limit', 'any-id', limit: 0),
-            InvalidArgumentException::class,
-        );
-
-        assertSame('Query limit must be between 1 and 1000.', $error->getMessage());
     }
 
     // ----- prepare() / json() reuse -----

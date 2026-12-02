@@ -5,21 +5,23 @@
  * passed at a parameter that declares its type, is a value of that type:
  * whoever holds it calls its methods through the type, and that dispatch
  * leaves no edge to them. The `implements` edge from such a literal to a
- * project interface or type alias carries `declared_as` (`return` or
- * `parameter`) and `members`, the names of the literal's methods the type
- * declares, so the core can credit those methods when the literal is built.
+ * project interface or type alias, or to a type from outside the project
+ * (a library's `ProxyHandler`, a host's options type), carries `declared_as`
+ * (`return` or `parameter`) and `members`, the names of the literal's
+ * methods the type declares, so the core can credit those methods when the
+ * literal is built. An inline type literal (`(): { enter(): void }`) is no
+ * node for an edge to name, so the literal's own node carries the two.
  *
  * Anything less certain says nothing: an untyped function, an `any`, a type
- * parameter, a type from outside the project, an async function's promise,
- * a binding's annotation, a literal nested in another and an argument past
- * a spread.
+ * parameter, an async function's promise, a binding's annotation, a literal
+ * nested in another and an argument past a spread.
  */
 
 import ts from "typescript";
 import { isFunctionAssignment } from "./typescript-fact-utils.js";
 
-/** The contract kinds a declared type may name: a project interface or type alias. */
-const CONTRACT = /^ts:(?:interface|type_alias):/;
+/** The contract kinds a declared type may name: a project interface or type alias, or a type from outside the project. */
+const CONTRACT = /^ts:(?:interface|type_alias|external_class):/;
 
 /**
  * The `declared_as` and `members` attributes of the `implements` edge from
@@ -42,25 +44,63 @@ export function declaredContract(context, literal, contract, target) {
         )
     )
         return {};
-    const members = literal.properties
+    return marked(
+        declared.position,
+        methodNames(literal).filter((name) =>
+            (contract.getProperty(name)?.declarations ?? []).some(
+                (declaration) => !isWithin(declaration, literal),
+            ),
+        ),
+    );
+}
+
+/**
+ * The `declared_as` and `members` attributes of `literal`'s own node, when
+ * the type declared where it is used is an inline type literal, or a union
+ * naming some: the literal's methods those type literals declare. None
+ * anywhere else.
+ *
+ * @param {ts.TypeChecker} checker
+ * @param {ts.ObjectLiteralExpression} literal
+ * @returns {{ declared_as: "return" | "parameter", members: string[] } | {}}
+ */
+export function inlineContract(checker, literal) {
+    const declared = declaredTypeOf(checker, literal);
+    if (declared === null) return {};
+    const declaredNames = new Set(
+        (ts.isUnionTypeNode(declared.type)
+            ? declared.type.types
+            : [declared.type]
+        )
+            .filter((node) => ts.isTypeLiteralNode(node))
+            .flatMap((node) => node.members)
+            .map((member) => member.name)
+            .filter((name) => name !== undefined && ts.isIdentifier(name))
+            .map((name) => name.text),
+    );
+    return marked(
+        declared.position,
+        methodNames(literal).filter((name) => declaredNames.has(name)),
+    );
+}
+
+/** The names of a literal's methods, written as methods or as properties holding a function. */
+function methodNames(literal) {
+    return literal.properties
         .filter(
             (member) =>
                 ts.isMethodDeclaration(member) || isFunctionAssignment(member),
         )
         .map((member) => member.name)
         .filter((name) => ts.isIdentifier(name))
-        .map((name) => name.text)
-        .filter((name) =>
-            (contract.getProperty(name)?.declarations ?? []).some(
-                (declaration) => !isWithin(declaration, literal),
-            ),
-        );
+        .map((name) => name.text);
+}
+
+/** The attributes naming `members` at `position`, or none when no member is named. */
+function marked(position, members) {
     return members.length === 0
         ? {}
-        : {
-              declared_as: declared.position,
-              members: [...new Set(members)].sort(),
-          };
+        : { declared_as: position, members: [...new Set(members)].sort() };
 }
 
 /**

@@ -58,7 +58,9 @@ trait supplies is not linked to the interface method it satisfies: only
 A constructor runs whenever its class is constructed. The graph records
 `new Foo()` as a `constructs` edge into the class `Foo`, not into its
 constructor, so for a constructor the walk also takes what constructs its
-class, or a subclass that declares no constructor of its own. Only `constructs`
+class, or a subclass that declares no constructor of its own. A constructor
+a PHP trait declares runs for each class using the trait, directly or through
+another trait, that declares none of its own. Only `constructs`
 edges count there: a type named in a signature constructs nothing. The class
 is passed through, never listed itself. Test reach and the pane's blast radius
 walk the same way.
@@ -285,12 +287,24 @@ through a stand-in instead:
   included), so a method nobody calls stays
   listed. When the type is a type alias, the graph has no member to reach, so
   the literal's methods are reached wherever the literal is built, together
-  with what they call. That over-counts: a test that only builds the literal
-  reaches every method the alias declares.
+  with what they call. So are they when the type comes from outside the
+  project, such as a `ProxyHandler` handed to `new Proxy`, or is an inline
+  type literal, since a library, the host or a caller runs them through a type
+  with no members in the graph. That over-counts: a test that only builds the
+  literal reaches every method the type declares, and a library may never call
+  an optional hook.
 - An anonymous PHP class's override of a member of a vendor supertype, such as
   a `NodeVisitorAbstract::enterNode`, is reached where the class is built, since
   the vendor's code calls it. An override of a project supertype's member is
   reached through that member as any other implementation is.
+- The exported `register` of each hooks module a Claude Code plugin's
+  `hooks/hooks.json` names under `modules` is reached by every test under the
+  plugin's folder (the one above `hooks/`) that imports the engine package
+  `claude-code` at run time (the harness is its `testing` subpath; the graph
+  keeps only the package name): `claude plugin test` loads those modules
+  and runs their `register`, so what its hooks call is reached too. A module
+  the manifest does not name, a test outside the plugin's folder and a test
+  that imports only the engine's types reach nothing this way.
 
 `test_impact`, and the tests `file_context` names, read the same stand-ins
 backward, so a change to such a method finds the tests that reach it the same
@@ -315,11 +329,12 @@ or jest alias target or setup file) are left out: none holds code a test would
 reach. Among components, a declaration without a body is left out the same
 way: an interface's method, an abstract method, and whatever a declaration
 file or an ambient `declare module` / `declare global` block declares. They
-stay in the graph for usages, impact and dead code. So is a Rust binary's (one at
-Cargo's default path, or a `[[bin]]` a manifest gives a custom `path`) or
-build script's `fn main`, which Cargo runs and no test calls; what `main`
-calls is not reached through it, and a function named `main` in a library
-module is still listed. A
+stay in the graph for usages, impact and dead code. So is the `fn main` of a
+Rust binary, example, test or benchmark (one at Cargo's default path, or a
+`[[bin]]`, `[[example]]`, `[[test]]` or `[[bench]]` a manifest gives a custom
+`path`) or build script, which Cargo runs and no test calls; what `main` calls
+is not reached through it, and a function named `main` in a library module is
+still listed. A
 component with `no_inbound_edge` has no inbound edge at all; whether that makes
 it dead is for [the dead-code report](dead-code-candidates.md) to say, since it
 knows the entry points and framework conventions.

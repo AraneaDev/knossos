@@ -94,6 +94,13 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
         // edge count.
         $boundaries = $this->projectBoundaryNames($projectId);
 
+        // Each policy under the boundary it governs, keyed by its place in the list: an edge is
+        // weighed only against the policies of its source's boundaries, in the list's order. Weighing
+        // every policy against every edge cost a call per pair, most of a dashboard's policy check.
+        $governing = [];
+        foreach ($compiled as $index => $policy) {
+            $governing[$policy['from_id']][$index] = $policy;
+        }
         $truncation = new Truncation();
         $violations = [];
         $evidence = [];
@@ -113,10 +120,18 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
                 continue;
             }
             $sourceBoundaryIds = array_column($boundaries[$edge['source_id']] ?? [], 'id');
+            $applicable = [];
+            foreach ($sourceBoundaryIds as $boundaryId) {
+                $applicable += $governing[$boundaryId] ?? [];
+            }
+            if ($applicable === []) {
+                continue;
+            }
+            ksort($applicable);
             $targetBoundaryIds = array_column($boundaries[$edge['target_id']] ?? [], 'id');
             $effectiveTargets = $targetBoundaryIds !== [] ? $targetBoundaryIds
                 : [str_starts_with((string) $edge['target_kind'], SharedNodeKinds::EXTERNAL_PREFIX) || (int) $edge['target_external'] === 1 ? '@external' : '@unassigned'];
-            foreach ($compiled as $policy) {
+            foreach ($applicable as $policy) {
                 $reasons = self::violationReasons($policy, (string) $edge['kind'], $sourceBoundaryIds, $effectiveTargets);
                 if ($reasons === []) {
                     continue;

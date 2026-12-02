@@ -16,8 +16,10 @@ use PDO;
  * type, or passed at a parameter that declares its type, is called through
  * that type (`client.input(chunk)` on a `Client`), which leaves no edge to
  * the literal's `input`. The worker marks such a literal's `implements` edge
- * to a project interface or type alias with `declared_as` and the `members`
- * of the type its methods fulfil.
+ * to a project interface or type alias, or to a type from outside the
+ * project (`ProxyHandler`), with `declared_as` and the `members` of the type
+ * its methods fulfil; a literal an inline type literal meets carries the two
+ * on its own node.
  *
  * An interface's members are nodes, and a call through the interface has an
  * edge to the member, so the literal's method is reached through that member,
@@ -26,9 +28,10 @@ use PDO;
  * are no nodes, and a call through one leaves no edge at all, so there the
  * method is credited when the node that `contains` the literal, the function
  * returning it or the code passing it, is reached: building the literal hands
- * it out, and that is the last thing the graph sees. A method the
- * type does not declare, a literal no declared type meets and one whose type
- * is outside the project credit nothing. {@see UntestedQueryService} reads
+ * it out, and that is the last thing the graph sees. So is a method of a
+ * type from outside the project or an inline type literal, which the
+ * library, the host or the project calls with no edge either. A method the
+ * type does not declare and a literal no declared type meets credit nothing. {@see UntestedQueryService} reads
  * it forward from the tests, {@see TestReachSearch} backward from a change.
  */
 final class ObjectLiteralContracts
@@ -52,11 +55,12 @@ final class ObjectLiteralContracts
             "SELECT h.source_id, m.id, m.display_name, e.attributes_json, t.kind, t.id FROM edges e{$index} JOIN nodes o ON o.id = e.source_id JOIN nodes t ON t.id = e.target_id "
             . "JOIN edges c ON c.project_id = e.project_id AND c.source_id = o.id AND c.kind = 'contains' JOIN nodes m ON m.id = c.target_id "
             . "JOIN edges h ON h.project_id = e.project_id AND h.target_id = o.id AND h.kind = 'contains' "
-            . "WHERE e.project_id = ? AND e.kind = 'implements' AND o.kind = 'object' AND m.kind = 'method' AND t.origin = 'ast' "
-            . "AND t.kind IN ('interface', 'type_alias') AND json_extract(e.attributes_json, '$.declared_as') IN ('return', 'parameter'){$seed}",
+            . "WHERE e.project_id = ? AND e.kind = 'implements' AND o.kind = 'object' AND m.kind = 'method' "
+            . "AND (t.kind IN ('interface', 'type_alias') AND t.origin = 'ast' OR t.kind = 'external_class') "
+            . "AND json_extract(e.attributes_json, '$.declared_as') IN ('return', 'parameter'){$seed}",
         );
         $statement->execute([$projectId, ...$objects ?? []]);
-        $rows = $statement->fetchAll(PDO::FETCH_NUM);
+        $rows = [...$statement->fetchAll(PDO::FETCH_NUM), ...self::inlineTyped($pdo, $projectId, $objects)];
         $interfaceMembers = self::interfaceMembers($pdo, $projectId, array_values(array_unique(array_map(
             static fn(array $row): string => (string) $row[5],
             array_filter($rows, static fn(array $row): bool => $row[4] === 'interface'),
@@ -73,6 +77,29 @@ final class ObjectLiteralContracts
         }
 
         return array_filter($found, static fn(array $stands): bool => $stands !== []);
+    }
+
+    /**
+     * The same rows for the literals an inline type literal meets, read from
+     * the literal's own node, which carries `declared_as` and `members`:
+     * those credit through the holder, as a type alias's do.
+     *
+     * @param list<string>|null $objects
+     * @return list<array{0: mixed, 1: mixed, 2: mixed, 3: mixed, 4: string, 5: string}>
+     */
+    private static function inlineTyped(PDO $pdo, string $projectId, ?array $objects): array
+    {
+        // Seeded, each literal is sought by its id (`+o.kind` keeps the kind index out); whole, the project's literals are read.
+        [$kind, $seed] = $objects === null ? ['o.kind', ''] : ['+o.kind', ' AND o.id IN (' . implode(', ', array_fill(0, count($objects), '?')) . ')'];
+        $statement = $pdo->prepare(
+            'SELECT h.source_id, m.id, m.display_name, o.attributes_json FROM nodes o '
+            . "JOIN edges c ON c.project_id = o.project_id AND c.source_id = o.id AND c.kind = 'contains' JOIN nodes m ON m.id = c.target_id "
+            . "JOIN edges h ON h.project_id = o.project_id AND h.target_id = o.id AND h.kind = 'contains' "
+            . "WHERE o.project_id = ? AND {$kind} = 'object' AND m.kind = 'method' AND json_extract(o.attributes_json, '$.declared_as') IN ('return', 'parameter'){$seed}",
+        );
+        $statement->execute([$projectId, ...$objects ?? []]);
+
+        return array_map(static fn(array $row): array => [...$row, 'inline', ''], $statement->fetchAll(PDO::FETCH_NUM));
     }
 
     /**
