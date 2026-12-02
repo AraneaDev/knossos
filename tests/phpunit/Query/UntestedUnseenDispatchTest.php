@@ -478,7 +478,9 @@ final class UntestedUnseenDispatchTest extends KnossosTestCase
     /**
      * An example's or a benchmark's `fn main` is Cargo's to run, declared
      * by hand at a custom path or discovered under `examples/` and
-     * `benches/`; a `fn main` in a file no target is stays listed.
+     * `benches/`; a `fn main` in a file no target is stays listed, and so
+     * does a helper beside a target's `main`, which is called like any other
+     * function.
      */
     #[Group('query')]
     public function testARustExampleOrBenchmarkMainIsNotListed(): void
@@ -491,15 +493,23 @@ final class UntestedUnseenDispatchTest extends KnossosTestCase
             'src/lib.rs' => "pub fn run() {}\n",
             'examples/tour.rs' => "fn main() {\n    fixture::run();\n}\n",
             'examples/multi/main.rs' => "fn main() {}\n",
-            'benches/speed.rs' => "fn main() {}\n",
+            'benches/speed.rs' => "fn measure() {}\nfn main() {\n    measure();\n}\n",
             'demos/custom.rs' => "fn main() {}\n",
             'demos/stray.rs' => "fn main() {}\n",
         ]);
         try {
-            $mains = array_values(array_filter($this->untestedNames($pdo, $projectId), static fn(string $name): bool => str_ends_with($name, '::main')));
+            $names = $this->untestedNames($pdo, $projectId);
+            $mains = array_values(array_filter($names, static fn(string $name): bool => str_ends_with($name, '::main')));
 
             self::assertCount(1, $mains, implode(',', $mains));
             self::assertStringContainsString('stray', $mains[0]);
+            self::assertContains('benches::speed::measure', $names, implode(',', $names));
+            $entryPoints = $pdo->prepare("SELECT n.canonical_name FROM classifications c JOIN nodes n ON n.id = c.node_id WHERE c.project_id = :project AND c.role = 'application.entry_point' AND n.kind = 'function' ORDER BY n.canonical_name");
+            $entryPoints->execute(['project' => $projectId]);
+            $tagged = $entryPoints->fetchAll(PDO::FETCH_COLUMN);
+            self::assertNotContains('benches::speed::measure', $tagged, implode(',', $tagged));
+            self::assertContains('benches::speed::main', $tagged, implode(',', $tagged));
+            self::assertContains('examples::tour::main', $tagged, implode(',', $tagged));
         } finally {
             $this->removeTempTree($root);
         }

@@ -29,9 +29,11 @@ a `git pull`. Run `tools/install` to rebuild it.
 The manifest's `[package] name` becomes a `package` node when the crate root is
 part of the scan. A target's path, a binary's, example's, test's or
 benchmark's, becomes an exact manifest entry point for classification, so a
-`fn main` there is an entry point, wherever the path points. A `fn main` in a
-file no manifest target names is an ordinary function. If that path is absent,
-no node is invented.
+`fn main` there is an entry point, wherever the path points. Of a binary or a
+build script, every declaration in the file is an entry point; of an example,
+test or benchmark only the file's module and its `fn main` are, and a helper
+beside `main` is an ordinary function. A `fn main` in a file no manifest target
+names is an ordinary function. If that path is absent, no node is invented.
 
 ## What ends up in the graph
 

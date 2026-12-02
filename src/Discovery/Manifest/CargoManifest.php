@@ -30,6 +30,7 @@ final class CargoManifest implements ManifestReader
             'name' => self::cargoPackageName($contents),
             'requires' => self::cargoRequirements($contents),
             'entry_points' => self::cargoEntryPoints($contents, $relative, dirname($absolute)),
+            'main_entry_points' => self::cargoMainEntryPoints($contents, $relative, dirname($absolute)),
         ];
     }
 
@@ -137,16 +138,13 @@ final class CargoManifest implements ManifestReader
     }
 
     /**
-     * Cargo.toml target entry points, plus Cargo's default paths.
+     * Cargo.toml binary entry points, plus Cargo's default paths.
      *
      * - A [[bin]] with a `path` maps to that path.
      * - A [[bin]] without a `path` defaults to `src/bin/<name>.rs`.
      * - A package with no [[bin]] at all has one implicit binary at
      *   `src/main.rs`. A lib-only crate emits no such file, so the path
      *   matches no node downstream and is dropped.
-     * - An [[example]], [[test]] or [[bench]] is read the same way, its
-     *   default directory `examples/`, `tests/` or `benches/`, and Cargo
-     *   runs its `fn main` too ({@see self::OTHER_TARGETS}).
      *
      * @return list<string>
      */
@@ -162,11 +160,6 @@ final class CargoManifest implements ManifestReader
             }
         }
         $package = Toml::tableBlock($contents, '[package]');
-        if ($package !== null) {
-            foreach (self::OTHER_TARGETS as $header => [$targetDirectory, $flag]) {
-                $candidates = [...$candidates, ...self::otherTargets($contents, $package, $header, $targetDirectory, $flag, $absoluteDirectory)];
-            }
-        }
         // Auto-discovery finds src/main.rs and everything under src/bin/, and
         // it runs alongside any explicit [[bin]] rather than instead of it.
         // A virtual workspace has no [package] and so no binary of its own.
@@ -186,6 +179,32 @@ final class CargoManifest implements ManifestReader
             }
         }
         return ManifestPaths::entryPoints($candidates, $directory);
+    }
+
+    /**
+     * The files of the package's [[example]], [[test]] and [[bench]]
+     * targets, read like binaries with `examples/`, `tests/` or `benches/`
+     * as the default directory ({@see self::OTHER_TARGETS}).
+     *
+     * Kept apart from {@see self::cargoEntryPoints()}: Cargo runs such a
+     * target's `fn main`, but the helpers beside it are as callable, and as
+     * testable, as any other function, so only the file's module and its
+     * `main` are entry points ({@see \Knossos\Classification\ManifestEntryPointRule}).
+     *
+     * @return list<string>
+     */
+    private static function cargoMainEntryPoints(string $contents, string $configPath, string $absoluteDirectory): array
+    {
+        $package = Toml::tableBlock($contents, '[package]');
+        if ($package === null) {
+            return [];
+        }
+        $candidates = [];
+        foreach (self::OTHER_TARGETS as $header => [$targetDirectory, $flag]) {
+            $candidates = [...$candidates, ...self::otherTargets($contents, $package, $header, $targetDirectory, $flag, $absoluteDirectory)];
+        }
+
+        return ManifestPaths::entryPoints($candidates, ManifestPaths::manifestDirectory($configPath));
     }
 
     /**

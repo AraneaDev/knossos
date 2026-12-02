@@ -109,8 +109,25 @@ final class CargoTargetEntryPointsTest extends KnossosTestCase
     }
 
     /**
-     * The entry points `CargoManifest` reads from a manifest at the scratch
-     * root.
+     * Only a target's `fn main` is Cargo's to run, so the targets are kept
+     * apart from the binaries, every declaration of which is an entry
+     * point: a helper beside an example's `main` is an ordinary function.
+     */
+    public function testTargetsAreKeptApartFromBinaries(): void
+    {
+        $this->files(['src/main.rs', 'examples/tour.rs', 'benches/speed.rs']);
+        $toml = "[package]\nname = \"demo\"\nedition = \"2021\"\n";
+        file_put_contents($this->root . '/Cargo.toml', $toml);
+
+        $read = (new CargoManifest())->read('Cargo.toml', $this->root . '/Cargo.toml', $toml);
+
+        self::assertSame(['src/main.rs'], $read['entry_points']);
+        self::assertSame(['benches/speed.rs', 'examples/tour.rs'], $read['main_entry_points']);
+    }
+
+    /**
+     * The example, test and benchmark files `CargoManifest` reads from a
+     * manifest at the scratch root.
      *
      * @return list<string>
      */
@@ -119,7 +136,7 @@ final class CargoTargetEntryPointsTest extends KnossosTestCase
         file_put_contents($this->root . '/Cargo.toml', $toml);
         $read = (new CargoManifest())->read('Cargo.toml', $this->root . '/Cargo.toml', $toml);
 
-        return $read['entry_points'];
+        return $read['main_entry_points'];
     }
 
     /**

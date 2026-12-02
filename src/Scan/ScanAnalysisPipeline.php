@@ -76,7 +76,7 @@ final readonly class ScanAnalysisPipeline
             new TestModuleRule(),
             new ExampleModuleRule(),
             new ToolConfigModuleRule(),
-            new ManifestEntryPointRule(self::manifestEntryPoints($plan)),
+            new ManifestEntryPointRule(self::manifestEntryPoints($plan), self::manifestEntryPoints($plan, 'main_entry_points')),
             new PluginHooksEntryRule(self::hookModules($plan)),
             FrameworkFileConventionRule::svelteKit(self::svelteKitRoots($plan)),
             new LibraryPublicApiRule(...self::publishedApi($plan, $contributions)),
@@ -181,13 +181,18 @@ final readonly class ScanAnalysisPipeline
      * First claimant wins, and units arrive sorted by kind and path, so the
      * attribution is deterministic across scans of the same tree.
      *
+     * `main_entry_points` holds the files of which only the module and its
+     * `fn main` are entered from outside: a Cargo example's, test's or
+     * benchmark's.
+     *
+     * @param string $key the unit metadata listing the paths
      * @return array<string, string> entry-point path => path of the file naming it
      */
-    private static function manifestEntryPoints(ScanPlan $plan): array
+    private static function manifestEntryPoints(ScanPlan $plan, string $key = 'entry_points'): array
     {
         $paths = [];
         foreach ($plan->preparation->discovery->units as $unit) {
-            foreach ($unit->metadata['entry_points'] ?? [] as $path) {
+            foreach ($unit->metadata[$key] ?? [] as $path) {
                 if (is_string($path) && $path !== '' && !isset($paths[$path])) {
                     $paths[$path] = $unit->configPath;
                 }
