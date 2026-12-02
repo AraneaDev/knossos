@@ -383,6 +383,7 @@ php	src/Query/ReviewDiffService.php
 php	src/Query/ReviewSection.php
 php	src/Query/ScanLedgerEntry.php
 php	src/Query/ScannerFactory.php
+php	src/Query/SearchArguments.php
 php	src/Query/SearchExclusions.php
 php	src/Query/SemanticRanker.php
 php	src/Query/SessionBrief.php
