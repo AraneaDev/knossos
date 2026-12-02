@@ -13,10 +13,26 @@
 # v0.60.0, and no compose release carries v0.62.0 yet (5.8.1 is on v0.60.0 too).
 # A compose release with a fixed x/net clears it.
 CVE-2026-78661	golang.org/x/net
-# First reported by the release lane on 2026-12-02, failing the v0.55.0 gate. This is
-# the tar 7.5.22 that npm 12.2.0 bundles (usr/local/lib/node_modules/npm), fixed only
-# in tar 8.0.0, outside the ^7.5.22 npm declares; npm 12.2.3 still declares it and no
-# tar 7.x carries the fix. Swapping tar 8.0.5 into npm's bundle, as the Dockerfile
-# does for brace-expansion and undici, breaks npm: `npm install` exits 1. Prune this
-# line once an npm release bundles a fixed tar.
+# First reported by the release lane on 2026-12-02, failing the v0.55.0 and v0.56.0
+# gates. These are in the tar npm 12.2.0 bundles (usr/local/lib/node_modules/npm),
+# fixed only in tar 8.0.0 (8.0.2 for CVE-2026-140240), outside the ^7.5.22 npm
+# declares; npm 12.2.3 still declares it and no tar 7.x carries these fixes. The
+# Dockerfile already swaps in tar 7.5.24, which fixes CVE-2026-140242; swapping in
+# tar 8.0.5 instead breaks npm (`npm install` exits 1). Prune these lines once an
+# npm release bundles tar 8.
+CVE-2026-140234	tar
+CVE-2026-140235	tar
+CVE-2026-140236	tar
+CVE-2026-140238	tar
+CVE-2026-140239	tar
+CVE-2026-140240	tar
+CVE-2026-140241	tar
+CVE-2026-140244	tar
+CVE-2026-140245	tar
+CVE-2026-140246	tar
+CVE-2026-140247	tar
+CVE-2026-140248	tar
+CVE-2026-140249	tar
+CVE-2026-140250	tar
+CVE-2026-140251	tar
 CVE-2026-140252	tar
