@@ -10,6 +10,7 @@ use Knossos\Cli\CliInputLoader;
 use Knossos\Cli\CliOptionParser;
 use Knossos\Cli\Command\WarmMetricsCommand;
 use Knossos\Query\ArchitectureQueryService;
+use Knossos\Query\SnapshotMetricsWarmer;
 use Knossos\Runtime\RuntimeFactory;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Scan\ScanOptions;
@@ -131,6 +132,45 @@ final class WarmMetricsCommandTest extends KnossosTestCase
         $again = WarmMetricsCommand::lock($this->database(), $project);
         assertSame(true, is_resource($again));
         fclose($again);
+        unset($pdo);
+    }
+
+    /**
+     * A scan that publishes while a warmer holds the lock: its own warmer
+     * finds the lock taken and exits, and the warmer holding it goes on with
+     * the new scan once its item is done, so the new scan is warmed all the same.
+     */
+    #[Group('cli')]
+    public function testAWarmerHandsOverToTheScanThatSupersededIt(): void
+    {
+        [$pdo, $project] = $this->scannedThrice();
+        $root = $this->directory . '/project';
+        $held = WarmMetricsCommand::lock($this->database(), $project);
+        assertSame(true, is_resource($held));
+        $reads = 0;
+        $published = null;
+        // Warmer A, in this process: at the end of its first item, scan B publishes and B's warmer runs.
+        $clock = function () use (&$reads, &$published, $pdo, $root, $project): int {
+            if (++$reads === 3) {
+                $published = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root, new ScanOptions(snapshotRetention: 6))->snapshotId;
+                assertSame([CliCommand::EXIT_OK, ['project_id' => $project, 'status' => 'busy']], $this->warm($project, ['foreground' => ['1']]));
+            }
+
+            return $reads * 1_000_000_000;
+        };
+        try {
+            $report = SnapshotMetricsWarmer::of(ArchitectureQueryService::forDatabase($pdo)->services(), $clock)->warm($project);
+        } finally {
+            fclose($held);
+        }
+
+        assertSame(true, is_string($published));
+        assertSame($published, $report['scan_id']);
+        assertSame(1, count($report['superseded']));
+        assertSame(null, $report['stopped']);
+        assertSame([$published], $pdo->query('SELECT scan_id FROM live_snapshot_metrics')->fetchAll(PDO::FETCH_COLUMN));
+        $trend = ArchitectureQueryService::forDatabase($pdo)->services()->gateQueries->architectureTrends($project, 20, timeoutMs: 0);
+        assertSame(false, $trend->data['bounds']['time_limited']);
         unset($pdo);
     }
 

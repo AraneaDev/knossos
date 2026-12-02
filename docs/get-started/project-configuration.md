@@ -154,7 +154,9 @@ It runs at a lower priority, one per project, and for at most 120 seconds. It
 stops as soon as another scan replaces the snapshot it started for. Set
 `warm_metrics` to `false` to keep it from starting for this project, or set
 `KNOSSOS_NO_WARM=1` in the environment to turn it off everywhere. Each scan
-reads the value when it ends.
+reads the value when it ends. Importing a graph bundle publishes a snapshot
+without starting the warmer; its figures are computed by the next dashboard
+read or the next scan that publishes.
 
 ### Boundaries
 

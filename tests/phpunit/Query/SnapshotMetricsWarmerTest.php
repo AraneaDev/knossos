@@ -79,7 +79,7 @@ final class SnapshotMetricsWarmerTest extends KnossosTestCase
 
         $report = self::warmer($pdo)->warm($project);
 
-        assertSame(['live', 'baseline:' . $newest, 'archive:' . $newest, 'archive:' . $middle, 'archive:' . $oldest], $report['warmed']);
+        assertSame(['live:' . $active, 'baseline:' . $newest, 'archive:' . $newest, 'archive:' . $middle, 'archive:' . $oldest], $report['warmed']);
         assertSame(null, $report['stopped']);
         assertSame($active, $report['scan_id']);
         $archives = [$oldest, $middle, $newest];
@@ -106,11 +106,11 @@ final class SnapshotMetricsWarmerTest extends KnossosTestCase
     #[Group('query')]
     public function testItStopsAtItsBudgetKeepingWhatItStored(): void
     {
-        [$pdo, $project, [, , $newest]] = $this->threeArchives();
+        [$pdo, $project, [, , $newest], $active] = $this->threeArchives();
 
         $report = self::warmer($pdo, self::ticking(), 7500)->warm($project);
 
-        assertSame(['live', 'baseline:' . $newest, 'archive:' . $newest], $report['warmed']);
+        assertSame(['live:' . $active, 'baseline:' . $newest, 'archive:' . $newest], $report['warmed']);
         assertSame('time_limit', $report['stopped']);
         assertSame([$newest], self::rows($pdo, 'snapshot_metrics'));
 
@@ -119,17 +119,21 @@ final class SnapshotMetricsWarmerTest extends KnossosTestCase
         assertSame('time_limit', $none['stopped']);
     }
 
-    /** Once another scan is active, the warmer finishes its item and leaves the rest to that scan's warmer. */
+    /**
+     * Once another scan is active, the warmer finishes its item and goes on
+     * with that scan: the newer scan's own warmer finds the lock taken and
+     * exits, so this one must warm it.
+     */
     #[Group('query')]
-    public function testItExitsWhenTheActiveScanChanges(): void
+    public function testWhenTheActiveScanChangesItGoesOnWithTheNewScan(): void
     {
-        [$pdo, $project] = $this->threeArchives();
+        [$pdo, $project, [$oldest, $middle, $newest], $first] = $this->threeArchives();
         $repository = new SqliteGraphRepository($pdo);
+        $next = StableId::scan($project, 'warm-next');
         $reads = 0;
         // The third read of the clock is the end of the first item: another scan publishes then.
-        $clock = static function () use (&$reads, $repository, $project): int {
+        $clock = static function () use (&$reads, $repository, $project, $next): int {
             if (++$reads === 3) {
-                $next = StableId::scan($project, 'warm-next');
                 $repository->createScan($next, $project, 'incremental', hash('sha256', 'scanner-next'));
                 $repository->completeScan($project, $next);
             }
@@ -139,9 +143,35 @@ final class SnapshotMetricsWarmerTest extends KnossosTestCase
 
         $report = self::warmer($pdo, $clock)->warm($project);
 
-        assertSame(['live'], $report['warmed']);
-        assertSame('superseded', $report['stopped']);
-        assertSame([], self::rows($pdo, 'snapshot_metrics'));
+        assertSame(['live:' . $first, 'live:' . $next, 'baseline:' . $newest, 'archive:' . $newest, 'archive:' . $middle, 'archive:' . $oldest], $report['warmed']);
+        assertSame([$first], $report['superseded']);
+        assertSame($next, $report['scan_id']);
+        assertSame(null, $report['stopped']);
+        assertSame([$next], self::rows($pdo, 'live_snapshot_metrics'));
+    }
+
+    /** A warmed point is the figures a cold read computes for the same scan, archive and baseline alike. */
+    #[Group('query')]
+    public function testWarmedFiguresEqualTheColdComputation(): void
+    {
+        [$pdo, $project, [, , $newest]] = $this->threeArchives();
+        $gate = static fn(): array => ArchitectureQueryService::forDatabase($pdo)->services()->gateQueries->qualityGate($project, $newest, ['new_cycles' => 0, 'error_diagnostics' => 100])->data;
+        $trend = static fn(): array => ArchitectureQueryService::forDatabase($pdo)->services()->gateQueries->architectureTrends($project, 20)->data['series'];
+        $coldTrend = $trend();
+        $coldGate = $gate();
+        $coldRows = [];
+        foreach (['snapshot_metrics', 'snapshot_gate_figures', 'live_snapshot_metrics'] as $table) {
+            $coldRows[$table] = $pdo->query('SELECT scan_id, payload_json FROM ' . $table . ' ORDER BY scan_id')->fetchAll();
+            $pdo->exec('DELETE FROM ' . $table);
+        }
+
+        assertSame(5, count(self::warmer($pdo)->warm($project)['warmed']));
+
+        foreach ($coldRows as $table => $rows) {
+            assertSame($rows, $pdo->query('SELECT scan_id, payload_json FROM ' . $table . ' ORDER BY scan_id')->fetchAll(), $table);
+        }
+        assertSame($coldTrend, $trend());
+        assertSame($coldGate, $gate());
     }
 
     /**
@@ -171,7 +201,7 @@ final class SnapshotMetricsWarmerTest extends KnossosTestCase
     {
         [$pdo] = $this->storeFixture();
 
-        assertSame(['project_id' => 'unknown', 'scan_id' => null, 'warmed' => [], 'skipped' => [], 'stopped' => 'no_active_scan'], self::warmer($pdo)->warm('unknown'));
+        assertSame(['project_id' => 'unknown', 'scan_id' => null, 'warmed' => [], 'skipped' => [], 'superseded' => [], 'stopped' => 'no_active_scan'], self::warmer($pdo)->warm('unknown'));
     }
 
     /**

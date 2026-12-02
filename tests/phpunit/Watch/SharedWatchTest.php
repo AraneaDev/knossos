@@ -248,6 +248,28 @@ final class SharedWatchTest extends KnossosTestCase
     }
 
     /**
+     * The lock is opened close-on-exec: a process the watcher starts (its scan,
+     * and the metrics warmer that scan starts) never holds it after the watcher
+     * lets go, whatever descriptor number it got.
+     */
+    #[Group('watch')]
+    public function testNoProcessTheHolderStartsInheritsTheLock(): void
+    {
+        $dir = self::scratchPath('knossos-stale');
+        $this->trees[] = $dir;
+        $lock = WatchLock::acquire($dir, 'project-a');
+        assertNotNull($lock);
+        $process = proc_open(['/bin/sh', '-c', 'ls -l /proc/$$/fd'], [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+        $children = (string) stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        proc_close($process);
+        $lock->release();
+
+        assertStringContainsString('/dev/null', $children, 'The listing did not run, so this test checked nothing.');
+        assertSame(false, str_contains($children, '.lock'));
+    }
+
+    /**
      * The state is written through a temporary file with a random name, so a
      * file planted at a predictable one (here: a link to a full device at
      * the old `<state>.<pid>.tmp` name) is neither written through nor

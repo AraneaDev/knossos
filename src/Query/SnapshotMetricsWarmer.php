@@ -28,10 +28,10 @@ use Throwable;
  *    {@see DashboardService::TREND_POINTS} whose trend figures the cache
  *    misses, newest first, since the pane's deltas compare the newest.
  *
- * It starts no item it expects to end past its wall budget, stops at the
- * first item that fails, and stops once the project's active scan is no
- * longer the one it started for: the scan that moved it starts a warmer of
- * its own. Each figure set is read in a read transaction of its own, so it
+ * It starts no item it expects to end past its wall budget and stops at the
+ * first item that fails. Once the project's active scan is no longer the one
+ * it started for, it finishes its item and goes on with the new scan, within
+ * the same budget ({@see self::warm()}). Each figure set is read in a read transaction of its own, so it
  * never holds the write lock while it computes and a scan is never kept
  * waiting; its stores are the cache's, which never wait either.
  */
@@ -70,42 +70,73 @@ final readonly class SnapshotMetricsWarmer
 
     /**
      * Computes and stores what the caches miss for `$projectId`'s active
-     * snapshot, in the order above, until done, past the budget, at a
-     * failure, or once another scan is active.
+     * snapshot, in the order above, until done, past the budget, or at a
+     * failure.
      *
-     * @return array{project_id: string, scan_id: string|null, warmed: list<string>, skipped: list<string>, stopped: string|null}
-     *         what it stored, by item (`live`, `baseline:<scan>`, `archive:<scan>`), the items it
-     *         could not read whole (past the row cap), and why it stopped early: `time_limit`,
-     *         `superseded`, `failed`, `no_active_scan`, or null when it finished
+     * When another scan becomes active mid-run, it finishes its item and
+     * starts over for that scan, within what is left of the same budget. The
+     * scan that moved it starts a warmer of its own, but while this one holds
+     * the project's lock that one finds it taken and exits: this one is the
+     * newer scan's warmer too.
+     *
+     * @return array{project_id: string, scan_id: string|null, warmed: list<string>, skipped: list<string>, superseded: list<string>, stopped: string|null}
+     *         the scan it warmed last, what it stored, by item (`live:<scan>`, `baseline:<scan>`, `archive:<scan>`),
+     *         the items it could not read whole (past the row cap), the scans it left for a newer one,
+     *         and why it stopped early: `time_limit`, `failed`, `no_active_scan`, or null when it finished
      */
     public function warm(string $projectId): array
     {
         $deadline = $this->now() + $this->budgetMs * 1_000_000;
         $scanId = $this->activeScan($projectId);
-        $report = ['project_id' => $projectId, 'scan_id' => $scanId, 'warmed' => [], 'skipped' => [], 'stopped' => null];
-        if ($scanId === null) {
-            return array_replace($report, ['stopped' => 'no_active_scan']);
-        }
+        $report = ['project_id' => $projectId, 'scan_id' => $scanId, 'warmed' => [], 'skipped' => [], 'superseded' => [], 'stopped' => null];
         $longest = 0;
+        while ($scanId !== null) {
+            $next = $this->warmScan($projectId, $scanId, $deadline, $longest, $report);
+            if ($next === $scanId || $report['stopped'] !== null) {
+                return $report;
+            }
+            $report['superseded'][] = $scanId;
+            $report['scan_id'] = $scanId = $next;
+        }
+
+        return array_replace($report, ['stopped' => 'no_active_scan']);
+    }
+
+    /**
+     * Warms what the caches miss for `$scanId` into `$report`, and returns
+     * the project's active scan when it stopped: `$scanId` when it finished or
+     * stopped (`$report['stopped']` says why), another when that one replaced
+     * it, null when none is active any more.
+     *
+     * @param int $longest the longest item so far, in nanoseconds, kept across scans
+     * @param array{project_id: string, scan_id: string|null, warmed: list<string>, skipped: list<string>, superseded: list<string>, stopped: string|null} $report
+     */
+    private function warmScan(string $projectId, string $scanId, int $deadline, int &$longest, array &$report): ?string
+    {
         foreach ($this->missing($projectId, $scanId) as $item => $work) {
             $started = $this->now();
             // Never start what, taking as long as the longest so far, would end past the budget.
             if ($started + $longest >= $deadline) {
-                return array_replace($report, ['stopped' => 'time_limit']);
+                $report['stopped'] = 'time_limit';
+
+                return $scanId;
             }
-            if ($this->activeScan($projectId) !== $scanId) {
-                return array_replace($report, ['stopped' => 'superseded']);
+            $active = $this->activeScan($projectId);
+            if ($active !== $scanId) {
+                return $active;
             }
             try {
                 $report[$work() ? 'warmed' : 'skipped'][] = $item;
             } catch (Throwable) {
                 // An unreadable archive, a database gone away: what was stored stays, nothing else is.
-                return array_replace($report, ['stopped' => 'failed']);
+                $report['stopped'] = 'failed';
+
+                return $scanId;
             }
             $longest = max($longest, $this->now() - $started);
         }
-
-        return $report;
+        // Finished; a scan that published meanwhile is warmed too.
+        return $this->activeScan($projectId);
     }
 
     /**
@@ -119,7 +150,7 @@ final readonly class SnapshotMetricsWarmer
     {
         $work = [];
         if ($this->cache->live($projectId, $scanId) === null) {
-            $work['live'] = fn(): bool => $this->warmLive($projectId, $scanId);
+            $work['live:' . $scanId] = fn(): bool => $this->warmLive($projectId, $scanId);
         }
         $archives = array_values(array_filter(
             $this->catalog->listSnapshots($projectId, DashboardService::TREND_POINTS)->data['snapshots'],

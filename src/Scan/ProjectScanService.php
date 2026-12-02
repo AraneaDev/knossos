@@ -6,6 +6,7 @@ namespace Knossos\Scan;
 
 use Knossos\Cancellation\CancellationToken;
 use Knossos\Configuration\EnrichersFile;
+use Knossos\Configuration\ProjectConfiguration;
 use Knossos\Enrichment\EnrichmentPhase;
 use Knossos\Git\DirtyPathResolver;
 use Knossos\Git\GitHeadResolver;
@@ -226,7 +227,7 @@ final class ProjectScanService implements ProjectScanner
      * warming is off ({@see MetricsWarmSpawner::disabled()}). The scan has
      * succeeded by now, so nothing here may fail it.
      */
-    private function warm(string $projectId, \Knossos\Configuration\ProjectConfiguration $configuration): void
+    private function warm(string $projectId, ProjectConfiguration $configuration): void
     {
         if ($this->warmer === null || MetricsWarmSpawner::disabled($configuration)) {
             return;
