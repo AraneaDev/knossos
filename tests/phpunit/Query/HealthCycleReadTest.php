@@ -91,6 +91,25 @@ final class HealthCycleReadTest extends KnossosTestCase
     }
 
     /**
+     * A listing built from health's read and search ran inside health's time
+     * budget and reports that budget, not its own, which went unspent; one
+     * that read its own edges reports its own.
+     */
+    public function testAListingReportsTheBudgetItRanUnder(): void
+    {
+        [$pdo, $project] = $this->tangledGraph();
+        $health = ArchitectureQueryService::forDatabase($pdo)->services()->healthQueries;
+        $shared = new CycleListing(limit: 2, withinType: true);
+        $own = new CycleListing(edgeKinds: ['imports']);
+
+        $health->architectureHealth($project, limit: 100, timeoutMs: 4000, cycleListing: $shared);
+        $health->architectureHealth($project, limit: 100, timeoutMs: 4000, cycleListing: $own);
+
+        assertSame(4000, $shared->result()->data['bounds']['timeout_ms']);
+        assertSame(1000, $own->result()->data['bounds']['timeout_ms']);
+    }
+
+    /**
      * Edges health does not read are read for the listing on their own.
      *
      * @param array{edgeKinds?: list<string>, minConfidence?: string, includeFacades?: bool} $asked

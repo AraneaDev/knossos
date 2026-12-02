@@ -103,7 +103,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
             $walk = $this->walkDegrees(CycleGraphBuilder::read($this->pdo, $projectId, $edgeKinds, $minimumRank, $maxEdges), $slice, $maxEdges, $deadline, $builder);
             $truncation->add(...$walk['truncation_reasons']);
             [$cycleMembers, $cycleScanTruncated, $graph] = $this->cycleMembers($projectId, $builder->graph($walk['truncation_reasons']), $edgeKinds, $minConfidence, $deadline, $truncation);
-            $cycleListing?->answer($this->cycles->listing($projectId, $cycleListing, $graph));
+            $cycleListing?->answer($this->cycles->listing($projectId, $cycleListing, $graph, $timeoutMs));
         } finally {
             if ($own) {
                 $this->pdo->commit();

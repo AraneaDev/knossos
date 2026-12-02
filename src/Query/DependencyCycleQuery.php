@@ -108,10 +108,15 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      * caller's deadline when it was searched already. The listing's own time
      * budget bounds the rest. The caller holds the read transaction.
      *
+     * The listing reports the budget it ran under: `$windowMs`, the caller's,
+     * when the caller both read and searched the graph, since nothing of the
+     * listing's own budget was then spent; else its own.
+     *
      * @param array<string, mixed>|null $graph a {@see CycleGraphBuilder} graph
      * @phpstan-param CycleGraph|null $graph
+     * @param int|null $windowMs the time budget the caller read and searched `$graph` within
      */
-    public function listing(string $projectId, CycleListing $listing, ?array $graph): ResultEnvelope
+    public function listing(string $projectId, CycleListing $listing, ?array $graph, ?int $windowMs = null): ResultEnvelope
     {
         [$confidenceRank, $edgeKinds] = $this->cycleArguments($listing->edgeKinds, $listing->minConfidence, $listing->limit, $listing->maxNodes, $listing->maxEdges, $listing->timeoutMs);
         $kinds = $edgeKinds;
@@ -123,7 +128,9 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
         $project = $this->project($projectId);
         $search = $this->cycleSearch($graph, $confidenceRank, $listing->limit, $this->now() + ($listing->timeoutMs * 1_000_000), false, [], $listing->withinType);
 
-        return $this->cyclesEnvelope($project, $search, ['limit' => $listing->limit, 'max_nodes' => $listing->maxNodes, 'max_edges' => $listing->maxEdges, 'timeout_ms' => $listing->timeoutMs], $listing->withinType, $listing->includeFacades);
+        $timeoutMs = isset($graph['scan']) && $windowMs !== null ? $windowMs : $listing->timeoutMs;
+
+        return $this->cyclesEnvelope($project, $search, ['limit' => $listing->limit, 'max_nodes' => $listing->maxNodes, 'max_edges' => $listing->maxEdges, 'timeout_ms' => $timeoutMs], $listing->withinType, $listing->includeFacades);
     }
 
     /**
