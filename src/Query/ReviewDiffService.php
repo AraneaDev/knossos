@@ -64,8 +64,9 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
      * one phase (about 2 s on this repository's graph). The change's impact
      * takes its whole share even once its list is full, and stops there,
      * between or within its components' analyses, naming `time_limit` in its
-     * warnings; its section is then `truncated` with that reason, never
-     * `evaluated` on a part. The baseline's gate
+     * warnings. A change cut by that or any other bound is `truncated`,
+     * with `truncation_reasons` naming the bounds, never `evaluated` on a
+     * part. The baseline's gate
      * figures are kept per archive, so the first review against a new
      * baseline (after any scan, a refresh_if_stale rescan included) decodes
      * the archive and is the slow one.
@@ -121,14 +122,16 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
             $project['active_scan_id'],
             self::summaryLine($change, $policyCheck->data, $qualityGate->data),
             [
-                // A fan-out its share stopped lists only what it reached: truncated, as a gate cut short is, never evaluated.
-                'change' => (in_array('time_limit', $change->data['bounds']['truncation_reasons'], true) ? ['status' => 'truncated', 'reason' => 'time_limit'] : ['status' => 'evaluated'])
-                    + array_intersect_key($change->data, array_flip(['changed_files', 'unresolved_files', 'direct_components', 'impacted_components', 'git'])),
+                // A change cut by any bound (its time share, its list's limit, Git's or the components' cap)
+                // lists only part of what it touches: truncated, naming the bounds, never evaluated.
+                'change' => ['status' => $change->data['bounds']['truncation_reasons'] === [] ? 'evaluated' : 'truncated']
+                    + array_intersect_key($change->data, array_flip(['changed_files', 'unresolved_files', 'direct_components', 'impacted_components', 'git']))
+                    + ['truncation_reasons' => $change->data['bounds']['truncation_reasons']],
                 'policy_check' => $policyCheck->data,
                 'quality_gate' => $qualityGate->data,
                 'cycles_touching_change' => $cycles->data,
                 // The review's whole budget, not the impact share the change section reported, and
-                // not the change's truncation reasons, which its section's status carries.
+                // not the change's truncation reasons, which its section carries.
                 'bounds' => ['timeout_ms' => $timeoutMs] + array_diff_key($change->data['bounds'], ['truncation_reasons' => true]) + ['cycle_scan_limit' => 100],
             ],
             array_slice([...$change->evidence, ...array_merge(...array_map(static fn(ReviewSection $section): array => $section->evidence, $sections))], 0, 100),

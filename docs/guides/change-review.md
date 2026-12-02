@@ -71,8 +71,8 @@ policy check). Once the budget is spent it stops, and its section reports
 cut short, so a call can overrun `timeout_ms` by up to one phase (about 2 s on
 this repository). The change's impact takes its whole share even once its list
 of 100 is full, and stops when the share is spent, as `changed_files_impact`
-does (see below). Its section then reports `status: 'truncated'` with
-`reason: 'time_limit'`, not `evaluated`.
+does (see below). Its section then reports `status: 'truncated'`, with
+`time_limit` among its `truncation_reasons`, not `evaluated`.
 
 The baseline's gate figures are computed from its archive once and kept, since
 a retained archive never changes. The first review against a new baseline
@@ -97,9 +97,13 @@ instead of failing the whole call. The change and the quality gate can also be
 `'truncated'` (see [Time budget](#time-budget)):
 
 - `change`: the `changed_files_impact` result: `changed_files`,
-  `unresolved_files`, `direct_components`, `impacted_components`, `git`.
-  `truncated` (with `reason: 'time_limit'`) when its share of the budget ran
-  out before every direct component's impact was read.
+  `unresolved_files`, `direct_components`, `impacted_components`, `git`, and
+  `truncation_reasons`, `changed_files_impact`'s codes for every bound that
+  cut it. `truncated` when any did: its share of the budget ran out
+  (`time_limit`), the impacted list was cut at `limit` (`result_limit`), or
+  Git or the files named more than are read (`changed_file_limit`,
+  `direct_component_limit`). The policy and cycle sections match against
+  these lists, so they then cover part of the change.
 - `policy_check`: `policies_evaluated`; `total_violations`, the whole
   project's violation count; `touching_violation_count`, the exact number of
   violations whose source or target is a direct or impacted component of the
@@ -132,7 +136,7 @@ instead of failing the whole call. The change and the quality gate can also be
 `bounds` mirrors `changed_files_impact`'s bounds with `cycle_scan_limit`
 added, except that its `timeout_ms` is the review's whole budget, not the
 change's share, and it leaves out the change's `truncation_reasons`, which
-the `change` section's status carries. The envelope's evidence, warnings, and truncation flag are the union of
+the `change` section carries. The envelope's evidence, warnings, and truncation flag are the union of
 the underlying calls': evidence from `change`, the policy check (when
 evaluated, the scoped check's evidence for the violations touching the change),
 the quality gate (when evaluated), and the cycle scan (when evaluated), capped

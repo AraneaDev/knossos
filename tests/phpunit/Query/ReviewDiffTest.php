@@ -150,6 +150,30 @@ final class ReviewDiffTest extends KnossosTestCase
         assertSame('evaluated', $result->data['change']['status']);
     }
 
+    /**
+     * A change whose impacted list is cut at `limit` lists only part of what
+     * it touches, so its section is truncated and names the bound, as one
+     * stopped by time is; whole, it is evaluated and names none.
+     */
+    #[Group('query')]
+    public function testAChangeCutByItsLimitIsTruncatedNotEvaluated(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        foreach (['App\\CallerA', 'App\\CallerB'] as $name) {
+            $caller = StableId::symbol($ids['project'], 'php', 'class', $name);
+            $repository->saveNode($caller, $ids['project'], 'php', 'class', $name, $name, null, null, null, null, 'ast', 'certain', [], 'php:file:src/Callers.php', $ids['scan']);
+            $repository->saveEdge(StableId::edge($ids['project'], 'calls', $caller, $ids['checkout'], $name), $ids['project'], 'calls', $caller, $ids['checkout'], null, 1, 1, 'ast', 'certain', [], 'php:file:src/Callers.php', $ids['scan']);
+        }
+        $repository->completeScan($ids['project'], $ids['scan']);
+        $reviews = ArchitectureQueryService::forDatabase($pdo)->services()->reviewQueries;
+
+        $cut = $reviews->reviewDiff($ids['project'], files: ['src/Checkout.php'], policies: [], budgets: [], limit: 1)->data['change'];
+        $whole = $reviews->reviewDiff($ids['project'], files: ['src/Checkout.php'], policies: [], budgets: [])->data['change'];
+
+        assertSame(['truncated', ['result_limit'], 1], [$cut['status'], $cut['truncation_reasons'], count($cut['impacted_components'])]);
+        assertSame(['evaluated', [], 3], [$whole['status'], $whole['truncation_reasons'], count($whole['impacted_components'])]);
+    }
+
     #[Group('query')]
     public function testFilesWithBaseRefIsRejected(): void
     {
