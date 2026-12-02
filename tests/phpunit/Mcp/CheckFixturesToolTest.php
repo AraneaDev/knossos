@@ -259,13 +259,13 @@ final class CheckFixturesToolTest extends KnossosTestCase
     /**
      * A language with no type that carries field facts matches nothing, and
      * both tools say so: a Rust type without a derived `Deserialize` holds the
-     * only record type here.
+     * only record type here, so the note counts the types that did not qualify.
      */
     #[Group('rust-scanner')]
     public function testALanguageWithoutFieldFactsIsNamedNotSilent(): void
     {
         $this->withScan('factless-rust', function (ToolService $tools, string $projectId): void {
-            $note = ['FIXTURE_DRIFT: no type with field facts from knossos.rust'];
+            $note = ['FIXTURE_DRIFT: no rust type here declares deserialisable fields (1 type scanned)'];
             $checked = $tools->call('check_fixtures', ['project_id' => $projectId]);
             self::assertSame([0, 1, ['fixtures/order.json']], [$checked->data['total'], $checked->data['scanned'], array_column($checked->data['unmatched'], 'file')]);
             self::assertSame($note, $checked->data['summary']['by_language']['rust']['notes']);
@@ -275,6 +275,26 @@ final class CheckFixturesToolTest extends KnossosTestCase
             // The scan tier walks no fixture, so it says nothing about field facts.
             self::assertArrayNotHasKey('notes', $tools->call('audit_tests', ['project_id' => $projectId])->data['summary']['by_language']['rust']);
         });
+    }
+
+    /**
+     * A worker that is not packaged may send no field facts at all, so its
+     * language's note names the worker, not its types: the same graph, its
+     * nodes relabelled as another worker's.
+     */
+    #[Group('rust-scanner')]
+    public function testAWorkerThatSendsNoFieldFactsIsNamed(): void
+    {
+        [$tools, $projectId, $root, $pdo] = $this->buildToolServiceWithScan(self::FIXTURES . 'factless-rust');
+        try {
+            $pdo->prepare("UPDATE nodes SET language = 'go' WHERE project_id = ?")->execute([$projectId]);
+            $note = ['FIXTURE_DRIFT: no type with field facts from go'];
+            self::assertSame($note, $tools->call('check_fixtures', ['project_id' => $projectId])->data['summary']['by_language']['go']['notes']);
+            self::assertSame($note, $tools->call('audit_tests', ['project_id' => $projectId, 'tier' => 'on_request'])->data['summary']['by_language']['go']['notes']);
+            self::assertArrayNotHasKey('notes', $tools->call('check_fixtures', ['project_id' => $projectId])->data['summary']['by_language']['rust']);
+        } finally {
+            $this->removeTempTree($root);
+        }
     }
 
     /**
