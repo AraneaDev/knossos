@@ -79,14 +79,20 @@ def file_relative_parts(node: ast.AST, file: list[str]) -> list[str] | None:
 
 
 def joined(base: list[str], rest: list[str]) -> list[str] | None:
-    """``base`` with the segments of ``rest`` appended, or None when that leaves the project."""
+    """``base`` with the segments of ``rest`` appended, or None when that leaves the project.
+
+    An absolute piece replaces everything before it, as ``/`` and
+    ``os.path.join`` do, so it names a directory outside the project: None.
+    """
     parts = list(base)
     for piece in rest:
+        if PurePosixPath(piece).is_absolute():
+            return None
         for segment in PurePosixPath(piece).parts:
             if segment == "..":
                 if not parts:
                     return None
                 parts.pop()
-            elif segment not in (".", "/"):
+            elif segment != ".":
                 parts.append(segment)
     return parts

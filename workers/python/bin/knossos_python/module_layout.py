@@ -225,14 +225,14 @@ class ModuleLayout:
         key = (module, hash_found)
         found = self._found.get(key)
         if found is not None:
-            self._recorder._note(set(found[1]))
+            self._recorder.note(set(found[1]))
             return found[0]
         self._recorder.open_scope()
         try:
             path = self._probe_module_file(module, hash_found)
         finally:
             read = frozenset(self._recorder.close_scope())
-            self._recorder._note(set(read))
+            self._recorder.note(set(read))
         self._found[key] = (path, read)
         return path
 

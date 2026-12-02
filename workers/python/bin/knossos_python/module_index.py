@@ -116,7 +116,7 @@ class ProjectModuleIndex(ReadRecorder):
             except BaseException:
                 # What was read before the failure is in input_hashes, so the
                 # caller names it, and the failure reaches the file it fails.
-                self._note(self.close_scope())
+                self.note(self.close_scope())
                 raise
             located = self.close_scope()
             self._exposed[module] = located
@@ -129,7 +129,7 @@ class ProjectModuleIndex(ReadRecorder):
                     cached = self._declare(tree, name, path.stem == "__init__", location, module)
                 except BaseException:
                     located |= self.close_scope()
-                    self._note(located)
+                    self.note(located)
                     # Left in place, the empty placeholder would answer every
                     # later importer in the request with no declarations at all.
                     if self._cache.get(module) is placeholder:
@@ -151,7 +151,7 @@ class ProjectModuleIndex(ReadRecorder):
 
     def _expose(self, module: str) -> None:
         """Name what ``module``'s declarations cost as read by the open scope."""
-        self._note(self._exposed.get(module, set()))
+        self.note(self._exposed.get(module, set()))
 
     def _owns(self, path: Path) -> bool:
         """Whether ``path`` has a contribution of its own that names what it re-exports.
@@ -371,7 +371,7 @@ class ProjectModuleIndex(ReadRecorder):
                 self._class_attributes[canonical] = held_by
                 self._class_bases[canonical] = [base for base in map(named_class, bases) if base is not None]
         except BaseException:
-            self._note(self.close_scope())
+            self.note(self.close_scope())
             raise
         reads = self.close_scope()
         self._class_reads[module] = reads
@@ -434,7 +434,7 @@ class ProjectModuleIndex(ReadRecorder):
         if module in self._self_scanned:
             self.unattributed_reads |= reads
         else:
-            self._note(reads)
+            self.note(reads)
         return self._class_attributes.get(held, {}), self._class_bases.get(held, [])
 
     def initialiser(self, target: str) -> str | None:
@@ -514,7 +514,7 @@ class ProjectModuleIndex(ReadRecorder):
             located = self.close_scope()
         # Which file the id resolves to is this file's fact too: a package
         # added beside it takes the id over.
-        self._note(located)
+        self.note(located)
         if owner is None:
             return name, None
         # An importer later in the batch names this file, as a read would.
@@ -523,7 +523,7 @@ class ProjectModuleIndex(ReadRecorder):
         # Resolved again from this tree, and named as this file's reads.
         self._class_reads.pop(name, None)
         self._self_scanned.add(name)
-        self._note(self._class_attribute_reads(name))
+        self.note(self._class_attribute_reads(name))
         return name, None if name == location else owner.relative_to(self.root).as_posix()
 
     def collides(self, absolute: Path, is_package: bool) -> bool:

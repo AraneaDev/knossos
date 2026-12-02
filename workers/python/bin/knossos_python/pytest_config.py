@@ -11,6 +11,7 @@ rootdir discovery from the invocation's arguments is not.
 """
 
 import configparser
+import shlex
 import tomllib
 from typing import Any
 
@@ -71,7 +72,7 @@ def _from_toml(name: str, text: str) -> list[Any] | None:
         return None
     value = ini_options.get("pythonpath") if isinstance(ini_options, dict) else None
     if isinstance(value, str):
-        return value.split()
+        return _ini_paths(value)
     return value if isinstance(value, list) else []
 
 
@@ -99,4 +100,12 @@ def _from_ini(name: str, text: str) -> list[Any] | None:
             return []
         return [] if name in ("pytest.ini", ".pytest.ini") else None
     value = parser.get(section, "pythonpath", fallback="")
-    return value.split()
+    return _ini_paths(value)
+
+
+def _ini_paths(value: str) -> list[str]:
+    """An INI-mode ``pythonpath``, split as pytest splits it (``shlex.split``); none when pytest could not split it."""
+    try:
+        return shlex.split(value)
+    except ValueError:
+        return []

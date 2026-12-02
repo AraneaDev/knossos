@@ -169,3 +169,56 @@ def test_editing_a_tox_pythonpath_moves_the_environment_and_the_reads(worker: Mo
     assert after.layout.prefixes == [(), ("lib",), ("src2",)]
     assert after.layout.environment() != environment
     assert after.read_hashes["tox.ini"] != before.read_hashes["tox.ini"]
+
+
+EXCLUDE_PYTEST_INI = {
+    "segments": [],
+    "prefixes": [],
+    "sequences": [],
+    "suffixes": [],
+    "path_prefixes": ["pytest.ini"],
+    "patterns": [],
+}
+
+
+@pytest.mark.parametrize("refusal", ["excluded", "outside the root", "over the cap"])
+def test_a_first_file_present_but_unreadable_stops_the_search(
+    worker: ModuleType, project: Any, tmp_path_factory: pytest.TempPathFactory, refusal: str
+) -> None:
+    """pytest would read that ``pytest.ini``; this index may not, so no later file's ``pythonpath`` stands in."""
+    root = project({"tox.ini": "[pytest]\npythonpath = src2\n", **MODULE})
+    exclusions, max_bytes = None, 2_000_000
+    if refusal == "outside the root":
+        outside = tmp_path_factory.mktemp("outside") / "pytest.ini"
+        outside.write_text("[pytest]\n")
+        (root / "pytest.ini").symlink_to(outside)
+    else:
+        (root / "pytest.ini").write_text("[pytest]\n" + ("# padding\n" * 50 if refusal == "over the cap" else ""))
+    if refusal == "excluded":
+        exclusions = worker.Exclusions(EXCLUDE_PYTEST_INI)
+    if refusal == "over the cap":
+        max_bytes = 100
+    index = worker.ProjectModuleIndex(root, max_bytes, exclusions)
+    assert index.layout.prefixes == [()]
+    assert "tox.ini" not in index.read_hashes
+
+
+@pytest.mark.parametrize(
+    ("body", "roots"),
+    [
+        # pytest splits an INI ``pythonpath`` with shlex: quotes group and are dropped.
+        ("[pytest]\npythonpath = \"src2\" 'lib dir'\n", [("lib dir",), ("src2",)]),
+        # A quote never closed is one pytest cannot split: nothing.
+        ('[pytest]\npythonpath = "src2\n', []),
+    ],
+)
+def test_an_ini_pythonpath_is_split_as_pytest_splits_it(
+    worker: ModuleType, project: Any, body: str, roots: list
+) -> None:
+    root = project({"tox.ini": body, **MODULE, "lib dir/m.py": ""})
+    assert _layout(worker, root).prefixes == [(), *roots]
+
+
+def test_a_quoted_ini_options_string_is_split_as_pytest_splits_it(worker: ModuleType, project: Any) -> None:
+    root = project({"pyproject.toml": "[tool.pytest.ini_options]\npythonpath = \"'src2'\"\n", **MODULE})
+    assert _layout(worker, root).prefixes == [(), ("src2",)]

@@ -63,6 +63,18 @@ def test_a_sys_path_edit_that_climbs_out_of_the_project_adds_nothing(worker: Mod
     assert [str(path) for path in worker_directories(tree, "tools/run.py")] == ["tools/lib"]
 
 
+def test_a_sys_path_edit_to_an_absolute_literal_names_no_project_directory(worker: ModuleType) -> None:
+    """``/`` and ``os.path.join`` with an absolute piece leave the project, so the edit adds nothing."""
+    import ast
+
+    sources = [
+        "import sys\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).parent / '/opt/lib'))\n",
+        "import os, sys\nsys.path.append(os.path.join(os.path.dirname(__file__), '/opt/lib'))\n",
+    ]
+    for source in sources:
+        assert worker_directories(ast.parse(source), "tests/conftest.py") == []
+
+
 def worker_directories(tree: Any, relative: str) -> list:
     from knossos_python.sys_paths import sys_path_directories
 

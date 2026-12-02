@@ -12,12 +12,10 @@ and what reading it cost is named as read by whatever asks each time.
 from __future__ import annotations
 
 import ast
-import hashlib
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple
 
 from .fixtures import path_loading_fixtures
-from .safe_io import read_bounded, walk_path
 from .sys_paths import sys_path_directories
 
 if TYPE_CHECKING:
@@ -108,7 +106,7 @@ class ConftestIndex:
                 keys = self.index.close_scope()
             cached = (conftest, keys)
             self._read[relative] = cached
-        self.index._note(cached[1])
+        self.index.note(cached[1])
         return cached[0]
 
     def _parse(self, relative: str) -> Conftest:
@@ -116,16 +114,9 @@ class ConftestIndex:
         path = self.index.root / relative
         if not self.index.layout.is_project_file(path, hash_found=False):
             return NO_CONFTEST
-        walked = walk_path(path)
-        location = self.index._in_root_file(walked)
-        try:
-            source = None if location is None else read_bounded(location, self.index.max_bytes)
-        except OSError:
-            source = None
-        if source is None or len(source) > self.index.max_bytes:
-            self.index._record_walk(walked, None)
+        source = self.index.read_file(path)
+        if source is None:
             return NO_CONFTEST
-        self.index._record_walk(walked, hashlib.sha256(source).hexdigest())
         try:
             tree = ast.parse(source)
         except (SyntaxError, ValueError, RecursionError):
