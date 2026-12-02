@@ -71,7 +71,8 @@ policy check). Once the budget is spent it stops, and its section reports
 cut short, so a call can overrun `timeout_ms` by up to one phase (about 2 s on
 this repository). The change's impact takes its whole share even once its list
 of 100 is full, and stops when the share is spent, as `changed_files_impact`
-does (see below).
+does (see below). Its section then reports `status: 'truncated'` with
+`reason: 'time_limit'`, not `evaluated`.
 
 The baseline's gate figures are computed from its archive once and kept, since
 a retained archive never changes. The first review against a new baseline
@@ -92,11 +93,13 @@ Each of the four sections carries its own `status`, `'evaluated'` or
 `'not_evaluated'` (with a `reason` in the latter case): a review with partial
 signal beats an error, so a missing config file, an unreadable project root,
 or the absence of a retained baseline snapshot degrades the affected section
-instead of failing the whole call. The quality gate can also be `'truncated'`
-(see [Time budget](#time-budget)):
+instead of failing the whole call. The change and the quality gate can also be
+`'truncated'` (see [Time budget](#time-budget)):
 
 - `change`: the `changed_files_impact` result: `changed_files`,
   `unresolved_files`, `direct_components`, `impacted_components`, `git`.
+  `truncated` (with `reason: 'time_limit'`) when its share of the budget ran
+  out before every direct component's impact was read.
 - `policy_check`: `policies_evaluated`; `total_violations`, the whole
   project's violation count; `touching_violation_count`, the exact number of
   violations whose source or target is a direct or impacted component of the
@@ -128,7 +131,8 @@ instead of failing the whole call. The quality gate can also be `'truncated'`
 
 `bounds` mirrors `changed_files_impact`'s bounds with `cycle_scan_limit`
 added, except that its `timeout_ms` is the review's whole budget, not the
-change's share. The envelope's evidence, warnings, and truncation flag are the union of
+change's share, and it leaves out the change's `truncation_reasons`, which
+the `change` section's status carries. The envelope's evidence, warnings, and truncation flag are the union of
 the underlying calls': evidence from `change`, the policy check (when
 evaluated, the scoped check's evidence for the violations touching the change),
 the quality gate (when evaluated), and the cycle scan (when evaluated), capped
@@ -186,13 +190,20 @@ includes untracked files, with or without a base ref. Deleted and
 old rename paths can still resolve when they exist in the active indexed
 snapshot.
 
-`timeout_ms` bounds the whole call, Git included. The impact of each direct
-component is read in turn, and the deadline is checked before each one as well
-as inside it. Once it is spent the call stops: the summary and a warning say
+`timeout_ms` bounds the whole call, Git included: Git has what is left of it
+as its own timeout. The impact of each direct component is read in turn, and
+the deadline is checked before each one as well as inside it. Once it is spent
+the call stops: the summary and a warning say
 `Stopped at time_limit after N of M direct components were read in full`, and
 the impacted components listed are those the components read reach, nearest
 first. `truncated` is then true. A file that declares many components (up to
 1,000 are read) is where this matters.
+
+`bounds.truncation_reasons` names every bound that cut the answer, as
+`test_impact`'s does, and is empty when nothing did: `changed_file_limit` when
+Git listed more files than are read, `direct_component_limit` when the files
+declare more than 1,000 components, `time_limit` when the budget ran out, and
+`result_limit` when an analysis or the impacted list was cut at `limit`.
 
 Results are static and conservative. Dynamic dispatch may be absent, unresolved
 paths are returned explicitly, and truncation means the reported set may be incomplete.

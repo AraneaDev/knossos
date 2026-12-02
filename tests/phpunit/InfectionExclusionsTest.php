@@ -67,7 +67,7 @@ final class InfectionExclusionsTest extends KnossosTestCase
                 'src/Store/ProjectRepository.php:258',
             ],
             '.*LIMIT %d\', self::\\w+ \\+ 1\\).*' => [
-                'src/Query/ChangeImpactQueryService.php:414',
+                'src/Query/ChangeImpactQueryService.php:426',
             ],
             '.*implode\\(\',\', array_fill\\(0, count\\(.*' => [
                 'src/Query/AnnotationNotes.php:85',
@@ -76,7 +76,7 @@ final class InfectionExclusionsTest extends KnossosTestCase
                 'src/Query/ArchitecturePolicyQueryService.php:488',
                 'src/Query/BoundaryMatrix.php:276',
                 'src/Query/CandidateGraphFacts.php:507',
-                'src/Query/ChangeImpactQueryService.php:402',
+                'src/Query/ChangeImpactQueryService.php:414',
                 'src/Query/ComponentQueryService.php:210',
                 'src/Query/ComponentQueryService.php:308',
                 'src/Query/ComponentQueryService.php:309',
@@ -134,7 +134,7 @@ final class InfectionExclusionsTest extends KnossosTestCase
                 'src/Query/ArchitecturePolicyQueryService.php:488',
                 'src/Query/BoundaryMatrix.php:276',
                 'src/Query/CandidateGraphFacts.php:507',
-                'src/Query/ChangeImpactQueryService.php:402',
+                'src/Query/ChangeImpactQueryService.php:414',
                 'src/Query/ComponentQueryService.php:210',
                 'src/Query/ComponentQueryService.php:308',
                 'src/Query/ComponentQueryService.php:309',

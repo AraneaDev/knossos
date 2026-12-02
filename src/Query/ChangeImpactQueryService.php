@@ -156,6 +156,12 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
      * `time_limit` and how many components were read in full; the impacted
      * components listed are those reached by the ones read.
      *
+     * `bounds.truncation_reasons` names every bound that cut the answer, as
+     * `test_impact`'s does: `changed_file_limit` and `direct_component_limit`
+     * for a cut change set, what cut an analysis (`time_limit`,
+     * `result_limit`, an edge bound), `time_limit` for a fan-out that stopped,
+     * and `result_limit` for a list cut to `limit`.
+     *
      * @param list<string> $files @param list<string> $edgeKinds
      */
     public function changedFilesImpact(string $projectId, array $files = [], bool $workingTree = false, ?string $baseRef = null, int $maxDepth = 4, int $limit = 100, array $edgeKinds = [], string $minConfidence = 'possible', int $timeoutMs = 1000): ResultEnvelope
@@ -164,12 +170,13 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         // instead of each per-component analysis resetting its own timeout (which
         // could otherwise multiply into minutes of wall time for a single call).
         $deadline = $this->now() + ($timeoutMs * 1_000_000);
-        $changeSet = $this->changeSet($projectId, $files, $workingTree, $baseRef, $timeoutMs);
+        $changeSet = $this->changeSet($projectId, $files, $workingTree, $baseRef, $deadline);
         ['project' => $project, 'files' => $files, 'git' => $git, 'direct' => $direct, 'unresolved' => $unresolved] = $changeSet;
         $impacted = [];
         $entryPoints = [];
         $warnings = [];
         $truncated = $changeSet['truncation_reasons'] !== [];
+        $reasons = $changeSet['truncation_reasons'];
         $timedOut = false;
         // The direct components whose impact was read in full.
         $read = 0;
@@ -190,6 +197,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             }
             $warnings = [...$warnings, ...$impact->warnings];
             $truncated = $truncated || $impact->truncated;
+            $reasons[] = $impact->data['bounds']['truncation_reason'] ?? null;
             if (($impact->data['bounds']['truncation_reason'] ?? null) === 'time_limit') {
                 $timedOut = true;
             } else {
@@ -199,11 +207,13 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         $stopped = $timedOut ? sprintf('Stopped at time_limit after %d of %d direct components were read in full', $read, count($direct)) : null;
         if ($stopped !== null) {
             $truncated = true;
+            $reasons[] = 'time_limit';
             $warnings[] = $stopped . ': the dependants and entry points of the rest are not listed. Raise timeout_ms to read them all.';
         }
         uasort($impacted, static fn(array $a, array $b): int => ($a['distance'] <=> $b['distance']) ?: ($a['node']['canonical_name'] <=> $b['node']['canonical_name']));
         [$impacted, $cut] = Page::cut(array_values($impacted), $limit);
         $truncated = $truncated || $cut;
+        $reasons[] = $cut ? 'result_limit' : null;
         ksort($entryPoints, SORT_STRING);
         $evidence = array_map(static fn(array $node): array => [
             'component_id' => $node['id'], 'path' => $node['relative_path'],
@@ -217,7 +227,8 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 . ($stopped === null ? '' : ' ' . $stopped . '.'),
             ['changed_files' => $files, 'unresolved_files' => $unresolved, 'direct_components' => $direct,
                 'impacted_components' => $impacted, 'entry_points' => array_values($entryPoints), 'git' => $git,
-                'bounds' => ['max_files' => self::MAX_FILES, 'max_direct_components' => self::MAX_DIRECT_COMPONENTS, 'limit' => $limit, 'max_depth' => $maxDepth, 'timeout_ms' => $timeoutMs]],
+                'bounds' => ['max_files' => self::MAX_FILES, 'max_direct_components' => self::MAX_DIRECT_COMPONENTS, 'limit' => $limit, 'max_depth' => $maxDepth, 'timeout_ms' => $timeoutMs,
+                    'truncation_reasons' => array_values(array_unique(array_filter($reasons, static fn(?string $reason): bool => $reason !== null)))]],
             $evidence,
             array_values(array_unique($warnings)),
             $truncated,
@@ -248,7 +259,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         $edgeKinds = self::selectedEdgeKinds($edgeKinds, self::IMPACT_EDGE_KINDS, 'impact');
         // One deadline for the whole request, Git included.
         $deadline = $this->now() + ($timeoutMs * 1_000_000);
-        $changeSet = $this->changeSet($projectId, $files, $workingTree, $baseRef, $timeoutMs);
+        $changeSet = $this->changeSet($projectId, $files, $workingTree, $baseRef, $deadline);
         $search = (new TestReachSearch($this->pdo, $this->clock))
             ->search($projectId, array_column($changeSet['direct'], 'id'), $maxDepth, $edgeKinds, $minimumRank, $deadline);
         // A file holding any test that reaches the change by a call is a direct one;
@@ -358,12 +369,13 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
      * Validates the file arguments, asks Git for the working tree when told to,
      * and maps each file to the components it declares (at most
      * MAX_DIRECT_COMPONENTS, in path, name and id order). A cut list or change
-     * set is named in `truncation_reasons`.
+     * set is named in `truncation_reasons`. Git has what is left of the
+     * request's `$deadline` as its timeout, not the request's whole budget.
      *
      * @param list<string> $files
      * @return array{project: array<string, mixed>, files: list<string>, git: array<string, mixed>, direct: list<array<string, mixed>>, unresolved: list<string>, truncation_reasons: list<string>}
      */
-    private function changeSet(string $projectId, array $files, bool $workingTree, ?string $baseRef, int $timeoutMs): array
+    private function changeSet(string $projectId, array $files, bool $workingTree, ?string $baseRef, int $deadline): array
     {
         $project = $this->project($projectId);
         // A lone base_ref (no working_tree, no files) gets the specific coupling
@@ -383,7 +395,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 throw new InvalidArgumentException('Working-tree change discovery is unavailable.');
             }
             try {
-                $changes = $this->gitWorkingTree->changes($project['root_realpath'], $baseRef, self::MAX_FILES, $timeoutMs);
+                $changes = $this->gitWorkingTree->changes($project['root_realpath'], $baseRef, self::MAX_FILES, max(1, (int) ceil(($deadline - $this->now()) / 1_000_000)));
             } catch (Throwable $error) {
                 throw new InvalidArgumentException('Working-tree change discovery failed: ' . substr($error->getMessage(), 0, self::MAX_REASON_BYTES), previous: $error);
             }

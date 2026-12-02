@@ -105,7 +105,7 @@
     // that exact shape and with no other integer literal on the line; the count
     // argument is not an integer literal and keeps its mutants. Confirmed on
     // ChangeImpactQueryService.php:180 in the 2026-09-11 run, the changeSet()
-    // placeholder list now at :402.
+    // placeholder list now at :414.
     //
     // `array_chunk($rows, N)` batch sizes are throughput knobs: every chunk is
     // written, deleted or queried the same way, so N +/- 1 yields the same rows.

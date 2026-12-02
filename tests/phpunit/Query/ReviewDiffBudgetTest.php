@@ -134,8 +134,11 @@ final class ReviewDiffBudgetTest extends KnossosTestCase
         assertSame(true, $review->truncated);
         assertContains('gate truncated', $review->summary);
         assertSame(1, count(array_filter($review->warnings, static fn(string $w): bool => str_contains($w, 'The quality gate stopped'))));
-        // The change's impact stopped at its share too, and says so apart from the gate.
+        // The change's impact stopped at its share too, and says so apart from the gate:
+        // its section is truncated, never evaluated on a part.
         assertSame(1, count(array_filter($review->warnings, static fn(string $w): bool => str_starts_with($w, 'Stopped at time_limit after'))));
+        assertSame(['truncated', 'time_limit'], [$review->data['change']['status'], $review->data['change']['reason']]);
+        assertSame(false, array_key_exists('truncation_reasons', $review->data['bounds']));
     }
 
     /**
@@ -213,6 +216,7 @@ final class ReviewDiffBudgetTest extends KnossosTestCase
             assertSame(['evaluated', $alone->data['passed'], $alone->data['checks'], $alone->data['baseline_snapshot']], [$gate['status'], $gate['passed'], $gate['checks'], $gate['baseline_snapshot']], $run);
             assertSame($whole->data['bounds']['violation_count'], $review->data['policy_check']['total_violations'], $run);
             assertSame(1, $review->data['policy_check']['touching_violation_count'], $run);
+            assertSame(['evaluated', false], [$review->data['change']['status'], array_key_exists('reason', $review->data['change'])], $run);
             assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM snapshot_gate_figures')->fetchColumn(), $run);
         }
     }

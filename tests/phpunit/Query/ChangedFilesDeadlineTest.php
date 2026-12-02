@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Knossos\Tests\Phpunit\Query;
 
 use Closure;
+use Knossos\Git\GitWorkingTreeProvider;
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Store\SqliteGraphRepository;
+use Knossos\Store\StableId;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use Knossos\Tests\Phpunit\Support\SyntheticGraph;
 use PDO;
@@ -31,20 +34,36 @@ final class ChangedFilesDeadlineTest extends KnossosTestCase
     /**
      * The fixture shop and a synthetic graph, each read whole under a clock
      * that never moves, give the exact answers the fan-out gave before it
-     * checked its deadline (SHA-256 of the JSON envelope, taken at 34157c0c).
+     * checked its deadline (SHA-256 of the JSON envelope, taken at 34157c0c),
+     * but for `bounds.truncation_reasons`, added since and checked apart.
+     *
+     * A change of one file, and of several: two files sharing the components
+     * (every third synthetic class moved to the second), and a third file
+     * that declares none and is listed unresolved.
      */
     public function testAnAnswerInTimeIsTheSameAsBefore(): void
     {
         $still = static fn(): int => self::T0;
+        $several = ['src/Checkout.php', 'src/Billing.php', 'src/Gone.php'];
         foreach ([
-            'shop' => [0, 100, 'cf1cfbb917bcb1735700d974e5a05ffc7abf319a5ff959aab473ff2b2edf2d97'],
-            'synthetic, limit 100' => [300, 100, '37fb0d51b9036eb8c459d747cab3417fff6e35f6dfe39f57de3707b4c2c7f76e'],
-            'synthetic, limit 5' => [300, 5, '49932b3b09cfaafab06fb9b5e3cca3d780a2562f36727b49fe1065434f9c2837'],
-        ] as $case => [$nodes, $limit, $hash]) {
-            $result = $this->changedFiles($nodes, $still, 1000, $limit);
+            'shop' => [0, 100, ['src/Checkout.php'], 'cf1cfbb917bcb1735700d974e5a05ffc7abf319a5ff959aab473ff2b2edf2d97', []],
+            'synthetic, limit 100' => [300, 100, ['src/Checkout.php'], '37fb0d51b9036eb8c459d747cab3417fff6e35f6dfe39f57de3707b4c2c7f76e', ['result_limit']],
+            'synthetic, limit 5' => [300, 5, ['src/Checkout.php'], '49932b3b09cfaafab06fb9b5e3cca3d780a2562f36727b49fe1065434f9c2837', ['result_limit']],
+            'shop, three files' => [0, 100, $several, '8c968b9221a2cffbd6bf4fd0b53b98fc4b1d1d83c9bf578fddb8aac3b66aaf24', []],
+            'synthetic, three files, limit 100' => [300, 100, $several, '5261dd76db242e7d7d7dfc039c8860f11c388b2f8ed68147dfe93c53728728d9', ['result_limit']],
+            'synthetic, three files, limit 5' => [300, 5, $several, '91f397293eb540634559c1b7e0523f1b13f803730e69df408b0b48df300f68ca', ['result_limit']],
+        ] as $case => [$nodes, $limit, $files, $hash, $reasons]) {
+            $result = $this->changedFiles($nodes, $still, 1000, $limit, $files)->jsonSerialize();
+            if ($files === $several) {
+                // Both declaring files reach the fan-out; the third is no one's.
+                self::assertSame(['src/Billing.php', 'src/Checkout.php'], array_values(array_unique(array_column($result['data']['direct_components'], 'relative_path'))), $case);
+                self::assertSame(['src/Gone.php'], $result['data']['unresolved_files'], $case);
+            }
+            self::assertSame($reasons, $result['data']['bounds']['truncation_reasons'], $case);
+            unset($result['data']['bounds']['truncation_reasons']);
 
             self::assertSame($hash, hash('sha256', (string) json_encode($result)), $case);
-            self::assertSame([], array_values(array_filter($result->warnings, static fn(string $w): bool => str_contains($w, 'time_limit'))), $case);
+            self::assertSame([], array_values(array_filter($result['warnings'], static fn(string $w): bool => str_contains($w, 'time_limit'))), $case);
         }
     }
 
@@ -69,6 +88,36 @@ final class ChangedFilesDeadlineTest extends KnossosTestCase
         self::assertSame([], $result->data['entry_points']);
         self::assertStringContainsString('time_limit', $result->summary);
         self::assertSame(1, count(array_filter($result->warnings, static fn(string $w): bool => str_contains($w, 'time_limit after 0 of 1000 direct components'))));
+        self::assertSame(['direct_component_limit', 'time_limit'], $result->data['bounds']['truncation_reasons']);
+    }
+
+    /**
+     * Git has what is left of the budget as its timeout, not the whole of it:
+     * a clock 300 ms on at Git's turn leaves it 700 of 1,000.
+     */
+    public function testGitHasWhatIsLeftOfTheBudget(): void
+    {
+        [$pdo, $project] = $this->graph(0);
+        $tree = new class implements GitWorkingTreeProvider {
+            public ?int $timeoutMs = null;
+
+            public function changes(string $projectRoot, ?string $baseRef, int $maxFiles, int $timeoutMs): array
+            {
+                $this->timeoutMs = $timeoutMs;
+
+                return ['paths' => ['src/Checkout.php'], 'renames' => [], 'truncated' => false];
+            }
+        };
+        $reads = 0;
+        $clock = static function () use (&$reads): int {
+            return self::T0 + ($reads++ === 0 ? 0 : 300 * 1_000_000);
+        };
+
+        $result = ArchitectureQueryService::forDatabase($pdo, $clock, gitWorkingTree: $tree)->services()->changeQueries
+            ->changedFilesImpact($project, workingTree: true, timeoutMs: 1000);
+
+        self::assertSame(700, $tree->timeoutMs);
+        self::assertSame([], $result->data['bounds']['truncation_reasons']);
     }
 
     /**
@@ -90,6 +139,7 @@ final class ChangedFilesDeadlineTest extends KnossosTestCase
         self::assertGreaterThan(0, (int) $match[1]);
         self::assertLessThan(302, (int) $match[1]);
         self::assertNotSame([], $result->data['impacted_components']);
+        self::assertSame(['time_limit', 'result_limit'], $result->data['bounds']['truncation_reasons']);
         $distances = array_column($result->data['impacted_components'], 'distance');
         $sorted = $distances;
         sort($sorted);
@@ -142,17 +192,26 @@ final class ChangedFilesDeadlineTest extends KnossosTestCase
     }
 
     /**
-     * changed_files_impact for `src/Checkout.php` on the fixture shop, with
-     * `$nodes` synthetic classes added to that file.
+     * changed_files_impact for `$files` on the fixture shop, with `$nodes`
+     * synthetic classes added to `src/Checkout.php`; when the change names
+     * `src/Billing.php` too, InvoiceService and every third synthetic class
+     * are declared there instead.
      *
      * @param Closure(): int $clock
+     * @param list<string> $files
      */
-    private function changedFiles(int $nodes, Closure $clock, int $timeoutMs, int $limit): ResultEnvelope
+    private function changedFiles(int $nodes, Closure $clock, int $timeoutMs, int $limit, array $files = ['src/Checkout.php']): ResultEnvelope
     {
         [$pdo, $project] = $this->graph($nodes);
+        if (in_array('src/Billing.php', $files, true)) {
+            $scan = (string) $pdo->query('SELECT active_scan_id FROM projects')->fetchColumn();
+            $billing = StableId::file($project, 'src/Billing.php');
+            (new SqliteGraphRepository($pdo))->saveFile($billing, $project, 'src/Billing.php', hash('sha256', 'billing'), 40, 1, 'php', '0.1.0', $scan);
+            $pdo->prepare("UPDATE nodes SET file_id = ? WHERE canonical_name = 'App\\InvoiceService' OR (canonical_name LIKE 'App\\Synthetic%' AND CAST(substr(canonical_name, -5) AS INTEGER) % 3 = 0)")->execute([$billing]);
+        }
 
         return ArchitectureQueryService::forDatabase($pdo, $clock)->services()->changeQueries
-            ->changedFilesImpact($project, ['src/Checkout.php'], limit: $limit, timeoutMs: $timeoutMs);
+            ->changedFilesImpact($project, $files, limit: $limit, timeoutMs: $timeoutMs);
     }
 
     /**
