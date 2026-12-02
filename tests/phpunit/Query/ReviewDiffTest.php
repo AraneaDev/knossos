@@ -170,7 +170,9 @@ final class ReviewDiffTest extends KnossosTestCase
 
         $listed = static fn(array $change): array => array_map(static fn(array $record): string => $record['node']['canonical_name'], $change['impacted_components']);
         $total = $whole->data['change']['impacted_total'];
-        assertSame(5, $total);
+        // CallerA, CallerB, ZCaller and ZLoop. Checkout, which calls InvoiceService, is direct, and a
+        // direct component is no dependant: the walk starts from it.
+        assertSame(4, $total);
         assertSame(['evaluated', [], $total], [$whole->data['change']['status'], $whole->data['change']['truncation_reasons'], count($whole->data['change']['impacted_components'])]);
         assertSame(['evaluated', [], $total], [$cut->data['change']['status'], $cut->data['change']['truncation_reasons'], $cut->data['change']['impacted_total']]);
         assertSame(array_slice($listed($whole->data['change']), 0, 1), $listed($cut->data['change']));
@@ -188,6 +190,42 @@ final class ReviewDiffTest extends KnossosTestCase
             sort($expected);
             assertSame($expected, $members, $run);
         }
+    }
+
+    /**
+     * The listed impacted components come nearest first, then by name, then
+     * by id: two classes both named App\\Twin (one PHP, one TypeScript),
+     * saved b before a and each calling Checkout, are listed a before b,
+     * between CallerB and ZCaller.
+     */
+    #[Group('query')]
+    public function testTheListIsNearestFirstThenByNameThenById(): void
+    {
+        [$pdo, $ids, $policies] = $this->pastTheList(complete: false);
+        $repository = new \Knossos\Store\SqliteGraphRepository($pdo);
+        foreach (['twin:b' => 'php', 'twin:a' => 'typescript'] as $twin => $language) {
+            $repository->saveNode($twin, $ids['project'], $language, 'class', 'App\\Twin', 'Twin', null, null, null, null, 'ast', 'certain', [], 'php:file:src/Twins.php', $ids['scan']);
+            // b's edge is the surer, so the walk meets b first: only the id puts a ahead.
+            $repository->saveEdge('edge:' . $twin, $ids['project'], 'calls', $twin, $ids['checkout'], null, 1, 1, 'ast', $twin === 'twin:b' ? 'certain' : 'probable', [], 'php:file:src/Twins.php', $ids['scan']);
+        }
+        $repository->completeScan($ids['project'], $ids['scan']);
+        $reviews = ArchitectureQueryService::forDatabase($pdo)->services()->reviewQueries;
+
+        $listed = static fn(array $change): array => array_map(static fn(array $record): array => [$record['distance'], $record['node']['canonical_name'], $record['node']['id']], $change['impacted_components']);
+        $whole = $listed($reviews->reviewDiff($ids['project'], files: ['src/Checkout.php'], policies: $policies, budgets: [])->data['change']);
+
+        $name = static fn(string $class): string => StableId::symbol($ids['project'], 'php', 'class', $class);
+        assertSame([
+            [1, 'App\\CallerA', $name('App\\CallerA')],
+            [1, 'App\\CallerB', $name('App\\CallerB')],
+            [1, 'App\\Twin', 'twin:a'],
+            [1, 'App\\Twin', 'twin:b'],
+            [1, 'App\\ZCaller', $name('App\\ZCaller')],
+            [2, 'App\\ZLoop', $name('App\\ZLoop')],
+        ], $whole);
+        // Cut at 3, the list is the first three of that order.
+        $cut = $listed($reviews->reviewDiff($ids['project'], files: ['src/Checkout.php'], policies: $policies, budgets: [], limit: 3)->data['change']);
+        assertSame(array_slice($whole, 0, 3), $cut);
     }
 
     /**
@@ -267,11 +305,12 @@ final class ReviewDiffTest extends KnossosTestCase
     /**
      * The store fixture with CallerA, CallerB and ZCaller calling Checkout,
      * ZCaller in a Callers boundary that may not call Billing (it does), and
-     * ZCaller and ZLoop calling each other.
+     * ZCaller and ZLoop calling each other; its scan completed unless
+     * `$complete` is false, for a caller that adds to it first.
      *
      * @return array{0: \PDO, 1: array<string, string>, 2: list<array<string, mixed>>}
      */
-    private function pastTheList(): array
+    private function pastTheList(bool $complete = true): array
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
         $class = static fn(string $name): string => StableId::symbol($ids['project'], 'php', 'class', $name);
@@ -293,7 +332,9 @@ final class ReviewDiffTest extends KnossosTestCase
         $repository->saveBoundary($billing, $ids['project'], 'Billing', ['path_prefix' => 'src/Invoice'], 'explicit', $ids['scan']);
         $repository->saveBoundaryMembership($callers, $ids['project'], $class('App\\ZCaller'), $ids['scan']);
         $repository->saveBoundaryMembership($billing, $ids['project'], $ids['invoice'], $ids['scan']);
-        $repository->completeScan($ids['project'], $ids['scan']);
+        if ($complete) {
+            $repository->completeScan($ids['project'], $ids['scan']);
+        }
 
         return [$pdo, $ids + ['zcaller' => $class('App\\ZCaller'), 'zloop' => $class('App\\ZLoop')], [['id' => 'callers-not-billing', 'from_boundary' => $callers, 'deny_targets' => [$billing]]]];
     }

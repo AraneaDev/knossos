@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Knossos\Query;
 
+use Closure;
 use InvalidArgumentException;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Scanner\Protocol\ConfidenceRank;
 
 /**
  * What depends on a component: `impact_analysis`'s conservative static blast radius.
@@ -66,7 +68,7 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
         // of each analysis resetting its own timeout.
         $deadline ??= $this->now() + ($timeoutMs * 1_000_000);
         $truncation = new Truncation();
-        $search = $this->searchDependants($projectId, $target, $maxDepth, $limit, $edgeKinds, $confidenceRank[$minConfidence], $deadline, $truncation, $seedMembers, $frameworkHooks);
+        $search = $this->searchDependants($projectId, [$target], $maxDepth, $limit, $edgeKinds, $confidenceRank[$minConfidence], $deadline, $truncation, $seedMembers, $frameworkHooks);
 
         $envelope = $this->impactEnvelope(
             $project,
@@ -87,6 +89,44 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
         }
 
         return $envelope->withData($data);
+    }
+
+    /**
+     * What depends on any of a change's components: one walk seeded with all
+     * of them (and their members) at distance 0, rather than one walk each.
+     *
+     * Every dependant within `$maxDepth` is read, each node's edges read whole
+     * ({@see EdgePage::fetchAll()}), so only `$deadline` cuts it (`time_limit`).
+     * The set it finds is the union of the per-component walks' when neither
+     * is cut: a node is within `$maxDepth` of some component exactly when that
+     * component's own walk reaches it. Two things differ from merging those
+     * walks. A component is never another's dependant, being a source here.
+     * And among paths of equal length and confidence, the hop kept as `via` is
+     * the first this walk meets, which can be another than a merge keeps.
+     *
+     * @param non-empty-list<array<string, mixed>> $components node rows (`id`, `kind`, `canonical_name`, `display_name`, `confidence`)
+     * @param list<string> $edgeKinds
+     * @return array{dependants: list<array<string, mixed>>, truncation_reasons: list<string>}
+     *         `node`, `distance`, `path_confidence`, `via` and (reached through a member that is no component) `via_member`, in walk order
+     */
+    public function changeReach(string $projectId, array $components, int $maxDepth, array $edgeKinds, string $minConfidence, int $deadline): array
+    {
+        $truncation = new Truncation();
+        $search = $this->searchDependants(
+            $projectId,
+            $components,
+            $maxDepth,
+            null,
+            self::selectedEdgeKinds($edgeKinds, self::IMPACT_EDGE_KINDS, 'impact'),
+            ConfidenceRank::rank($minConfidence),
+            $deadline,
+            $truncation,
+            true,
+            true,
+            true,
+        );
+
+        return ['dependants' => $search['dependants'], 'truncation_reasons' => $truncation->reasons()];
     }
 
     /**
@@ -136,17 +176,21 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
     }
 
     /**
-     * The breadth-first walk outward from the target along inbound edges,
+     * The breadth-first walk outward from the targets along inbound edges,
      * each dependant recorded at its shortest distance with the strongest
      * confidence any path of that length gives it.
      *
-     * @param array<string, mixed> $target
+     * @param non-empty-list<array<string, mixed>> $targets the walk's sources, all at distance 0
      * @param list<string> $edgeKinds
+     * @param bool $wholePages read every edge into a node ({@see EdgePage::fetchAll()}), only the deadline
+     *                         cutting them, rather than a page of {@see EdgePage::LIMIT}
      * @return array{dependants: list<array<string, mixed>>, visited: int, links: list<array{0: string, 1: string}>}
      */
-    private function searchDependants(string $projectId, array $target, int $maxDepth, ?int $limit, array $edgeKinds, int $minimumRank, int $deadline, Truncation $truncation, bool $seedMembers, bool $frameworkHooks): array
+    private function searchDependants(string $projectId, array $targets, int $maxDepth, ?int $limit, array $edgeKinds, int $minimumRank, int $deadline, Truncation $truncation, bool $seedMembers, bool $frameworkHooks, bool $wholePages = false): array
     {
-        [$queue, $seen, $bestRank, $throughMember] = $this->seedQueue($projectId, $target, $seedMembers);
+        [$queue, $seen, $bestRank, $throughMember] = $this->seedQueue($projectId, $targets, $seedMembers);
+        $targetIds = array_fill_keys(array_map(static fn(array $target): string => (string) $target['id'], $targets), true);
+        $expired = $wholePages ? fn(): bool => $this->now() > $deadline : null;
         // Read at most once per walk, and only once it meets a trait impl's method.
         $traitImpls = new ExternalTraitImpls($this->pdo);
         // A head index instead of array_shift, which re-indexes the whole queue
@@ -177,8 +221,8 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
             }
             // The trait's default methods call the hook: the crossing stands in for calls, so it needs them selected.
             $hookOf = in_array('calls', $edgeKinds, true) ? self::hookOf($projectId, $current, $traitImpls) : [];
-            foreach ($this->dependantEdges($projectId, $current, $edgeKinds, $minimumRank, $frameworkHooks, $hookOf, $edgePageTruncation) as $edge) {
-                if ($edge['source_id'] !== $target['id']) {
+            foreach ($this->dependantEdges($projectId, $current, $edgeKinds, $minimumRank, $frameworkHooks, $hookOf, $edgePageTruncation, $expired) as $edge) {
+                if (!isset($targetIds[$edge['source_id']])) {
                     $links[$edge['source_id'] . '>' . $current['id']] = [(string) $edge['source_id'], (string) $current['id']];
                 }
                 if (isset($seen[$edge['source_id']])) {
@@ -227,35 +271,45 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
     }
 
     /**
-     * The walk's starting state: the target, and its members when the walk
-     * seeds them, all at distance 0 and certain.
+     * The walk's starting state: the targets, then their members when the
+     * walk seeds them, all at distance 0 and certain. A member that is itself
+     * a target is a target, never reached through another.
      *
-     * @param array<string, mixed> $target
+     * @param non-empty-list<array<string, mixed>> $targets
      * @return array{0: list<array{0: array<string, mixed>, 1: int}>, 1: array<string, true>, 2: array<string, int>, 3: array<string, string>}
      *         the queue, the seen ids, the best rank per id, and the member each seeded id was reached through
      */
-    private function seedQueue(string $projectId, array $target, bool $seedMembers): array
+    private function seedQueue(string $projectId, array $targets, bool $seedMembers): array
     {
-        $queue = [[$target, 0]];
-        $seen = [$target['id'] => true];
+        $queue = [];
+        $seen = [];
         // Best confidence rank found for each node at its shortest distance.
         // Read at dequeue rather than carried in the queued tuple: every
         // rediscovery at distance d+1 comes from a level-d node, and FIFO order
         // dequeues all level-d nodes before any level-d+1 node, so by the time
         // a node is dequeued no further upgrade of its rank is possible and the
         // value read here is final.
-        $bestRank = [$target['id'] => 3];
+        $bestRank = [];
+        foreach ($targets as $target) {
+            if (!isset($seen[$target['id']])) {
+                $queue[] = [$target, 0];
+                $seen[$target['id']] = true;
+                $bestRank[$target['id']] = 3;
+            }
+        }
         // A class or module is changed through its members too: the walk starts from
         // each of them as well, and what it finds through one names that member.
         $throughMember = [];
-        foreach ($seedMembers ? $this->members($projectId, $target) : [] as $member) {
-            if (isset($seen[$member['id']])) {
-                continue;
+        foreach ($seedMembers ? $targets : [] as $target) {
+            foreach ($this->members($projectId, $target) as $member) {
+                if (isset($seen[$member['id']])) {
+                    continue;
+                }
+                $queue[] = [$member, 0];
+                $seen[$member['id']] = true;
+                $bestRank[$member['id']] = 3;
+                $throughMember[$member['id']] = (string) $member['canonical_name'];
             }
-            $queue[] = [$member, 0];
-            $seen[$member['id']] = true;
-            $bestRank[$member['id']] = 3;
-            $throughMember[$member['id']] = (string) $member['canonical_name'];
         }
 
         return [$queue, $seen, $bestRank, $throughMember];
@@ -268,9 +322,10 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
      * @param list<string> $edgeKinds
      * @param list<string> $hookOf when `$current` is a method of a type's impl of a trait outside the project,
      *                             the type and its inherent methods ({@see ExternalTraitImpls}), else none
+     * @param (Closure(): bool)|null $expired every edge of each node, until this says the deadline passed; null, a page
      * @return list<array<string, mixed>>
      */
-    private function dependantEdges(string $projectId, array $current, array $edgeKinds, int $minimumRank, bool $frameworkHooks, array $hookOf, Truncation $edgePageTruncation): array
+    private function dependantEdges(string $projectId, array $current, array $edgeKinds, int $minimumRank, bool $frameworkHooks, array $hookOf, Truncation $edgePageTruncation, ?Closure $expired = null): array
     {
         // A call through an interface or a parent goes to the supertype's method, so what calls that may
         // run this one: its edges count as this node's, the supertype method itself never listed for it.
@@ -278,20 +333,20 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
         // the other languages record none: the class's methods may read it, so what uses the class may use it.
         // Which implementation runs, or which use touches the property, is a guess, so such an edge is
         // probable at best.
-        $edges = $this->impactEdges($projectId, $current['id'], $edgeKinds, $minimumRank, $edgePageTruncation);
+        $edges = $this->impactEdges($projectId, $current['id'], $edgeKinds, $minimumRank, $edgePageTruncation, expired: $expired);
         $standIns = StandInExpansion::of($this->pdo, $projectId, [(string) $current['id']], $edgeKinds);
         // A trait outside the project (syn's `Visit`) runs the type's hook from its default methods, which the
         // graph cannot see: the type depends on the hook, through the impl it holds, and what uses the type or
         // one of its inherent methods may run it. Which use runs it is a guess.
         if ($hookOf !== []) {
-            foreach ($this->impactEdges($projectId, (string) $current['id'], ['contains'], $minimumRank, $edgePageTruncation) as $edge) {
+            foreach ($this->impactEdges($projectId, (string) $current['id'], ['contains'], $minimumRank, $edgePageTruncation, expired: $expired) as $edge) {
                 if ($edge['source_id'] === $hookOf[0]) {
                     $edges[] = StandInExpansion::downgradeCertain($edge);
                 }
             }
         }
         foreach ([...array_column($standIns['through'], 0), ...$hookOf] as $standIn) {
-            foreach ($this->impactEdges($projectId, (string) $standIn, $edgeKinds, $minimumRank, $edgePageTruncation) as $edge) {
+            foreach ($this->impactEdges($projectId, (string) $standIn, $edgeKinds, $minimumRank, $edgePageTruncation, expired: $expired) as $edge) {
                 $edges[] = StandInExpansion::downgradeCertain($edge);
             }
         }
@@ -299,13 +354,13 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
         // constructs it is this constructor's dependant, at the construction's own confidence. Only that edge:
         // a type in a signature constructs nothing. The class itself is never listed for it.
         foreach ($standIns['constructed'] as [$class]) {
-            array_push($edges, ...$this->impactEdges($projectId, $class, [ConstructedClasses::EDGE_KIND], $minimumRank, $edgePageTruncation));
+            array_push($edges, ...$this->impactEdges($projectId, $class, [ConstructedClasses::EDGE_KIND], $minimumRank, $edgePageTruncation, expired: $expired));
         }
         // The framework calls a hook (`booted`, `newFactory`) whenever its class is used, so nothing names it:
         // what uses the class or one of its members depends on the hook. Which use runs it is a guess.
         if ($frameworkHooks && $current['kind'] === 'method' && FrameworkHookMethods::isHookName((string) $current['display_name'])) {
             foreach (FrameworkHookMethods::among($this->pdo, $projectId, [(string) $current['id']]) as $class) {
-                foreach ($this->impactEdges($projectId, $class, $edgeKinds, $minimumRank, $edgePageTruncation, withMembers: true) as $edge) {
+                foreach ($this->impactEdges($projectId, $class, $edgeKinds, $minimumRank, $edgePageTruncation, withMembers: true, expired: $expired) as $edge) {
                     if ($edge['source_id'] !== $current['id']) {
                         $edges[] = StandInExpansion::downgradeCertain($edge);
                     }
@@ -484,10 +539,15 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
      *
      * @param list<string> $edgeKinds
      * @param bool $withMembers also the edges into what `$targetId` contains
+     * @param (Closure(): bool)|null $expired every edge, until this says the deadline passed; null, one page
      * @return list<array<string, mixed>>
      */
-    private function impactEdges(string $projectId, string $targetId, array $edgeKinds, int $minimumConfidence, Truncation $truncation, bool $withMembers = false): array
+    private function impactEdges(string $projectId, string $targetId, array $edgeKinds, int $minimumConfidence, Truncation $truncation, bool $withMembers = false, ?Closure $expired = null): array
     {
+        if ($expired !== null) {
+            return EdgePage::fetchAll($this->pdo, $projectId, $targetId, $edgeKinds, $minimumConfidence, $expired, $truncation, $withMembers);
+        }
+
         return EdgePage::fetch($this->pdo, $projectId, Direction::Incoming, $targetId, $edgeKinds, $minimumConfidence, $truncation, $withMembers);
     }
 

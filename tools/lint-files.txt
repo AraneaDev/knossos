@@ -1008,6 +1008,8 @@ php	tests/phpunit/Query/Drift/ScannedPathsTest.php
 php	tests/phpunit/Query/Drift/UnitInputDriftTest.php
 php	tests/phpunit/Query/Drift/WalkDriftOracleAdditionsTest.php
 php	tests/phpunit/Query/Drift/WalkDriftOracleTest.php
+php	tests/phpunit/Query/EdgePagingPlanTest.php
+php	tests/phpunit/Query/EdgePagingTest.php
 php	tests/phpunit/Query/EdgeWalkTest.php
 php	tests/phpunit/Query/EloquentFactoryStatesTest.php
 php	tests/phpunit/Query/EloquentMagicReferencesTest.php
@@ -1092,6 +1094,7 @@ php	tests/phpunit/Query/RescanServiceTest.php
 php	tests/phpunit/Query/ReviewDiffBudgetTest.php
 php	tests/phpunit/Query/ReviewDiffReportTest.php
 php	tests/phpunit/Query/ReviewDiffTest.php
+php	tests/phpunit/Query/ReviewReachEquivalenceTest.php
 php	tests/phpunit/Query/RustReceiverDeadCodeTest.php
 php	tests/phpunit/Query/ScanChronologyTest.php
 php	tests/phpunit/Query/ScannerFactoryTest.php

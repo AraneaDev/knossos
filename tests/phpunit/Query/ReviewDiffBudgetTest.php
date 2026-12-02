@@ -136,7 +136,7 @@ final class ReviewDiffBudgetTest extends KnossosTestCase
         assertSame(1, count(array_filter($review->warnings, static fn(string $w): bool => str_contains($w, 'The quality gate stopped'))));
         // The change's impact stopped at its share too, and says so apart from the gate:
         // its section is truncated, never evaluated on a part.
-        assertSame(1, count(array_filter($review->warnings, static fn(string $w): bool => str_starts_with($w, 'Stopped at time_limit after'))));
+        assertSame(1, count(array_filter($review->warnings, static fn(string $w): bool => str_starts_with($w, 'Stopped at time_limit'))));
         assertSame('truncated', $review->data['change']['status']);
         assertSame(true, in_array('time_limit', $review->data['change']['truncation_reasons'], true));
         assertSame(false, array_key_exists('truncation_reasons', $review->data['bounds']));

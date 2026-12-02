@@ -55,21 +55,22 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
     /**
      * One-call review: impact, policy violations, gate delta, and cycles.
      *
-     * `$timeoutMs` bounds the whole call. The change's impact has a tenth of
-     * it (at least 1,000 ms), the policy checks and the cycle scan what is
+     * `$timeoutMs` bounds the whole call. The change's impact has a fifth of
+     * it (at least 1,000 ms, at most 5,000), the policy checks and the cycle scan what is
      * left (5,000 ms each at most), and the quality gate, which runs last,
      * the rest: it stops between its phases once that is spent (`status`
      * `truncated`, `reason` `time_limit`) rather than pass on a part. A gate
      * phase is never cut short, so a call can overrun `$timeoutMs` by up to
      * one phase (about 2 s on this repository's graph). The change's impact
-     * reads every dependant of each component within `$maxDepth` until its
-     * share is spent, and stops there, between or within its components'
-     * analyses, naming `time_limit` in its warnings. A change cut by that or
-     * any other bound on its analysis is `truncated`, with
+     * is one walk from all its direct components at once
+     * ({@see ChangeImpactQueryService::changeReach()}), every dependant within
+     * `$maxDepth` and every edge of each, until its share is spent; past it,
+     * the walk stops and names `time_limit` in its warnings. A change cut by
+     * that or by the change set's limits is `truncated`, with
      * `truncation_reasons` naming the bounds, never `evaluated` on a part.
      * `$limit` bounds only how many impacted components are listed: the
      * policy and cycle sections match the whole impacted set, and
-     * `impacted_total` counts it. The baseline's gate
+     * `impacted_total` counts it, direct components apart. The baseline's gate
      * figures are kept per archive, so the first review against a new
      * baseline (after any scan, a refresh_if_stale rescan included) decodes
      * the archive and is the slow one.
@@ -88,17 +89,18 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
         }
         $deadline = $this->now() + $timeoutMs * 1_000_000;
         $project = $this->project($projectId);
-        [$change, $impactedIds] = $this->changeQueries->wholeImpactOfChange(
+        [$change, $impactedIds] = $this->changeQueries->changeReach(
             $projectId,
             $files,
             $files === [],
             $files === [] ? $baseRef : null,
             $maxDepth,
             $limit,
-            [],
             $minConfidence,
-            // A share, not all of it: every millisecond it takes is one the gate does not have.
-            $this->msLeft($deadline, 1, max(1000, intdiv($timeoutMs, 10))),
+            // A share, not all of it: every millisecond it takes is one the gate does not have. A fifth: the
+            // whole walk of a 26-file change of this repository (523 components, 1,908 dependants) took 1.65 s,
+            // which a tenth (1.5 s of the default) cut short.
+            $this->msLeft($deadline, 1, min(5000, max(1000, intdiv($timeoutMs, 5)))),
         );
         $touched = [];
         foreach ($change->data['direct_components'] as $component) {
@@ -120,8 +122,8 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
         // with the policy section's when that one ran at the gate's confidence.
         $qualityGate = $this->gateSection($projectId, $project, $budgets, $policies, $baselineSnapshot, $baseRef, $configReason, $deadline, $minConfidence === 'possible' ? $wholeCheck : null);
         $sections = [$policyCheck, $qualityGate, $cycles];
-        // `limit` cut only the list, so it is no reason the change was cut.
-        $changeReasons = array_values(array_diff($change->data['bounds']['truncation_reasons'], ['result_limit']));
+        // What cut the reading of the change, never its list.
+        $changeReasons = $change->data['bounds']['truncation_reasons'];
 
         return new ResultEnvelope(
             $projectId,
