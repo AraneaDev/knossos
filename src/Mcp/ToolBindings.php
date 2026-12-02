@@ -7,6 +7,7 @@ namespace Knossos\Mcp;
 use Closure;
 use InvalidArgumentException;
 use Knossos\Query\ArchitectureQueryService;
+use Knossos\Query\GraphSizedBudget;
 use Knossos\Result\ResultEnvelope;
 use LogicException;
 
@@ -122,10 +123,18 @@ final class ToolBindings
     /**
      * Ask the query `$tool` is bound to, with the values {@see self::read()} returned.
      *
+     * A walk tool's `timeout_ms` reads as null when the caller left it out,
+     * and becomes the budget its project's graph is sized for here
+     * ({@see GraphSizedBudget}), so the service reports the budget it ran with.
+     *
      * @param array<string, mixed> $values
      */
     public static function call(string $tool, ArchitectureQueryService $queries, array $values): ResultEnvelope
     {
+        if (array_key_exists('timeout_ms', $values) && $values['timeout_ms'] === null) {
+            $values['timeout_ms'] = (new GraphSizedBudget($queries->services()->pdo))->timeoutMs((string) ($values['project_id'] ?? ''));
+        }
+
         return (self::binding($tool)['call'])($queries, array_values($values), $values);
     }
 

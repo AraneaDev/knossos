@@ -339,6 +339,7 @@ php	src/Query/FlowQuery.php
 php	src/Query/FlowState.php
 php	src/Query/FrameworkHookMethods.php
 php	src/Query/GraphSearchService.php
+php	src/Query/GraphSizedBudget.php
 php	src/Query/GraphSummaryQuery.php
 php	src/Query/ImpactAnalysisQuery.php
 php	src/Query/InheritanceGraph.php
@@ -893,6 +894,7 @@ php	tests/phpunit/Mcp/DiskToolRootsTest.php
 php	tests/phpunit/Mcp/EnvelopeBudgetTest.php
 php	tests/phpunit/Mcp/FaultInjectionTest.php
 php	tests/phpunit/Mcp/FileContextToolTest.php
+php	tests/phpunit/Mcp/GraphSizedBudgetTest.php
 php	tests/phpunit/Mcp/HttpEndpointHeaderTest.php
 php	tests/phpunit/Mcp/HttpLegacySessionTest.php
 php	tests/phpunit/Mcp/HttpRouterInProcessTest.php
@@ -1022,6 +1024,7 @@ php	tests/phpunit/Query/GateCycleAgreementTest.php
 php	tests/phpunit/Query/GateScaleTest.php
 php	tests/phpunit/Query/GraphScaleTest.php
 php	tests/phpunit/Query/GraphSearchServiceTest.php
+php	tests/phpunit/Query/GraphSizedBudgetPlanTest.php
 php	tests/phpunit/Query/HealthCycleReadTest.php
 php	tests/phpunit/Query/HealthFiltersTest.php
 php	tests/phpunit/Query/HealthTest.php

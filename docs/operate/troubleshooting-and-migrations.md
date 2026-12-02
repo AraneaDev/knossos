@@ -124,6 +124,25 @@ echoes back. Responses that arrive without a matching in-flight request
 protocol violations, so a client that answers late or not at all does not
 break the session.
 
+## A tool call through MCP is slower than the same CLI command
+
+The server runs the same code as the CLI, and a warm call through `knossos
+serve` takes as long as the command does: `check_architecture` on this
+repository took 0.60 to 0.86 s either way. What differs is the first call after
+the server has sat idle. The server is one long-lived process, and while it
+waits the host may move its memory to swap (on a host with zram and a high
+`vm.swappiness`, hundreds of megabytes of it) and drop the database's pages
+from its file cache. The next call pays to bring both back inside its time
+budget, so it examines fewer relationships before `time_limit`: one such call
+examined 8,700 relationships where the next two, a minute later, examined
+41,700 and 29,900, as many as the CLI.
+
+So a call cut short by `time_limit` right after a pause is usually not a
+regression. Repeat it, or pass a larger `timeout_ms`. Neither `XDEBUG_MODE=off`
+nor opcache or the JIT changes the warm figures. A loaded `pcov` extension
+costs about 15% even when it is not collecting, so a host that loads it for
+coverage runs every call a little slower, through MCP and the CLI alike.
+
 ## Versioned database migration
 
 Knossos migrations are forward-only, ordered, and recorded in

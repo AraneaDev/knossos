@@ -6,6 +6,7 @@ namespace Knossos\Mcp;
 
 use Knossos\Enrichment\Profiles;
 use Knossos\Query\AbstractArchitectureQueryService;
+use Knossos\Query\GraphSizedBudget;
 use Knossos\Query\QueryBounds;
 use Knossos\Query\ReviewDiffService;
 use Knossos\Scanner\Protocol\ConfidenceRank;
@@ -429,7 +430,7 @@ final readonly class ToolCatalog
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 100],
                         'edge_kinds' => self::edgeKindsSchema(),
                         'min_confidence' => ['type' => 'string', 'enum' => ConfidenceRank::enum(), 'default' => 'possible'],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1000],
+                        'timeout_ms' => self::scaledTimeout(),
                         'seed_members' => ['type' => 'boolean', 'default' => true, 'description' => 'Start from a class\'s or module\'s members too, so a caller of a static method counts; each dependant found that way names the member as via_member.'],
                         'rings' => ['type' => 'boolean', 'default' => false, 'description' => 'Add rings: the dependants counted one hop out, two, and three or more, tests counted apart, by path confidence.'],
                     ],
@@ -452,7 +453,7 @@ final readonly class ToolCatalog
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 20],
                         'max_nodes' => ['type' => 'integer', 'minimum' => 1, 'maximum' => QueryBounds::MAX_NODES, 'default' => QueryBounds::MAX_NODES],
                         'max_edges' => ['type' => 'integer', 'minimum' => 1, 'maximum' => QueryBounds::MAX_EDGES, 'default' => QueryBounds::MAX_EDGES],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1000],
+                        'timeout_ms' => self::scaledTimeout(),
                         'include_self_loops' => ['type' => 'boolean', 'default' => false, 'description' => 'Include single-symbol self-recursion; excluded by default because recursion is not an architectural cycle.'],
                         'within_type' => ['type' => 'boolean', 'default' => false, 'description' => 'Also list cycles whose members all sit in one class, interface, trait or enum, after the others, each marked within_type with its type; single-symbol recursion stays out.'],
                         'include_facades' => ['type' => 'boolean', 'default' => false, 'description' => 'Keep the edges a re-export facade adds: re_exports edges and imports between a module and its own ancestor (a parent re-exporting its children while they import shared items back through it). Left out by default, so a real cycle between siblings stands out.'],
@@ -476,7 +477,7 @@ final readonly class ToolCatalog
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 20],
                         'max_nodes' => ['type' => 'integer', 'minimum' => 1, 'maximum' => QueryBounds::MAX_NODES, 'default' => QueryBounds::MAX_NODES],
                         'max_edges' => ['type' => 'integer', 'minimum' => 1, 'maximum' => QueryBounds::MAX_EDGES, 'default' => QueryBounds::MAX_EDGES],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1000],
+                        'timeout_ms' => self::scaledTimeout(),
                         'include_external' => ['type' => 'boolean', 'default' => false, 'description' => 'Include external/unresolved symbols (builtins, vendor targets) in hubs and hotspots.'],
                         'include_tests' => ['type' => 'boolean', 'default' => false, 'description' => 'Include test-role components in hubs and hotspots.'],
                         'candidate_confidence' => ['type' => 'string', 'enum' => ['probable', 'possible'], 'default' => 'possible', 'description' => 'Report only dead-code candidates at this confidence or above; probable leaves out framework-invoked members.'],
@@ -510,7 +511,7 @@ final readonly class ToolCatalog
                         'min_confidence' => ['type' => 'string', 'enum' => ConfidenceRank::enum(), 'default' => 'possible'],
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 100],
                         'max_edges' => ['type' => 'integer', 'minimum' => 1, 'maximum' => QueryBounds::MAX_EDGES, 'default' => QueryBounds::MAX_EDGES],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1000],
+                        'timeout_ms' => self::scaledTimeout(),
                     ],
                     'required' => ['project_id'],
                     'additionalProperties' => false,
@@ -530,7 +531,7 @@ final readonly class ToolCatalog
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 20, 'default' => 5],
                         'max_members' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 50000, 'default' => 20000],
                         'max_edges' => ['type' => 'integer', 'minimum' => 1, 'maximum' => QueryBounds::MAX_EDGES, 'default' => QueryBounds::MAX_EDGES],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1000],
+                        'timeout_ms' => self::scaledTimeout(),
                         'ranking_mode' => ['type' => 'string', 'enum' => ['deterministic', 'semantic_if_available'], 'default' => 'deterministic'],
                     ],
                     'required' => ['project_id', 'feature_description'],
@@ -554,7 +555,7 @@ final readonly class ToolCatalog
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 100],
                         'edge_kinds' => self::edgeKindsSchema(),
                         'min_confidence' => ['type' => 'string', 'enum' => ConfidenceRank::enum(), 'default' => 'possible'],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1000],
+                        'timeout_ms' => self::scaledTimeout(),
                     ],
                     'required' => ['project_id', 'symbol'],
                     'additionalProperties' => false,
@@ -577,7 +578,7 @@ final readonly class ToolCatalog
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 100],
                         'edge_kinds' => self::edgeKindsSchema(),
                         'min_confidence' => ['type' => 'string', 'enum' => ConfidenceRank::enum(), 'default' => 'possible'],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1000],
+                        'timeout_ms' => self::scaledTimeout(),
                     ],
                     'required' => ['project_id'],
                     'additionalProperties' => false,
@@ -612,7 +613,7 @@ final readonly class ToolCatalog
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 100],
                         'edge_kinds' => self::edgeKindsSchema(),
                         'min_confidence' => ['type' => 'string', 'enum' => ConfidenceRank::enum(), 'default' => 'possible'],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1000],
+                        'timeout_ms' => self::scaledTimeout(),
                     ],
                     'required' => ['project_id'],
                     'additionalProperties' => false,
@@ -842,6 +843,21 @@ final readonly class ToolCatalog
         }
 
         return $properties;
+    }
+
+    /**
+     * The `timeout_ms` of a walk tool: no fixed default, because an omitted
+     * one scales with the graph ({@see GraphSizedBudget}). A schema default
+     * would invite a client that fills defaults in to pin every call to it.
+     *
+     * @return array<string, mixed>
+     */
+    private static function scaledTimeout(): array
+    {
+        return [
+            'type' => 'integer', 'minimum' => 1, 'maximum' => GraphSizedBudget::CEILING_MS,
+            'description' => 'Omitted: scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000.',
+        ];
     }
 
     /**

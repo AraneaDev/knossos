@@ -109,6 +109,35 @@ final readonly class ToolArgumentSpec
         return ['default' => (int) $spec['default'], 'minimum' => (int) $spec['minimum'], 'maximum' => (int) $spec['maximum']];
     }
 
+    /**
+     * An integer argument's advertised bounds, whether or not it declares a default.
+     *
+     * @return array{minimum: int, maximum: int}
+     */
+    public function range(string $key): array
+    {
+        $spec = $this->property($key);
+        if (($spec['type'] ?? null) !== 'integer' || !isset($spec['minimum'], $spec['maximum'])) {
+            throw new LogicException(sprintf('%s.%s declares no integer bounds.', $this->tool, $key));
+        }
+
+        return ['minimum' => (int) $spec['minimum'], 'maximum' => (int) $spec['maximum']];
+    }
+
+    /**
+     * An integer argument without an advertised default: null when absent,
+     * for the handler to choose, as a walk tool does its `timeout_ms`
+     * ({@see \Knossos\Query\GraphSizedBudget}); else within its bounds.
+     *
+     * @param array<string, mixed> $arguments
+     */
+    public function optionalInteger(array $arguments, string $key): ?int
+    {
+        ['minimum' => $minimum, 'maximum' => $maximum] = $this->range($key);
+
+        return array_key_exists($key, $arguments) ? ToolArguments::integer($arguments, $key, $minimum, $minimum, $maximum) : null;
+    }
+
     /** A boolean argument's advertised default. */
     public function booleanDefault(string $key): bool
     {
@@ -161,7 +190,8 @@ final readonly class ToolArgumentSpec
      * One argument read the way its declared schema says, which is how every
      * bound tool reads its arguments ({@see ToolBindings}):
      *
-     * - an integer or boolean takes its advertised default and bounds;
+     * - an integer or boolean takes its advertised default and bounds; an
+     *   integer without a default is null when absent;
      * - a string with a default takes it when absent; one with a maxLength is
      *   counted in characters; an optional one without a default is null
      *   when absent;
@@ -176,7 +206,7 @@ final readonly class ToolArgumentSpec
         $spec = $this->property($key);
 
         return match ($spec['type'] ?? null) {
-            'integer' => $this->integer($arguments, $key),
+            'integer' => array_key_exists('default', $spec) ? $this->integer($arguments, $key) : $this->optionalInteger($arguments, $key),
             'boolean' => $this->boolean($arguments, $key),
             'string' => $this->text($arguments, $key, $spec),
             'array' => ($spec['items']['type'] ?? null) === 'string'
