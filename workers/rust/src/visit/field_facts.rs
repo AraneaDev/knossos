@@ -5,27 +5,37 @@
 //! `cfg_attr`) sends a list: a hand-written impl may read any shape.
 //!
 //! A list is a claim about the keys serde reads, and one that looks whole
-//! but is not gives false drift later, so every doubt opens it. A struct's
-//! list is `fields_open` for any `serde` key this module does not know to
-//! leave the keys alone (`rename`, `rename_all`, `alias`, `flatten`, `tag`,
-//! `untagged`, `transparent`, `from` and the rest), a derive outside the
-//! frozen standard and serde set (Ruling F28), any other attribute that may
-//! be a macro, a `cfg` on a field, and a `cfg_attr` that applies any of
-//! these. A field is not required when it is an `Option`, an alias the file
-//! declares of one (`type Maybe<T> = Option<T>;`), a bare type parameter
-//! (which may be one), or `#[serde(default)]`, `skip` or
-//! `skip_deserializing`, on itself or (`default`) on the struct. A field
+//! but is not gives false drift later, so every doubt opens it. Each field's
+//! `name` is the key serde reads: its own `rename` (or the `deserialize`
+//! name of `rename(serialize = .., deserialize = ..)`), else the struct's
+//! `rename_all` rule for deserialising applied as serde applies it (see
+//! [`RenameRule`]), else the field's name; a renamed field also sends that
+//! name as `source_name`. A struct's list is `fields_open` for any other
+//! `serde` key this module does not know to leave the keys alone (`alias`,
+//! `flatten`, `tag`, `untagged`, `transparent`, `from` and the rest), a
+//! `rename_all` rule serde does not know, a second `rename` or `rename_all`,
+//! a `rename` or `rename_all` a `cfg_attr` applies, two fields read under one
+//! key, a derive outside the frozen standard and serde set (Ruling F28), any
+//! other attribute that may be a macro, a `cfg` on a field, and a `cfg_attr`
+//! that applies any of these. A field is not required when it is an
+//! `Option`, an alias the file declares of one (`type Maybe<T> =
+//! Option<T>;`), a bare type parameter (which may be one), or
+//! `#[serde(default)]`, `skip` or `skip_deserializing`, on itself or
+//! (`default`) on the struct. A field
 //! read through `with` or `deserialize_with` keeps its key but sends no
 //! `type`: the value on the wire is not the declared type's. Such an
 //! `Option` field still reads not required, though serde then requires the
 //! key: a missing one is left unreported, never reported wrongly.
 //!
-//! An enum sends `cases`, each `value` the variant's name as serde's
-//! externally tagged unit variants are written, only when every variant is a
-//! unit and neither the enum nor a variant carries a serde attribute or any
-//! other that may rename (Ruling F7). Tuple and unit structs, unions and the
-//! items a macro expands to send nothing. Two declarations of one path (`cfg`
-//! alternatives) open the fields and drop the cases.
+//! An enum sends `cases`, each `name` the variant's and `value` the string
+//! serde's externally tagged unit variants are read from: the variant's own
+//! `rename`, else the enum's `rename_all` rule, else its name, opening as a
+//! struct's list does. It sends them only when every variant is a unit, no
+//! two read one string, and neither the enum nor a variant carries any other
+//! serde key or any other attribute that may rename (Ruling F7). Tuple and
+//! unit structs, unions and the items a macro expands to send nothing. Two
+//! declarations of one path (`cfg` alternatives) open the fields and drop
+//! the cases.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -33,6 +43,7 @@ use serde_json::{json, Map, Value};
 use syn::spanned::Spanned;
 use syn::{Item, Meta};
 
+use super::serde_case::{deserialize_name, RenameRule};
 use crate::facts::Facts;
 use crate::resolve::ident_name;
 
@@ -96,13 +107,46 @@ struct Reading {
     open: bool,
     /// `#[serde(default)]`, `skip` or `skip_deserializing`: the key may be missing.
     default: bool,
-    /// Some `serde` attribute was read.
+    /// Some `serde` key other than `rename` and `rename_all` was read.
     serde: bool,
     /// `with` or `deserialize_with`: the wire value is not the declared type.
     untyped: bool,
     /// `Deserialize` is derived, directly or through a `cfg_attr`: without
     /// it a hand-written impl may read any shape.
     deserialize: bool,
+    /// A field's or variant's own `rename` for deserialising.
+    rename: Option<String>,
+    /// A struct's or enum's `rename_all` rule for deserialising.
+    rule: Option<RenameRule>,
+    /// A `rename` or `rename_all` was read: serde takes a second one as an
+    /// alias, or refuses it.
+    renamed: bool,
+    /// Reading what a `cfg_attr` applies, which may not apply.
+    conditional: bool,
+}
+
+impl Reading {
+    /// Take a `rename`'s name for deserialising; none when it names only
+    /// one for serialising. A second rename, or one a `cfg_attr` applies,
+    /// opens.
+    fn rename(&mut self, name: Option<String>) {
+        self.open |= self.renamed || self.conditional;
+        self.renamed = true;
+        if name.is_some() {
+            self.rename = name;
+        }
+    }
+
+    /// Take a `rename_all`'s rule for deserialising, as [`Self::rename`]
+    /// does; a rule serde does not know opens.
+    fn rename_all(&mut self, rule: Option<String>) {
+        self.open |= self.renamed || self.conditional;
+        self.renamed = true;
+        if let Some(text) = rule {
+            self.rule = RenameRule::named(&text);
+            self.open |= self.rule.is_none();
+        }
+    }
 }
 
 /// Queue the `fields` and `cases` of every struct and enum in `items`,
@@ -261,7 +305,12 @@ fn struct_fields(node: &syn::ItemStruct, aliases: &BTreeSet<String>) -> Map<Stri
         }
         open |= reading.open;
         let Some(ident) = &field.ident else { continue };
-        let name = ident_name(ident);
+        let source = ident_name(ident);
+        let Some(name) = wire_name(&reading, &container, &source, RenameRule::apply_to_field)
+        else {
+            open = true;
+            continue;
+        };
         let optional = container.default
             || reading.default
             || is_option(&field.ty)
@@ -269,12 +318,16 @@ fn struct_fields(node: &syn::ItemStruct, aliases: &BTreeSet<String>) -> Map<Stri
             || is_param(&field.ty, &params);
         let mut entry = Map::new();
         entry.insert("name".to_owned(), Value::String(name.clone()));
+        if name != source {
+            entry.insert("source_name".to_owned(), Value::String(source));
+        }
         if let Some(text) = field.ty.span().source_text().filter(|_| !reading.untyped) {
             entry.insert("type".to_owned(), Value::String(text));
         }
         entry.insert("required".to_owned(), Value::Bool(!optional));
         entry.insert("line".to_owned(), json!(ident.span().start().line));
-        fields.insert(name, Value::Object(entry));
+        // Two fields serde reads under one key: which one it fills is not this list's to say.
+        open |= fields.insert(name, Value::Object(entry)).is_some();
     }
     let mut attributes = listed("fields", fields.into_values().collect());
     if open {
@@ -283,14 +336,19 @@ fn struct_fields(node: &syn::ItemStruct, aliases: &BTreeSet<String>) -> Map<Stri
     attributes
 }
 
-/// A unit-only enum's `cases` by name, each its own `value`; nothing when a
-/// variant carries data or anything may rename one.
+/// A unit-only enum's `cases` by name, each `value` the string serde reads
+/// it from; nothing when a variant carries data, two variants read one
+/// string, or anything else may rename one.
 fn enum_cases(node: &syn::ItemEnum) -> Map<String, Value> {
     let mut container = Reading::default();
     for attr in &node.attrs {
         read_container(&attr.meta, &mut container);
     }
-    let mut names = BTreeSet::new();
+    if container.open || container.serde || !container.deserialize {
+        return Map::new();
+    }
+    let mut cases = BTreeMap::new();
+    let mut values = BTreeSet::new();
     for variant in &node.variants {
         let mut reading = Reading::default();
         for attr in &variant.attrs {
@@ -299,16 +357,33 @@ fn enum_cases(node: &syn::ItemEnum) -> Map<String, Value> {
         if reading.open || reading.serde || !matches!(variant.fields, syn::Fields::Unit) {
             return Map::new();
         }
-        names.insert(ident_name(&variant.ident));
+        let name = ident_name(&variant.ident);
+        let Some(value) = wire_name(&reading, &container, &name, RenameRule::apply_to_variant)
+        else {
+            return Map::new();
+        };
+        if !values.insert(value.clone()) {
+            return Map::new();
+        }
+        cases.insert(name.clone(), json!({ "name": name, "value": value }));
     }
-    if container.open || container.serde || !container.deserialize {
-        return Map::new();
+    listed("cases", cases.into_values().collect())
+}
+
+/// The name serde reads a field or variant named `source` by: its own
+/// `rename`, else the container's rule as `apply` applies it, else `source`;
+/// none where serde's rule would panic.
+fn wire_name(
+    reading: &Reading,
+    container: &Reading,
+    source: &str,
+    apply: fn(RenameRule, &str) -> Option<String>,
+) -> Option<String> {
+    match (&reading.rename, container.rule) {
+        (Some(rename), _) => Some(rename.clone()),
+        (None, Some(rule)) => apply(rule, source),
+        (None, None) => Some(source.to_owned()),
     }
-    let cases = names
-        .into_iter()
-        .map(|name| json!({ "name": name, "value": name }))
-        .collect();
-    listed("cases", cases)
 }
 
 /// A list under its key, cut at [`MAX_ENTRIES`] and marked when it was.
@@ -355,7 +430,12 @@ fn applied(meta: &Meta, reading: &mut Reading, read: fn(&Meta, &mut Reading)) {
         list.parse_args_with(syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated)
     });
     match parsed {
-        Ok(metas) => metas.iter().skip(1).for_each(|meta| read(meta, reading)),
+        Ok(metas) => {
+            let outer = reading.conditional;
+            reading.conditional = true;
+            metas.iter().skip(1).for_each(|meta| read(meta, reading));
+            reading.conditional = outer;
+        }
         Err(_) => reading.open = true,
     }
 }
@@ -390,16 +470,28 @@ fn read_derive(meta: &Meta, reading: &mut Reading) {
     }
 }
 
-/// Read a `serde(...)` attribute's keys: any key not known to leave the
-/// keys alone opens, and so does one that does not parse.
+/// Read a `serde(...)` attribute's keys: a field's or variant's `rename`
+/// and a container's `rename_all` are taken, any other key not known to
+/// leave the keys alone opens, and so does one that does not parse.
 fn read_serde(meta: &Meta, reading: &mut Reading, field: bool) {
-    reading.serde = true;
     let Meta::List(list) = meta else {
+        reading.serde = true;
         reading.open = true;
         return;
     };
     let parsed = list.parse_nested_meta(|nested| {
         let key = nested.path.get_ident().map(ident_name).unwrap_or_default();
+        match key.as_str() {
+            "rename" if field => {
+                reading.rename(deserialize_name(&nested)?);
+                return Ok(());
+            }
+            "rename_all" if !field => {
+                reading.rename_all(deserialize_name(&nested)?);
+                return Ok(());
+            }
+            _ => reading.serde = true,
+        }
         if nested.input.peek(syn::Token![=]) {
             let _: syn::Expr = nested.value()?.parse()?;
         } else if nested.input.peek(syn::token::Paren) {

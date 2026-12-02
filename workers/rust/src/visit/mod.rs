@@ -38,6 +38,7 @@ mod pushes;
 mod receivers;
 mod routes;
 mod scope;
+mod serde_case;
 mod signatures;
 mod state;
 mod types;

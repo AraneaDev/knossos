@@ -1126,6 +1126,7 @@ php	tests/phpunit/Query/SuggestionTest.php
 php	tests/phpunit/Query/SuggestionTruncationTest.php
 php	tests/phpunit/Query/SupertypeMethodsTest.php
 php	tests/phpunit/Query/TestFactsExcludedFromCountsTest.php
+php	tests/phpunit/Query/TestFidelity/MockValueTypesTest.php
 php	tests/phpunit/Query/TestFidelity/OnRequestFindingsTest.php
 php	tests/phpunit/Query/TestFidelityQueryServiceTest.php
 php	tests/phpunit/Query/TestFindingsCountedTest.php

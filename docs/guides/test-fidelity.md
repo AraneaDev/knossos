@@ -147,8 +147,9 @@ Some silences cross languages:
 - `STALE_SINCE` compares changed files, not changed lines.
 - `FIXTURE_DRIFT` reads JSON and a subset of YAML (no anchors, aliases, tags,
   merge keys or second documents) and no other format. A type whose wire names
-  may differ from its field names, such as one with serde or pydantic renames,
-  is never matched.
+  may differ from its field names, such as one with pydantic aliases or a serde
+  `alias`, is never matched. Rust's serde `rename` and `rename_all` are the
+  exception: the scan computes the wire names and checks against them.
 
 ## Configuration
 

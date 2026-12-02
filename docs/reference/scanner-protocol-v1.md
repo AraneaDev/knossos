@@ -343,7 +343,10 @@ those members' visibility as unknown.
 
 All of it optional. A class, interface, trait, type alias or Rust struct node
 may carry `fields`: the fields a deserialiser fills, sorted by name, each
-`{name, type?, required, line, visibility?}`. `type` is the type as the source
+`{name, type?, required, line, visibility?, source_name?}`. `name` is the key
+the deserialiser reads; `source_name` is the field's name in the source, sent
+only when the two differ (a Rust serde rename), so a reader that writes the
+type's literal uses it, or gives none. `type` is the type as the source
 writes it, but with a PHP class name fully qualified, and is absent when it
 writes none; `required` says whether a
 deserialiser needs the key; `visibility` is `protected` or `private` for a
@@ -436,16 +439,30 @@ parameter, or `#[serde(default)]`, `skip` or `skip_deserializing` on the
 field (`default` also on the struct). A field read `with` or
 `deserialize_with` sends no `type`. An `Option` field read
 `deserialize_with` is sent not required, although serde then requires its
-key: a reader stays silent on a missing one. `fields_open` is set
-for any `serde` key not known to keep the field names (`rename`, `rename_all`,
-`alias`, `flatten`, `tag`, `untagged`, `transparent`, `from` and the rest), a
+key: a reader stays silent on a missing one. A field's `name` is the key serde
+reads: its own `rename = "x"`, or the `deserialize` name of `rename(serialize
+= ..., deserialize = ...)`, else the struct's `rename_all` rule for
+deserialising (`rename_all = "rule"` or `rename_all(deserialize = "rule")`)
+applied as serde_derive's `RenameRule::apply_to_field` applies it, else the
+field's name without `r#`. A `rename` or `rename_all` for serialising alone
+changes nothing. `fields_open` is set for any other `serde` key not known to
+keep the field names (`alias`, `flatten`, `tag`, `untagged`, `transparent`,
+`from` and the rest), a `rename_all` rule serde does not know, a rename value
+that is not a plain string literal, a second `rename` or `rename_all` (serde
+reads a second one as an alias), a `rename` or `rename_all` a `cfg_attr`
+applies, two fields read under one key, a
 derive other than `Clone`, `Copy`, `Debug`, `Default`, `Eq`, `Hash`, `Ord`,
 `PartialEq`, `PartialOrd`, `Serialize` and `Deserialize`, any other attribute
 that may be a macro, a `cfg` on a field, a `cfg_attr` applying any of these,
 and a second declaration of the same path. A Rust struct inherits no field, so
-its list is taken as sent. A unit-only enum deriving `Deserialize`, with no serde attribute on it or a
-variant, sends `cases`, each `value` the variant's name; any other enum, a
-tuple or unit struct and a union send none.
+its list is taken as sent. A unit-only enum deriving `Deserialize` sends
+`cases`, each `name` the variant's and `value` the string serde reads it from:
+the variant's own `rename`, else the enum's `rename_all` rule applied as
+`RenameRule::apply_to_variant` applies it, else the variant's name. Any other
+serde key on the enum or a variant (`alias`, `other`, `tag`, `untagged` and
+the rest), a rename the struct rules above would open on, or two variants read
+from one string, and it sends none; so do any other enum, a tuple or unit
+struct and a union.
 
 #### Repeated edges
 

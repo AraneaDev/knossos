@@ -96,11 +96,12 @@ final class FieldFactsSchemaTest extends KnossosTestCase
 
         assertSame([
             'Bundle' => [],
-            'Carton' => [],
+            // Listed under the keys serde reads: a field `rename`, and `rename_all = "camelCase"`.
+            'Carton' => ['cartonId'],
             'Dock' => ['North' => 'North', 'South' => 'South'],
             'Pallet' => ['dock', 'id', 'label', 'layers', 'note'],
             'Quote' => ['price', 'quantity'],
-            'Tracking' => [],
+            'Tracking' => ['trackingCode'],
         ], $this->lists(['rs']));
     }
 

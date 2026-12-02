@@ -30,7 +30,8 @@ use PDO;
  * - PHP: a concrete class whose public constructor takes only its fields
  *   and every required one, written `new \X(name: …)`;
  * - Python: a class with a field list, called with keywords;
- * - Rust: a struct with a field list.
+ * - Rust: a struct with a field list whose keys are its field names (no
+ *   serde rename, `source_name`).
  *
  * An enum gives its first case by name (PHP `\X::Case`, Python `X.CASE`,
  * Rust `X::Case`); a TypeScript enum, which a template cannot import, gives
@@ -131,7 +132,8 @@ final class MockValueTypes
 
     /**
      * The record node `$node` (graph id `$id`) as a template builds it: its fields and how to import
-     * it; null when its list is not whole, it is generic, or its language cannot build it.
+     * it; null when its list is not whole, it is generic, or its language cannot build it (a Rust
+     * struct with a field serde reads under another key).
      *
      * @return Record|null
      */
@@ -171,7 +173,11 @@ final class MockValueTypes
 
                 return $module === null ? null : $record($node->displayName, $types, [], sprintf('from %s import %s', $module, $node->displayName));
             default:
-                return $node->kind === 'class' ? $record($node->displayName, $types, [], sprintf('use %s;', $node->canonicalName)) : null;
+                // A field serde reads under another key than its name (`source_name`): the list names keys, not what a struct literal sets.
+                $listed = $node->attributes['fields'] ?? null;
+                $renamed = array_filter(is_array($listed) ? $listed : [], static fn(mixed $field): bool => !is_array($field) || array_key_exists('source_name', $field));
+
+                return $node->kind === 'class' && $renamed === [] ? $record($node->displayName, $types, [], sprintf('use %s;', $node->canonicalName)) : null;
         }
     }
 

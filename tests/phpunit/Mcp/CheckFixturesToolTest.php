@@ -24,12 +24,14 @@ final class CheckFixturesToolTest extends KnossosTestCase
 {
     private const FIXTURES = 'test-fidelity/fixtures/';
 
-    /** The healthy tree's fixtures that hold records of a type whose wire names may differ: open, so never a candidate. */
+    /**
+     * The healthy tree's fixtures that hold records of a type whose wire names may differ: open, so never a candidate.
+     * Rust's serde renames the worker computes (`tracking`, `cartons`) are matched by their wire names instead.
+     */
     private const OPEN = [
         'php/fixtures/ignoredSecret.fixture.json', 'php/fixtures/jmsUser.fixture.json', 'php/fixtures/renamedUser.fixture.json',
         'python/fixtures/camelOrders.fixture.json', 'python/fixtures/labelled.fixture.json',
-        'rust/fixtures/bundles.fixture.json', 'rust/fixtures/cartons.fixture.json', 'rust/fixtures/tracking.fixture.json',
-        'typescript/fixtures/exposed.fixture.json',
+        'rust/fixtures/bundles.fixture.json', 'typescript/fixtures/exposed.fixture.json',
     ];
 
     /** The healthy tree's committed hostile files, each unparsable and why. */
@@ -148,6 +150,10 @@ final class CheckFixturesToolTest extends KnossosTestCase
                 // A validator before the type check spares a field's kind, never its name.
                 'python/fixtures/orders.fixture.json' => ['"order_id": 1, "tags": "a,b"' => '"order_id": "one", "tag": "a,b"'],
                 'rust/fixtures/pallets.fixture.json' => ['{ "id": 1, "dock": "North" }' => '{ "id": "one", "dock": "East", "colour": "red" }, { "dock": "South" }'],
+                // A key the field's `rename` no longer reads. The Rust spelling of a `rename_all` key is
+                // another case style, which the check forgives as a converter it cannot see: no finding.
+                'rust/fixtures/cartons.fixture.json' => ['"cartonId"' => '"carton"'],
+                'rust/fixtures/tracking.fixture.json' => ['"trackingCode"' => '"tracking_code"'],
             ];
             foreach ($plants as $file => $replacements) {
                 file_put_contents($root . '/' . $file, strtr((string) file_get_contents($root . '/' . $file), $replacements));
@@ -168,6 +174,8 @@ final class CheckFixturesToolTest extends KnossosTestCase
                 ['not_a_case', 'python/fixtures/parcels.yaml', 5, 'Parcel.courier'],
                 ['kind_mismatch', 'python/fixtures/stops.fixture.json', 1, 'Stop.city'],
                 ['unknown_key', 'python/fixtures/stops.fixture.json', 1, 'Stop.street'],
+                ['missing_required', 'rust/fixtures/cartons.fixture.json', 1, 'Carton.cartonId'],
+                ['unknown_key', 'rust/fixtures/cartons.fixture.json', 1, 'Carton.carton'],
                 ['kind_mismatch', 'rust/fixtures/pallets.fixture.json', 1, 'Pallet.id'],
                 ['missing_required', 'rust/fixtures/pallets.fixture.json', 1, 'Pallet.id'],
                 ['not_a_case', 'rust/fixtures/pallets.fixture.json', 1, 'Pallet.dock'],
@@ -178,6 +186,9 @@ final class CheckFixturesToolTest extends KnossosTestCase
                 ['unknown_key', 'typescript/fixtures/routes.fixture.json', 4, 'AddressRecord.town'],
                 ['not_a_case', 'typescript/fixtures/trips.fixture.json', 3, 'TripRecord.speed'],
             ], self::findings($items));
+            $carton = array_values(array_filter($items, static fn(array $item): bool => $item['file'] === 'rust/fixtures/cartons.fixture.json' && $item['sub_rule'] === 'unknown_key'))[0];
+            // The suggestion names the wire key, which the struct's field `carton_id` is not.
+            self::assertSame("Fixture 'cartons.fixture.json' has field 'carton' which no longer exists on Carton. Did you mean 'cartonId'?", $carton['message']);
         });
     }
 
@@ -215,7 +226,7 @@ final class CheckFixturesToolTest extends KnossosTestCase
             self::assertSame([12, ['php/fixtures/ignoredSecret.fixture.json', 'php/fixtures/jmsUser.fixture.json', 'php/fixtures/renamedUser.fixture.json'], []], [$php['scanned'], array_column($php['unmatched'], 'file'), $php['unparsable']]);
 
             $one = $tools->call('check_fixtures', ['project_id' => $projectId, 'paths' => ['./typescript/fixtures/trips.fixture.json', 'rust/fixtures']])->data;
-            self::assertSame([6, ['rust/fixtures/bundles.fixture.json', 'rust/fixtures/cartons.fixture.json', 'rust/fixtures/tracking.fixture.json']], [$one['scanned'], array_column($one['unmatched'], 'file')]);
+            self::assertSame([6, ['rust/fixtures/bundles.fixture.json']], [$one['scanned'], array_column($one['unmatched'], 'file')]);
 
             // A file outside any fixture directory is no fixture, unless it is named: then it is taken at its word.
             mkdir($root . '/data');

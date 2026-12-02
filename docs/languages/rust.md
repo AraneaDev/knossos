@@ -698,13 +698,25 @@ another file is still read as required, a known gap that can give a false
 as optional, though serde then requires its key: a missing one is not
 reported.
 
-The list is open for any `serde` key not known to keep the field names
-(`rename`, `rename_all`, `alias`, `flatten`, `tag`, `untagged` and the rest),
-a derive outside the standard set and `Serialize`/`Deserialize`, an attribute
-that may be a macro, a `cfg` on a field, and a second declaration of the same
-path. Any serde attribute on an enum drops its cases. A derive named
-`Deserialize` but imported from another crate is trusted. The full rules are
-in the [scanner protocol](../reference/scanner-protocol-v1.md#field-lists).
+Each field is listed under the key serde reads, so a fixture is checked
+against its wire names. A field's `#[serde(rename = "...")]`, or the
+`deserialize` name of `rename(serialize = ..., deserialize = ...)`, gives that
+key exactly. Otherwise the struct's `rename_all` rule for deserialising
+applies, computed as serde computes it for all eight rules (`lowercase`,
+`UPPERCASE`, `PascalCase`, `camelCase`, `snake_case`, `SCREAMING_SNAKE_CASE`,
+`kebab-case` and `SCREAMING-KEBAB-CASE`). A `rename` for serialising alone
+changes nothing. An enum's cases take their values the same way, from the
+enum's `rename_all` and a variant's `rename`, and keep the variant names.
+
+The list is open for any other `serde` key not known to keep the field names
+(`alias`, `flatten`, `tag`, `untagged` and the rest), a `rename_all` rule
+serde does not know, a second `rename` or `rename_all`, one that a `cfg_attr`
+applies, two fields renamed to one key, a derive outside the standard set and
+`Serialize`/`Deserialize`, an attribute that may be a macro, a `cfg` on a
+field, and a second declaration of the same path. Any other serde attribute on
+an enum or a variant drops its cases, `#[serde(other)]` included. A derive
+named `Deserialize` but imported from another crate is trusted. The full rules
+are in the [scanner protocol](../reference/scanner-protocol-v1.md#field-lists).
 
 ## Limits
 
