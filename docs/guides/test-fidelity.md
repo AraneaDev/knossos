@@ -150,6 +150,10 @@ Some silences cross languages:
   may differ from its field names, such as one with pydantic aliases or a serde
   `alias`, is never matched. Rust's serde `rename` and `rename_all` are the
   exception: the scan computes the wire names and checks against them.
+- A key that spells a field in another case style (`weightKg` for
+  `weight_kg`) is taken as that field, since a converter the scan cannot see
+  may map one to the other. Rust is the exception: serde matches keys exactly,
+  so there the key is drift, and the field it spells is suggested.
 
 ## Configuration
 

@@ -105,7 +105,8 @@ final readonly class FixtureTypeLoader
         $records = $enums = $names = [];
         $languages = $withFacts = [];
         foreach ($typeNodes as [$node, $language, $test]) {
-            $languages[$language] = ($languages[$language] ?? 0) + 1;
+            // What may declare fields for a fixture: a class or enum node (a Rust struct, enum or union) outside test code.
+            $languages[$language] = ($languages[$language] ?? 0) + (!$test && in_array($node->kind, ['class', 'enum'], true) ? 1 : 0);
             if (array_key_exists('fields', $node->attributes) || array_key_exists('cases', $node->attributes)) {
                 $withFacts[$language] = true;
             }
@@ -130,8 +131,9 @@ final readonly class FixtureTypeLoader
     }
 
     /**
-     * The `FIXTURE_DRIFT` note for a language with `$types` type nodes, none
-     * of which carries field facts. Every packaged worker sends them (protocol
+     * The `FIXTURE_DRIFT` note for a language with `$types` class and enum
+     * nodes outside test code (for Rust: its structs, enums and unions), no
+     * type node of which carries field facts. Every packaged worker sends them (protocol
      * "Field lists"), so for its language none of the types qualifies here (a
      * Rust struct without `Deserialize`); any other worker may send none.
      */
@@ -169,7 +171,8 @@ final readonly class FixtureTypeLoader
             $renamed = ($constructor->attributes['visibility'] ?? 'public') !== 'public' || !is_array($params) || array_filter($params, static fn(mixed $param): bool => !is_array($param) || !isset($fields[(string) ($param['name'] ?? '')])) !== [];
         }
 
-        return new FixtureType($node->displayName, $node->canonicalName, $language, $node->evidence->relativePath, $fields, $magic, $constructor !== null, $renamed, $promoted);
+        // serde matches a closed Rust list's keys exactly: no converter the scan cannot see renames them.
+        return new FixtureType($node->displayName, $node->canonicalName, $language, $node->evidence->relativePath, $fields, $magic, $constructor !== null, $renamed, $promoted, $language === 'rust');
     }
 
     /**

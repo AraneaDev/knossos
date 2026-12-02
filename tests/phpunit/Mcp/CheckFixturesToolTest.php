@@ -150,9 +150,9 @@ final class CheckFixturesToolTest extends KnossosTestCase
                 // A validator before the type check spares a field's kind, never its name.
                 'python/fixtures/orders.fixture.json' => ['"order_id": 1, "tags": "a,b"' => '"order_id": "one", "tag": "a,b"'],
                 'rust/fixtures/pallets.fixture.json' => ['{ "id": 1, "dock": "North" }' => '{ "id": "one", "dock": "East", "colour": "red" }, { "dock": "South" }'],
-                // A key the field's `rename` no longer reads. The Rust spelling of a `rename_all` key is
-                // another case style, which the check forgives as a converter it cannot see: no finding.
-                'rust/fixtures/cartons.fixture.json' => ['"cartonId"' => '"carton"'],
+                // Keys under the Rust field names, not the wire names a `rename` and a `rename_all` give:
+                // serde matches keys exactly, so a closed Rust list forgives no case style.
+                'rust/fixtures/cartons.fixture.json' => ['"cartonId"' => '"carton_id"'],
                 'rust/fixtures/tracking.fixture.json' => ['"trackingCode"' => '"tracking_code"'],
             ];
             foreach ($plants as $file => $replacements) {
@@ -175,20 +175,28 @@ final class CheckFixturesToolTest extends KnossosTestCase
                 ['kind_mismatch', 'python/fixtures/stops.fixture.json', 1, 'Stop.city'],
                 ['unknown_key', 'python/fixtures/stops.fixture.json', 1, 'Stop.street'],
                 ['missing_required', 'rust/fixtures/cartons.fixture.json', 1, 'Carton.cartonId'],
-                ['unknown_key', 'rust/fixtures/cartons.fixture.json', 1, 'Carton.carton'],
+                ['unknown_key', 'rust/fixtures/cartons.fixture.json', 1, 'Carton.carton_id'],
                 ['kind_mismatch', 'rust/fixtures/pallets.fixture.json', 1, 'Pallet.id'],
                 ['missing_required', 'rust/fixtures/pallets.fixture.json', 1, 'Pallet.id'],
                 ['not_a_case', 'rust/fixtures/pallets.fixture.json', 1, 'Pallet.dock'],
                 ['unknown_key', 'rust/fixtures/pallets.fixture.json', 1, 'Pallet.colour'],
+                ['missing_required', 'rust/fixtures/tracking.fixture.json', 1, 'Tracking.trackingCode'],
+                ['unknown_key', 'rust/fixtures/tracking.fixture.json', 1, 'Tracking.tracking_code'],
                 ['kind_mismatch', 'typescript/fixtures/cargos.fixture.json', 2, 'CargoRecord.weight'],
                 ['missing_required', 'typescript/fixtures/cargos.fixture.json', 3, 'CargoRecord.id'],
                 ['missing_required', 'typescript/fixtures/routes.fixture.json', 4, 'AddressRecord.city'],
                 ['unknown_key', 'typescript/fixtures/routes.fixture.json', 4, 'AddressRecord.town'],
                 ['not_a_case', 'typescript/fixtures/trips.fixture.json', 3, 'TripRecord.speed'],
             ], self::findings($items));
-            $carton = array_values(array_filter($items, static fn(array $item): bool => $item['file'] === 'rust/fixtures/cartons.fixture.json' && $item['sub_rule'] === 'unknown_key'))[0];
-            // The suggestion names the wire key, which the struct's field `carton_id` is not.
-            self::assertSame("Fixture 'cartons.fixture.json' has field 'carton' which no longer exists on Carton. Did you mean 'cartonId'?", $carton['message']);
+            // Each Rust name is said with the wire key it spells as the suggestion.
+            $renamed = array_values(array_filter($items, static fn(array $item): bool => in_array($item['file'], ['rust/fixtures/cartons.fixture.json', 'rust/fixtures/tracking.fixture.json'], true) && $item['sub_rule'] === 'unknown_key'));
+            self::assertSame([
+                "Fixture 'cartons.fixture.json' has field 'carton_id' which no longer exists on Carton. Did you mean 'cartonId'?",
+                "Fixture 'tracking.fixture.json' has field 'tracking_code' which no longer exists on Tracking. Did you mean 'trackingCode'?",
+            ], array_column($renamed, 'message'));
+            // Another language still forgives a case style, as a converter the scan cannot see:
+            // `snakes.fixture.json` holds camelCase keys for TypeScript's snake_case `SnakeRecord`, and gives nothing.
+            self::assertSame([], array_values(array_filter($items, static fn(array $item): bool => $item['file'] === 'typescript/fixtures/snakes.fixture.json')));
         });
     }
 
@@ -270,7 +278,9 @@ final class CheckFixturesToolTest extends KnossosTestCase
     /**
      * A language with no type that carries field facts matches nothing, and
      * both tools say so: a Rust type without a derived `Deserialize` holds the
-     * only record type here, so the note counts the types that did not qualify.
+     * only record type here, so the note counts the types that did not qualify:
+     * its structs and enums outside test code, not its trait, its type alias or
+     * the struct in `tests/order_test.rs`.
      */
     #[Group('rust-scanner')]
     public function testALanguageWithoutFieldFactsIsNamedNotSilent(): void
