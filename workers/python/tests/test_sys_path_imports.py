@@ -64,6 +64,6 @@ def test_a_sys_path_edit_that_climbs_out_of_the_project_adds_nothing(worker: Mod
 
 
 def worker_directories(tree: Any, relative: str) -> list:
-    from knossos_python.module_imports import sys_path_directories
+    from knossos_python.sys_paths import sys_path_directories
 
     return sys_path_directories(tree, relative)

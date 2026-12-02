@@ -79,6 +79,30 @@ final class PythonSourceRootsTest extends KnossosTestCase
         assertSame([], self::findings($pdo, $projectId));
     }
 
+    /**
+     * A test module imports `helper_mod` from the directory its `conftest.py`
+     * puts on `sys.path`: the planted ghost is judged against that module.
+     * A test beside it that no such conftest governs stays silent.
+     */
+    public function testAPatchOfAModuleAConftestPutsOnThePathIsJudged(): void
+    {
+        $root = self::scratchPath('knossos-python-conftest-path');
+        $test = "from unittest.mock import patch\nimport helper_mod\n\ndef test_ghost():\n    with patch.object(helper_mod, \"ghost\"):\n        helper_mod.read(\"a\")\n";
+        foreach ([
+            'tests/conftest.py' => "import sys\nfrom pathlib import Path\n\nsys.path.insert(0, str(Path(__file__).parent / \"helpers\"))\n",
+            'tests/helpers/helper_mod.py' => "def read(path):\n    return b\"\"\n",
+            'tests/unit/test_io.py' => $test,
+            'other/test_io.py' => $test,
+        ] as $path => $body) {
+            is_dir(dirname($root . '/' . $path)) || mkdir(dirname($root . '/' . $path), 0o777, true);
+            file_put_contents($root . '/' . $path, $body);
+        }
+        $pdo = $this->freshTestDatabase();
+        $projectId = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root)->projectId;
+
+        assertSame(['GHOST_MEMBER/missing_export@tests/unit/test_io.py:5'], self::findings($pdo, $projectId));
+    }
+
     /** @return list<string> */
     private static function findings(PDO $pdo, string $projectId): array
     {

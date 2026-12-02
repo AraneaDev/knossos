@@ -19,8 +19,8 @@ from .ast_helpers import (
     top_level_declarations,
 )
 from .class_members import rebinding_names
+from .conftest_index import ConftestIndex
 from .exclusions import Exclusions
-from .fixtures import path_loading_fixtures
 from .module_layout import QUALIFIED, ModuleLayout
 from .reads import ReadRecorder
 from .safe_io import read_bounded, walk_path
@@ -61,8 +61,8 @@ class ProjectModuleIndex(ReadRecorder):
         # The project class each function or method returns, by its ref, as
         # its return annotation names it (:meth:`return_type`).
         self._returns: dict[str, str] = {}
-        # Each conftest.py looked for: its fixtures that load a module by path, and what reading it cost.
-        self._conftests: dict[str, tuple[dict[str, str], set[str]]] = {}
+        # What each conftest.py looked for gives the test modules below it.
+        self.conftests = ConftestIndex(self)
         # The project classes that declare their own ``__init__``, by ref (:meth:`initialiser`).
         self._initialised: set[str] = set()
         # The project class each class-body annotation names, and the project
@@ -87,59 +87,6 @@ class ProjectModuleIndex(ReadRecorder):
         # The modules a discovered file's own scan declares, which names what
         # resolving their classes reads.
         self._self_scanned: set[str] = set()
-
-    def path_loaded_fixtures(self, relative: str) -> dict[str, str]:
-        """The fixtures a test module at ``relative`` can take that load a project file by path, with its module.
-
-        pytest hands a test the fixtures of every ``conftest.py`` from the root
-        down to the test's own directory, the nearest one winning
-        (:func:`path_loading_fixtures` reads each). Every conftest looked for
-        is recorded as read by the open scope, found or not.
-        """
-        directory = PurePosixPath(relative).parent
-        fixtures: dict[str, str] = {}
-        for folder in reversed([directory, *directory.parents]):
-            fixtures.update(self._conftest_fixtures((folder / "conftest.py").as_posix()))
-        return fixtures
-
-    def _conftest_fixtures(self, relative: str) -> dict[str, str]:
-        """The path-loading fixtures of the conftest at ``relative``, memoised; its reads are named each time."""
-        cached = self._conftests.get(relative)
-        if cached is None:
-            self.open_scope()
-            try:
-                fixtures = self._read_conftest(relative)
-            finally:
-                keys = self.close_scope()
-            cached = (fixtures, keys)
-            self._conftests[relative] = cached
-        self._note(cached[1])
-        return cached[0]
-
-    def _read_conftest(self, relative: str) -> dict[str, str]:
-        """Read the conftest at ``relative``, recording probe and read, for its fixtures by the module each loads."""
-        path = self.root / relative
-        if not self.layout.is_project_file(path, hash_found=False):
-            return {}
-        walked = walk_path(path)
-        location = self._in_root_file(walked)
-        try:
-            source = None if location is None else read_bounded(location, self.max_bytes)
-        except OSError:
-            source = None
-        if source is None or len(source) > self.max_bytes:
-            self._record_walk(walked, None)
-            return {}
-        self._record_walk(walked, hashlib.sha256(source).hexdigest())
-        try:
-            tree = ast.parse(source)
-        except (SyntaxError, ValueError, RecursionError):
-            return {}
-        modules: dict[str, str] = {}
-        for name, loaded in path_loading_fixtures(tree, PurePosixPath(relative)).items():
-            if loaded.suffix == ".py" and self.layout.is_project_file(self.root / loaded):
-                modules[name] = self.layout.module_for(loaded.as_posix())
-        return modules
 
     def module_declarations(self, module: str) -> dict[str, str]:
         """The top-level declarations of ``module``, memoised, named as read by whatever asked.
