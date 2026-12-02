@@ -80,20 +80,33 @@ done
 
 TARGET_VERSION=$(sed -n "s/^.*const CURRENT = '\\([^']*\\)'.*\$/\\1/p" "$ROOT/src/Runtime/Version.php")
 [ -n "$TARGET_VERSION" ] || die 'could not read the version from src/Runtime/Version.php'
-# The release before this one: the second version heading of the changelog.
-if [ -z "$BASE_VERSION" ]; then
-    BASE_VERSION=$(sed -n 's/^## \[\([0-9][0-9A-Za-z.-]*\)\].*$/\1/p' "$ROOT/CHANGELOG.md" | grep -v -x -F "$TARGET_VERSION" | head -n 1)
-fi
-[ -n "$BASE_VERSION" ] || die 'could not find the previous release in CHANGELOG.md; pass --base-version'
-BASE_VERSION=${BASE_VERSION#v}
-case $BASE_VERSION in *[!0-9A-Za-z.-]*) die "not a valid version: $BASE_VERSION" ;; esac
-
 case $(uname -s) in Linux) OS=linux ;; *) die 'the guest is a Linux container of this machine; run this on Linux' ;; esac
 case $(uname -m) in
     x86_64 | amd64) ARCH=x86_64 ;;
     arm64 | aarch64) ARCH=arm64 ;;
     *) die "unsupported architecture: $(uname -m)" ;;
 esac
+
+# The release before this one: the newest version heading of the changelog,
+# other than this one, that was published. A version whose release gate
+# failed has a changelog heading but no release to download (0.54.0 is one),
+# so a heading whose tarball is missing is passed over.
+if [ -z "$BASE_VERSION" ]; then
+    while IFS= read -r candidate; do
+        case $candidate in '' | *[!0-9A-Za-z.-]*) continue ;; esac
+        if curl --fail --silent --head --location --retry 3 --output /dev/null \
+            "$RELEASES/download/v$candidate/knossos-$candidate-$OS-$ARCH.tar.gz"; then
+            BASE_VERSION=$candidate
+            break
+        fi
+        echo "base:   skipping $candidate, which has no published release" >&2
+    done <<VERSIONS
+$(sed -n 's/^## \[\([0-9][0-9A-Za-z.-]*\)\].*$/\1/p' "$ROOT/CHANGELOG.md" | grep -v -x -F "$TARGET_VERSION")
+VERSIONS
+fi
+[ -n "$BASE_VERSION" ] || die 'could not find a published previous release in CHANGELOG.md; pass --base-version'
+BASE_VERSION=${BASE_VERSION#v}
+case $BASE_VERSION in *[!0-9A-Za-z.-]*) die "not a valid version: $BASE_VERSION" ;; esac
 
 # The Claude Code binary itself, not a version manager's shim in front of it.
 if [ "$NO_CLAUDE" = 0 ] && [ -z "$CLAUDE" ]; then
