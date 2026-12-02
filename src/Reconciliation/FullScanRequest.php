@@ -50,6 +50,8 @@ final readonly class FullScanRequest
      *        them); null has reconciliation make one.
      * @param list<TestFinding> $testFindings what the test-fidelity rules found,
      *        stored with the scan in place of the project's previous findings.
+     * @param ?LaunchHelpers $launchHelpers the helpers the scan already built over these contributions (the file
+     *        components used them), so the method index is built once; null builds them at assembly
      * @param list<string> $testFidelityRules the ids of the rules that judged
      *        them, hashed into the scanner set so a rule change rebuilds the graph.
      */
@@ -73,6 +75,7 @@ final readonly class FullScanRequest
         public ?string $scanId = null,
         public array $testFindings = [],
         public array $testFidelityRules = [],
+        public ?LaunchHelpers $launchHelpers = null,
     ) {
         if ($projectIdentity === '' || $projectName === '') {
             throw new InvalidArgumentException('Project identity and name must not be empty.');

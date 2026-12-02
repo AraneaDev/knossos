@@ -1141,6 +1141,7 @@ php	tests/phpunit/Reconciliation/GraphReconcilerTest.php
 php	tests/phpunit/Reconciliation/IncrementalLanguageTest.php
 php	tests/phpunit/Reconciliation/IncrementalTest.php
 php	tests/phpunit/Reconciliation/IncrementalWriteTest.php
+php	tests/phpunit/Reconciliation/LaunchHelpersSharingTest.php
 php	tests/phpunit/Reconciliation/MaintenanceTest.php
 php	tests/phpunit/Reconciliation/MillisecondsTest.php
 php	tests/phpunit/Reconciliation/NodeReferenceIndexTest.php

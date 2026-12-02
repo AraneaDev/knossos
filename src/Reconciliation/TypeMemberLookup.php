@@ -68,6 +68,12 @@ final class TypeMemberLookup
         private readonly array $inheritanceSources,
     ) {}
 
+    /** Whether an edge of this kind makes its target's members the source's to inherit. */
+    public static function isInheritanceKind(string $kind): bool
+    {
+        return in_array($kind, self::INHERITANCE_KINDS, true);
+    }
+
     /**
      * Index the `uses_trait`, `extends`, and `implements` edges of this scan as
      * type reference => the type references whose members it inherits, so a

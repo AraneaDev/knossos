@@ -48,7 +48,7 @@ final readonly class GraphAssembler
         [$nodeMap, $nodes, $nodeWarnings] = $this->collectNodes($projectId, $request->contributions);
         $evidencePaths = array_map(static fn(array $node): string => $node['evidence_path'], $nodes);
         $this->attachNodeFiles($nodes, $fileIds);
-        [$externalNodes, $edges, $edgeWarnings, $unconfirmedCalls] = $this->resolveEdges($projectId, $request->contributions, $nodeMap, $fileIds);
+        [$externalNodes, $edges, $edgeWarnings, $unconfirmedCalls] = $this->resolveEdges($projectId, $request->contributions, $nodeMap, $fileIds, $request->launchHelpers);
         self::recordUnconfirmedCalls($nodes, $unconfirmedCalls);
         foreach ($externalNodes as $id => $node) {
             $nodes[$id] = $node;
@@ -285,9 +285,10 @@ final readonly class GraphAssembler
      * @param list<ScanContribution> $contributions
      * @param array<string, string> $nodeMap
      * @param array<string, string> $fileIds
+     * @param ?LaunchHelpers $shared the scan's, when it holds what these contributions would give; else built here
      * @return array{0: array<string, array<string, mixed>>, 1: array<string, array<string, mixed>>, 2: list<array<string, string|int>>, 3: array<string, array<string, true>>}
      */
-    private function resolveEdges(string $projectId, array $contributions, array $nodeMap, array $fileIds): array
+    private function resolveEdges(string $projectId, array $contributions, array $nodeMap, array $fileIds, ?LaunchHelpers $shared): array
     {
         $external = [];
         $collapse = new EdgeCollapse($projectId, $fileIds);
@@ -295,7 +296,7 @@ final readonly class GraphAssembler
         $warnings = [];
         $warnedReferences = [];
         $targets = EdgeTargetResolver::forContributions($nodeMap, $contributions);
-        $launchHelpers = new LaunchHelpers($contributions);
+        $launchHelpers = $shared ?? new LaunchHelpers($contributions);
         foreach ($contributions as $contribution) {
             foreach ($contribution->edges as $edge) {
                 $sourceId = $nodeMap[$edge->sourceReference] ?? null;

@@ -9,7 +9,7 @@ use Knossos\Configuration\EnrichersFile;
 use Knossos\Enrichment\EnrichmentPhase;
 use Knossos\Git\DirtyPathResolver;
 use Knossos\Git\GitHeadResolver;
-use Knossos\Reconciliation\{Milliseconds, NamedFiles};
+use Knossos\Reconciliation\{LaunchHelpers, Milliseconds, NamedFiles};
 use Knossos\Result\ResultEnvelope;
 use Knossos\Scan\Conventions\FolderCompanionsBuilder;
 use Knossos\Scan\Conventions\FolderFactsRefresher;
@@ -170,7 +170,9 @@ final class ProjectScanService implements ProjectScanner
                 $reconciliationStarted = hrtime(true);
                 $projectConfig = $this->projectConfig($preparation);
                 $namedFiles = new NamedFiles($this->pdo);
-                $named = $namedFiles->contribution($projectId, $preparation->discovery, $preparation->configuration->ignores, $language->contributions);
+                // One for the file components and the graph assembly: its method index is built once.
+                $launchHelpers = new LaunchHelpers($language->contributions);
+                $named = $namedFiles->contribution($projectId, $preparation->discovery, $preparation->configuration->ignores, $language->contributions, $launchHelpers);
                 // Enough to hash the scanner set; the enrichers themselves wait until the fast path is ruled out.
                 $this->enrichment->prepare($preparation->configuration);
                 // A note added or removed changes the file components with nothing changed on disk.
@@ -185,7 +187,7 @@ final class ProjectScanService implements ProjectScanner
 
                     return $this->resultFactory->create($plan, $language, $fastPath, $startedAt, $clock->stages(), 'no_change', $analysis->warnings);
                 }
-                $result = $this->graphWriter->reconcileFull($preparation, $plan, $language, $this->analysisPipeline->withNamedFiles($analysis, $plan, $named), $projectConfig, $named, $options, $cancellation, $lease, $repository, $clock);
+                $result = $this->graphWriter->reconcileFull($preparation, $plan, $language, $this->analysisPipeline->withNamedFiles($analysis, $plan, $named), $projectConfig, $named, $launchHelpers, $options, $cancellation, $lease, $repository, $clock);
                 $clock->record('reconciliation', Milliseconds::since($reconciliationStarted));
                 $this->folderFacts->refresh($projectId, $preparation->discovery->rootRealpath, $preparation->gitHead, $clock);
                 // What rebuilding this graph cost, end to end, recorded here
