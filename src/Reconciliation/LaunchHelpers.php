@@ -71,7 +71,12 @@ final class LaunchHelpers
         return $this;
     }
 
-    /** How many times the method index has been built: once, however many launches and consumers read it. */
+    /**
+     * How many times the method index has been built: once, however many
+     * launches and consumers read it.
+     *
+     * @internal Public only so tests can count the builds; production code has no use for it.
+     */
     public function indexBuilds(): int
     {
         return $this->indexBuilds;

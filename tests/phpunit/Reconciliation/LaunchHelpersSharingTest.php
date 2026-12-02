@@ -62,8 +62,7 @@ final class LaunchHelpersSharingTest extends KnossosTestCase
     {
         $language = self::languageContribution();
         $helpers = new LaunchHelpers([$language]);
-        // The file components' read of the launch builds the index.
-        assertSame('php:launched_file:tools/x.php', $helpers->reference(self::launch()));
+        assertSame(0, $helpers->indexBuilds());
 
         $evidence = new Evidence('tests/ATest.php', 1, 20);
         $discovery = new DiscoveryResult(
@@ -82,13 +81,15 @@ final class LaunchHelpersSharingTest extends KnossosTestCase
         ], $language->edges);
 
         $shared = (new GraphAssembler())->assemble(new FullScanRequest('launch', 'Launch', $discovery, $manifests, [$withClass], launchHelpers: $helpers));
-        // Were the request's instance ignored, the assembly would have built its own and this one would still read 1 only from above.
-        $fresh = new LaunchHelpers([$withClass]);
-        (new GraphAssembler())->assemble(new FullScanRequest('launch', 'Launch', $discovery, $manifests, [$withClass], launchHelpers: $fresh));
-        assertSame(1, $fresh->indexBuilds());
-        $alone = (new GraphAssembler())->assemble(new FullScanRequest('launch', 'Launch', $discovery, $manifests, [$withClass]));
+        // The assembly resolved the launch through the instance it was handed: that instance built its index.
+        $afterAssembly = $helpers->indexBuilds();
 
-        assertSame(1, $helpers->indexBuilds());
+        // A second assembly, and the file components' read, use the index already built.
+        (new GraphAssembler())->assemble(new FullScanRequest('launch', 'Launch', $discovery, $manifests, [$withClass], launchHelpers: $helpers));
+        assertSame('php:launched_file:tools/x.php', $helpers->reference(self::launch()));
+        assertSame([1, 1], [$afterAssembly, $helpers->indexBuilds()]);
+
+        $alone = (new GraphAssembler())->assemble(new FullScanRequest('launch', 'Launch', $discovery, $manifests, [$withClass]));
         assertSame($alone->edges, $shared->edges);
         assertSame($alone->nodes, $shared->nodes);
     }

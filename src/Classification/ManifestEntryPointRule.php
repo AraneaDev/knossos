@@ -86,8 +86,8 @@ final readonly class ManifestEntryPointRule implements ClassificationRule
     /**
      * Whether the node is the crate-root `main` function (the scanner marks it
      * `root_main`, so a `main` in an inline `mod` is not) or the file's root
-     * module, the one module the Rust scanner marks `executable` (a crate root with a
-     * `fn main`, or a target a manifest declares).
+     * module, the one module the Rust scanner marks `executable` (a crate root
+     * with a `fn main`, or a target a manifest declares).
      */
     private static function isMainOrItsModule(NodeFact $node): bool
     {
