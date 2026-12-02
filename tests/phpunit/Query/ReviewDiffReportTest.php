@@ -82,7 +82,7 @@ final class ReviewDiffReportTest extends KnossosTestCase
         $result = $this->queries()->services()->reviewQueries->reviewDiff($this->project, files: ['src/Checkout.php']);
 
         assertSame(
-            ['status', 'changed_files', 'unresolved_files', 'direct_components', 'impacted_components', 'git', 'truncation_reasons'],
+            ['status', 'changed_files', 'unresolved_files', 'direct_components', 'impacted_components', 'impacted_total', 'git', 'truncation_reasons'],
             array_keys($result->data['change']),
             'The change section is a selection, not the whole impact payload.',
         );

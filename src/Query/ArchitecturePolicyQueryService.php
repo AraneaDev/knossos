@@ -40,6 +40,16 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
     public const DEFAULT_MAX_EDGES = QueryBounds::MAX_EDGES;
 
     /**
+     * The most components `$touchingIds` may name. The narrowed read grows
+     * with the ids: on this repository's graph (about 120,000 policy-relevant
+     * edges) 2,000 ids took 0.44 s, 5,000 took 0.62 s and 10,000 took 0.89 s,
+     * where reading every edge and keeping the touching ones with `$include`
+     * took about 0.8 s whatever their number. A caller with more ids does that
+     * instead.
+     */
+    public const MAX_TOUCHING_IDS = 8000;
+
+    /**
      * Targets a policy may name besides a boundary: `@unassigned` is project
      * code in no boundary, `@external` is vendor code and builtins (the
      * `external_*` stand-ins, and packages a worker marks external, such as an
@@ -56,7 +66,7 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
      * the edge and time limits (and `truncated`) speak for that scope rather
      * than for the whole project. Empty checks every edge.
      *
-     * `$touchingIds` (at most 2,000; internal, no tool exposes it) narrows the
+     * `$touchingIds` (at most {@see self::MAX_TOUCHING_IDS}; internal, no tool exposes it) narrows the
      * check the same way to the edges with either end among those components,
      * so a review can count the violations touching a change exactly rather
      * than filter the first page of the whole project's.
@@ -482,8 +492,8 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
         if (count($sourceFiles) > 500) {
             throw new InvalidArgumentException('source_files must name at most 500 files.');
         }
-        if (count($touchingIds) > 2000) {
-            throw new InvalidArgumentException('touching_ids must name at most 2000 components.');
+        if (count($touchingIds) > self::MAX_TOUCHING_IDS) {
+            throw new InvalidArgumentException(sprintf('touching_ids must name at most %d components.', self::MAX_TOUCHING_IDS));
         }
         $placeholders = static fn(array $values): string => implode(',', array_fill(0, count($values), '?'));
         // Ids and kind alone: a verdict needs nothing else, and the few edges

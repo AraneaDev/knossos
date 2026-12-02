@@ -69,10 +69,12 @@ policy check). Once the budget is spent it stops, and its section reports
 `status: 'truncated'` with `reason: 'time_limit'`. A truncated gate has no
 `passed` field: it never reports a pass it did not finish. No gate phase is
 cut short, so a call can overrun `timeout_ms` by up to one phase (about 2 s on
-this repository). The change's impact takes its whole share even once its list
-of 100 is full, and stops when the share is spent, as `changed_files_impact`
-does (see below). Its section then reports `status: 'truncated'`, with
-`time_limit` among its `truncation_reasons`, not `evaluated`.
+this repository). The change's impact reads every dependant of each changed
+component within `max_depth`, and stops when its share is spent, as
+`changed_files_impact` does (see below). Its section then reports
+`status: 'truncated'`, with `time_limit` among its `truncation_reasons`, not
+`evaluated`. `limit` plays no part in this: it caps only how many impacted
+components are listed.
 
 The baseline's gate figures are computed from its archive once and kept, since
 a retained archive never changes. The first review against a new baseline
@@ -96,14 +98,20 @@ or the absence of a retained baseline snapshot degrades the affected section
 instead of failing the whole call. The change and the quality gate can also be
 `'truncated'` (see [Time budget](#time-budget)):
 
-- `change`: the `changed_files_impact` result: `changed_files`,
-  `unresolved_files`, `direct_components`, `impacted_components`, `git`, and
-  `truncation_reasons`, `changed_files_impact`'s codes for every bound that
-  cut it. `truncated` when any did: its share of the budget ran out
-  (`time_limit`), the impacted list was cut at `limit` (`result_limit`), or
-  Git or the files named more than are read (`changed_file_limit`,
-  `direct_component_limit`). The policy and cycle sections match against
-  these lists, so they then cover part of the change.
+- `change`: the `changed_files_impact` result, each analysis read whole
+  rather than cut at `limit` (see [Changed-file impact](#changed-file-impact)):
+  `changed_files`, `unresolved_files`, `direct_components`,
+  `impacted_components`, `impacted_total`, `git`, and `truncation_reasons`. `impacted_components`
+  lists the first `limit` of the impacted set, nearest first, and
+  `impacted_total` counts the whole set. The policy and cycle sections match
+  the whole set, not only the listed part, so a list cut at `limit` leaves
+  the section `evaluated` with no `result_limit` among its reasons.
+  `truncation_reasons` names every bound that cut the analysis itself, and
+  the section is `truncated` when any did: its share of the budget ran out
+  (`time_limit`), a component with more dependants than one edge page holds
+  had some left unread (`per_node_edge_limit`), or Git or the files named
+  more than are read (`changed_file_limit`, `direct_component_limit`). The
+  policy and cycle sections then cover part of the change.
 - `policy_check`: `policies_evaluated`; `total_violations`, the whole
   project's violation count; `touching_violation_count`, the exact number of
   violations whose source or target is a direct or impacted component of the
@@ -208,6 +216,9 @@ first. `truncated` is then true. A file that declares many components (up to
 Git listed more files than are read, `direct_component_limit` when the files
 declare more than 1,000 components, `time_limit` when the budget ran out, and
 `result_limit` when an analysis or the impacted list was cut at `limit`.
+`review_diff` reads each analysis whole instead, every dependant within
+`max_depth`, since its policy and cycle sections match the whole impacted set;
+there `limit` cuts only the list.
 
 Results are static and conservative. Dynamic dispatch may be absent, unresolved
 paths are returned explicitly, and truncation means the reported set may be incomplete.

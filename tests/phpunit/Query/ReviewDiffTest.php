@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Tests\Phpunit\Query;
 
 use InvalidArgumentException;
+use Knossos\Query\ArchitecturePolicyQueryService;
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Store\StableId;
 use Knossos\Tests\Phpunit\KnossosTestCase;
@@ -151,27 +152,150 @@ final class ReviewDiffTest extends KnossosTestCase
     }
 
     /**
-     * A change whose impacted list is cut at `limit` lists only part of what
-     * it touches, so its section is truncated and names the bound, as one
-     * stopped by time is; whole, it is evaluated and names none.
+     * `limit` cuts the impacted list, not the review: a change whose list is
+     * cut is still evaluated, says how many it was cut from, and its policy
+     * and cycle sections match the components past the list too. ZCaller
+     * calls Checkout, sorts after CallerA and CallerB, and is never listed at
+     * limit 1; its call into Billing breaks a policy, and it closes a cycle
+     * with ZLoop, which reaches the change through it.
      */
     #[Group('query')]
-    public function testAChangeCutByItsLimitIsTruncatedNotEvaluated(): void
+    public function testALimitCutsTheListNotTheReview(): void
     {
-        [$pdo, $repository, $ids] = $this->storeFixture();
-        foreach (['App\\CallerA', 'App\\CallerB'] as $name) {
-            $caller = StableId::symbol($ids['project'], 'php', 'class', $name);
-            $repository->saveNode($caller, $ids['project'], 'php', 'class', $name, $name, null, null, null, null, 'ast', 'certain', [], 'php:file:src/Callers.php', $ids['scan']);
-            $repository->saveEdge(StableId::edge($ids['project'], 'calls', $caller, $ids['checkout'], $name), $ids['project'], 'calls', $caller, $ids['checkout'], null, 1, 1, 'ast', 'certain', [], 'php:file:src/Callers.php', $ids['scan']);
-        }
-        $repository->completeScan($ids['project'], $ids['scan']);
+        [$pdo, $ids, $policies] = $this->pastTheList();
         $reviews = ArchitectureQueryService::forDatabase($pdo)->services()->reviewQueries;
 
-        $cut = $reviews->reviewDiff($ids['project'], files: ['src/Checkout.php'], policies: [], budgets: [], limit: 1)->data['change'];
-        $whole = $reviews->reviewDiff($ids['project'], files: ['src/Checkout.php'], policies: [], budgets: [])->data['change'];
+        $whole = $reviews->reviewDiff($ids['project'], files: ['src/Checkout.php'], policies: $policies, budgets: []);
+        $cut = $reviews->reviewDiff($ids['project'], files: ['src/Checkout.php'], policies: $policies, budgets: [], limit: 1);
 
-        assertSame(['truncated', ['result_limit'], 1], [$cut['status'], $cut['truncation_reasons'], count($cut['impacted_components'])]);
-        assertSame(['evaluated', [], 3], [$whole['status'], $whole['truncation_reasons'], count($whole['impacted_components'])]);
+        $listed = static fn(array $change): array => array_map(static fn(array $record): string => $record['node']['canonical_name'], $change['impacted_components']);
+        $total = $whole->data['change']['impacted_total'];
+        assertSame(5, $total);
+        assertSame(['evaluated', [], $total], [$whole->data['change']['status'], $whole->data['change']['truncation_reasons'], count($whole->data['change']['impacted_components'])]);
+        assertSame(['evaluated', [], $total], [$cut->data['change']['status'], $cut->data['change']['truncation_reasons'], $cut->data['change']['impacted_total']]);
+        assertSame(array_slice($listed($whole->data['change']), 0, 1), $listed($cut->data['change']));
+        assertSame(false, in_array('App\\ZCaller', $listed($cut->data['change']), true));
+        assertSame(false, $cut->truncated);
+        assertContains(sprintf('%d impacted components', $total), $cut->summary);
+        foreach (['whole' => $whole, 'cut' => $cut] as $run => $review) {
+            assertSame(1, $review->data['policy_check']['touching_violation_count'], $run);
+            assertSame($ids['zcaller'], $review->data['policy_check']['violations_touching_change'][0]['relationship']['source_id'] ?? null, $run);
+            $cycles = $review->data['cycles_touching_change']['cycles'];
+            assertSame(1, count($cycles), $run);
+            $members = $cycles[0]['member_ids'];
+            sort($members);
+            $expected = [$ids['zcaller'], $ids['zloop']];
+            sort($expected);
+            assertSame($expected, $members, $run);
+        }
+    }
+
+    /**
+     * Stopped by the clock after each of its reads in turn, with its list cut
+     * at 1: the change is truncated exactly when its analysis was (naming
+     * `time_limit`), never for the list, and evaluated only when whole.
+     */
+    #[Group('query')]
+    public function testAChangeCutByTimeIsTruncatedAndItsListNeverIs(): void
+    {
+        [$pdo, $ids, $policies] = $this->pastTheList();
+        $seen = [];
+        for ($k = 0; $k <= 40; ++$k) {
+            $reads = 0;
+            $clock = static function () use (&$reads, $k): int {
+                return $reads++ < $k ? 0 : 1_000_000_000_000;
+            };
+            $change = ArchitectureQueryService::forDatabase($pdo, clock: $clock)->services()->reviewQueries
+                ->reviewDiff($ids['project'], files: ['src/Checkout.php'], policies: $policies, budgets: [], limit: 1, timeoutMs: 1000)->data['change'];
+
+            assertSame(false, in_array('result_limit', $change['truncation_reasons'], true), "k=$k");
+            assertSame($change['truncation_reasons'] === [] ? 'evaluated' : 'truncated', $change['status'], "k=$k");
+            assertSame(min(1, $change['impacted_total']), count($change['impacted_components']), "k=$k");
+            $seen[$change['status']] = true;
+            if ($change['status'] === 'truncated') {
+                assertSame(['time_limit'], $change['truncation_reasons'], "k=$k");
+            }
+        }
+        // Both outcomes occur across the loop.
+        assertSame(['evaluated' => true, 'truncated' => true], array_intersect_key($seen, ['evaluated' => true, 'truncated' => true]));
+    }
+
+    /**
+     * A change whose impacted set is wider than the policy check's narrowed
+     * read takes (8,220 components: 20 hubs calling Checkout, each called by
+     * 410 leaves) is still checked, by reading every edge and keeping those
+     * touching it, and the one violation it touches is found past its list.
+     */
+    #[Group('query')]
+    public function testAChangeWiderThanTheNarrowedReadIsCheckedWhole(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $bind = ['project' => $ids['project'], 'scan' => $ids['scan']];
+        // Hub h is wide:h, leaf l of hub h is wide:h:l; every one calls the next ring in.
+        $pdo->prepare(
+            'INSERT INTO nodes (id, project_id, language, kind, canonical_name, display_name, parent_id, file_id, start_line, end_line, origin, confidence, attributes_json, owner_key, last_scan_id) ' .
+            'WITH RECURSIVE h(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM h WHERE i < 19), l(j) AS (SELECT -1 UNION ALL SELECT j + 1 FROM l WHERE j < 409) ' .
+            "SELECT CASE WHEN j < 0 THEN 'wide:' || i ELSE 'wide:' || i || ':' || j END, :project, 'php', 'class', 'App\\Wide' || i || 'x' || j, 'Wide' || i || 'x' || j, " .
+            "NULL, NULL, NULL, NULL, 'ast', 'certain', '{}', 'php:file:src/Wide.php', :scan FROM h, l",
+        )->execute($bind);
+        $pdo->prepare(
+            'INSERT INTO edges (id, project_id, kind, source_id, target_id, file_id, start_line, end_line, origin, confidence, attributes_json, owner_key, last_scan_id) ' .
+            "SELECT 'edge:' || id, :project, 'calls', id, CASE WHEN instr(substr(id, 6), ':') = 0 THEN :checkout ELSE substr(id, 1, 5 + instr(substr(id, 6), ':') - 1) END, " .
+            "NULL, 1, 1, 'ast', 'certain', '{}', 'php:file:src/Wide.php', :scan FROM nodes WHERE id LIKE 'wide:%'",
+        )->execute($bind + ['checkout' => $ids['checkout']]);
+        $pdo->prepare(
+            "INSERT INTO edges (id, project_id, kind, source_id, target_id, file_id, start_line, end_line, origin, confidence, attributes_json, owner_key, last_scan_id) VALUES ('edge:leaf-invoice', :project, 'calls', 'wide:19:409', :invoice, NULL, 1, 1, 'ast', 'certain', '{}', 'php:file:src/Wide.php', :scan)",
+        )->execute($bind + ['invoice' => $ids['invoice']]);
+        $wide = StableId::boundary($ids['project'], 'Wide', 'explicit');
+        $billing = StableId::boundary($ids['project'], 'Billing', 'explicit');
+        $repository->saveBoundary($wide, $ids['project'], 'Wide', ['path_prefix' => 'src/Wide'], 'explicit', $ids['scan']);
+        $repository->saveBoundary($billing, $ids['project'], 'Billing', ['path_prefix' => 'src/Invoice'], 'explicit', $ids['scan']);
+        $repository->saveBoundaryMembership($wide, $ids['project'], 'wide:19:409', $ids['scan']);
+        $repository->saveBoundaryMembership($billing, $ids['project'], $ids['invoice'], $ids['scan']);
+        $repository->completeScan($ids['project'], $ids['scan']);
+        $still = static fn(): int => 0;
+
+        $review = ArchitectureQueryService::forDatabase($pdo, clock: $still)->services()->reviewQueries
+            ->reviewDiff($ids['project'], files: ['src/Checkout.php'], policies: [['id' => 'wide-not-billing', 'from_boundary' => $wide, 'deny_targets' => [$billing]]], budgets: []);
+
+        assertSame(true, $review->data['change']['impacted_total'] > ArchitecturePolicyQueryService::MAX_TOUCHING_IDS);
+        assertSame(['evaluated', []], [$review->data['change']['status'], $review->data['change']['truncation_reasons']]);
+        assertSame(['evaluated', 1, 1], [$review->data['policy_check']['status'], $review->data['policy_check']['total_violations'], $review->data['policy_check']['touching_violation_count']]);
+        assertSame('edge:leaf-invoice', $review->data['policy_check']['violations_touching_change'][0]['relationship']['id'] ?? null);
+    }
+
+    /**
+     * The store fixture with CallerA, CallerB and ZCaller calling Checkout,
+     * ZCaller in a Callers boundary that may not call Billing (it does), and
+     * ZCaller and ZLoop calling each other.
+     *
+     * @return array{0: \PDO, 1: array<string, string>, 2: list<array<string, mixed>>}
+     */
+    private function pastTheList(): array
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $class = static fn(string $name): string => StableId::symbol($ids['project'], 'php', 'class', $name);
+        $call = static function (string $from, string $to, string $key) use ($repository, $ids): void {
+            $repository->saveEdge(StableId::edge($ids['project'], 'calls', $from, $to, $key), $ids['project'], 'calls', $from, $to, null, 1, 1, 'ast', 'certain', [], 'php:file:src/Callers.php', $ids['scan']);
+        };
+        foreach (['App\\CallerA', 'App\\CallerB', 'App\\ZCaller', 'App\\ZLoop'] as $name) {
+            $repository->saveNode($class($name), $ids['project'], 'php', 'class', $name, $name, null, null, null, null, 'ast', 'certain', [], 'php:file:src/Callers.php', $ids['scan']);
+        }
+        foreach (['App\\CallerA', 'App\\CallerB', 'App\\ZCaller'] as $name) {
+            $call($class($name), $ids['checkout'], $name);
+        }
+        $call($class('App\\ZCaller'), $ids['invoice'], 'zcaller-invoice');
+        $call($class('App\\ZCaller'), $class('App\\ZLoop'), 'zcaller-zloop');
+        $call($class('App\\ZLoop'), $class('App\\ZCaller'), 'zloop-zcaller');
+        $callers = StableId::boundary($ids['project'], 'Callers', 'explicit');
+        $billing = StableId::boundary($ids['project'], 'Billing', 'explicit');
+        $repository->saveBoundary($callers, $ids['project'], 'Callers', ['path_prefix' => 'src/Callers'], 'explicit', $ids['scan']);
+        $repository->saveBoundary($billing, $ids['project'], 'Billing', ['path_prefix' => 'src/Invoice'], 'explicit', $ids['scan']);
+        $repository->saveBoundaryMembership($callers, $ids['project'], $class('App\\ZCaller'), $ids['scan']);
+        $repository->saveBoundaryMembership($billing, $ids['project'], $ids['invoice'], $ids['scan']);
+        $repository->completeScan($ids['project'], $ids['scan']);
+
+        return [$pdo, $ids + ['zcaller' => $class('App\\ZCaller'), 'zloop' => $class('App\\ZLoop')], [['id' => 'callers-not-billing', 'from_boundary' => $callers, 'deny_targets' => [$billing]]]];
     }
 
     #[Group('query')]

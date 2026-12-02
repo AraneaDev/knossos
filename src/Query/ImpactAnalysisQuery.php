@@ -34,6 +34,9 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
      * component, walk its dependants breadth-first, and report them grouped by
      * distance and confidence.
      *
+     * @param int|null $limit the most dependants listed; null lists every one the walk reaches within
+     *                       `$maxDepth`, so only the deadline and the edge pages bound it (changed_files_impact
+     *                       reads its whole impacted set that way and cuts only its own list)
      * @param list<string> $edgeKinds
      * @param bool $seedMembers start the walk from a class's or module's members too, each dependant found
      *                          through one naming it as `via_member`
@@ -42,13 +45,13 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
      * @param bool $rings add `rings`: the dependants counted one hop out, two, and further, tests apart
      * @param bool $links add `links`: every edge the walk read, as `[source id, target id]`, rediscoveries included
      */
-    public function impactAnalysis(string $projectId, string $symbol, int $maxDepth = 6, int $limit = 100, array $edgeKinds = [], string $minConfidence = 'possible', int $timeoutMs = 1000, ?int $deadline = null, bool $seedMembers = true, bool $frameworkHooks = true, bool $rings = false, bool $links = false): ResultEnvelope
+    public function impactAnalysis(string $projectId, string $symbol, int $maxDepth = 6, ?int $limit = 100, array $edgeKinds = [], string $minConfidence = 'possible', int $timeoutMs = 1000, ?int $deadline = null, bool $seedMembers = true, bool $frameworkHooks = true, bool $rings = false, bool $links = false): ResultEnvelope
     {
         $project = $this->project($projectId);
         if ($maxDepth < 1 || $maxDepth > 8) {
             throw new InvalidArgumentException('max_depth must be between 1 and 8.');
         }
-        if ($limit < 1 || $limit > self::MAX_LIMIT) {
+        if ($limit !== null && ($limit < 1 || $limit > self::MAX_LIMIT)) {
             throw new InvalidArgumentException(sprintf('Limit must be between 1 and %d.', self::MAX_LIMIT));
         }
         $confidenceRank = $this->confidenceThreshold($timeoutMs, $minConfidence);
@@ -141,7 +144,7 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
      * @param list<string> $edgeKinds
      * @return array{dependants: list<array<string, mixed>>, visited: int, links: list<array{0: string, 1: string}>}
      */
-    private function searchDependants(string $projectId, array $target, int $maxDepth, int $limit, array $edgeKinds, int $minimumRank, int $deadline, Truncation $truncation, bool $seedMembers, bool $frameworkHooks): array
+    private function searchDependants(string $projectId, array $target, int $maxDepth, ?int $limit, array $edgeKinds, int $minimumRank, int $deadline, Truncation $truncation, bool $seedMembers, bool $frameworkHooks): array
     {
         [$queue, $seen, $bestRank, $throughMember] = $this->seedQueue($projectId, $target, $seedMembers);
         // Read at most once per walk, and only once it meets a trait impl's method.
@@ -158,7 +161,8 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
         $links = [];
         while (isset($queue[$head])) {
             // No visit bound: only accepted dependants are queued, and at most
-            // $limit are accepted, so at most $limit + 1 states are visited.
+            // $limit are accepted, so at most $limit + 1 states are visited
+            // (without a limit, the components within max_depth, each once).
             if ($this->now() > $deadline) {
                 $truncation->add('time_limit');
                 break;
@@ -189,7 +193,7 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
                 $dependants[] = $this->recordDependant($node, $edge, $current, $distance, $pathConfidence, $bestRank, $throughMember);
                 // limit+1 semantics: keep exactly $limit, flag truncation only
                 // when a further dependant actually exists.
-                if (count($dependants) > $limit) {
+                if ($limit !== null && count($dependants) > $limit) {
                     array_pop($dependants);
                     $truncation->add('result_limit');
                     break 2;
@@ -420,7 +424,7 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
      * @param array<string, mixed> $project
      * @param array<string, mixed> $target
      * @param list<array<string, mixed>> $dependants
-     * @param array{max_depth: int, limit: int, timeout_ms: int, visited_states: int} $bounds
+     * @param array{max_depth: int, limit: ?int, timeout_ms: int, visited_states: int} $bounds
      */
     private function impactEnvelope(array $project, array $target, array $dependants, array $bounds, Truncation $truncation): ResultEnvelope
     {

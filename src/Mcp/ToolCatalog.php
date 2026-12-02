@@ -623,7 +623,7 @@ final readonly class ToolCatalog
             [
                 'name' => 'review_diff',
                 'title' => 'Review diff',
-                'description' => 'One-call architectural review of a change set: blast radius, boundary-policy violations touching the change, quality-gate delta vs the last snapshot, and cycles the change participates in. Defaults to the working tree; policies/budgets default to knossos.json. A change section cut by any bound is status truncated, with change.truncation_reasons naming the bounds.',
+                'description' => 'One-call architectural review of a change set: blast radius, boundary-policy violations touching the change, quality-gate delta vs the last snapshot, and cycles the change participates in. Defaults to the working tree; policies/budgets default to knossos.json. limit caps only the change.impacted_components listed, with change.impacted_total counting all of them; the policy and cycle sections match the whole impacted set. A change whose analysis was cut (its time share, an edge bound, Git\'s or the components\' cap) is status truncated, with change.truncation_reasons naming the bounds.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [

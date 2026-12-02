@@ -166,6 +166,40 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
      */
     public function changedFilesImpact(string $projectId, array $files = [], bool $workingTree = false, ?string $baseRef = null, int $maxDepth = 4, int $limit = 100, array $edgeKinds = [], string $minConfidence = 'possible', int $timeoutMs = 1000): ResultEnvelope
     {
+        return $this->impactOfChange($projectId, $files, $workingTree, $baseRef, $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, false)[0];
+    }
+
+    /**
+     * {@see self::changedFilesImpact()}'s answer with every analysis read
+     * whole, and the ids of every component in its impacted set, listed or
+     * not: what a review matches policies and cycles against.
+     *
+     * `limit` cuts only the list here. Each analysis reads every dependant
+     * within `max_depth`, so the impacted set is bounded by the deadline, the
+     * edge pages and the change set's own bounds, never by how many are
+     * listed, and `result_limit` among the reasons means the list alone.
+     * changed_files_impact itself cuts each analysis at `limit`, as its list
+     * needs no more: read whole, a three-file change on this repository took
+     * its whole 4 s budget and stopped at `time_limit`, where cut it finished
+     * in 1.1 s.
+     *
+     * @param list<string> $files @param list<string> $edgeKinds
+     * @return array{0: ResultEnvelope, 1: list<string>}
+     */
+    public function wholeImpactOfChange(string $projectId, array $files = [], bool $workingTree = false, ?string $baseRef = null, int $maxDepth = 4, int $limit = 100, array $edgeKinds = [], string $minConfidence = 'possible', int $timeoutMs = 1000): array
+    {
+        return $this->impactOfChange($projectId, $files, $workingTree, $baseRef, $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, true);
+    }
+
+    /**
+     * The fan-out both answers share, each analysis cut at `$limit` or, when
+     * `$whole`, read to `$maxDepth`.
+     *
+     * @param list<string> $files @param list<string> $edgeKinds
+     * @return array{0: ResultEnvelope, 1: list<string>}
+     */
+    private function impactOfChange(string $projectId, array $files, bool $workingTree, ?string $baseRef, int $maxDepth, int $limit, array $edgeKinds, string $minConfidence, int $timeoutMs, bool $whole): array
+    {
         // One deadline shared across the whole request, Git and fan-out alike,
         // instead of each per-component analysis resetting its own timeout (which
         // could otherwise multiply into minutes of wall time for a single call).
@@ -185,7 +219,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 $timedOut = true;
                 break;
             }
-            $impact = $this->impactQueries->impactAnalysis($projectId, $node['id'], $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, $deadline);
+            $impact = $this->impactQueries->impactAnalysis($projectId, $node['id'], $maxDepth, $whole ? null : $limit, $edgeKinds, $minConfidence, $timeoutMs, $deadline);
             foreach ($impact->data['dependants'] ?? [] as $record) {
                 $id = $record['node']['id'];
                 if (!isset($impacted[$id]) || self::nearerOrSurer($record, $impacted[$id])) {
@@ -211,6 +245,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $warnings[] = $stopped . ': the dependants and entry points of the rest are not listed. Raise timeout_ms to read them all.';
         }
         uasort($impacted, static fn(array $a, array $b): int => ($a['distance'] <=> $b['distance']) ?: ($a['node']['canonical_name'] <=> $b['node']['canonical_name']));
+        $impactedIds = array_map('strval', array_keys($impacted));
         [$impacted, $cut] = Page::cut(array_values($impacted), $limit);
         $truncated = $truncated || $cut;
         $reasons[] = $cut ? 'result_limit' : null;
@@ -220,7 +255,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             'start_line' => $node['start_line'], 'end_line' => $node['end_line'],
         ], array_slice($direct, 0, self::MAX_EVIDENCE));
 
-        return new ResultEnvelope(
+        return [new ResultEnvelope(
             $projectId,
             $project['active_scan_id'],
             sprintf('Mapped %d changed file%s to %d direct and %d impacted component%s.', count($files), count($files) === 1 ? '' : 's', count($direct), count($impacted), count($impacted) === 1 ? '' : 's')
@@ -232,7 +267,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $evidence,
             array_values(array_unique($warnings)),
             $truncated,
-        );
+        ), $impactedIds];
     }
 
     /**
