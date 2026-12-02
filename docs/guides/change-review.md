@@ -67,10 +67,11 @@ the quality gate runs last with the rest. The gate checks the time between its
 phases (the baseline's figures, the active graph's, the test findings, the
 policy check). Once the budget is spent it stops, and its section reports
 `status: 'truncated'` with `reason: 'time_limit'`. A truncated gate has no
-`passed` field: it never reports a pass it did not finish. No phase is cut
-short, so a call can overrun `timeout_ms` by up to one phase (about 2 s on this
-repository), and the change's impact takes its whole share even once its list
-of 100 is full.
+`passed` field: it never reports a pass it did not finish. No gate phase is
+cut short, so a call can overrun `timeout_ms` by up to one phase (about 2 s on
+this repository). The change's impact takes its whole share even once its list
+of 100 is full, and stops when the share is spent, as `changed_files_impact`
+does (see below).
 
 The baseline's gate figures are computed from its archive once and kept, since
 a retained archive never changes. The first review against a new baseline
@@ -181,6 +182,14 @@ The Git adapter resolves a supplied base ref to a commit, detects renames, and
 includes untracked files, with or without a base ref. Deleted and
 old rename paths can still resolve when they exist in the active indexed
 snapshot.
+
+`timeout_ms` bounds the whole call, Git included. The impact of each direct
+component is read in turn, and the deadline is checked before each one as well
+as inside it. Once it is spent the call stops: the summary and a warning say
+`Stopped at time_limit after N of M direct components were read in full`, and
+the impacted components listed are those the components read reach, nearest
+first. `truncated` is then true. A file that declares many components (up to
+1,000 are read) is where this matters.
 
 Results are static and conservative. Dynamic dispatch may be absent, unresolved
 paths are returned explicitly, and truncation means the reported set may be incomplete.

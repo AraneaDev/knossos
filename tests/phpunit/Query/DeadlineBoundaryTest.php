@@ -84,8 +84,8 @@ final class DeadlineBoundaryTest extends KnossosTestCase
 
     /**
      * Whether the query stopped early. Most name `time_limit` among their
-     * truncation reasons; changed_files_impact folds its per-component
-     * analyses into one result and reports only that it was truncated.
+     * truncation reasons; changed_files_impact names it in its summary and
+     * warnings.
      */
     private static function timedOut(ResultEnvelope $result): bool
     {

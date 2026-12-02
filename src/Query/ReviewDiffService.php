@@ -59,10 +59,12 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
      * it (at least 1,000 ms), the policy checks and the cycle scan what is
      * left (5,000 ms each at most), and the quality gate, which runs last,
      * the rest: it stops between its phases once that is spent (`status`
-     * `truncated`, `reason` `time_limit`) rather than pass on a part. A phase
-     * is never cut short, so a call can overrun `$timeoutMs` by up to one
-     * phase (about 2 s on this repository's graph), and the change's impact
-     * takes its whole share even once its list is full. The baseline's gate
+     * `truncated`, `reason` `time_limit`) rather than pass on a part. A gate
+     * phase is never cut short, so a call can overrun `$timeoutMs` by up to
+     * one phase (about 2 s on this repository's graph). The change's impact
+     * takes its whole share even once its list is full, and stops there,
+     * between or within its components' analyses, naming `time_limit` in its
+     * warnings. The baseline's gate
      * figures are kept per archive, so the first review against a new
      * baseline (after any scan, a refresh_if_stale rescan included) decodes
      * the archive and is the slow one.

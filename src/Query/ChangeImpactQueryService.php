@@ -148,21 +148,36 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
     /**
      * What a changed file set touches, directly and transitively.
      *
+     * One impact analysis per direct component, all under one deadline set
+     * before Git is asked. The deadline is checked before each analysis as
+     * well as inside it: past it, an analysis still resolves its component
+     * and builds its answer, which over a thousand components took seconds.
+     * Once it is spent the fan-out stops, and the summary and a warning name
+     * `time_limit` and how many components were read in full; the impacted
+     * components listed are those reached by the ones read.
+     *
      * @param list<string> $files @param list<string> $edgeKinds
      */
     public function changedFilesImpact(string $projectId, array $files = [], bool $workingTree = false, ?string $baseRef = null, int $maxDepth = 4, int $limit = 100, array $edgeKinds = [], string $minConfidence = 'possible', int $timeoutMs = 1000): ResultEnvelope
     {
+        // One deadline shared across the whole request, Git and fan-out alike,
+        // instead of each per-component analysis resetting its own timeout (which
+        // could otherwise multiply into minutes of wall time for a single call).
+        $deadline = $this->now() + ($timeoutMs * 1_000_000);
         $changeSet = $this->changeSet($projectId, $files, $workingTree, $baseRef, $timeoutMs);
         ['project' => $project, 'files' => $files, 'git' => $git, 'direct' => $direct, 'unresolved' => $unresolved] = $changeSet;
         $impacted = [];
         $entryPoints = [];
         $warnings = [];
         $truncated = $changeSet['truncation_reasons'] !== [];
-        // One deadline shared across the whole fan-out bounds the entire request,
-        // instead of each per-component analysis resetting its own timeout (which
-        // could otherwise multiply into minutes of wall time for a single call).
-        $deadline = $this->now() + ($timeoutMs * 1_000_000);
+        $timedOut = false;
+        // The direct components whose impact was read in full.
+        $read = 0;
         foreach ($direct as $node) {
+            if ($this->now() > $deadline) {
+                $timedOut = true;
+                break;
+            }
             $impact = $this->impactQueries->impactAnalysis($projectId, $node['id'], $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, $deadline);
             foreach ($impact->data['dependants'] ?? [] as $record) {
                 $id = $record['node']['id'];
@@ -175,6 +190,16 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             }
             $warnings = [...$warnings, ...$impact->warnings];
             $truncated = $truncated || $impact->truncated;
+            if (($impact->data['bounds']['truncation_reason'] ?? null) === 'time_limit') {
+                $timedOut = true;
+            } else {
+                ++$read;
+            }
+        }
+        $stopped = $timedOut ? sprintf('Stopped at time_limit after %d of %d direct components were read in full', $read, count($direct)) : null;
+        if ($stopped !== null) {
+            $truncated = true;
+            $warnings[] = $stopped . ': the dependants and entry points of the rest are not listed. Raise timeout_ms to read them all.';
         }
         uasort($impacted, static fn(array $a, array $b): int => ($a['distance'] <=> $b['distance']) ?: ($a['node']['canonical_name'] <=> $b['node']['canonical_name']));
         [$impacted, $cut] = Page::cut(array_values($impacted), $limit);
@@ -188,7 +213,8 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         return new ResultEnvelope(
             $projectId,
             $project['active_scan_id'],
-            sprintf('Mapped %d changed file%s to %d direct and %d impacted component%s.', count($files), count($files) === 1 ? '' : 's', count($direct), count($impacted), count($impacted) === 1 ? '' : 's'),
+            sprintf('Mapped %d changed file%s to %d direct and %d impacted component%s.', count($files), count($files) === 1 ? '' : 's', count($direct), count($impacted), count($impacted) === 1 ? '' : 's')
+                . ($stopped === null ? '' : ' ' . $stopped . '.'),
             ['changed_files' => $files, 'unresolved_files' => $unresolved, 'direct_components' => $direct,
                 'impacted_components' => $impacted, 'entry_points' => array_values($entryPoints), 'git' => $git,
                 'bounds' => ['max_files' => self::MAX_FILES, 'max_direct_components' => self::MAX_DIRECT_COMPONENTS, 'limit' => $limit, 'max_depth' => $maxDepth, 'timeout_ms' => $timeoutMs]],

@@ -133,7 +133,9 @@ final class ReviewDiffBudgetTest extends KnossosTestCase
         assertSame($ids['scan'], $gate['baseline_snapshot']);
         assertSame(true, $review->truncated);
         assertContains('gate truncated', $review->summary);
-        assertSame(1, count(array_filter($review->warnings, static fn(string $w): bool => str_contains($w, 'Raise timeout_ms'))));
+        assertSame(1, count(array_filter($review->warnings, static fn(string $w): bool => str_contains($w, 'The quality gate stopped'))));
+        // The change's impact stopped at its share too, and says so apart from the gate.
+        assertSame(1, count(array_filter($review->warnings, static fn(string $w): bool => str_starts_with($w, 'Stopped at time_limit after'))));
     }
 
     /**
