@@ -128,8 +128,9 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
      * `max_members` is shared out across the boundaries ({@see self::quotas()}),
      * so a cap leaves every boundary scored on some of its members rather than
      * the first boundaries by id on all of theirs and the rest on none. Each
-     * boundary's share is read from the membership index by boundary, members
-     * in index order, then put in name order here: the read sorted every
+     * boundary's share is read from the membership key (boundary, node): the
+     * first members by node id, the same ones whatever order a scan wrote
+     * them in, with no sort. They are then put in name order here: the read sorted every
      * membership by name in SQL with the node's file joined, a second of the
      * default budget on this repository, before the first row came back.
      *
@@ -148,16 +149,16 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
         }
         $memberStatement = $this->pdo->prepare(
             'SELECT bm.boundary_id, n.id, n.kind, n.canonical_name, n.display_name, n.start_line, n.end_line ' .
-            'FROM boundary_memberships bm INDEXED BY boundary_memberships_project_boundary_idx JOIN nodes n ON n.id = bm.node_id ' .
-            'WHERE bm.project_id = ? AND bm.boundary_id = ? LIMIT ?',
+            'FROM boundary_memberships bm INDEXED BY sqlite_autoindex_boundary_memberships_1 JOIN nodes n ON n.id = bm.node_id ' .
+            'WHERE bm.boundary_id = ? AND bm.project_id = ? ORDER BY bm.node_id LIMIT ?',
         );
         $membersByBoundary = [];
         foreach (self::quotas($counts, $maxMembers) as $boundaryId => $quota) {
             if ($quota === 0) {
                 continue;
             }
-            $memberStatement->bindValue(1, $projectId);
-            $memberStatement->bindValue(2, (string) $boundaryId);
+            $memberStatement->bindValue(1, (string) $boundaryId);
+            $memberStatement->bindValue(2, $projectId);
             $memberStatement->bindValue(3, $quota, PDO::PARAM_INT);
             $memberStatement->execute();
             $members = [];

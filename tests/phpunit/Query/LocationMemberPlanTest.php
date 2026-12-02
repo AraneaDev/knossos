@@ -29,12 +29,13 @@ final class LocationMemberPlanTest extends KnossosTestCase
         self::assertStringNotContainsString('TEMP B-TREE', $plans[0][0]);
     }
 
+    /** In the key's node order, so the members a capped boundary scores do not hang on the order a scan wrote them in. */
     public function testEachBoundarysShareIsReadByBoundaryWithoutASort(): void
     {
         $plans = $this->plansOf('SELECT bm.boundary_id, n.id, n.kind, n.canonical_name, n.display_name, n.start_line, n.end_line FROM boundary_memberships bm ');
 
         self::assertCount(1, $plans);
-        self::assertStringContainsString('SEARCH bm USING INDEX boundary_memberships_project_boundary_idx (project_id=? AND boundary_id=?)', $plans[0][0]);
+        self::assertStringContainsString('SEARCH bm USING INDEX sqlite_autoindex_boundary_memberships_1 (boundary_id=?)', $plans[0][0]);
         self::assertStringContainsString('SEARCH n USING INDEX sqlite_autoindex_nodes_1 (id=?)', $plans[0][0]);
         self::assertStringNotContainsString('TEMP B-TREE', $plans[0][0]);
         // Once per boundary: Billing and Shipping.
@@ -48,6 +49,8 @@ final class LocationMemberPlanTest extends KnossosTestCase
         self::assertCount(1, $plans);
         self::assertStringContainsString('SEARCH n USING INDEX sqlite_autoindex_nodes_1 (id=?)', $plans[0][0]);
         self::assertStringNotContainsString('SCAN n', $plans[0][0]);
+        self::assertStringContainsString('SEARCH f USING INDEX sqlite_autoindex_files_1 (id=?)', $plans[0][0]);
+        self::assertStringNotContainsString('SCAN f', $plans[0][0]);
         // The two billing members match the description; the shipping one does not.
         self::assertCount(2, json_decode((string) $plans[0][2][0], true, flags: JSON_THROW_ON_ERROR));
     }
