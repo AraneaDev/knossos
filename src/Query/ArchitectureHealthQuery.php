@@ -23,6 +23,8 @@ use PDOStatement;
  * answers report absence of evidence rather than proven absence: nothing static
  * analysis sees can rule out reflection. Every degree and hub counts native
  * nodes and edges only ({@see SnapshotFacts}).
+ *
+ * @phpstan-import-type CycleGraph from CycleGraphBuilder
  */
 final readonly class ArchitectureHealthQuery extends AbstractArchitectureQueryService
 {
@@ -59,9 +61,12 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
      * node slice, fold in the cycle signal, rank, find the candidates over the
      * whole project, and report the page.
      *
+     * `$cycleListing`, when given, is answered beside the report, from the
+     * same read of the edges and the same search when it selects the same edges.
+     *
      * @param list<string> $edgeKinds
      */
-    public function architectureHealth(string $projectId, array $edgeKinds = [], string $minConfidence = 'possible', int $limit = 20, int $maxNodes = QueryBounds::MAX_NODES, int $maxEdges = QueryBounds::MAX_EDGES, int $timeoutMs = 1000, bool $includeExternal = false, bool $includeTests = false, string $candidateConfidence = 'possible', int $candidateOffset = 0, int $candidateTimeoutMs = 5000, int $candidateLimit = 0, ?string $pathPrefix = null, bool $includeAnnotated = false, bool $includeExamples = false, bool $candidatesOnly = false, bool $includeUntypedReceiver = false): ResultEnvelope
+    public function architectureHealth(string $projectId, array $edgeKinds = [], string $minConfidence = 'possible', int $limit = 20, int $maxNodes = QueryBounds::MAX_NODES, int $maxEdges = QueryBounds::MAX_EDGES, int $timeoutMs = 1000, bool $includeExternal = false, bool $includeTests = false, string $candidateConfidence = 'possible', int $candidateOffset = 0, int $candidateTimeoutMs = 5000, int $candidateLimit = 0, ?string $pathPrefix = null, bool $includeAnnotated = false, bool $includeExamples = false, bool $candidatesOnly = false, bool $includeUntypedReceiver = false, ?CycleListing $cycleListing = null): ResultEnvelope
     {
         $project = $this->project($projectId);
         // The candidate page has its own size, so paging through the
@@ -79,6 +84,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         $candidateBounds = ['limit' => $limit, 'max_nodes' => $maxNodes, 'max_edges' => $maxEdges, 'timeout_ms' => $timeoutMs, 'candidate_confidence' => $candidateConfidence, 'candidate_offset' => $candidateOffset, 'candidate_timeout_ms' => $candidateTimeoutMs, 'candidate_limit' => $candidateLimit, 'path_prefix' => $pathPrefix, 'include_annotated' => $includeAnnotated, 'include_examples' => $includeExamples, 'include_untyped_receiver' => $includeUntypedReceiver];
         if ($candidatesOnly) {
             $found = $this->candidates->find($projectId, $edgeKinds, $minimumRank, $includeTests, $this->now() + ($candidateTimeoutMs * 1_000_000), $candidateConfidence, $candidateOffset, $candidateLimit, $pathPrefix, $includeAnnotated, $includeExamples, $includeUntypedReceiver);
+            $cycleListing?->answer($this->cycles->listing($projectId, $cycleListing, null));
 
             return $this->candidatesEnvelope($project, $candidateBounds + ['candidates_only' => true], $found);
         }
@@ -91,9 +97,18 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         // well before the 50,000-node default.
         $slice = $this->healthSlice($projectId, $edgeKinds, $minimumRank, ['nodes' => $maxNodes, 'page' => $limit, 'external' => $includeExternal, 'tests' => $includeTests], $deadline);
         $truncation->add(...$slice['truncation_reasons']);
-        $walk = $this->walkDegrees($this->healthEdges($projectId, $edgeKinds, $minimumRank, $maxEdges), $slice, $maxEdges, $deadline);
-        $truncation->add(...$walk['truncation_reasons']);
-        [$cycleMembers, $cycleScanTruncated] = $this->cycleMembers($projectId, $edgeKinds, $minConfidence, $maxNodes, $maxEdges, $deadline, $truncation);
+        $own = !$this->pdo->inTransaction() && $this->pdo->beginTransaction();
+        try {
+            $builder = $this->cycles->graphBuilder($projectId, $edgeKinds, $minimumRank, $maxNodes, $maxEdges);
+            $walk = $this->walkDegrees(CycleGraphBuilder::read($this->pdo, $projectId, $edgeKinds, $minimumRank, $maxEdges), $slice, $maxEdges, $deadline, $builder);
+            $truncation->add(...$walk['truncation_reasons']);
+            [$cycleMembers, $cycleScanTruncated, $graph] = $this->cycleMembers($projectId, $builder->graph($walk['truncation_reasons']), $edgeKinds, $minConfidence, $deadline, $truncation);
+            $cycleListing?->answer($this->cycles->listing($projectId, $cycleListing, $graph));
+        } finally {
+            if ($own) {
+                $this->pdo->commit();
+            }
+        }
 
         $ranked = $this->rankNodes($slice, $walk['metrics'], $cycleMembers, $includeExternal, $includeTests, $limit);
         $candidateDeadline = $this->now() + ($candidateTimeoutMs * 1_000_000);
@@ -220,45 +235,28 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
     }
 
     /**
-     * The selected edges as bare endpoint pairs, executed and ready to stream
-     * through {@see self::walkDegrees()}; one row past `max_edges` is asked for
-     * so the walk can tell a cap that was reached from one that was met exactly.
-     *
-     * @param list<string> $edgeKinds
-     */
-    private function healthEdges(string $projectId, array $edgeKinds, int $minimumRank, int $maxEdges): PDOStatement
-    {
-        $placeholders = implode(',', array_fill(0, count($edgeKinds), '?'));
-        $edgeStatement = $this->pdo->prepare(
-            'SELECT e.source_id, e.target_id FROM edges e WHERE e.project_id = ? AND ' . EnrichedFacts::excludeSql('e') . ' ' .
-            sprintf('AND e.kind IN (%s) ', $placeholders) .
-            'AND ' . ConfidenceRank::atLeast('e.confidence') . ' ' .
-            'ORDER BY e.source_id, e.target_id, e.kind, e.id LIMIT ?',
-        );
-        $edgeStatement->execute([$projectId, ...$edgeKinds, $minimumRank, $maxEdges + 1]);
-
-        return $edgeStatement;
-    }
-
-    /**
      * Every component that takes part in a dependency cycle, for the hotspot
-     * bonus, and whether that cycle check was cut short.
+     * bonus, whether that cycle check was cut short, and `$graph` with its
+     * search, for any listing that shares it.
      *
-     * The check gets what is left of the deadline, at most five seconds. With
-     * nothing left it does not run at all, which is reported as `time_limit`;
-     * either way a cut check is reported as `cycle_scan`, because hotspots
-     * without their full cycle signal are a cut ranking too.
+     * `$graph` holds the rows the degree walk read (one read, where the check used to read them again with what the
+     * walk left of the deadline), and is searched with what is left, at most five seconds. With nothing left it is not
+     * searched, reported as `time_limit`; either way a cut check is reported as `cycle_scan`, because hotspots
+     * without their full cycle signal are a cut ranking too, and so is a graph the walk cut. The caller holds the
+     * read transaction, so the cycles' details are loaded from the snapshot the search ran over.
      *
+     * @param CycleGraph $graph
      * @param list<string> $edgeKinds
-     * @return array{0: array<string, true>, 1: bool}
+     * @return array{0: array<string, true>, 1: bool, 2: CycleGraph}
      */
-    private function cycleMembers(string $projectId, array $edgeKinds, string $minConfidence, int $maxNodes, int $maxEdges, int $deadline, Truncation $truncation): array
+    private function cycleMembers(string $projectId, array $graph, array $edgeKinds, string $minConfidence, int $deadline, Truncation $truncation): array
     {
         $cycleMembers = [];
         $cycleScanTruncated = false;
         if ($this->now() <= $deadline) {
             $remainingMs = max(1, min(5000, (int) (($deadline - $this->now()) / 1_000_000)));
-            $cycleResult = $this->cycles->dependencyCycles($projectId, $edgeKinds, $minConfidence, 100, $maxNodes, $maxEdges, $remainingMs);
+            $graph = $this->cycles->searched($graph, $this->now() + ($remainingMs * 1_000_000));
+            $cycleResult = $this->cycles->listing($projectId, new CycleListing($edgeKinds, $minConfidence, 100, $graph['read']['max_nodes'], $graph['read']['max_edges'], $remainingMs), $graph);
             $cycleScanTruncated = $cycleResult->truncated;
             foreach ($cycleResult->data['cycles'] as $cycle) {
                 // Collect from the full pre-slice membership so participants
@@ -275,7 +273,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
             $truncation->add('cycle_scan');
         }
 
-        return [$cycleMembers, $cycleScanTruncated];
+        return [$cycleMembers, $cycleScanTruncated, $graph];
     }
 
     /**
@@ -671,7 +669,8 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
      * repository's own function-length budget, and this is the seam that pays:
      * everything here is the edge walk and the counters it fills, and nothing
      * here decides what any of it means. Dead-code candidates are decided over
-     * the whole graph by DeadCodeCandidates, not from this slice.
+     * the whole graph by DeadCodeCandidates, not from this slice. Every row is
+     * also handed to `$graph`, so the cycle signal reads no edge again.
      *
      * @param array{index: array<string, int>, in: list<int>, out: list<int>, boundary_set: array<int, int>, boundary_sets: list<list<string>>} $slice
      * @return array{
@@ -680,7 +679,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
      *     truncation_reasons: list<string>,
      * }
      */
-    private function walkDegrees(PDOStatement $edges, array $slice, int $maxEdges, int $deadline): array
+    private function walkDegrees(PDOStatement $edges, array $slice, int $maxEdges, int $deadline, CycleGraphBuilder $graph): array
     {
         $count = count($slice['index']);
         $metrics = ['in' => $slice['in'], 'out' => $slice['out'], 'cross' => array_fill(0, $count, 0)];
@@ -688,8 +687,9 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         // Two nodes cross a boundary when both belong to some boundary and
         // they share none; decided once per pair of distinct sets.
         $disjoint = [];
-        $reasons = $this->streamBounded($edges, $maxEdges, $deadline, static function (array $edge) use (&$edgesExamined, &$metrics, &$disjoint, $slice): bool {
+        $reasons = $this->streamBounded($edges, $maxEdges, $deadline, static function (array $edge) use (&$edgesExamined, &$metrics, &$disjoint, $slice, $graph): bool {
             ++$edgesExamined;
+            $graph->add($edge);
             $source = $slice['index'][$edge['source_id']] ?? null;
             $target = $slice['index'][$edge['target_id']] ?? null;
             if ($source === null || $target === null) {

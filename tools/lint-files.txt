@@ -298,6 +298,8 @@ php	src/Query/CreationBrief/Neighbours.php
 php	src/Query/CreationBrief/PathRole.php
 php	src/Query/CreationBrief/Placement.php
 php	src/Query/CreationBrief/SubtreeFacts.php
+php	src/Query/CycleGraphBuilder.php
+php	src/Query/CycleListing.php
 php	src/Query/DashboardService.php
 php	src/Query/DeadCodeAnalysis.php
 php	src/Query/DeadCodeCandidates.php
@@ -1019,6 +1021,7 @@ php	tests/phpunit/Query/GateCycleAgreementTest.php
 php	tests/phpunit/Query/GateScaleTest.php
 php	tests/phpunit/Query/GraphScaleTest.php
 php	tests/phpunit/Query/GraphSearchServiceTest.php
+php	tests/phpunit/Query/HealthCycleReadTest.php
 php	tests/phpunit/Query/HealthFiltersTest.php
 php	tests/phpunit/Query/HealthTest.php
 php	tests/phpunit/Query/HubRankingPlanTest.php

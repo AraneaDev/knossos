@@ -135,12 +135,14 @@ final readonly class DashboardService
         $queries = QueryServices::wire($this->pdo, $this->clock);
         $staleness = (new StalenessProbe($this->pdo))->snapshot($id);
         $probe = $staleness->staleness ?? [];
-        $healthResult = $queries->healthQueries->architectureHealth($id, limit: self::TOP, timeoutMs: $this->healthTimeoutMs);
+        // The cycles are listed from the edges health reads and the cycle search it runs for its hotspots: one read and one search.
+        $listing = new CycleListing(limit: $this->cycleLimit, withinType: true);
+        $healthResult = $queries->healthQueries->architectureHealth($id, limit: self::TOP, timeoutMs: $this->healthTimeoutMs, cycleListing: $listing);
         $health = $healthResult->data;
         $hubLimits = array_values(array_diff($health['bounds']['truncation_reasons'], ['result_limit']));
         // Already ordered by the cycle search: the cycles between types largest first, then those inside one type.
         // Only the first count as cycles (the tile, the toasts, the gate); the others are counted and listed apart.
-        $cycleSearch = $queries->cycleQueries->dependencyCycles($id, limit: $this->cycleLimit, withinType: true);
+        $cycleSearch = $listing->result();
         $everyCycle = $cycleSearch->data['cycles'];
         $cycles = array_values(array_filter($everyCycle, static fn(array $c): bool => $c['within_type'] !== true));
         $inside = array_values(array_filter($everyCycle, static fn(array $c): bool => $c['within_type'] === true));

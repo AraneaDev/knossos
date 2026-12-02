@@ -9,7 +9,6 @@ use InvalidArgumentException;
 use Knossos\Boundary\BoundaryAliases;
 use Knossos\Boundary\BoundaryReferences;
 use Knossos\Scanner\Protocol\ConfidenceRank;
-use Knossos\Scanner\Protocol\ErasedTypeEdge;
 use Knossos\Store\ChunkedInQuery;
 use Knossos\Store\ProjectRepository;
 use PDO;
@@ -63,16 +62,6 @@ abstract readonly class AbstractArchitectureQueryService
         protected PDO $pdo,
         protected ?Closure $clock = null,
     ) {}
-
-    /**
-     * Whether an edge exists only in the source and is gone from the built code; see {@see ErasedTypeEdge}.
-     *
-     * @param array<string, mixed> $edge An edge row carrying `kind` and `attributes_json`.
-     */
-    protected static function isErasedTypeEdge(array $edge): bool
-    {
-        return ErasedTypeEdge::matches($edge);
-    }
 
     /**
      * What a hop along this edge kind is: `identity` for a `represents` link,
