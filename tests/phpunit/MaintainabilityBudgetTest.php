@@ -42,10 +42,15 @@ final class MaintainabilityBudgetTest extends KnossosTestCase
         assertSame(1, $report['schema_version']);
     }
 
-    /** @return iterable<string, array{string}> */
+    /**
+     * The budgets this tree measures above zero. Duplicate blocks it has none
+     * of; that budget is refused on a fixture tree below.
+     *
+     * @return iterable<string, array{string}>
+     */
     public static function metrics(): iterable
     {
-        foreach (['cross_file_duplicate_blocks', 'max_php_function_complexity', 'max_php_function_lines', 'max_dependency_fanout'] as $metric) {
+        foreach (['max_php_function_complexity', 'max_php_function_lines', 'max_dependency_fanout'] as $metric) {
             yield $metric => [$metric];
         }
     }
@@ -60,6 +65,45 @@ final class MaintainabilityBudgetTest extends KnossosTestCase
 
         assertSame(1, $exit, $errors);
         assertSame(1, preg_match('/^' . $metric . ' is [1-9]\d*; budget is 0\.$/m', $errors), $errors);
+    }
+
+    public function testAnIdenticalEightLineBodyInTwoFilesIsADuplicateBlock(): void
+    {
+        $body = self::body();
+        $root = $this->tree(['src/First.php' => self::prelude('First') . $body, 'src/Second.php' => self::prelude('Second') . $body]);
+
+        [$exit, , $errors] = $this->report($this->write(['cross_file_duplicate_blocks' => 0] + $this->repositoryBudgets()), $root);
+
+        assertSame(1, $exit, $errors);
+        assertSame(1, preg_match('/^cross_file_duplicate_blocks is [1-9]\d*; budget is 0\.$/m', $errors), $errors);
+    }
+
+    public function testAnIdenticalImportPreludeIsNotADuplicateBlock(): void
+    {
+        $prelude = "<?php\n\ndeclare(strict_types=1);\n\nnamespace Fixture\\Shared\\Namespace\\Here;\n\n"
+            . implode('', array_map(static fn(int $n): string => "use Fixture\\Some\\Rather\\Long\\Dependency\\Name{$n};\n", range(1, 6)))
+            . "use Fixture\\Grouped\\{\n    FirstMember,\n    SecondMember,\n};\n\n";
+        $root = $this->tree([
+            'src/First.php' => $prelude . "final class First\n{\n    public function one(): int\n    {\n        return 1;\n    }\n}\n",
+            'src/Second.php' => $prelude . "final class Second\n{\n    public function two(): int\n    {\n        return 2;\n    }\n}\n",
+        ]);
+
+        $this->assertNoDuplicateBlocks($root);
+    }
+
+    public function testIdenticalCommentLinesOpenedWithASlashAndStarAreNotADuplicateBlock(): void
+    {
+        $comments = '';
+        foreach (range(1, 4) as $n) {
+            $comments .= "    /** A docblock line that both files share word for word, number {$n}. */\n";
+            $comments .= "    /* A block comment line that both files share word for word, number {$n}. */\n";
+        }
+        $root = $this->tree([
+            'src/First.php' => self::prelude('First') . "final class First\n{\n{$comments}    public function one(): int\n    {\n        return 1;\n    }\n}\n",
+            'src/Second.php' => self::prelude('Second') . "final class Second\n{\n{$comments}    public function two(): int\n    {\n        return 2;\n    }\n}\n",
+        ]);
+
+        $this->assertNoDuplicateBlocks($root);
     }
 
     public function testAMissingBudgetIsRefusedBeforeAnythingIsMeasured(): void
@@ -94,6 +138,48 @@ final class MaintainabilityBudgetTest extends KnossosTestCase
         assertContains('usage: php tools/maintainability-report.php', $errors);
     }
 
+    /** A fixture file's opening lines, different per file. */
+    private static function prelude(string $class): string
+    {
+        return "<?php\n\ndeclare(strict_types=1);\n\nnamespace Fixture\\{$class};\n\n";
+    }
+
+    /** A class body long enough to fill a duplicate window, the same in every file that has it. */
+    private static function body(): string
+    {
+        return "final class Shared\n{\n    public function total(array \$values): int\n    {\n        \$total = 0;\n"
+            . "        foreach (\$values as \$value) {\n            \$total += is_int(\$value) ? \$value : 0;\n        }\n"
+            . "        return \$total * count(\$values) + array_sum(array_map('intval', \$values));\n    }\n}\n";
+    }
+
+    /** The fixture tree measures no duplicate block: the report passes a budget of zero for them. */
+    private function assertNoDuplicateBlocks(string $root): void
+    {
+        [$exit, , $errors] = $this->report($this->write(['cross_file_duplicate_blocks' => 0] + $this->repositoryBudgets()), $root);
+
+        assertSame(0, $exit, $errors);
+        $report = json_decode((string) file_get_contents($this->directory . '/maintainability.json'), true, 512, JSON_THROW_ON_ERROR);
+        assertSame(0, $report['summary']['cross_file_duplicate_blocks']);
+    }
+
+    /**
+     * A tree of the given files under the scratch directory, for the report's --root.
+     *
+     * @param array<string, string> $files relative path to content
+     */
+    private function tree(array $files): string
+    {
+        $root = $this->directory . '/tree';
+        foreach ($files as $path => $content) {
+            if (!is_dir(dirname($root . '/' . $path))) {
+                mkdir(dirname($root . '/' . $path), 0o700, true);
+            }
+            file_put_contents($root . '/' . $path, $content);
+        }
+
+        return $root;
+    }
+
     /** @return array<string, mixed> */
     private function repositoryBudgets(): array
     {
@@ -110,10 +196,10 @@ final class MaintainabilityBudgetTest extends KnossosTestCase
     }
 
     /** @return array{0: int, 1: string, 2: string} */
-    private function report(string $budgets): array
+    private function report(string $budgets, ?string $root = null): array
     {
         return $this->runFixtureCommandOutput([
-            PHP_BINARY, self::guardTool('maintainability-report.php'), '--root=' . self::repositoryRoot(), '--budgets=' . $budgets,
+            PHP_BINARY, self::guardTool('maintainability-report.php'), '--root=' . ($root ?? self::repositoryRoot()), '--budgets=' . $budgets,
             // Written beside the budgets, so a test run leaves the checkout's report alone.
             '--report=' . $this->directory . '/maintainability.json',
         ]);

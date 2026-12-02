@@ -1555,6 +1555,7 @@ php	tools/lib/cli-arguments.php
 php	tools/lib/coverage-budgets.php
 php	tools/lib/dependency-fanout.php
 php	tools/lib/docblocks.php
+php	tools/lib/duplicate-blocks.php
 php	tools/lib/git-ignore.php
 php	tools/lib/mock-goldens.php
 php	tools/lib/php-function-metrics.php

@@ -535,6 +535,8 @@ The budgets in `maintainability-budgets.json` are:
 
 A file's decision-point total counts tokens for PHP, as a function's count does, so keywords in its comments and strings are not counted. JavaScript and Python still match a regular expression over logical lines, which can count them.
 
+A duplicate block is a window of eight logical lines, at least 160 characters once whitespace is collapsed, that appears in more than one file. Logical lines leave out blank lines and comment lines (those starting `//`, `#`, `/*`, `/**` or `*`), and the windows start after a PHP file's import prelude (`<?php`, `declare`, `namespace` and `use`), so files that only share their imports are not duplicates.
+
 `php tools/documentation-check.php` compares each number above with the file,
 so the list cannot drift from what the lane enforces. Each of these must be in the file as a JSON number, and every area the
 docstring report measures needs its own floor. A missing or quoted limit stops
