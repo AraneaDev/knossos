@@ -123,7 +123,8 @@ instead of failing the whole call. The quality gate can also be `'truncated'`
   itself fails.
 
 `bounds` mirrors `changed_files_impact`'s bounds with `cycle_scan_limit`
-added. The envelope's evidence, warnings, and truncation flag are the union of
+added, except that its `timeout_ms` is the review's whole budget, not the
+change's share. The envelope's evidence, warnings, and truncation flag are the union of
 the underlying calls': evidence from `change`, the policy check (when
 evaluated, the scoped check's evidence for the violations touching the change),
 the quality gate (when evaluated), and the cycle scan (when evaluated), capped
@@ -231,7 +232,8 @@ tests directly.
 fields. `bounds` reports the limits and what the search did:
 
 - `max_files`, `max_direct_components`, `limit` and `max_depth`: the change
-  set and answer limits, as in `changed_files_impact`.
+  set and answer limits, as in `changed_files_impact`, and `timeout_ms`, the
+  time budget the call ran with (both tools report it).
 - `max_visited` (50,000 components) and `max_edges` (500,000 relationships):
   the search's own bounds. `timeout_ms` bounds the whole request, and on a
   graph of a few hundred thousand relationships it is the bound met first.

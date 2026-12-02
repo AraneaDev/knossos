@@ -96,6 +96,7 @@ final class GraphSizedBudgetTest extends KnossosTestCase
             };
 
             self::assertSame($expected, $echoed([]), $definition['name'] . ' omitted');
+            self::assertSame($expected, $echoed(['timeout_ms' => null]), $definition['name'] . ' null');
             self::assertSame(37, $echoed(['timeout_ms' => 37]), $definition['name'] . ' explicit');
         }
     }

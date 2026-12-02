@@ -122,7 +122,8 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
                 'policy_check' => $policyCheck->data,
                 'quality_gate' => $qualityGate->data,
                 'cycles_touching_change' => $cycles->data,
-                'bounds' => $change->data['bounds'] + ['cycle_scan_limit' => 100],
+                // The review's whole budget, not the impact share the change section reported.
+                'bounds' => ['timeout_ms' => $timeoutMs] + $change->data['bounds'] + ['cycle_scan_limit' => 100],
             ],
             array_slice([...$change->evidence, ...array_merge(...array_map(static fn(ReviewSection $section): array => $section->evidence, $sections))], 0, 100),
             array_values(array_unique([...$change->warnings, ...array_merge(...array_map(static fn(ReviewSection $section): array => $section->warnings, $sections))])),

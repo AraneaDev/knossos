@@ -125,7 +125,7 @@ final readonly class ToolArgumentSpec
     }
 
     /**
-     * An integer argument without an advertised default: null when absent,
+     * An integer argument without an advertised default: null when absent or null,
      * for the handler to choose, as a walk tool does its `timeout_ms`
      * ({@see \Knossos\Query\GraphSizedBudget}); else within its bounds.
      *
@@ -135,7 +135,8 @@ final readonly class ToolArgumentSpec
     {
         ['minimum' => $minimum, 'maximum' => $maximum] = $this->range($key);
 
-        return array_key_exists($key, $arguments) ? ToolArguments::integer($arguments, $key, $minimum, $minimum, $maximum) : null;
+        // An explicit null is left out too, as every other integer reads it as its default.
+        return ($arguments[$key] ?? null) === null ? null : ToolArguments::integer($arguments, $key, $minimum, $minimum, $maximum);
     }
 
     /** A boolean argument's advertised default. */
