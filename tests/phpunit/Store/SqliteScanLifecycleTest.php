@@ -150,17 +150,24 @@ final class SqliteScanLifecycleTest extends KnossosTestCase
                 'INSERT OR IGNORE INTO snapshot_metrics(scan_id, fingerprint, captured_at, byte_size, payload_json) ' .
                 "SELECT scan_id, 'f', captured_at, byte_size, '{}' FROM scan_snapshots",
             );
+            $gateFigures = $pdo->prepare(
+                'INSERT OR IGNORE INTO snapshot_gate_figures(scan_id, fingerprint, captured_at, byte_size, payload_json) ' .
+                "SELECT scan_id, 'f', captured_at, byte_size, '{}' FROM scan_snapshots",
+            );
             foreach ([1, 2, 3] as $version) {
                 file_put_contents($root . '/src/A.php', sprintf("<?php\nnamespace App;\nclass A%d {}\n", $version));
                 $service->scan($root, new ScanOptions(mode: 'full', snapshotRetention: 1));
                 $metrics->execute();
+                $gateFigures->execute();
             }
             self::assertGreaterThan(0, (int) $pdo->query('SELECT COUNT(*) FROM snapshot_metrics')->fetchColumn());
+            self::assertGreaterThan(0, (int) $pdo->query('SELECT COUNT(*) FROM snapshot_gate_figures')->fetchColumn());
 
             file_put_contents($root . '/src/A.php', "<?php\nnamespace App;\nclass A4 {}\n");
             $service->scan($root, new ScanOptions(mode: 'full', snapshotRetention: 1));
 
             assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM snapshot_metrics WHERE scan_id NOT IN (SELECT scan_id FROM scan_snapshots)')->fetchColumn());
+            assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM snapshot_gate_figures WHERE scan_id NOT IN (SELECT scan_id FROM scan_snapshots)')->fetchColumn());
         } finally {
             $this->removeTempTree($root);
         }

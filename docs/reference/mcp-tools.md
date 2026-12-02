@@ -585,7 +585,7 @@ One-call architectural review of a change set: blast radius, boundary-policy vio
 | `max_depth` | integer | no | minimum=1; maximum=8; default=4 | none |
 | `limit` | integer | no | minimum=1; maximum=100; default=100 | none |
 | `min_confidence` | string | no | default="possible"; enum=certain, probable, possible | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=5000; default=1000 | none |
+| `timeout_ms` | integer | no | minimum=1; maximum=30000; default=15000 | Budget for the whole review, in milliseconds. The quality gate runs last with what the other sections left; once that is spent it reports status truncated (reason time_limit) instead of a verdict. |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 

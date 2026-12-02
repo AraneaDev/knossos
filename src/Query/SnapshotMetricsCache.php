@@ -14,11 +14,13 @@ use PhpToken;
 use ReflectionClass;
 
 /**
- * The metrics and fact counts of retained snapshots, computed once and kept.
+ * The metrics and fact counts of retained snapshots, computed once and kept,
+ * and the figures the quality gate compares a baseline by.
  *
  * A retained snapshot's archive never changes, so what was computed from it
- * holds for as long as the archive does: `snapshot_metrics` keeps it, and the
- * archive's deletion deletes it. A row answers only while the archive's
+ * holds for as long as the archive does: `snapshot_metrics` keeps the trend's
+ * figures and `snapshot_gate_figures` the gate's, and the archive's deletion
+ * deletes both. A row answers only while the archive's
  * `captured_at` and `byte_size` and the {@see self::fingerprint()} of the code
  * that computed it all still match; anything else is a miss, recomputed by the
  * caller. Never the active snapshot: its facts are the live tables.
@@ -32,7 +34,7 @@ final readonly class SnapshotMetricsCache
     /**
      * The classes whose code decides the stored figures: resolving the
      * snapshot and reading its archive, computing the metrics, and the trend
-     * that asks for them and stores what comes back. The fingerprint covers
+     * and the gate that ask for them and store what comes back. The fingerprint covers
      * these and every class they reach in {@see self::WALKED}, see
      * {@see self::sources()}.
      */
@@ -41,6 +43,12 @@ final readonly class SnapshotMetricsCache
         ReportableComponent::class, SnapshotPayload::class, SnapshotGraphReader::class, ErasedTypeEdge::class, RenameMatching::class,
         SharedNodeKinds::class, OneTypeCycles::class,
     ];
+
+    /** The table the trend's figures are kept in. */
+    private const TREND_FIGURES = 'snapshot_metrics';
+
+    /** The table the quality gate's baseline figures are kept in. */
+    private const GATE_FIGURES = 'snapshot_gate_figures';
 
     /** The namespaces whose classes the walk from {@see self::SOURCES} follows. */
     private const WALKED = ['Knossos\\Query\\', 'Knossos\\Store\\'];
@@ -206,20 +214,9 @@ final readonly class SnapshotMetricsCache
      */
     public function get(string $scanId, string $capturedAt, int $byteSize): ?array
     {
-        $statement = $this->pdo->prepare('SELECT fingerprint, captured_at, byte_size, payload_json FROM snapshot_metrics WHERE scan_id = :scan');
-        $statement->execute(['scan' => $scanId]);
-        $row = $statement->fetch();
-        if (!is_array($row) || $row['fingerprint'] !== $this->fingerprint || $row['captured_at'] !== $capturedAt || (int) $row['byte_size'] !== $byteSize) {
-            return null;
-        }
-        try {
-            $entry = json_decode((string) $row['payload_json'], true, 8, JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
-            return null;
-        }
-        return is_array($entry) && is_array($entry['counts'] ?? null) && is_array($entry['metrics'] ?? null)
-            ? ['counts' => $entry['counts'], 'metrics' => $entry['metrics']]
-            : null;
+        $entry = $this->read(self::TREND_FIGURES, $scanId, $capturedAt, $byteSize, ['counts', 'metrics']);
+
+        return $entry === null ? null : ['counts' => $entry['counts'], 'metrics' => $entry['metrics']];
     }
 
     /**
@@ -230,11 +227,81 @@ final readonly class SnapshotMetricsCache
      */
     public function put(string $scanId, string $capturedAt, int $byteSize, array $entry): void
     {
+        $this->write(self::TREND_FIGURES, $scanId, $capturedAt, $byteSize, $entry);
+    }
+
+    /**
+     * The quality gate's stored figures for that archive as its baseline
+     * ({@see SnapshotMetrics::gateFigures()} without a baseline of its own), or
+     * null when none match it.
+     *
+     * @return array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>}|null
+     */
+    public function gateFigures(string $scanId, string $capturedAt, int $byteSize): ?array
+    {
+        $entry = $this->read(self::GATE_FIGURES, $scanId, $capturedAt, $byteSize, ['metrics', 'surface', 'cycle_of', 'cycle_kin']);
+
+        /** @var array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>}|null $entry */
+        return $entry === null ? null : ['metrics' => $entry['metrics'], 'surface' => $entry['surface'], 'cycle_of' => $entry['cycle_of'], 'cycle_kin' => $entry['cycle_kin']];
+    }
+
+    /**
+     * Stores the gate's figures for that archive the way {@see self::put()} stores the trend's.
+     *
+     * @param array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>} $entry
+     */
+    public function putGateFigures(string $scanId, string $capturedAt, int $byteSize, array $entry): void
+    {
+        $this->write(self::GATE_FIGURES, $scanId, $capturedAt, $byteSize, $entry);
+    }
+
+    /**
+     * The row `$table` keeps for that archive, decoded, when it was computed by
+     * this code from that archive and holds every one of `$keys` as an array.
+     *
+     * @param list<string> $keys
+     * @return array<string, array<mixed>>|null
+     */
+    private function read(string $table, string $scanId, string $capturedAt, int $byteSize, array $keys): ?array
+    {
+        $statement = $this->pdo->prepare('SELECT fingerprint, captured_at, byte_size, payload_json FROM ' . $table . ' WHERE scan_id = :scan');
+        $statement->execute(['scan' => $scanId]);
+        $row = $statement->fetch();
+        if (!is_array($row) || $row['fingerprint'] !== $this->fingerprint || $row['captured_at'] !== $capturedAt || (int) $row['byte_size'] !== $byteSize) {
+            return null;
+        }
+        try {
+            $entry = json_decode((string) $row['payload_json'], true, 8, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return null;
+        }
+        if (!is_array($entry)) {
+            return null;
+        }
+        $kept = [];
+        foreach ($keys as $key) {
+            if (!is_array($entry[$key] ?? null)) {
+                return null;
+            }
+            $kept[$key] = $entry[$key];
+        }
+
+        return $kept;
+    }
+
+    /**
+     * Writes `$entry` as `$table`'s row for that archive, replacing any older
+     * row, when the database takes the write at once; otherwise writes nothing.
+     *
+     * @param array<string, mixed> $entry
+     */
+    private function write(string $table, string $scanId, string $capturedAt, int $byteSize, array $entry): void
+    {
         $timeout = (int) $this->pdo->query('PRAGMA busy_timeout')->fetchColumn();
         $this->pdo->exec('PRAGMA busy_timeout = 0');
         try {
             $this->pdo->prepare(
-                'INSERT OR REPLACE INTO snapshot_metrics(scan_id, fingerprint, captured_at, byte_size, payload_json) VALUES (:scan, :fingerprint, :captured, :size, :payload)',
+                'INSERT OR REPLACE INTO ' . $table . '(scan_id, fingerprint, captured_at, byte_size, payload_json) VALUES (:scan, :fingerprint, :captured, :size, :payload)',
             )->execute([
                 'scan' => $scanId,
                 'fingerprint' => $this->fingerprint,

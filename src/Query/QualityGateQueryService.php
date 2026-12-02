@@ -8,9 +8,8 @@ use Closure;
 use InvalidArgumentException;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Store\CountedSnapshotFigures;
-use Knossos\Store\EnrichedFacts;
 use Knossos\Store\SnapshotPayload;
-use Knossos\TestFidelity\{ActiveTestFindings, SnapshotFindingsView, SnapshotTestFindings};
+use Knossos\TestFidelity\{ActiveTestFindings, SnapshotFindingsView};
 use PDO;
 
 /**
@@ -73,26 +72,48 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
     /**
      * Budget evaluation against a baseline, optionally as SARIF for CI annotation.
      *
+     * With `$timeoutMs`, the gate checks the time between its phases (the
+     * baseline's figures, the active graph's, the test findings, the policy
+     * check) and bounds the policy check by what is left. Past the deadline it
+     * stops: `passed` false, `status` `truncated` with `reason` `time_limit`, no
+     * checks, and the envelope truncated. A gate it did not finish never passes.
+     * Without it the gate runs to the end and its policy check has 5,000 ms.
+     *
      * @param array<string, mixed> $budgets @param list<array<string, mixed>> $policies
+     * @param int|null $timeoutMs the time the whole gate may take, in milliseconds; null for no bound
+     * @param ResultEnvelope|null $policyCheck the whole project's policy check, already run with these policies at the
+     *                                         gate's bounds (100 listed, the default edge limit, `possible` confidence), to count
+     *                                         violations from instead of running it again
      */
-    public function qualityGate(string $projectId, string $baselineSnapshot, array $budgets, array $policies = [], bool $sarif = false, bool $proposeBaseline = false): ResultEnvelope
+    public function qualityGate(string $projectId, string $baselineSnapshot, array $budgets, array $policies = [], bool $sarif = false, bool $proposeBaseline = false, ?int $timeoutMs = null, ?ResultEnvelope $policyCheck = null): ResultEnvelope
     {
         $project = $this->project($projectId);
         self::validateBudgets($budgets, $policies);
+        $deadline = $timeoutMs === null ? null : $this->now() + max(0, $timeoutMs) * 1_000_000;
         $activeScan = (string) ($project['active_scan_id'] ?? '');
         $baseline = $this->snapshots->resolve($projectId, $baselineSnapshot, $activeScan);
         $current = $this->snapshots->resolve($projectId, 'active', $activeScan);
         if ($baseline['scan_id'] === $current['scan_id']) {
             throw new InvalidArgumentException('baseline_snapshot must differ from the active snapshot.');
         }
+        $stopped = fn(): ResultEnvelope => self::stoppedGate($projectId, $activeScan, $baseline['scan_id'], $current['scan_id']);
+        if ($this->expired($deadline)) {
+            return $stopped();
+        }
         // One graph at a time, through the reader's column list: the baseline
         // is reduced to what the gate compares and let go before the active
         // graph is read. Reading both whole (`SELECT *` with attributes and
         // owners) and holding them to the end cost about 78 MB on a 20,001-edge
         // graph.
-        $before = $this->metrics->gateFigures($this->snapshots->facts($projectId, $baseline));
+        $before = $this->baselineFigures($projectId, $baseline);
         unset($baseline['archived']);
+        if ($this->expired($deadline)) {
+            return $stopped();
+        }
         $after = $this->metrics->gateFigures($this->snapshots->facts($projectId, $current), $before);
+        if ($this->expired($deadline)) {
+            return $stopped();
+        }
         $actual = [
             'new_cycles' => count($after['new_cycles']),
             'error_diagnostics' => $after['metrics']['error_diagnostics'],
@@ -104,48 +125,31 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         // Each new cycle named, so a failed budget says which cycle broke it; dependency_cycles lists the same cycle.
         $newCycleMembers = $after['new_cycles'];
         unset($before, $after);
-        // Read after both graphs are let go, so the findings are never held beside one.
-        // A project whose folder is gone has no knossos.json to suppress with; its stored findings still count.
-        $suppressions = ActiveTestFindings::suppressionsOf((string) $project['root_realpath']);
-        $activeFindings = new ActiveTestFindings($this->pdo, $projectId, $suppressions);
-        $baselineFindings = (new SnapshotTestFindings($this->pdo))->forSnapshot($projectId, (string) $baseline['scan_id']);
-        $activeDefinite = $activeFindings->find(['confidence' => 'definite']);
-        $baselineKeys = [];
-        foreach ($baselineFindings ?? [] as $finding) {
-            if ($finding['confidence'] === 'definite' && !$suppressions->suppresses($finding['rule_id'], $finding['category'], $finding['sub_rule'], (string) $finding['file'])) {
-                $baselineKeys[$finding['key']] = true;
-            }
+        $gateFindings = new QualityGateFindings($this->pdo);
+        $findings = $gateFindings->newDefinite((string) $project['root_realpath'], $projectId, $baseline['scan_id'], array_key_exists('new_definite_test_findings', $budgets));
+        $actual['new_definite_test_findings'] = $findings['new'];
+        if ($this->expired($deadline)) {
+            return $stopped();
         }
-        // A set difference of distinct keys: a line that moved keeps its key, and two doubles that
-        // say the same thing in one file count once, as the archive keeps them.
-        // A baseline with no record has nothing to be new against: unknown, not "every key is new". A budget on it still counts, and fails as indeterminate.
-        $newFindings = count(array_diff_key(array_column($activeDefinite, 'key', 'key'), $baselineKeys));
-        $actual['new_definite_test_findings'] = $baselineFindings === null && !array_key_exists('new_definite_test_findings', $budgets) ? null : $newFindings;
-        unset($activeDefinite, $baselineKeys);
-        $policyResult = null;
-        $boundaryIndeterminate = false;
-        if ($policies !== []) {
-            // Scanned at the largest bounds the checker accepts, in both edges
-            // and time. A gate exists to answer pass or fail, and it treats a
-            // truncated scan as neither — so at checkArchitecture's own defaults
-            // the budget was unpassable on any larger graph, with no argument to
-            // raise either bound. Lifting only the edge ceiling would have left
-            // the deadline to become the ceiling in its place.
-            $policyResult = $this->policyQueries->checkArchitecture($projectId, $policies, limit: 100, maxEdges: ArchitecturePolicyQueryService::DEFAULT_MAX_EDGES, timeoutMs: 5000);
-            $policyBounds = $policyResult->data['bounds'] ?? [];
+        $policyResult = $policies === [] ? null : ($policyCheck ?? $this->policyQueries->checkArchitecture($projectId, $policies, limit: 100, maxEdges: ArchitecturePolicyQueryService::DEFAULT_MAX_EDGES, timeoutMs: $this->policyTimeout($deadline)));
+        // Edge/time truncation means not every relationship was inspected, so
+        // the count is only a lower bound: the gate cannot pass on it. Under a
+        // budget, a check stopped by the time is the gate's budget spent.
+        $policyReasons = $policyResult === null ? [] : ($policyResult->data['bounds']['truncation_reasons'] ?? []);
+        if ($deadline !== null && in_array('time_limit', $policyReasons, true)) {
+            return $stopped();
+        }
+        if ($policyResult !== null) {
             // Exact count past the collection limit; a budget of >=100 was
             // previously dead because the collected subset capped at 100.
-            $actual['boundary_violations'] = $policyBounds['violation_count'] ?? count($policyResult->data['violations']);
-            // Edge/time truncation means not every relationship was inspected,
-            // so the count is only a lower bound: the gate cannot pass on it.
-            $policyReasons = $policyBounds['truncation_reasons'] ?? [];
-            $boundaryIndeterminate = in_array('edge_limit', $policyReasons, true) || in_array('time_limit', $policyReasons, true);
+            $actual['boundary_violations'] = $policyResult->data['bounds']['violation_count'] ?? count($policyResult->data['violations']);
         }
+        $boundaryIndeterminate = in_array('edge_limit', $policyReasons, true) || in_array('time_limit', $policyReasons, true);
         $checks = [];
         $passed = true;
         foreach ($budgets as $name => $limit) {
             $value = $actual[$name];
-            $baselineMissing = $name === 'new_definite_test_findings' && $baselineFindings === null;
+            $baselineMissing = $name === 'new_definite_test_findings' && $findings['baseline_missing'];
             $indeterminate = ($name === 'boundary_violations' && $boundaryIndeterminate) || $baselineMissing;
             $checkPassed = !$indeterminate && $value <= $limit;
             $check = ['metric' => $name, 'actual' => $value, 'limit' => $limit, 'passed' => $checkPassed];
@@ -157,37 +161,12 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
             $passed = $passed && $checkPassed;
         }
         $data = ['passed' => $passed, 'baseline_snapshot' => $baseline['scan_id'], 'active_snapshot' => $current['scan_id'],
-            'checks' => $checks, 'metrics' => $actual, 'new_cycle_members' => $newCycleMembers, 'suppressions_invalid' => $suppressions->invalid()];
+            'checks' => $checks, 'metrics' => $actual, 'new_cycle_members' => $newCycleMembers, 'suppressions_invalid' => $findings['suppressions']->invalid()];
         if ($proposeBaseline) {
             $data['proposed_baseline'] = ['budgets' => array_filter($actual, static fn(?int $value): bool => $value !== null), 'requires_review' => true, 'applied' => false];
         }
         if ($sarif) {
-            $results = [];
-            $policyEvidence = $policyResult === null ? [] : $policyResult->evidence;
-            foreach ($policyEvidence as $evidence) {
-                $results[] = ['ruleId' => 'knossos.boundary', 'level' => 'error', 'message' => ['text' => 'Architecture boundary policy violation.'],
-                    'locations' => [['physicalLocation' => ['artifactLocation' => ['uri' => $evidence['path']], 'region' => ['startLine' => $evidence['start_line'] ?? 1]]]]];
-            }
-            foreach ($activeFindings->find(limit: max(0, 200 - count($results))) as $finding) {
-                $result = ['ruleId' => $finding['rule_id'] . ($finding['sub_rule'] === '' ? '' : '/' . $finding['sub_rule']),
-                    'level' => $finding['confidence'] === 'definite' ? 'error' : 'warning', 'message' => ['text' => $finding['message']]];
-                if ($finding['file'] !== null) {
-                    $result['locations'] = [['physicalLocation' => ['artifactLocation' => ['uri' => $finding['file']], 'region' => ['startLine' => $finding['line'] ?? 1]]]];
-                }
-                $results[] = $result;
-            }
-            // Read for SARIF alone, and only as many as the 200 results allow.
-            // Not an enricher's diagnostics: like the budgets, the gate's findings describe the code.
-            $diagnostics = $this->pdo->prepare("SELECT severity, code, message FROM diagnostics WHERE project_id = ? AND severity IN ('error', 'warning')" . EnrichedFacts::nativeCondition('diagnostics') . ' ORDER BY +id LIMIT ?');
-            $diagnostics->bindValue(1, $projectId);
-            $diagnostics->bindValue(2, max(0, 200 - count($results)), PDO::PARAM_INT);
-            $diagnostics->execute();
-            while (($diagnostic = $diagnostics->fetch(PDO::FETCH_ASSOC)) !== false) {
-                $results[] = ['ruleId' => 'knossos.' . $diagnostic['code'], 'level' => $diagnostic['severity'],
-                    'message' => ['text' => $diagnostic['message']]];
-            }
-            $data['sarif'] = ['$schema' => 'https://json.schemastore.org/sarif-2.1.0.json', 'version' => '2.1.0',
-                'runs' => [['tool' => ['driver' => ['name' => 'Knossos', 'informationUri' => 'https://github.com/']], 'results' => $results]]];
+            $data['sarif'] = $gateFindings->sarif($projectId, $policyResult, $findings['active']);
         }
         return new ResultEnvelope(
             $projectId,
@@ -196,6 +175,70 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
             $data,
             warnings: ['Baseline proposals are never applied automatically and require review.'],
         );
+    }
+
+    /**
+     * Whether `$deadline` (hrtime nanoseconds; null for none) has passed.
+     *
+     * @phpstan-impure it reads the clock
+     */
+    private function expired(?int $deadline): bool
+    {
+        return $deadline !== null && $this->now() >= $deadline;
+    }
+
+    /**
+     * The policy check's time: 5,000 ms, the most the checker accepts, so that
+     * a gate, which treats a truncated scan as neither pass nor fail, is
+     * passable on a larger graph; under a deadline, no more than what is left
+     * of it, so the deadline is the check's too.
+     */
+    private function policyTimeout(?int $deadline): int
+    {
+        return $deadline === null ? 5000 : max(1, min(5000, (int) ceil(($deadline - $this->now()) / 1_000_000)));
+    }
+
+    /**
+     * A gate the time budget stopped before it finished: no check ran to an
+     * answer, so it neither passes nor fails a budget.
+     */
+    private static function stoppedGate(string $projectId, string $activeScan, string $baselineScan, string $currentScan): ResultEnvelope
+    {
+        return new ResultEnvelope(
+            $projectId,
+            $activeScan,
+            'Architecture quality budgets not evaluated: the time budget ran out first.',
+            ['passed' => false, 'status' => 'truncated', 'reason' => 'time_limit', 'baseline_snapshot' => $baselineScan, 'active_snapshot' => $currentScan],
+            warnings: ['The quality gate stopped at its time budget before every budget was computed: it neither passed nor failed. Raise timeout_ms to evaluate it.'],
+            truncated: true,
+        );
+    }
+
+    /**
+     * The baseline's gate figures ({@see SnapshotMetrics::gateFigures()}).
+     * A retained archive never changes, so they are computed from it once and
+     * then read back ({@see SnapshotMetricsCache}); the archive is decoded
+     * again only when the code that computes them has changed.
+     *
+     * @param array{scan_id: string, is_active: bool, archived: array<string, mixed>|null} $baseline
+     * @return array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>}
+     */
+    private function baselineFigures(string $projectId, array $baseline): array
+    {
+        $archive = $baseline['is_active'] ? null : $baseline['archived'];
+        $cache = new SnapshotMetricsCache($this->pdo);
+        [$capturedAt, $byteSize] = $archive === null ? ['', 0] : [(string) $archive['captured_at'], (int) $archive['byte_size']];
+        $kept = $archive === null ? null : $cache->gateFigures($baseline['scan_id'], $capturedAt, $byteSize);
+        if ($kept !== null) {
+            return $kept;
+        }
+        $figures = $this->metrics->gateFigures($this->snapshots->facts($projectId, $baseline));
+        $figures = ['metrics' => $figures['metrics'], 'surface' => $figures['surface'], 'cycle_of' => $figures['cycle_of'], 'cycle_kin' => $figures['cycle_kin']];
+        if ($archive !== null) {
+            $cache->putGateFigures($baseline['scan_id'], $capturedAt, $byteSize, $figures);
+        }
+
+        return $figures;
     }
 
     /**

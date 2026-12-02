@@ -366,6 +366,7 @@ php	src/Query/ProjectFileHash.php
 php	src/Query/ProjectFindings.php
 php	src/Query/ProjectRelativePath.php
 php	src/Query/PropertyOwners.php
+php	src/Query/QualityGateFindings.php
 php	src/Query/QualityGateQueryService.php
 php	src/Query/QueryBounds.php
 php	src/Query/QueryServices.php
@@ -1076,6 +1077,7 @@ php	tests/phpunit/Query/ReportableComponentTest.php
 php	tests/phpunit/Query/RepresentsTraversalTest.php
 php	tests/phpunit/Query/RescanFatalTest.php
 php	tests/phpunit/Query/RescanServiceTest.php
+php	tests/phpunit/Query/ReviewDiffBudgetTest.php
 php	tests/phpunit/Query/ReviewDiffReportTest.php
 php	tests/phpunit/Query/ReviewDiffTest.php
 php	tests/phpunit/Query/RustReceiverDeadCodeTest.php

@@ -92,6 +92,38 @@ final class SnapshotMetricsCacheTest extends KnossosTestCase
         assertSame(1, preg_match('/^[0-9a-f]{64}$/', SnapshotMetricsCache::fingerprint()));
     }
 
+    /**
+     * The gate's baseline figures are kept beside the trend's, and answer on
+     * the same terms: the archive and the code they came from, whole.
+     */
+    #[Group('query')]
+    public function testTheGatesKeptFiguresAnswerOnlyForTheirArchiveAndCode(): void
+    {
+        [$pdo, $project, $retained] = $this->twoSnapshots();
+        $gate = ArchitectureQueryService::forDatabase($pdo)->services()->gateQueries->qualityGate($project, $retained, ['new_cycles' => 0]);
+        assertSame(true, $gate->data['passed']);
+        $archive = $pdo->query("SELECT captured_at, byte_size FROM scan_snapshots WHERE scan_id = '" . $retained . "'")->fetch();
+        [$captured, $size] = [(string) $archive['captured_at'], (int) $archive['byte_size']];
+        $cache = new SnapshotMetricsCache($pdo);
+
+        assertSame(['metrics', 'surface', 'cycle_of', 'cycle_kin'], array_keys((array) $cache->gateFigures($retained, $captured, $size)));
+        // The trend's row is a different one: none was stored by the gate.
+        assertSame(null, $cache->get($retained, $captured, $size));
+        assertSame(null, $cache->gateFigures($retained, $captured . 'x', $size));
+        assertSame(null, $cache->gateFigures($retained, $captured, $size + 1));
+        assertSame(null, (new SnapshotMetricsCache($pdo, 'other code'))->gateFigures($retained, $captured, $size));
+        $pdo->exec('UPDATE snapshot_gate_figures SET payload_json = \'{"metrics":{},"surface":{},"cycle_of":{}}\'');
+        assertSame(null, $cache->gateFigures($retained, $captured, $size));
+        $pdo->exec("UPDATE snapshot_gate_figures SET payload_json = 'not json'");
+        assertSame(null, $cache->gateFigures($retained, $captured, $size));
+
+        // A row that does not answer is computed again, and the archive's deletion takes the row with it.
+        assertSame($gate->data, ArchitectureQueryService::forDatabase($pdo)->services()->gateQueries->qualityGate($project, $retained, ['new_cycles' => 0])->data);
+        assertSame(true, $cache->gateFigures($retained, $captured, $size) !== null);
+        $pdo->exec("DELETE FROM scan_snapshots WHERE scan_id = '" . $retained . "'");
+        assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM snapshot_gate_figures')->fetchColumn());
+    }
+
     #[Group('query')]
     public function testDeletingTheArchiveDeletesItsFigures(): void
     {

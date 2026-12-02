@@ -216,9 +216,11 @@ final class SqliteScanLifecycle
         // Explicitly, not through the cascade: a scan's own write runs with
         // foreign keys off, and there the cascade never fires.
         $deleteMetrics = $this->statements->pdo()->prepare('DELETE FROM snapshot_metrics WHERE scan_id = :scan');
+        $deleteGateFigures = $this->statements->pdo()->prepare('DELETE FROM snapshot_gate_figures WHERE scan_id = :scan');
         $deleteFindings = $this->statements->pdo()->prepare('DELETE FROM snapshot_test_findings WHERE scan_id = :scan');
         foreach (array_slice($snapshotIds, $retention) as $snapshotId) {
             $deleteMetrics->execute(['scan' => $snapshotId]);
+            $deleteGateFigures->execute(['scan' => $snapshotId]);
             $deleteFindings->execute(['scan' => $snapshotId]);
             $deleteSnapshot->execute(['scan' => $snapshotId, 'project' => $projectId]);
         }

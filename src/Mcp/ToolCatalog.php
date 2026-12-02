@@ -7,6 +7,7 @@ namespace Knossos\Mcp;
 use Knossos\Enrichment\Profiles;
 use Knossos\Query\AbstractArchitectureQueryService;
 use Knossos\Query\QueryBounds;
+use Knossos\Query\ReviewDiffService;
 use Knossos\Scanner\Protocol\ConfidenceRank;
 
 /**
@@ -635,7 +636,7 @@ final readonly class ToolCatalog
                         'max_depth' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 8, 'default' => 4],
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 100],
                         'min_confidence' => ['type' => 'string', 'enum' => ConfidenceRank::enum(), 'default' => 'possible'],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1000],
+                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => ReviewDiffService::MAX_TIMEOUT_MS, 'default' => ReviewDiffService::DEFAULT_TIMEOUT_MS, 'description' => 'Budget for the whole review, in milliseconds. The quality gate runs last with what the other sections left; once that is spent it reports status truncated (reason time_limit) instead of a verdict.'],
                     ],
                     'required' => ['project_id'],
                     'additionalProperties' => false,

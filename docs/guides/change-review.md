@@ -58,13 +58,34 @@ own declared rules. Pass either explicitly (as with `check_architecture` and
 The CLI accepts `--policies=FILE` and `--budgets=FILE`, read the same way as
 `check-architecture` and `quality-gate`.
 
+### Time budget
+
+`timeout_ms` (default 15000, at most 30000) bounds the whole review, not each
+part of it. The change's impact has a tenth of it (at least 1000 ms), the
+policy checks and the cycle scan have what is left (at most 5000 ms each), and
+the quality gate runs last with the rest. The gate checks the time between its
+phases (the baseline's figures, the active graph's, the test findings, the
+policy check). Once the budget is spent it stops, and its section reports
+`status: 'truncated'` with `reason: 'time_limit'`. A truncated gate has no
+`passed` field: it never reports a pass it did not finish.
+
+The baseline's gate figures are computed from its archive once and kept, since
+a retained archive never changes. The first review against a new baseline
+decodes the archive. That is usually the first review after each scan, because
+the previous scan is the default baseline. Later reviews read the kept figures.
+On this repository (about 38,000 components and 156,000 dependencies) a review
+takes about 11 s the first time and about 7 s after that. The gate also counts
+boundary violations from the policy section's whole-project check, so the
+project is checked once rather than twice.
+
 ### Result shape
 
 Each of the four sections carries its own `status`, `'evaluated'` or
 `'not_evaluated'` (with a `reason` in the latter case): a review with partial
 signal beats an error, so a missing config file, an unreadable project root,
 or the absence of a retained baseline snapshot degrades the affected section
-instead of failing the whole call:
+instead of failing the whole call. The quality gate can also be `'truncated'`
+(see [Time budget](#time-budget)):
 
 - `change`: the `changed_files_impact` result: `changed_files`,
   `unresolved_files`, `direct_components`, `impacted_components`, `git`.
@@ -86,7 +107,9 @@ instead of failing the whole call:
   When `base_ref` is given and the gate used the previous scan, a warning says
   so; pass `baseline_snapshot` with a scan of that ref to gate against it.
   `not_evaluated` when no budgets are declared or supplied, or when no retained
-  baseline snapshot exists yet. The `new_definite_test_findings` budget counts
+  baseline snapshot exists yet. `truncated` (with `reason: 'time_limit'`,
+  `baseline_snapshot` and `baseline`, and no `passed` or `checks`) when the
+  time budget ran out before the gate finished. The `new_definite_test_findings` budget counts
   stale-double findings the baseline did not have, and is `indeterminate` when
   the baseline predates stored test findings.
 - `cycles_touching_change`: the subset of `dependency_cycles`'s cycles with

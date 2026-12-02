@@ -203,9 +203,11 @@ final readonly class DatabaseMaintenanceService
                 // Explicitly, so a connection that does not enforce foreign
                 // keys cannot leave metrics behind for a snapshot that is gone.
                 $deleteMetrics = $this->pdo->prepare('DELETE FROM snapshot_metrics WHERE scan_id = :scan');
+                $deleteGateFigures = $this->pdo->prepare('DELETE FROM snapshot_gate_figures WHERE scan_id = :scan');
                 $deleteFindings = $this->pdo->prepare('DELETE FROM snapshot_test_findings WHERE scan_id = :scan');
                 foreach ($removable as $scanId) {
                     $deleteMetrics->execute(['scan' => $scanId]);
+                    $deleteGateFigures->execute(['scan' => $scanId]);
                     $deleteFindings->execute(['scan' => $scanId]);
                     $delete->execute(['scan' => $scanId, 'project' => $projectId]);
                 }
