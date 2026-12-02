@@ -357,6 +357,7 @@ php	src/Query/PaneProject.php
 php	src/Query/PathBetweenService.php
 php	src/Query/PluginHarness.php
 php	src/Query/PolicyScope.php
+php	src/Query/PolicyVerdicts.php
 php	src/Query/ProjectCatalogQueryService.php
 php	src/Query/ProjectFile.php
 php	src/Query/ProjectFileHash.php
@@ -1048,6 +1049,8 @@ php	tests/phpunit/Query/PaneNotesTransferTest.php
 php	tests/phpunit/Query/PaneProjectTest.php
 php	tests/phpunit/Query/PluginHarnessPlanTest.php
 php	tests/phpunit/Query/PolicyBoundaryReferencesTest.php
+php	tests/phpunit/Query/PolicyNarrowStreamTest.php
+php	tests/phpunit/Query/PolicyStreamPlanTest.php
 php	tests/phpunit/Query/PolicyTest.php
 php	tests/phpunit/Query/PolicyValidationBoundsTest.php
 php	tests/phpunit/Query/ProjectFileTest.php
@@ -1417,6 +1420,7 @@ php	tests/phpunit/Support/SupportTraitsTest.php
 php	tests/phpunit/Support/SyntheticGraph.php
 php	tests/phpunit/Support/TempRootGuard.php
 php	tests/phpunit/Support/TempTrees.php
+php	tests/phpunit/Support/WidePolicyOracle.php
 php	tests/phpunit/Support/WorkerClients.php
 php	tests/phpunit/TagSlowTestsTest.php
 php	tests/phpunit/TestFidelity/ActiveTestFindingsTest.php

@@ -86,73 +86,22 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
         sort($allKinds, SORT_STRING);
 
         $deadline = $this->now() + ($timeoutMs * 1_000_000);
-        $statement = $this->policyEdges($projectId, $allKinds, $confidenceRank[$minConfidence], $maxEdges, $sourceFiles, $touchingIds);
-        // Streamed rather than collected: a gate asks for the largest bound the
-        // checker accepts, and holding that many joined rows exhausted a 128 MB
-        // limit. Memory is now the boundary map plus the violations kept, both
-        // bounded by the graph's shape and the result limit rather than by the
-        // edge count.
-        $boundaries = $this->projectBoundaryNames($projectId);
-
-        // Each policy under the boundary it governs, keyed by its place in the list: an edge is
-        // weighed only against the policies of its source's boundaries, in the list's order. Weighing
-        // every policy against every edge cost a call per pair, most of a dashboard's policy check.
-        $governing = [];
-        foreach ($compiled as $index => $policy) {
-            $governing[$policy['from_id']][$index] = $policy;
-        }
-        $truncation = new Truncation();
-        $violations = [];
-        $evidence = [];
-        $violationCount = 0;
-        $edgesExamined = 0;
-        while (($edge = $statement->fetch()) !== false) {
-            if ($edgesExamined >= $maxEdges) {
-                $truncation->add('edge_limit');
-                break;
-            }
-            ++$edgesExamined;
-            if ($this->now() > $deadline) {
-                $truncation->add('time_limit');
-                break;
-            }
-            if ($include !== null && !$include($edge)) {
-                continue;
-            }
-            $sourceBoundaryIds = array_column($boundaries[$edge['source_id']] ?? [], 'id');
-            $applicable = [];
-            foreach ($sourceBoundaryIds as $boundaryId) {
-                $applicable += $governing[$boundaryId] ?? [];
-            }
-            if ($applicable === []) {
-                continue;
-            }
-            ksort($applicable);
-            $targetBoundaryIds = array_column($boundaries[$edge['target_id']] ?? [], 'id');
-            $effectiveTargets = $targetBoundaryIds !== [] ? $targetBoundaryIds
-                : [str_starts_with((string) $edge['target_kind'], SharedNodeKinds::EXTERNAL_PREFIX) || (int) $edge['target_external'] === 1 ? '@external' : '@unassigned'];
-            foreach ($applicable as $policy) {
-                $reasons = self::violationReasons($policy, (string) $edge['kind'], $sourceBoundaryIds, $effectiveTargets);
-                if ($reasons === []) {
-                    continue;
-                }
-                // Keep an exact count past the collection limit so callers (e.g.
-                // quality_gate) can compare a budget against the true violation
-                // total rather than the capped, collected subset.
-                ++$violationCount;
-                if (count($violations) >= $limit) {
-                    $truncation->add('result_limit');
-                    continue;
-                }
-                $violations[] = self::violationRecord($policy['id'], $edge, $boundaries, $reasons);
-                if ($edge['relative_path'] !== null && count($evidence) < $limit) {
-                    $evidence[] = [
-                        'policy_id' => $policy['id'], 'edge_id' => $edge['id'], 'path' => $edge['relative_path'],
-                        'start_line' => $edge['start_line'], 'end_line' => $edge['end_line'],
-                    ];
-                }
+        // One read transaction over the stream and the reads that fill in what
+        // it lists, so a scan that commits in between cannot take a row away.
+        $own = !$this->pdo->inTransaction() && $this->pdo->beginTransaction();
+        try {
+            $statement = $this->policyEdges($projectId, $allKinds, $confidenceRank[$minConfidence], $maxEdges, $sourceFiles, $touchingIds);
+            $verdicts = new PolicyVerdicts($compiled, $this->boundaryIdsByNode($projectId), $this->boundaryOrder($projectId), $this->outsiderNames());
+            $walk = self::walk($statement, $verdicts, $limit, $maxEdges, fn(): bool => $this->now() > $deadline, $include);
+            [$violations, $evidence] = $this->fillIn($walk['listed'], $limit);
+        } finally {
+            if ($own) {
+                $this->pdo->commit();
             }
         }
+        $truncation = $walk['truncation'];
+        $violationCount = $walk['violation_count'];
+        $edgesExamined = $walk['edges_examined'];
 
         return new ResultEnvelope(
             $projectId,
@@ -174,6 +123,169 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
             ['Policy violations are static graph findings; runtime behavior and dynamic dependencies may differ.'],
             $truncation->any(),
         );
+    }
+
+    /**
+     * Stream the edges, weigh each against the policies, and keep the first
+     * `$limit` violations as policy id, edge id and reasons.
+     *
+     * Memory is the membership map, the verdicts judged and the violations
+     * kept, all bounded by the graph's shape and the result limit rather than
+     * by the edge count. An edge `$include` drops still counts against the
+     * edge budget.
+     *
+     * @param Closure(): bool $late whether the time budget is spent
+     * @param (Closure(array<string, mixed>): bool)|null $include
+     * @return array{listed: list<array{0: string, 1: string, 2: list<array{type: string, targets: list<string>}>}>, violation_count: int, edges_examined: int, truncation: Truncation}
+     */
+    private static function walk(\PDOStatement $statement, PolicyVerdicts $verdicts, int $limit, int $maxEdges, Closure $late, ?Closure $include): array
+    {
+        $truncation = new Truncation();
+        $listed = [];
+        $violationCount = 0;
+        $edgesExamined = 0;
+        while (($edge = $statement->fetch(\PDO::FETCH_ASSOC)) !== false) {
+            if ($edgesExamined >= $maxEdges) {
+                $truncation->add('edge_limit');
+                break;
+            }
+            ++$edgesExamined;
+            if ($late()) {
+                $truncation->add('time_limit');
+                break;
+            }
+            if ($include !== null && !$include($edge)) {
+                continue;
+            }
+            foreach ($verdicts->of((string) $edge['kind'], (string) $edge['source_id'], (string) $edge['target_id']) as [$policyId, $reasons]) {
+                // Keep an exact count past the collection limit so callers (e.g.
+                // quality_gate) can compare a budget against the true violation
+                // total rather than the capped, collected subset.
+                ++$violationCount;
+                if (count($listed) >= $limit) {
+                    $truncation->add('result_limit');
+                    continue;
+                }
+                $listed[] = [$policyId, (string) $edge['id'], $reasons];
+            }
+        }
+        $statement->closeCursor();
+
+        return ['listed' => $listed, 'violation_count' => $violationCount, 'edges_examined' => $edgesExamined, 'truncation' => $truncation];
+    }
+
+    /**
+     * The listed violations as the check reports them, and their evidence,
+     * from one read of the violating edges and their ends' boundaries.
+     *
+     * @param list<array{0: string, 1: string, 2: list<array{type: string, targets: list<string>}>}> $listed
+     * @return array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>}
+     */
+    private function fillIn(array $listed, int $limit): array
+    {
+        if ($listed === []) {
+            return [[], []];
+        }
+        $edges = $this->violatingEdges(array_values(array_unique(array_column($listed, 1))));
+        $boundaries = $this->boundaryNames(array_values(array_unique([...array_column($edges, 'source_id'), ...array_column($edges, 'target_id')])));
+        $violations = [];
+        $evidence = [];
+        foreach ($listed as [$policyId, $edgeId, $reasons]) {
+            $edge = $edges[$edgeId];
+            $violations[] = self::violationRecord($policyId, $edge, $boundaries, $reasons);
+            if ($edge['relative_path'] !== null && count($evidence) < $limit) {
+                $evidence[] = [
+                    'policy_id' => $policyId, 'edge_id' => $edge['id'], 'path' => $edge['relative_path'],
+                    'start_line' => $edge['start_line'], 'end_line' => $edge['end_line'],
+                ];
+            }
+        }
+
+        return [$violations, $evidence];
+    }
+
+    /**
+     * The columns a violation record reads, for the listed edges only (at most 100), by id.
+     *
+     * @param list<string> $edgeIds
+     * @return array<string, array<string, mixed>>
+     */
+    private function violatingEdges(array $edgeIds): array
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT e.id, e.kind, e.source_id, e.target_id, e.confidence, e.origin, e.start_line, e.end_line, ' .
+            EdgeEvidencePath::sql() . ' AS relative_path, source.kind AS source_kind, source.canonical_name AS source_name, ' .
+            'target.kind AS target_kind, target.canonical_name AS target_name FROM edges e INDEXED BY sqlite_autoindex_edges_1 ' .
+            'JOIN nodes source ON source.id = e.source_id JOIN nodes target ON target.id = e.target_id ' .
+            'LEFT JOIN files f ON f.id = e.file_id WHERE e.id IN (SELECT value FROM json_each(?))',
+        );
+        $statement->execute([json_encode($edgeIds, JSON_THROW_ON_ERROR)]);
+        $edges = [];
+        foreach ($statement->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $edges[(string) $row['id']] = $row;
+        }
+
+        return $edges;
+    }
+
+    /**
+     * Each member node's boundary ids, in the membership index's order, read
+     * from that index alone; {@see PolicyVerdicts} puts a target's in the
+     * listing's order when it judges a combination, a few hundred times
+     * rather than once per node.
+     *
+     * The check used to read every membership with its boundary's name and
+     * source, three strings per membership and 105k memberships on this
+     * repository, where a verdict needs only the ids; names are read now for
+     * the listed violations alone ({@see self::boundaryNames()}).
+     *
+     * @return array<string, list<string>>
+     */
+    private function boundaryIdsByNode(string $projectId): array
+    {
+        $statement = $this->pdo->prepare('SELECT node_id, boundary_id FROM boundary_memberships INDEXED BY boundary_memberships_project_node_idx WHERE project_id = ?');
+        $statement->execute([$projectId]);
+        $members = [];
+        while (($row = $statement->fetch(\PDO::FETCH_NUM)) !== false) {
+            $members[(string) $row[0]][] = (string) $row[1];
+        }
+
+        return $members;
+    }
+
+    /**
+     * The project's boundary ids in the order the check lists a component's
+     * boundaries: by source, then name.
+     *
+     * @return list<string>
+     */
+    private function boundaryOrder(string $projectId): array
+    {
+        $statement = $this->pdo->prepare('SELECT id FROM boundaries INDEXED BY boundaries_project_idx WHERE project_id = ? ORDER BY source, name');
+        $statement->execute([$projectId]);
+
+        return array_map('strval', $statement->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
+    /**
+     * How a policy names a target in no boundary: `@external` for vendor code
+     * (an `external_*` stand-in, or a node a worker marks external, such as an
+     * npm package), else `@unassigned`. Read per target, by primary key, for
+     * the targets the check meets without a boundary (943 on this repository).
+     *
+     * @return Closure(string): string
+     */
+    private function outsiderNames(): Closure
+    {
+        $statement = $this->pdo->prepare("SELECT kind, json_extract(attributes_json, '$.external') AS external FROM nodes INDEXED BY sqlite_autoindex_nodes_1 WHERE id = ?");
+
+        return static function (string $nodeId) use ($statement): string {
+            $statement->execute([$nodeId]);
+            $node = $statement->fetch(\PDO::FETCH_ASSOC);
+            $statement->closeCursor();
+
+            return is_array($node) && (str_starts_with((string) $node['kind'], SharedNodeKinds::EXTERNAL_PREFIX) || (int) $node['external'] === 1) ? '@external' : '@unassigned';
+        };
     }
 
     /**
@@ -199,34 +311,6 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
         }
 
         return $compiled;
-    }
-
-    /**
-     * Why one edge breaks one policy: a denied target it reaches, or a target
-     * outside an allow list (an edge within the policy's own boundary is always
-     * allowed). Empty when the policy does not govern the edge or it complies.
-     *
-     * @param array{id: string, from_id: string, allow: list<string>, deny: list<string>, edge_kinds: list<string>} $policy
-     * @param list<string> $sourceBoundaryIds
-     * @param list<string> $effectiveTargets the target's boundary ids, else `@external` or `@unassigned`
-     * @return list<array{type: string, targets: list<string>}>
-     */
-    private static function violationReasons(array $policy, string $edgeKind, array $sourceBoundaryIds, array $effectiveTargets): array
-    {
-        if (!in_array($policy['from_id'], $sourceBoundaryIds, true) || !in_array($edgeKind, $policy['edge_kinds'], true)) {
-            return [];
-        }
-        $reasons = [];
-        $denied = array_values(array_intersect($effectiveTargets, $policy['deny']));
-        if ($denied !== []) {
-            $reasons[] = ['type' => 'denied_target', 'targets' => $denied];
-        }
-        $internal = in_array($policy['from_id'], $effectiveTargets, true);
-        if ($policy['allow'] !== [] && !$internal && array_intersect($effectiveTargets, $policy['allow']) === []) {
-            $reasons[] = ['type' => 'target_not_allowed', 'targets' => $effectiveTargets];
-        }
-
-        return $reasons;
     }
 
     /**
@@ -367,22 +451,20 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
             throw new InvalidArgumentException('touching_ids must name at most 2000 components.');
         }
         $placeholders = static fn(array $values): string => implode(',', array_fill(0, count($values), '?'));
-        // Only the columns the evaluation and the violation record read. `e.*`
-        // dragged attributes_json along for every edge, which is most of the
-        // width of a row and is never looked at here.
+        // Ids and kind alone: a verdict needs nothing else, and the few edges
+        // that break a policy are filled in afterwards ({@see self::violatingEdges()}).
+        // The wide row (both ends' names, the target's attributes, the evidence
+        // path) was three quarters of the check's time. Every edge's ends exist
+        // (foreign keys), so the ends are joined only to scope by source file.
         $statement = $this->pdo->prepare(
-            'SELECT e.id, e.kind, e.source_id, e.target_id, e.confidence, e.origin, e.start_line, e.end_line, ' .
-            EdgeEvidencePath::sql() . ' AS relative_path, source.kind AS source_kind, source.canonical_name AS source_name, ' .
-            'target.kind AS target_kind, target.canonical_name AS target_name, ' .
-            // An npm package the TypeScript worker imports is a `package` node marked external, vendor code all the same.
-            "json_extract(target.attributes_json, '$.external') AS target_external FROM edges e " .
+            'SELECT e.id, e.kind, e.source_id, e.target_id FROM edges e ' .
             // Every edge of the project, in source order: the hint lets the
             // source index give that order where the selection is broad.
             ($sourceFiles === [] && $touchingIds === [] ? EdgeQueries::sourceOrderHint($this->pdo, $projectId, $kinds) . ' ' : '') .
-            'JOIN nodes source ON source.id = e.source_id JOIN nodes target ON target.id = e.target_id ' .
+            ($sourceFiles === [] ? '' : 'JOIN nodes source ON source.id = e.source_id ') .
             // A policy judges native code by native facts: an enricher's edge is a guess, and
             // judging it would let an enricher's output fail a quality gate.
-            'LEFT JOIN files f ON f.id = e.file_id WHERE e.project_id = ? AND ' . EnrichedFacts::excludeSql('e') . ' ' .
+            'WHERE e.project_id = ? AND ' . EnrichedFacts::excludeSql('e') . ' ' .
             sprintf('AND e.kind IN (%s) ', $placeholders($kinds)) .
             'AND ' . ConfidenceRank::atLeast('e.confidence') . ' ' .
             ($sourceFiles === [] ? '' : sprintf(

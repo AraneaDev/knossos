@@ -35,7 +35,7 @@ final class WholeProjectOrderPlanTest extends KnossosTestCase
     {
         [$pdo, $project, $boundaries] = $this->callGraph();
 
-        $plans = $this->plansOf($pdo, 'e.confidence, e.origin, e.start_line', static function (ArchitectureQueryService $queries) use ($project, $boundaries): void {
+        $plans = $this->plansOf($pdo, 'SELECT e.id, e.kind, e.source_id, e.target_id FROM edges e ', static function (ArchitectureQueryService $queries) use ($project, $boundaries): void {
             $queries->services()->policyQueries->checkArchitecture($project, [['id' => 'odd-not-even', 'from_boundary' => $boundaries[0], 'deny_targets' => [$boundaries[1]]]], timeoutMs: 5000);
         });
 
@@ -51,7 +51,7 @@ final class WholeProjectOrderPlanTest extends KnossosTestCase
     {
         [$pdo, $project, $boundaries] = $this->callGraph();
 
-        $plans = $this->plansOf($pdo, 'e.confidence, e.origin, e.start_line', static function (ArchitectureQueryService $queries) use ($project, $boundaries): void {
+        $plans = $this->plansOf($pdo, 'SELECT e.id, e.kind, e.source_id, e.target_id FROM edges e ', static function (ArchitectureQueryService $queries) use ($project, $boundaries): void {
             $queries->services()->policyQueries->checkArchitecture($project, [['id' => 'odd-not-even', 'from_boundary' => $boundaries[0], 'deny_targets' => [$boundaries[1]], 'edge_kinds' => ['imports']]], timeoutMs: 5000);
         });
 
