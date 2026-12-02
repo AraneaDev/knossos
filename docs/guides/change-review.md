@@ -67,12 +67,16 @@ the quality gate runs last with the rest. The gate checks the time between its
 phases (the baseline's figures, the active graph's, the test findings, the
 policy check). Once the budget is spent it stops, and its section reports
 `status: 'truncated'` with `reason: 'time_limit'`. A truncated gate has no
-`passed` field: it never reports a pass it did not finish.
+`passed` field: it never reports a pass it did not finish. No phase is cut
+short, so a call can overrun `timeout_ms` by up to one phase (about 2 s on this
+repository), and the change's impact takes its whole share even once its list
+of 100 is full.
 
 The baseline's gate figures are computed from its archive once and kept, since
 a retained archive never changes. The first review against a new baseline
 decodes the archive. That is usually the first review after each scan, because
-the previous scan is the default baseline. Later reviews read the kept figures.
+the previous scan is the default baseline; a `refresh_if_stale` rescan counts,
+so the review right after one is the slow one. Later reviews read the kept figures.
 On this repository (about 38,000 components and 156,000 dependencies) a review
 takes about 11 s the first time and about 7 s after that. The gate also counts
 boundary violations from the policy section's whole-project check, so the

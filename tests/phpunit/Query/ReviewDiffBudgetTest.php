@@ -84,6 +84,35 @@ final class ReviewDiffBudgetTest extends KnossosTestCase
         assertSame(true, $outcomes['truncated'] > 0 && $outcomes['complete'] > 0);
     }
 
+    /**
+     * A reused check that stopped at its own time cap, while the gate still
+     * has budget, is a truncated scan: the boundary budget is indeterminate
+     * and the gate fails it, as without a budget. Reporting the gate
+     * truncated instead advised raising timeout_ms, which a check capped at
+     * 5,000 ms never answers to.
+     */
+    #[Group('query')]
+    public function testACheckStoppedAtItsOwnCapWithBudgetLeftIsIndeterminateNotTruncated(): void
+    {
+        [$pdo, $ids, $policies] = $this->gated();
+        $reads = 0;
+        // The check reads its start, then every read after is 1,000 s on: it stops at time_limit.
+        $late = static function () use (&$reads): int {
+            return $reads++ === 0 ? 0 : 1_000_000_000_000;
+        };
+        $check = ArchitectureQueryService::forDatabase($pdo, clock: $late)->services()->policyQueries->checkArchitecture($ids['project'], $policies, timeoutMs: 5000);
+        assertSame(['time_limit'], $check->data['bounds']['truncation_reasons']);
+
+        $gate = ArchitectureQueryService::forDatabase($pdo)->services()->gateQueries
+            ->qualityGate($ids['project'], $ids['scan'], self::BUDGETS, $policies, timeoutMs: 30_000, policyCheck: $check);
+
+        assertSame(false, $gate->truncated);
+        assertSame(false, $gate->data['passed']);
+        assertSame(false, array_key_exists('status', $gate->data));
+        $boundary = array_values(array_filter($gate->data['checks'], static fn(array $c): bool => $c['metric'] === 'boundary_violations'))[0];
+        assertSame([false, true, 'boundary_violation_scan_truncated'], [$boundary['passed'], $boundary['indeterminate'], $boundary['indeterminate_reason']]);
+    }
+
     /** A review whose budget is spent before its gate reports the gate truncated, never passed. */
     #[Group('query')]
     public function testAReviewPastItsDeadlineReportsTheGateTruncated(): void

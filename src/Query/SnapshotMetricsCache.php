@@ -309,8 +309,8 @@ final readonly class SnapshotMetricsCache
                 'size' => $byteSize,
                 'payload' => json_encode($entry, JSON_THROW_ON_ERROR),
             ]);
-        } catch (PDOException) {
-            // Locked, read-only, or the archive went in between: the next call computes again.
+        } catch (PDOException|JsonException) {
+            // Locked, read-only, the archive went in between, or figures JSON cannot hold: the next call computes again.
         } finally {
             $this->pdo->exec('PRAGMA busy_timeout = ' . $timeout);
         }
