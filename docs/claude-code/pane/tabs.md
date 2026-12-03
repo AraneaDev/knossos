@@ -244,7 +244,9 @@ Issues gathers what needs fixing, one card each, in the order a pane this wide s
   `testChecks` setting, which governs only what the model is told.
 - **Over budget**: files with a PHP function longer than the
   `max_php_function_lines` budget in `maintainability-budgets.json`, with how
-  many functions are over and the longest. Its note names the rule
+  many functions are over and the longest. Test code is left out, as the
+  maintainability gate leaves it out: a function in a file classified as a
+  test is never over the budget. Its note names the rule
   (`functions over 127 lines` in this repository) and reads `✓ 0` when no file breaks it, and
   `no maintainability-budgets.json` without the file.
 - **Dead code**: the first fifty dead-code candidates. `◇` marks one only tests

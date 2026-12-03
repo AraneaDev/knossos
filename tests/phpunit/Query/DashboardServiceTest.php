@@ -752,7 +752,7 @@ final class DashboardServiceTest extends KnossosTestCase
         }
     }
 
-    /** The files holding a PHP function longer than the project's line budget, the longest first, counted in full. */
+    /** The files holding a PHP function longer than the project's line budget, the longest first, counted in full; a long test method is never over. */
     #[Group('query')]
     public function testFilesOverTheMaintainabilityBudgetAreListed(): void
     {
@@ -764,15 +764,14 @@ final class DashboardServiceTest extends KnossosTestCase
             $body = static fn(int $lines): string => str_repeat("        \$x = 1;\n", $lines);
             file_put_contents($root . '/src/Edge/Long.php', "<?php\nnamespace App;\nfinal class Long\n{\n    public function short(): void\n    {\n    }\n\n    public function long(): void\n    {\n" . $body(20) . "    }\n\n    public function longer(): void\n    {\n" . $body(9) . "    }\n}\n");
             file_put_contents($root . '/src/Edge/Mid.php', "<?php\nnamespace App;\nfunction mid(): void\n{\n" . $body(8) . "}\n");
+            file_put_contents($root . '/tests/LongTest.php', "<?php\nnamespace App\\Tests;\nfinal class LongTest\n{\n    public function testLong(): void\n    {\n" . $body(30) . "    }\n}\n");
             $this->rescan($pdo, $root);
             $over = (new DashboardService($pdo))->dashboard($root)['over_budget'];
             assertSame('maintainability-budgets.json', $over['source']);
             assertSame(6, $over['max_function_lines']);
             assertSame(2, $over['total']);
             assertSame(['src/Edge/Long.php', 'src/Edge/Mid.php'], array_column($over['files'], 'path'));
-            assertSame(2, $over['files'][0]['functions']);
-            assertSame(23, $over['files'][0]['longest']);
-            assertSame(9, $over['files'][0]['line']);
+            assertSame(['functions' => 2, 'longest' => 23, 'line' => 9], array_diff_key($over['files'][0], ['path' => true]));
             assertSame(1, $over['files'][1]['functions']);
             // A budget the file does not declare is no budget: nothing is said to be over it.
             file_put_contents($root . '/maintainability-budgets.json', json_encode(['max_dependency_fanout' => 10]));
