@@ -987,6 +987,7 @@ php	tests/phpunit/Query/CreationBrief/NeighboursTest.php
 php	tests/phpunit/Query/CreationBrief/PathRoleTest.php
 php	tests/phpunit/Query/CreationBrief/SubtreeFactsTest.php
 php	tests/phpunit/Query/CyclesTest.php
+php	tests/phpunit/Query/DashboardOverBudgetTest.php
 php	tests/phpunit/Query/DashboardServiceTest.php
 php	tests/phpunit/Query/DeadCodeCandidatePlanTest.php
 php	tests/phpunit/Query/DeadCodeVisitorHooksTest.php

@@ -33,7 +33,7 @@
     "tests/phpunit/Mcp/McpTest.php": 795,
     "tests/phpunit/Mcp/Protocol20260728Test.php": 624,
     "tests/phpunit/Mcp/RefreshIfStaleTest.php": 835,
-    "tests/phpunit/Query/DashboardServiceTest.php": 1129,
+    "tests/phpunit/Query/DashboardServiceTest.php": 1099,
     "tests/phpunit/Query/Drift/GitDriftOracleTest.php": 1061,
     "tests/phpunit/Query/HealthFiltersTest.php": 1254,
     "tests/phpunit/Query/SessionBriefRendererTest.php": 648,
