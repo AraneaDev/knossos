@@ -148,13 +148,17 @@ reading, and the gate can be `'truncated'` too (see
   time budget ran out before the gate finished. The `new_definite_test_findings` budget counts
   stale-double findings the baseline did not have, and is `indeterminate` when
   the baseline predates stored test findings.
-- `cycles_touching_change`: the subset of `dependency_cycles`'s cycles with
-  at least one member among the change's direct or impacted components or its
-  changed `file` components, matched on every member (`member_ids`), not only
-  the first 100 listed. `truncated`, with `truncation_reasons` naming what
-  cut the search (`time_limit`, `node_limit`, `edge_limit`), when the search
-  stopped before it finished: a touching cycle may then be missing.
-  `not_evaluated` (with a reason) if the cycle scan itself fails.
+- `cycles_touching_change`: `cycles`, the subset of `dependency_cycles`'s
+  cycles with at least one member among the change's direct or impacted
+  components or its changed `file` components, matched on every member
+  (`member_ids`), largest first and at most 100 of them; and `cycles_total`,
+  how many touching cycles there are, the ones past the 100 included. A list
+  cut at 100 leaves the section `evaluated` and `cycles_total` exact.
+  `truncated`, with `truncation_reasons` naming what cut the search
+  (`time_limit`, `node_limit`, `edge_limit`), when the search stopped before
+  it finished: a touching cycle may then be missing, and `cycles_total` is a
+  lower bound, as the policy counts are. `not_evaluated` (with a reason, and
+  no `cycles_total`) if the cycle scan itself fails.
 
 `bounds` mirrors `changed_files_impact`'s bounds with `cycle_scan_limit`
 added, except that its `timeout_ms` is the review's whole budget, not the

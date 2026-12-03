@@ -251,7 +251,7 @@ final class ReviewDiffBudgetTest extends KnossosTestCase
         $review = static fn(): array => $reviews->reviewDiff($ids['project'], files: ['src/Checkout.php'], policies: $policies, budgets: self::BUDGETS, timeoutMs: 5000)->data;
         $full = $review();
         assertSame(['evaluated', 1, 1, []], [$full['policy_check']['status'], $full['policy_check']['total_violations'], $full['policy_check']['touching_violation_count'], $full['policy_check']['truncation_reasons']]);
-        assertSame(['evaluated', 1, []], [$full['cycles_touching_change']['status'], count($full['cycles_touching_change']['cycles']), $full['cycles_touching_change']['truncation_reasons']]);
+        assertSame(['evaluated', 1, 1, []], [$full['cycles_touching_change']['status'], count($full['cycles_touching_change']['cycles']), $full['cycles_touching_change']['cycles_total'], $full['cycles_touching_change']['truncation_reasons']]);
         assertSame(true, $full['quality_gate']['passed']);
 
         $cut = ['policy_check' => 0, 'cycles_touching_change' => 0];
@@ -265,6 +265,9 @@ final class ReviewDiffBudgetTest extends KnossosTestCase
                 if ($section['status'] === 'truncated') {
                     assertSame(true, in_array('time_limit', $section['truncation_reasons'], true), "{$name} at {$jumpAfter}");
                     assertSame(true, $result->truncated);
+                    // A count cut short is a lower bound, never more than the finished one.
+                    $count = $name === 'policy_check' ? 'total_violations' : 'cycles_total';
+                    assertSame(true, $section[$count] <= $full[$name][$count], "{$name} at {$jumpAfter}");
                     $cut[$name]++;
                 } elseif ($whole) {
                     assertSame($full[$name], $section, "{$name} at {$jumpAfter}");

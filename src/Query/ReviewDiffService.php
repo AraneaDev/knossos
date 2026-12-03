@@ -71,7 +71,10 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
      * so is the policy or cycle section whose own check was cut.
      * `$limit` bounds only how many impacted components are listed: the
      * policy and cycle sections match the whole impacted set, and
-     * `impacted_total` counts it, direct components apart. The baseline's gate
+     * `impacted_total` counts it, direct components apart. The cycle section
+     * lists 100 cycles at most and `cycles_total` counts them all: exact
+     * when the search finished, a lower bound when the section is
+     * `truncated`, as the policy counts are. The baseline's gate
      * figures are kept per archive, so the first review against a new
      * baseline (after any scan, a refresh_if_stale rescan included) decodes
      * the archive and is the slow one.
@@ -310,7 +313,7 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
         // cycle is found however many others sort ahead of it. An empty
         // filter means every cycle, so a change touching nothing skips it.
         if ($touchingIds === []) {
-            return new ReviewSection(['status' => 'evaluated', 'cycles' => [], 'truncation_reasons' => []]);
+            return new ReviewSection(['status' => 'evaluated', 'cycles' => [], 'cycles_total' => 0, 'truncation_reasons' => []]);
         }
         try {
             $cycleResult = $this->cycleQueries->dependencyCycles($projectId, [], $minConfidence, 100, QueryBounds::MAX_NODES, QueryBounds::MAX_EDGES, $timeoutMs, touchingIds: $touchingIds);
@@ -318,11 +321,16 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
             return ReviewSection::notEvaluated('Cycle scan failed: ' . $error->getMessage());
         }
 
-        // A search cut short may have missed a touching cycle: truncated, never evaluated on a part.
+        // A search cut short may have missed a touching cycle: truncated, never
+        // evaluated on a part, and its total is then a lower bound. A list cut
+        // only at its 100 is complete as a count: evaluated, as the change is.
         $reasons = self::cutBy($cycleResult->data['bounds']['truncation_reasons']);
 
         return new ReviewSection(
-            ['status' => $reasons === [] ? 'evaluated' : 'truncated', 'cycles' => $cycleResult->data['cycles'], 'truncation_reasons' => $reasons],
+            [
+                'status' => $reasons === [] ? 'evaluated' : 'truncated', 'cycles' => $cycleResult->data['cycles'],
+                'cycles_total' => $cycleResult->data['bounds']['touching_total'], 'truncation_reasons' => $reasons,
+            ],
             $cycleResult->evidence,
             $cycleResult->warnings,
             $cycleResult->truncated,

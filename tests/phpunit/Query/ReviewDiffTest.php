@@ -193,6 +193,36 @@ final class ReviewDiffTest extends KnossosTestCase
     }
 
     /**
+     * The cycle section lists at most 100 cycles and counts them all: 101
+     * separate cycles, each a caller of Checkout looping with a partner, are
+     * listed 100 with `cycles_total` 101. A list cut only at its limit is a
+     * finished search, so the section stays evaluated, as the change does.
+     */
+    #[Group('query')]
+    public function testTheCycleSectionCountsTheCyclesPastItsList(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $class = static fn(string $name): string => StableId::symbol($ids['project'], 'php', 'class', $name);
+        $call = static function (string $from, string $to) use ($repository, $ids): void {
+            $repository->saveEdge(StableId::edge($ids['project'], 'calls', $from, $to, "{$from}>{$to}"), $ids['project'], 'calls', $from, $to, null, 1, 1, 'ast', 'certain', [], 'php:file:src/Loops.php', $ids['scan']);
+        };
+        for ($i = 0; $i < 101; $i++) {
+            [$caller, $partner] = [$class("App\\Caller{$i}"), $class("App\\Partner{$i}")];
+            foreach ([$caller => "App\\Caller{$i}", $partner => "App\\Partner{$i}"] as $id => $name) {
+                $repository->saveNode($id, $ids['project'], 'php', 'class', $name, $name, null, null, null, null, 'ast', 'certain', [], 'php:file:src/Loops.php', $ids['scan']);
+            }
+            $call($caller, $ids['checkout']);
+            $call($caller, $partner);
+            $call($partner, $caller);
+        }
+        $repository->completeScan($ids['project'], $ids['scan']);
+
+        $section = ArchitectureQueryService::forDatabase($pdo)->services()->reviewQueries->reviewDiff($ids['project'], files: ['src/Checkout.php'], budgets: [])->data['cycles_touching_change'];
+
+        assertSame(['evaluated', 100, 101, []], [$section['status'], count($section['cycles']), $section['cycles_total'], $section['truncation_reasons']]);
+    }
+
+    /**
      * The listed impacted components come nearest first, then by name, then
      * by id: two classes both named App\\Twin (one PHP, one TypeScript),
      * saved b before a and each calling Checkout, are listed a before b,

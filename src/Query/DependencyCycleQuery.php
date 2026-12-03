@@ -43,7 +43,8 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      * touchingIds keeps only the cycles with a member among those node ids, and
      * does so before limit applies, so a caller asking about one change gets
      * the cycles it touches however many others sort ahead of them. Empty means
-     * every cycle.
+     * every cycle. Given, `bounds.touching_total` counts every touching cycle
+     * the search found, the ones past `limit` included.
      *
      * withinType keeps the cycles inside one type ({@see OneTypeCycles}), a
      * symbol that only calls itself still left out, and marks every cycle:
@@ -185,7 +186,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      * summary when it was cut.
      *
      * @param array<string, mixed> $project
-     * @param array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_truncated: bool, facade_edges_ignored: int} $search
+     * @param array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_truncated: bool, facade_edges_ignored: int, touching_total: int|null} $search
      * @param array{limit: int, max_nodes: int, max_edges: int, timeout_ms: int} $bounds the caller's bounds, reported first and in this order
      */
     private function cyclesEnvelope(array $project, array $search, array $bounds, bool $withinType, bool $includeFacades): ResultEnvelope
@@ -212,7 +213,8 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
                     'nodes_examined' => $search['nodes_examined'],
                     'edges_examined' => $search['edges_examined'], 'truncation_reasons' => $truncationReasons,
                     'include_facades' => $includeFacades, 'facade_edges_ignored' => $search['facade_edges_ignored'],
-                ] + ($withinType ? ['within_type_truncated' => $search['within_type_truncated']] : []),
+                ] + ($withinType ? ['within_type_truncated' => $search['within_type_truncated']] : [])
+                    + ($search['touching_total'] === null ? [] : ['touching_total' => $search['touching_total']]),
             ],
             $search['evidence'],
             [
@@ -233,7 +235,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      * @phpstan-param CycleGraph $graph
      * @param array<string, int> $confidenceRank
      * @param list<string> $touchingIds
-     * @return array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_truncated: bool, facade_edges_ignored: int}
+     * @return array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_truncated: bool, facade_edges_ignored: int, touching_total: int|null}
      */
     private function cycleSearch(array $graph, array $confidenceRank, int $limit, int $deadline, bool $includeSelfLoops, array $touchingIds, bool $withinType = false): array
     {
@@ -296,6 +298,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             usort($inside, $largestFirst);
         }
         usort($components, $largestFirst);
+        $touchingTotal = $touchingIds === [] ? null : count($components) + count($inside);
         [$components, $cut] = Page::cut($components, $limit);
         if ($cut) {
             $truncation->add('result_limit');
@@ -314,6 +317,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             'truncation_reasons' => $truncation->reasons(),
             'cycles' => $detail['cycles'], 'evidence' => $detail['evidence'],
             'within_type_truncated' => $insideCut, 'facade_edges_ignored' => $graph['facade_edges'],
+            'touching_total' => $touchingTotal,
         ];
     }
 
