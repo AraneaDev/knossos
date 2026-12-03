@@ -169,7 +169,35 @@ class ModuleLayout:
         than adding to them (:func:`.pytest_config.is_test_module`).
         """
         _ = self.prefixes
-        return is_test_module(relative, self._pytest.python_files)
+        return is_test_module(relative, self._pytest.patterns)
+
+    def test_verdict(self, relative: str) -> bool | None:
+        """Whether the file at ``relative`` is test code, when pytest's configuration declares ``python_files``.
+
+        pytest's patterns then stand in for the test file names the core
+        knows (``test_*.py``, ``*_test.py``, ``*.test.py``, ``*.spec.py``,
+        ``*Test.py``): a file is test code when pytest collects it or when it
+        lies in a test directory (``tests/`` and the others the core's
+        ``TestModuleRule`` names), which holds test support whatever its
+        name. ``None`` when no ``python_files`` is declared: the core's own
+        path rule then decides, unchanged.
+        """
+        _ = self.prefixes
+        if self._pytest.python_files is None:
+            return None
+        # Imported here: the test facts package imports the module index, which imports this module.
+        from .test_facts.paths import in_test_directory
+
+        return in_test_directory(relative) or is_test_module(relative, self._pytest.python_files)
+
+    def is_test_code(self, relative: str) -> bool:
+        """Whether the file at ``relative`` is test code: :meth:`test_verdict`, else the core's path rule."""
+        verdict = self.test_verdict(relative)
+        if verdict is not None:
+            return verdict
+        from .test_facts.paths import is_test_path
+
+        return is_test_path(relative)
 
     def _pytest_settings(self, pyproject: bytes | Literal[False] | None) -> PytestSettings:
         """pytest's configuration at the root: the settings of the first config file that holds its section.

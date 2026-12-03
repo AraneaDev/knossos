@@ -120,7 +120,8 @@ be definite in one language and a warning in another:
   `pythonpath`, read from the root's pytest configuration as pytest finds it
   (see [module names](../languages/python.md#module-names)). A test module,
   one that pytest's `python_files` from the same configuration collects
-  (`test_*.py` and `*_test.py` when it names none), also resolves against the
+  (`test_*.py` and `*_test.py` when it names none; declared, the same
+  patterns decide which files are test code at all), also resolves against the
   directories that a `conftest.py` above it adds to `sys.path` with a path
   spelled from its own `__file__`. A path that
   depends on the working directory or is computed some other way is not

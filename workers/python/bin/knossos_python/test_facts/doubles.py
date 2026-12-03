@@ -23,7 +23,6 @@ from .factories import Arguments, Construct, arguments_of, construct_of, is_give
 from .file_index import TestFileIndex
 from .frozen_names import BUILTINS, MOCK_CLASSES, is_dunder
 from .imports import NameResolver
-from .paths import is_test_path
 from .production_calls import ProductionCalls, is_autouse
 from .records import DoubleRecord
 from .targets import Located, Owner, TargetResolver
@@ -246,7 +245,7 @@ def read_conftest(index: ProjectModuleIndex, relative: str, tree: ast.Module) ->
             continue
         handle = doubles.bindings.fixture(id(tree), name)
         # A root conftest is no test module, so the core holds no node for its doubles.
-        named = handle is not None and is_test_path(relative)
+        named = handle is not None and index.layout.is_test_code(relative)
         double = handle.record.canonical(relative) if handle is not None and named else ""
         reach = production.local_fixture(function)
         fixtures[name] = ConftestFixture(double, reach.calls, tuple(sorted(reach.subjects)), is_autouse(function))

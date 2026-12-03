@@ -177,21 +177,24 @@ def test_an_undeclared_directory_stays_unresolved(project: Any, scan_collect: An
         ("pyproject.toml", '[tool.pytest.ini_options]\npython_files = ["check_*.py"]\n', ("check_*.py",)),
         # An empty setting is one pytest collects no module by.
         ("pytest.ini", "[pytest]\npython_files =\n", ()),
-        # Absent, or what pytest could not read as patterns: the defaults.
-        ("pytest.ini", "[pytest]\npythonpath = src\n", ("test_*.py", "*_test.py")),
-        ("pytest.ini", "[pytest]\npython_files = 'check_*.py\n", ("test_*.py", "*_test.py")),
-        ("pytest.toml", '[pytest]\npython_files = "check_*.py"\n', ("test_*.py", "*_test.py")),
-        ("pyproject.toml", '[tool.pytest.ini_options]\npython_files = ["check_*.py", 3]\n', ("test_*.py", "*_test.py")),
-        ("pytest.toml", "[pytest\n", ("test_*.py", "*_test.py")),
+        # pytest makes any other ini_options value its string: `3` is a pattern no module matches.
+        ("pyproject.toml", "[tool.pytest.ini_options]\npython_files = 3\n", ("3",)),
+        # Absent, or what pytest refuses: nothing declared, so the defaults.
+        ("pytest.ini", "[pytest]\npythonpath = src\n", None),
+        ("pytest.ini", "[pytest]\npython_files = 'check_*.py\n", None),
+        ("pytest.toml", '[pytest]\npython_files = "check_*.py"\n', None),
+        ("pyproject.toml", '[tool.pytest.ini_options]\npython_files = ["check_*.py", 3]\n', None),
+        ("pytest.toml", "[pytest\n", None),
     ],
 )
 def test_python_files_is_parsed_as_pytest_parses_it(
-    worker: ModuleType, name: str, body: str, patterns: tuple[str, ...]
+    worker: ModuleType, name: str, body: str, patterns: tuple[str, ...] | None
 ) -> None:
     """Space- or line-separated in INI (``shlex.split``), a list in TOML, a string or a list in ``ini_options``."""
     settings = _config(worker).pytest_settings(name, body.encode())
     assert settings is not None
     assert settings.python_files == patterns
+    assert settings.patterns == (("test_*.py", "*_test.py") if patterns is None else patterns)
 
 
 @pytest.mark.parametrize(
@@ -216,3 +219,58 @@ def test_patterns_match_as_pytest_matches_them(
 ) -> None:
     """``fnmatch`` on the name, or on the path when the pattern holds a ``/`` (``fnmatch_ex``)."""
     assert _config(worker).is_test_module(relative, patterns) is expected
+
+
+CHECK_TEST = "def test_it():\n    assert 1 + 1 == 2\n"
+
+
+def _kinds(contributions: list[dict], file: str) -> dict[str, set]:
+    """Each node kind of the file's contribution, with the ``test`` verdicts its nodes carry."""
+    found: dict[str, set] = {}
+    for node in _contribution(contributions, file)["nodes"]:
+        found.setdefault(node["kind"], set()).add(node["attributes"].get("test"))
+    return found
+
+
+def test_a_declared_python_files_decides_which_files_are_test_code(project: Any, scan_collect: Any) -> None:
+    """Under ``check_*.py``: ``checks/check_foo.py`` is a test with test cases; ``pkg/test_x.py`` is not."""
+    files = {
+        "pytest.ini": "[pytest]\npython_files = check_*.py\n",
+        "checks/check_foo.py": CHECK_TEST,
+        "pkg/test_x.py": CHECK_TEST,
+        "tests/helpers.py": HELPER,
+        "pkg/mod.py": HELPER,
+    }
+    contributions = _scan(project, scan_collect, files)
+    check = _kinds(contributions, "checks/check_foo.py")
+    assert check["module"] == {True}
+    assert check["test_case"] == {True}
+    stray = _kinds(contributions, "pkg/test_x.py")
+    assert set(stray) == {"module", "function"}
+    assert stray["module"] == stray["function"] == {False}
+    # A test directory holds test support whatever its files are named.
+    assert _kinds(contributions, "tests/helpers.py")["module"] == {True}
+    assert _kinds(contributions, "pkg/mod.py")["module"] == {False}
+
+
+def test_without_python_files_no_file_carries_a_verdict(project: Any, scan_collect: Any) -> None:
+    """With no ``python_files`` declared the core's path rule decides, as before: no node says."""
+    files = {"pytest.ini": "[pytest]\npythonpath = .\n", "pkg/test_x.py": CHECK_TEST, "pkg/mod.py": HELPER}
+    contributions = _scan(project, scan_collect, files)
+    assert _kinds(contributions, "pkg/test_x.py")["test_case"] == {None}
+    assert _kinds(contributions, "pkg/test_x.py")["module"] == {None}
+    assert _kinds(contributions, "pkg/mod.py")["module"] == {None}
+
+
+def test_a_conftest_binds_no_fixture_even_when_python_files_matches_it(project: Any, scan_collect: Any) -> None:
+    """Under ``*.py`` a conftest is collected, but like its conftest path, its fixtures bind no module."""
+    conftest = FIXTURE_CONFTEST + "\n\ndef test_inside(tool):\n    assert tool.run() == 1\n"
+    files = {
+        "pytest.ini": "[pytest]\npython_files = *.py\n",
+        "tests/conftest.py": conftest,
+        "bin/tool.py": "def run():\n    return 1\n",
+        "tests/check_foo.py": FIXTURE_TEST,
+    }
+    contributions = _scan(project, scan_collect, files)
+    assert "py:function:bin.tool.run" in _targets(contributions, "tests/check_foo.py")
+    assert "py:function:bin.tool.run" not in _targets(contributions, "tests/conftest.py")

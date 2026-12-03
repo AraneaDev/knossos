@@ -2,7 +2,8 @@
 and its ``test_case`` nodes, each with its production calls and its assertions.
 
 Run after :class:`PythonAstFactCollector` on a file the core takes for a test
-(:func:`is_test_path`), inside the index's read scope for that file, so the
+(:meth:`ModuleLayout.is_test_code`: pytest's ``python_files`` when the
+configuration declares it, else :func:`is_test_path`), inside the index's read scope for that file, so the
 modules a target or a call resolves through are named among the file's reads.
 The tree is walked once for all of it (:class:`TestFileIndex`).
 """
@@ -87,7 +88,7 @@ def add_test_facts(
     read, so a fault here never costs them (Ruling P16); a fault in its test
     cases never costs its doubles.
     """
-    if not is_test_path(relative):
+    if not index.layout.is_test_code(relative):
         return
     try:
         doubles = read_doubles(relative, tree, index, module)

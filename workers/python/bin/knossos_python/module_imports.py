@@ -142,9 +142,13 @@ class ModuleImports:
         :meth:`ModuleLayout.is_test_module`): there a parameter named after a
         fixture is that fixture's value, and a fixture that loads a file by
         path hands over that file's module
-        (:meth:`ConftestIndex.path_loaded_fixtures`).
+        (:meth:`ConftestIndex.path_loaded_fixtures`). Not in a
+        ``conftest.py``, even one ``python_files`` matches: pytest imports it
+        as a conftest before collecting anything, and it gets no conftest
+        path either (:meth:`ConftestIndex.path_directories`), so the two
+        agree on what a conftest is.
         """
-        if not self.index.layout.is_test_module(self.relative):
+        if PurePosixPath(self.relative).name == "conftest.py" or not self.index.layout.is_test_module(self.relative):
             return
         if self.fixture_modules is None:
             self.fixture_modules = self.index.conftests.path_loaded_fixtures(self.relative)

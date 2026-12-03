@@ -209,6 +209,13 @@ def _scan_one(absolute: Path, relative: str, index: ProjectModuleIndex) -> tuple
         contribution = PythonAstFactCollector(relative, tree, index, collision, shebang, name, owner).collect()
         # A test file's doubles, read in the same scope so the modules their targets resolve through are its reads.
         add_test_facts(contribution, relative, tree, index, name)
+        # pytest's declared python_files decide which files are test code: every
+        # node of the file says so, and the core's TestModuleRule takes that
+        # verdict over its own path rule. Without the setting no node says.
+        verdict = index.layout.test_verdict(relative)
+        if verdict is not None:
+            for node in contribution["nodes"]:
+                node["attributes"]["test"] = verdict
     except Exception as error:
         contribution = _diagnostic_contribution(relative, "PY_INTERNAL_ERROR", "error", error, 1, content_hash)
         # Only what was read before the failure is named: what the file

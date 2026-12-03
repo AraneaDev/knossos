@@ -37,8 +37,14 @@ class PytestSettings(NamedTuple):
 
     # The ``pythonpath`` entries, unchecked; the caller keeps the safe project-relative ones.
     pythonpath: list[Any]
-    # The ``python_files`` glob patterns that decide which modules pytest collects.
-    python_files: tuple[str, ...] = DEFAULT_PYTHON_FILES
+    # The ``python_files`` glob patterns the configuration declares; ``None``
+    # when it declares none pytest would run with (absent, or refused).
+    python_files: tuple[str, ...] | None = None
+
+    @property
+    def patterns(self) -> tuple[str, ...]:
+        """The patterns that decide which modules pytest collects: the declared ones, else pytest's defaults."""
+        return DEFAULT_PYTHON_FILES if self.python_files is None else self.python_files
 
 
 # A configuration that declares nothing: no file, or one pytest would refuse.
@@ -54,7 +60,11 @@ def pytest_settings(name: str, source: bytes) -> PytestSettings | None:
     on (unparsable, not UTF-8, ``[pytest]`` in ``setup.cfg``, both pyproject
     styles at once) is also where the search ends, declaring nothing
     (:data:`NO_SETTINGS`): nothing is resolved through a configuration
-    pytest refuses.
+    pytest refuses. A single setting pytest refuses (a ``python_files`` that
+    ``shlex`` cannot split, a string where TOML mode wants a list, a list
+    holding a non-string) is treated the same way: it declares nothing, so
+    ``pythonpath`` adds no directory and ``python_files`` leaves pytest's
+    defaults (:attr:`PytestSettings.patterns`).
     """
     try:
         text = source.decode("utf-8")
@@ -73,10 +83,13 @@ def is_test_module(relative: str, patterns: tuple[str, ...] = DEFAULT_PYTHON_FIL
     ``_pytest/pathlib.py`` (pytest 9.2): only a ``.py`` file, and one
     pattern matching. A pattern without a ``/`` matches the file's name; one
     with a ``/`` matches the whole path, which pytest holds absolute and
-    matches against ``*/`` and the pattern, so here the project path is
-    matched below the root the same way. A pattern naming a directory over
-    the root, or an absolute one, matches nothing here: no module is taken
-    for a test on a guess. Matching is case-sensitive, as on POSIX. A file
+    matches against ``*/`` and the pattern, so here ``/`` and the project
+    path are matched against ``*/`` and the pattern. That is narrower than
+    pytest wherever the pattern reaches above the root: one naming the
+    root's own directory or an absolute path, and one whose leading ``*/``
+    segments a root file only matches through the root's ancestors (``*/*/check_*.py``
+    against ``check_a.py`` at the root). Those match nothing here, so no
+    module is taken for a test on a guess. Matching is case-sensitive, as on POSIX. A file
     named on pytest's command line is collected whatever its name; that is
     not modelled.
     """
@@ -124,7 +137,7 @@ def _native(table: dict[str, Any]) -> PytestSettings:
     python_files = table.get("python_files")
     return PytestSettings(
         pythonpath if _strings(pythonpath) else [],
-        tuple(python_files) if _strings(python_files) else DEFAULT_PYTHON_FILES,
+        tuple(python_files) if _strings(python_files) else None,
     )
 
 
@@ -138,10 +151,18 @@ def _ini_mode(options: dict[str, Any]) -> PytestSettings:
     return PytestSettings(paths, _python_files(options.get("python_files")))
 
 
-def _python_files(value: Any) -> tuple[str, ...]:
-    """INI-mode ``python_files``; pytest's defaults when it is absent or cannot be read as patterns."""
-    patterns = _ini_args(value) if isinstance(value, str) else value
-    return tuple(patterns) if _strings(patterns) else DEFAULT_PYTHON_FILES
+def _python_files(value: Any) -> tuple[str, ...] | None:
+    """INI-mode ``python_files``; ``None`` when it is absent or pytest would refuse it.
+
+    pytest turns any value of ``[tool.pytest.ini_options]`` that is no list
+    into its string (``make_scalar`` in ``_pytest/config/findpaths.py``,
+    pytest 9.2), so ``python_files = 3`` is the pattern ``3``, which no
+    ``.py`` file matches.
+    """
+    if value is None:
+        return None
+    patterns = value if isinstance(value, list) else _ini_args(str(value))
+    return tuple(patterns) if _strings(patterns) else None
 
 
 def _strings(value: Any) -> TypeGuard[list[str]]:

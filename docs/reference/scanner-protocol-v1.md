@@ -290,6 +290,15 @@ declaration hands the module; `exports_open` is set for `import *`, a module
 package: a submodule becomes the package's attribute once imported, and is
 never listed. Neither list holds a dunder name (`__x__`).
 
+Any node may carry `test`, a boolean a worker sends when it knows better than
+the path whether the node is test code. `true` gives it the test role
+(`quality.test_module`) wherever its file sits, and `false` withholds the role
+even where the core's path rule would give it. The Rust worker marks `true` on
+items under `#[cfg(test)]`. The Python worker marks every node of every file,
+one way or the other, when the root's pytest configuration declares
+`python_files` (see [Python test doubles](../languages/python.md#test-doubles)).
+A node without the attribute is judged by its path.
+
 A Python worker reads one file at a time, so a write from another file adds a
 name neither list holds. A Python module node may carry `foreign_writes`, each
 name its file writes on a project module or class that another file declares,
