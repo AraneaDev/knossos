@@ -43,8 +43,9 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      * touchingIds keeps only the cycles with a member among those node ids, and
      * does so before limit applies, so a caller asking about one change gets
      * the cycles it touches however many others sort ahead of them. Empty means
-     * every cycle. Given, `bounds.touching_total` counts every touching cycle
-     * the search found, the ones past `limit` included.
+     * every cycle. Given, `bounds.touching_total` (internal, no tool exposes
+     * it) counts every touching cycle the search found, the ones past
+     * `limit` included.
      *
      * withinType keeps the cycles inside one type ({@see OneTypeCycles}), a
      * symbol that only calls itself still left out, and marks every cycle:

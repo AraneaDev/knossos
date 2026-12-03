@@ -72,9 +72,9 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
      * `$limit` bounds only how many impacted components are listed: the
      * policy and cycle sections match the whole impacted set, and
      * `impacted_total` counts it, direct components apart. The cycle section
-     * lists 100 cycles at most and `cycles_total` counts them all: exact
-     * when the search finished, a lower bound when the section is
-     * `truncated`, as the policy counts are. The baseline's gate
+     * lists 100 cycles at most and `cycles_total` counts them all, given
+     * only when the search finished: a cut graph read can split one cycle
+     * into several, so a `truncated` section has no total. The baseline's gate
      * figures are kept per archive, so the first review against a new
      * baseline (after any scan, a refresh_if_stale rescan included) decodes
      * the archive and is the slow one.
@@ -322,15 +322,17 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
         }
 
         // A search cut short may have missed a touching cycle: truncated, never
-        // evaluated on a part, and its total is then a lower bound. A list cut
-        // only at its 100 is complete as a count: evaluated, as the change is.
+        // evaluated on a part, and with no total. A graph read cut short can
+        // split one cycle into several, so its count bounds nothing either
+        // way. A list cut only at its 100 is complete as a count: evaluated,
+        // as the change is, with the exact total.
         $reasons = self::cutBy($cycleResult->data['bounds']['truncation_reasons']);
+        $section = $reasons === []
+            ? ['status' => 'evaluated', 'cycles' => $cycleResult->data['cycles'], 'cycles_total' => $cycleResult->data['bounds']['touching_total']]
+            : ['status' => 'truncated', 'cycles' => $cycleResult->data['cycles']];
 
         return new ReviewSection(
-            [
-                'status' => $reasons === [] ? 'evaluated' : 'truncated', 'cycles' => $cycleResult->data['cycles'],
-                'cycles_total' => $cycleResult->data['bounds']['touching_total'], 'truncation_reasons' => $reasons,
-            ],
+            $section + ['truncation_reasons' => $reasons],
             $cycleResult->evidence,
             $cycleResult->warnings,
             $cycleResult->truncated,

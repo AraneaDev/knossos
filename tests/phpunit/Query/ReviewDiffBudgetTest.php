@@ -265,9 +265,12 @@ final class ReviewDiffBudgetTest extends KnossosTestCase
                 if ($section['status'] === 'truncated') {
                     assertSame(true, in_array('time_limit', $section['truncation_reasons'], true), "{$name} at {$jumpAfter}");
                     assertSame(true, $result->truncated);
-                    // A count cut short is a lower bound, never more than the finished one.
-                    $count = $name === 'policy_check' ? 'total_violations' : 'cycles_total';
-                    assertSame(true, $section[$count] <= $full[$name][$count], "{$name} at {$jumpAfter}");
+                    // A policy count cut short is a lower bound; a cut cycle search gives no total at all.
+                    if ($name === 'policy_check') {
+                        assertSame(true, $section['total_violations'] <= $full[$name]['total_violations'], "{$name} at {$jumpAfter}");
+                    } else {
+                        assertSame(false, array_key_exists('cycles_total', $section), "{$name} at {$jumpAfter}");
+                    }
                     $cut[$name]++;
                 } elseif ($whole) {
                     assertSame($full[$name], $section, "{$name} at {$jumpAfter}");

@@ -156,9 +156,10 @@ reading, and the gate can be `'truncated'` too (see
   cut at 100 leaves the section `evaluated` and `cycles_total` exact.
   `truncated`, with `truncation_reasons` naming what cut the search
   (`time_limit`, `node_limit`, `edge_limit`), when the search stopped before
-  it finished: a touching cycle may then be missing, and `cycles_total` is a
-  lower bound, as the policy counts are. `not_evaluated` (with a reason, and
-  no `cycles_total`) if the cycle scan itself fails.
+  it finished: a touching cycle may then be missing, and there is no
+  `cycles_total`, since a graph read cut short can split one cycle into
+  several and its count would bound nothing. `not_evaluated` (with a reason,
+  and no `cycles_total`) if the cycle scan itself fails.
 
 `bounds` mirrors `changed_files_impact`'s bounds with `cycle_scan_limit`
 added, except that its `timeout_ms` is the review's whole budget, not the
