@@ -375,7 +375,10 @@ Cohesion counts dependency relationships only, the same kinds
 own members, is left out, so a boundary is not rewarded for how many
 declarations it holds. Members and relationships are read within
 `timeout_ms`, `max_members` and `max_edges`, and `bounds.truncation_reasons`
-names whichever cut the read.
+names whichever cut the read. When the project has more boundary members than
+`max_members`, the cap is shared evenly across the boundaries (a boundary with
+fewer members than its share leaves the rest to the others), and a boundary
+cut to its share is scored on its first members by node id.
 
 ### Optional semantic ranking
 

@@ -150,8 +150,10 @@ dashboard and the next `review_diff` would otherwise compute while you wait:
 - the quality-gate figures of the snapshot before it, the default baseline;
 - the trend figures of retained snapshots that have none yet, newest first.
 
-It runs at a lower priority, one per project, and for at most 120 seconds. It
-stops as soon as another scan replaces the snapshot it started for. Set
+It runs at a lower priority, one per project, and for at most 120 seconds.
+When another scan replaces the snapshot it started for, it finishes the item in
+hand and moves on to the newer snapshot within the same 120 seconds, and the
+newer scan's own warmer exits at once. Set
 `warm_metrics` to `false` to keep it from starting for this project, or set
 `KNOSSOS_NO_WARM=1` in the environment to turn it off everywhere. Each scan
 reads the value when it ends. Importing a graph bundle publishes a snapshot
