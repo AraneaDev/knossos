@@ -97,8 +97,10 @@ Each of the four sections carries its own `status`, `'evaluated'` or
 `'not_evaluated'` (with a `reason` in the latter case): a review with partial
 signal beats an error, so a missing config file, an unreadable project root,
 or the absence of a retained baseline snapshot degrades the affected section
-instead of failing the whole call. The change and the quality gate can also be
-`'truncated'` (see [Time budget](#time-budget)):
+instead of failing the whole call. Every section but the gate can also be
+`'truncated'`, with `truncation_reasons` naming the bounds that cut its
+reading, and the gate can be `'truncated'` too (see
+[Time budget](#time-budget)). A truncated section never reads as finished:
 
 - `change`: `changed_files`, `unresolved_files`, `direct_components`,
   `impacted_components`, `impacted_total`, `git`, and `truncation_reasons`.
@@ -127,8 +129,11 @@ instead of failing the whole call. The change and the quality gate can also be
   reads) whose path is one of the changed files; and
   `violations_touching_change`, the first 100 of those. The touching ones come
   from a check scoped to the change's components, not from the first page of
-  the whole project's. `not_evaluated` when no policies are declared or
-  supplied.
+  the whole project's. `truncation_reasons` names what cut either check
+  (`time_limit`, `edge_limit`); the section is then `truncated` and both
+  counts are lower bounds, never `evaluated` on a check that did not finish.
+  A violation list cut at 100 is not one of them: the counts stay exact.
+  `not_evaluated` when no policies are declared or supplied.
 - `quality_gate`: `passed`, `checks`, `baseline_snapshot` and `baseline`,
   computed against the most recently retained non-active snapshot unless
   `baseline_snapshot` is given explicitly. `baseline` names that snapshot, its
@@ -146,8 +151,10 @@ instead of failing the whole call. The change and the quality gate can also be
 - `cycles_touching_change`: the subset of `dependency_cycles`'s cycles with
   at least one member among the change's direct or impacted components or its
   changed `file` components, matched on every member (`member_ids`), not only
-  the first 100 listed. `not_evaluated` (with a reason) if the cycle scan
-  itself fails.
+  the first 100 listed. `truncated`, with `truncation_reasons` naming what
+  cut the search (`time_limit`, `node_limit`, `edge_limit`), when the search
+  stopped before it finished: a touching cycle may then be missing.
+  `not_evaluated` (with a reason) if the cycle scan itself fails.
 
 `bounds` mirrors `changed_files_impact`'s bounds with `cycle_scan_limit`
 added, except that its `timeout_ms` is the review's whole budget, not the

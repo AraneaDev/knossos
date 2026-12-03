@@ -25,13 +25,21 @@ final class ReviewDiffBudgetTest extends KnossosTestCase
 
     /**
      * The store fixture with a Backend → Billing policy it breaks once, its
-     * scan archived as the baseline and a second scan active.
+     * scan archived as the baseline and a second scan active. With
+     * `$cycle`, an Invoice → Checkout edge closes a cycle through the
+     * changed file in both scans, so no budget fails on it.
      *
      * @return array{0: PDO, 1: array<string, string>, 2: list<array<string, mixed>>}
      */
-    private function gated(): array
+    private function gated(bool $cycle = false): array
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
+        if ($cycle) {
+            $statement = $pdo->prepare('SELECT * FROM edges WHERE id = ?');
+            $statement->execute([$ids['edge']]);
+            $row = array_replace((array) $statement->fetch(PDO::FETCH_ASSOC), ['id' => 'edge:back', 'source_id' => $ids['invoice'], 'target_id' => $ids['checkout']]);
+            $pdo->prepare(sprintf('INSERT INTO edges (%s) VALUES (%s)', implode(', ', array_keys($row)), implode(', ', array_fill(0, count($row), '?'))))->execute(array_values($row));
+        }
         $backend = StableId::boundary($ids['project'], 'Backend', 'explicit');
         $billing = StableId::boundary($ids['project'], 'Billing', 'explicit');
         $repository->saveBoundary($backend, $ids['project'], 'Backend', ['path_prefix' => 'src'], 'explicit', $ids['scan']);
@@ -220,5 +228,54 @@ final class ReviewDiffBudgetTest extends KnossosTestCase
             assertSame(['evaluated', []], [$review->data['change']['status'], $review->data['change']['truncation_reasons']], $run);
             assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM snapshot_gate_figures')->fetchColumn(), $run);
         }
+    }
+
+    /**
+     * Stopped by the clock after each of its reads in turn, the review's
+     * policy and cycle sections either finish with the unbounded answer or
+     * say they were truncated, naming `time_limit`: never `evaluated` on a
+     * check they did not finish, whose 0 would read as none. The gate never
+     * passes on a policy check that was cut.
+     */
+    #[Group('query')]
+    public function testAPolicyOrCycleSectionCutByTimeIsTruncatedNeverEvaluated(): void
+    {
+        [$pdo, $ids, $policies] = $this->gated(cycle: true);
+        $reads = 0;
+        $jumpAfter = PHP_INT_MAX;
+        // Still until the chosen read, then 1,000 s on and still again: only the part running then is cut.
+        $clock = static function () use (&$reads, &$jumpAfter): int {
+            return $reads++ < $jumpAfter ? 0 : 1_000_000_000_000;
+        };
+        $reviews = ArchitectureQueryService::forDatabase($pdo, clock: $clock)->services()->reviewQueries;
+        $review = static fn(): array => $reviews->reviewDiff($ids['project'], files: ['src/Checkout.php'], policies: $policies, budgets: self::BUDGETS, timeoutMs: 5000)->data;
+        $full = $review();
+        assertSame(['evaluated', 1, 1, []], [$full['policy_check']['status'], $full['policy_check']['total_violations'], $full['policy_check']['touching_violation_count'], $full['policy_check']['truncation_reasons']]);
+        assertSame(['evaluated', 1, []], [$full['cycles_touching_change']['status'], count($full['cycles_touching_change']['cycles']), $full['cycles_touching_change']['truncation_reasons']]);
+        assertSame(true, $full['quality_gate']['passed']);
+
+        $cut = ['policy_check' => 0, 'cycles_touching_change' => 0];
+        for ($jumpAfter = 0; $jumpAfter <= 200; $jumpAfter++) {
+            $reads = 0;
+            $pdo->exec('DELETE FROM snapshot_gate_figures');
+            $result = $reviews->reviewDiff($ids['project'], files: ['src/Checkout.php'], policies: $policies, budgets: self::BUDGETS, timeoutMs: 5000);
+            $whole = $result->data['change']['status'] === 'evaluated';
+            foreach (array_keys($cut) as $name) {
+                $section = $result->data[$name];
+                if ($section['status'] === 'truncated') {
+                    assertSame(true, in_array('time_limit', $section['truncation_reasons'], true), "{$name} at {$jumpAfter}");
+                    assertSame(true, $result->truncated);
+                    $cut[$name]++;
+                } elseif ($whole) {
+                    assertSame($full[$name], $section, "{$name} at {$jumpAfter}");
+                }
+            }
+            if ($result->data['policy_check']['status'] === 'truncated') {
+                assertContains('policies truncated', $result->summary);
+                assertSame(false, $result->data['quality_gate']['passed'] ?? false, "gate at {$jumpAfter}");
+            }
+        }
+        // The loop cut each section at some point.
+        assertSame(true, $cut['policy_check'] > 0 && $cut['cycles_touching_change'] > 0, json_encode($cut, JSON_THROW_ON_ERROR));
     }
 }

@@ -67,7 +67,8 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
      * `$maxDepth` and every edge of each, until its share is spent; past it,
      * the walk stops and names `time_limit` in its warnings. A change cut by
      * that or by the change set's limits is `truncated`, with
-     * `truncation_reasons` naming the bounds, never `evaluated` on a part.
+     * `truncation_reasons` naming the bounds, never `evaluated` on a part;
+     * so is the policy or cycle section whose own check was cut.
      * `$limit` bounds only how many impacted components are listed: the
      * policy and cycle sections match the whole impacted set, and
      * `impacted_total` counts it, direct components apart. The baseline's gate
@@ -220,13 +221,17 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
             return [ReviewSection::notEvaluated('Policy check failed: ' . $error->getMessage()), null];
         }
 
+        // What cut either check short: both counts are then lower bounds. A list cut at its 100 is not one.
+        $reasons = self::cutBy([...$check->data['bounds']['truncation_reasons'], ...($touching === null ? [] : $touching->data['bounds']['truncation_reasons'])]);
+
         return [new ReviewSection(
             [
-                'status' => 'evaluated',
+                'status' => $reasons === [] ? 'evaluated' : 'truncated',
                 'policies_evaluated' => count($check->data['policies_evaluated']),
                 'total_violations' => (int) ($check->data['bounds']['violation_count'] ?? count($check->data['violations'])),
                 'touching_violation_count' => $touching === null ? 0 : (int) ($touching->data['bounds']['violation_count'] ?? count($touching->data['violations'])),
                 'violations_touching_change' => $touching === null ? [] : $touching->data['violations'],
+                'truncation_reasons' => $reasons,
             ],
             $touching === null ? $check->evidence : $touching->evidence,
             [...$check->warnings, ...($touching === null ? [] : $touching->warnings)],
@@ -305,7 +310,7 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
         // cycle is found however many others sort ahead of it. An empty
         // filter means every cycle, so a change touching nothing skips it.
         if ($touchingIds === []) {
-            return new ReviewSection(['status' => 'evaluated', 'cycles' => []]);
+            return new ReviewSection(['status' => 'evaluated', 'cycles' => [], 'truncation_reasons' => []]);
         }
         try {
             $cycleResult = $this->cycleQueries->dependencyCycles($projectId, [], $minConfidence, 100, QueryBounds::MAX_NODES, QueryBounds::MAX_EDGES, $timeoutMs, touchingIds: $touchingIds);
@@ -313,7 +318,27 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
             return ReviewSection::notEvaluated('Cycle scan failed: ' . $error->getMessage());
         }
 
-        return new ReviewSection(['status' => 'evaluated', 'cycles' => $cycleResult->data['cycles']], $cycleResult->evidence, $cycleResult->warnings, $cycleResult->truncated);
+        // A search cut short may have missed a touching cycle: truncated, never evaluated on a part.
+        $reasons = self::cutBy($cycleResult->data['bounds']['truncation_reasons']);
+
+        return new ReviewSection(
+            ['status' => $reasons === [] ? 'evaluated' : 'truncated', 'cycles' => $cycleResult->data['cycles'], 'truncation_reasons' => $reasons],
+            $cycleResult->evidence,
+            $cycleResult->warnings,
+            $cycleResult->truncated,
+        );
+    }
+
+    /**
+     * The bounds that cut a check short, each once: every reason but
+     * `result_limit`, which cuts only the list a finished check returns.
+     *
+     * @param list<string> $reasons
+     * @return list<string>
+     */
+    private static function cutBy(array $reasons): array
+    {
+        return array_values(array_unique(array_diff($reasons, ['result_limit'])));
     }
 
     /**
@@ -330,9 +355,11 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
             count($change->data['changed_files']) === 1 ? '' : 's',
             $impactedTotal,
             $impactedTotal === 1 ? '' : 's',
-            $policyCheck['status'] === 'evaluated'
-                ? sprintf('%d policy violation%s touching the change', $policyCheck['touching_violation_count'], $policyCheck['touching_violation_count'] === 1 ? '' : 's')
-                : 'policies not evaluated',
+            match ($policyCheck['status']) {
+                'evaluated' => sprintf('%d policy violation%s touching the change', $policyCheck['touching_violation_count'], $policyCheck['touching_violation_count'] === 1 ? '' : 's'),
+                'truncated' => 'policies truncated',
+                default => 'policies not evaluated',
+            },
             match ($qualityGate['status']) {
                 'evaluated' => $qualityGate['passed'] ? 'passed' : 'FAILED',
                 'truncated' => 'truncated',
