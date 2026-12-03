@@ -56,7 +56,11 @@ export function framePage(ansi, { cols, rows, theme }) {
         cols,
         rows,
         theme: colours,
-        fontFamily: "DejaVu Sans Mono",
+        // DejaVu Sans Mono has no ⏸ (U+23F8), which Claude Code's status line
+        // starts with. Left to its own fallback Chromium draws it from the
+        // emoji font, as a coloured box; Noto Sans Symbols 2, where installed,
+        // draws it as text. A browser without that font skips it.
+        fontFamily: '"DejaVu Sans Mono", "Noto Sans Symbols 2"',
         fontSize: 14,
         allowProposedApi: true,
     };
