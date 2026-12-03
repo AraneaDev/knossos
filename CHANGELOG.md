@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.58.0](https://github.com/AraneaDev/knossos/compare/v0.57.0...v0.58.0) (2026-12-03)
+
+
+### Features
+
+* **python-worker:** read pytest's pythonpath from every config file pytest reads, and follow conftest sys.path additions ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* **query:** read review_diff's impacted set with one walk so limit caps only the listed components, and add change.impacted_total ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* **query:** report truncation_reasons on review_diff's change, policy and cycle sections and on changed_files_impact ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* **rust-worker:** list serde-renamed fields under the keys serde reads, and hold closed Rust field lists to exact keys ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* scale omitted time budgets with the graph's size for the eight walk tools ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* **scan:** warm the pane's trend figures and review_diff's baseline gate figures after every scan, and cache the live trend point ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+
+
+### Fixes
+
+* **ci:** accept CVE-2026-140230 and CVE-2026-140231 in npm's bundled tar until npm bundles tar 8 ([#570](https://github.com/AraneaDev/knossos/issues/570)) ([d0f579f](https://github.com/AraneaDev/knossos/commit/d0f579f72ecf2552bc9b47b79ea6e95f785b7d42))
+* **query:** bound changed_files_impact by its deadline ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* **query:** bound review_diff's quality gate by its budget, with a timeout_ms default of 15000 and a maximum of 30000 ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* **query:** leave test code out of the pane's over-budget functions ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* **test-fidelity:** say when no type of a packaged language declares deserialisable fields ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* **tools:** leave import preludes and block comments out of duplicate detection ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+
+
+### Performance
+
+* **query:** read suggest_location's members by boundary and share max_members fairly ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* **query:** stream only the edges architecture policies can match in check_architecture ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+
+
+### Refactoring
+
+* split over-budget functions and lower the maintainability budgets to complexity 28, lines 127 and 0 duplicates ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+
 ## [0.57.0](https://github.com/AraneaDev/knossos/compare/v0.56.0...v0.57.0) (2026-12-02)
 
 
