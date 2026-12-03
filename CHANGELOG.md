@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.59.0](https://github.com/AraneaDev/knossos/compare/v0.58.0...v0.59.0) (2026-12-03)
+
+
+### Features
+
+* **python-worker:** honour pytest's python_files when deciding which modules are tests and which files are test code ([82a23e4](https://github.com/AraneaDev/knossos/commit/82a23e45e95441e1d3ab7b0dc2046fee46d4b534))
+* **query:** report how many cycles touch a review's change, when the cycle search finished ([82a23e4](https://github.com/AraneaDev/knossos/commit/82a23e45e95441e1d3ab7b0dc2046fee46d4b534))
+
 ## [0.58.0](https://github.com/AraneaDev/knossos/compare/v0.57.0...v0.58.0) (2026-12-03)
 
 
