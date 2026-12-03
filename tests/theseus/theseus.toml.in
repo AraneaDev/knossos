@@ -72,8 +72,10 @@ script = ". /inputs/target/tools/env.sh && KNOSSOS_RELEASE_BASE=/inputs/target s
 
 # Real state for the upgrade and the uninstall to keep: a scanned project in
 # the graph, under the root the installer granted (its working directory).
+# KNOSSOS_NO_WARM: the scan's detached metrics warmer could outlive the step
+# and run on while the upgrade replaces its code.
 [profiles.user.steps.configure]
-script = "cp -R /inputs/target/project /workspace/project && knossos scan /workspace/project --json"
+script = "cp -R /inputs/target/project /workspace/project && KNOSSOS_NO_WARM=1 knossos scan /workspace/project --json"
 
 [profiles.user.steps.upgrade]
 script = ". /inputs/target/tools/env.sh && KNOSSOS_RELEASE_BASE=/inputs/target sh /inputs/target/install.sh --version=@TARGET_VERSION@"
