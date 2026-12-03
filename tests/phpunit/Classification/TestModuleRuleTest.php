@@ -359,6 +359,17 @@ final class TestModuleRuleTest extends TestCase
     }
 
     /**
+     * The Python worker marks a file `false` when pytest's declared
+     * `python_files` do not collect it, so a `test_x.py` pytest never runs
+     * is no test module, whatever its name says.
+     */
+    public function testAFalseScannerMarkOverridesATestFileName(): void
+    {
+        assertSame([], (new TestModuleRule())->classify($this->makeNode('pkg/test_x.py', ['test' => false])));
+        assertSame(1, count((new TestModuleRule())->classify($this->makeNode('pkg/test_x.py'))));
+    }
+
+    /**
      * The TypeScript worker reads only a test file's mocks as doubles, so it
      * must call the same paths test code as this rule does (G1-04): one table
      * holds the answers, and the worker's `test-module-paths.test.js` reads it too.

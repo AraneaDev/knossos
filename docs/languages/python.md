@@ -75,10 +75,22 @@ a configuration that pytest finds elsewhere from its command-line arguments is
 not.
 
 A `conftest.py` that adds a directory to `sys.path` the same way, with a path
-built from its own `__file__`, lets the test modules below it (`test_*.py` and
-`*_test.py`, in its directory or under it) import that directory's modules by
-their bare names. It does not apply to a sibling directory's tests or to a
-module that is not a test. A path that depends on the working directory
+built from its own `__file__`, lets the test modules below it (in its directory
+or under it) import that directory's modules by their bare names. A parameter
+of a test function there that names a conftest fixture loading a project file
+by path (`importlib.util.spec_from_file_location`) is that file's module. A
+test module is one pytest collects: a `.py` file matching the `python_files`
+patterns of the configuration that `pythonpath` is read from, or pytest's own
+`test_*.py` and `*_test.py` when it names none. The patterns replace the
+defaults, as in pytest. A pattern matches the file name, or the path below the
+root when it holds a `/`. pytest matches such a pattern against the absolute
+path, so one that reaches above the root (the root's own directory name, an
+absolute path, or `*/*/check_*.py` for a file at the root) matches there and
+not here: the worker takes fewer files for tests, never more. A value pytest
+refuses, such as a string in a `pytest.toml`, declares nothing and leaves the
+defaults. The conftest does not apply to a sibling directory's tests, to a
+module that is not a test, or to a `conftest.py`, which pytest imports as a
+conftest whatever `python_files` says. A path that depends on the working directory
 (`sys.path.insert(0, "lib")`), an absolute path, or one computed in another way
 is not followed, so an import through it stays unresolved rather than guessed.
 
@@ -201,6 +213,15 @@ path:
   depth, or under `src/test/` or `database/factories/`;
 - one named `test_*.py`, `*_test.py`, `*.test.py`, `*.spec.py` or, in
   PascalCase, `*Test.py`.
+
+When the root's pytest configuration declares `python_files` (see
+[module names](#module-names)), its patterns replace those file names: a Python
+file is test code when pytest collects it, or when it lies in one of the
+directories above, which hold test support whatever their files are named.
+Under `python_files = check_*.py`, `checks/check_foo.py` is test code with its
+test cases and doubles read, and `pkg/test_x.py`, which pytest no longer
+collects, is production code. The worker marks every node of such a file
+`test` true or false, and the core's rule takes that mark over the path.
 
 The test-fidelity rules hold each double against the class, function or module
 it stands in for. The worker reads these, without importing any of them:
@@ -460,7 +481,7 @@ Not read at all: a `@property` patched without `PropertyMock`; a
 constructor's arguments asserted through the class double
 (`MockCls.assert_called_with(...)`); a dotted target whose module does not
 exist; an `assert` on a tuple (`assert (x, "msg")`, which always passes);
-pytest's collection settings (`python_files`, `python_classes`); the test
+pytest's `python_classes` and `python_functions`; the test
 cases and doubles of a `conftest.py` at the project root, which is no test
 module (its fixtures are read); and frameworks other than these, such as
 `responses` or `freezegun`.

@@ -31,7 +31,6 @@ from .conftests import conftest_autouse, conftest_fixture
 from .file_index import FUNCTIONS, Scope, TestFileIndex
 from .frozen_names import BUILTINS, MOCKER_FIXTURES, PYTEST_BUILTIN_FIXTURES, SETUP_METHODS
 from .imports import NameResolver
-from .paths import is_test_path
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 
@@ -176,7 +175,7 @@ class ProductionCalls:
             named = self.names.resolve(node)
             if named is not None and named.symbol is not None:
                 subject = self.file_of(named.symbol)
-                if subject is not None and is_test_path(subject):
+                if subject is not None and self.index.layout.is_test_code(subject):
                     return None
                 return Landed(subject)
             if not isinstance(node, ast.Attribute):

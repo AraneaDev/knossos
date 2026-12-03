@@ -49,6 +49,10 @@
         "attributes": {
           "type": "object",
           "properties": {
+            "test": {
+              "description": "Whether the node is test code, sent when the worker knows better than the path: true gives the test role wherever the file sits, false withholds it. Absent, the core's path rule decides.",
+              "type": "boolean"
+            },
             "exports": {
               "description": "A module node: every name it exports, sorted ('default' for the default export). Sent only when the worker could read the whole list.",
               "type": "array",

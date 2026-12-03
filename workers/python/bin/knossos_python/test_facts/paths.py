@@ -25,7 +25,12 @@ _PASCAL_TEST = re.compile(r"(?:^|[^A-Za-z])Test$|[a-z0-9]Test$")
 
 def is_test_path(path: str) -> bool:
     """Whether a project-relative path, with forward slashes, is a test module."""
-    *segments, file = path.split("/")
+    return in_test_directory(path) or _named_as_test(path.rsplit("/", 1)[-1])
+
+
+def in_test_directory(path: str) -> bool:
+    """Whether a project-relative path lies in a directory the core takes for test code, whatever its file name."""
+    *segments, _ = path.split("/")
     under_source_root = False
     previous: str | None = None
     for segment in segments:
@@ -37,6 +42,11 @@ def is_test_path(path: str) -> bool:
             return True
         under_source_root = under_source_root or lower in SOURCE_ROOTS
         previous = lower
+    return False
+
+
+def _named_as_test(file: str) -> bool:
+    """Whether a file name follows one of the test naming conventions the core knows, in any language."""
     stem = re.sub(r"\.[^.]+$", "", file)
     lower = stem.lower()
     if lower.endswith((".test", ".spec", "_test")) or lower.startswith("test_"):

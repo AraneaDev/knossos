@@ -217,7 +217,7 @@ cycle.
 
 ## Issues
 
-![The Issues tab on this repository: the policy violation, diagnostic and dead-code cards, each headed by its count of zero, the complexity hotspots ranked by lines times dependents, and the line budget with no function over 199 lines](../../images/claude-code/issues.png)
+![The Issues tab on this repository: the policy violation, diagnostic, test finding and dead-code cards, each headed by its count of zero, the complexity hotspots ranked by lines times dependents, and the line budget with no function over 127 lines](../../images/claude-code/issues.png)
 
 The Issues tab on this repository: a card per kind of finding, each headed by its count, and the complexity hotspots below them.
 

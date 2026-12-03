@@ -34,12 +34,6 @@ class Conftest(NamedTuple):
 NO_CONFTEST = Conftest({}, [])
 
 
-def is_test_module(relative: str) -> bool:
-    """Whether pytest's default ``python_files`` collect the module at ``relative``: ``test_*.py``, ``*_test.py``."""
-    path = PurePosixPath(relative)
-    return path.suffix == ".py" and (path.stem.startswith("test_") or path.stem.endswith("_test"))
-
-
 class ConftestIndex:
     """The conftests of one request's index, each read once (:class:`Conftest`)."""
 
@@ -70,11 +64,11 @@ class ConftestIndex:
         and ``append`` calls add (:func:`sys_path_directories`, only
         ``__file__``-relative directories) is on the path for its imports. The
         nearest conftest's come first, each in its own order. Only a module
-        pytest collects (``test_*.py``, ``*_test.py``) is governed: any other
-        gets none, and so does a conftest itself. Every conftest looked for is
-        recorded as read by the open scope, found or not.
+        pytest collects (its ``python_files``, :meth:`ModuleLayout.is_test_module`)
+        is governed: any other gets none, and so does a conftest itself. Every
+        conftest looked for is recorded as read by the open scope, found or not.
         """
-        if not is_test_module(relative):
+        if PurePosixPath(relative).name == "conftest.py" or not self.index.layout.is_test_module(relative):
             return []
         directory = PurePosixPath(relative).parent
         found: list[PurePosixPath] = []

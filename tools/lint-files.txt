@@ -1475,6 +1475,7 @@ php	tests/phpunit/TestFidelity/PhpAcceptanceTest.php
 php	tests/phpunit/TestFidelity/PhpHealthyIdiomsTest.php
 php	tests/phpunit/TestFidelity/PhpTypeFitTest.php
 php	tests/phpunit/TestFidelity/PythonAcceptanceTest.php
+php	tests/phpunit/TestFidelity/PythonFilesTestRoleTest.php
 php	tests/phpunit/TestFidelity/PythonForeignWritesTest.php
 php	tests/phpunit/TestFidelity/PythonHealthyIdiomsTest.php
 php	tests/phpunit/TestFidelity/PythonResidualsTest.php

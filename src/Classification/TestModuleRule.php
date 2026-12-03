@@ -49,10 +49,14 @@ final readonly class TestModuleRule implements ClassificationRule
         // project-relative with forward slashes, so a backslash cannot reach
         // this rule. Normalising again only hid that guarantee.
         $path = $node->evidence->relativePath;
-        // A scanner mark wins over the path convention. Rust keeps
+        // A scanner mark wins over the path convention, either way. Rust keeps
         // `#[cfg(test)] mod tests` beside the code it covers, so there is no
-        // test directory to recognise and only the worker can tell us.
-        if (($node->attributes['test'] ?? false) !== true && !$this->isTestPath($path)) {
+        // test directory to recognise and only the worker can tell us. The
+        // Python worker marks every node of a file `true` or `false` when
+        // pytest's configuration declares `python_files`, whose patterns then
+        // replace the test file names this rule knows. Unmarked, the path decides.
+        $mark = $node->attributes['test'] ?? null;
+        if ($mark === false || ($mark !== true && !$this->isTestPath($path))) {
             return [];
         }
 
