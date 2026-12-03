@@ -7,7 +7,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from .exclusions import RESOLUTION_ALLOWED_EXCLUDED, Exclusions
-from .pytest_config import PYTEST_CONFIG_FILES, pytest_pythonpath
+from .pytest_config import NO_SETTINGS, PYTEST_CONFIG_FILES, PytestSettings, is_test_module, pytest_settings
 from .reads import ReadRecorder
 from .safe_io import S_IFMT, S_IFREG, UnreadableInput, names_python_in_shebang, read_bounded, walk_path
 
@@ -65,6 +65,8 @@ class ModuleLayout:
         self.max_bytes = recorder.max_bytes
         self.exclusions = exclusions
         self._prefixes: list[tuple[str, ...]] | None = None
+        # pytest's configuration at the root, read with the source roots.
+        self._pytest = NO_SETTINGS
         # The import that found each path-qualified module, which is how its declarations are read.
         self._spellings: dict[str, str] = {}
         # What each module_file probe found, with the keys its probes read (see module_file).
@@ -132,7 +134,7 @@ class ModuleLayout:
         Read from setuptools (``packages.find.where``, the ``""`` entry of
         ``package-dir``), Poetry (``packages[].from``), Hatch (the parent of
         each wheel ``packages`` path) and PDM (``build.package-dir``), and
-        from pytest's ``pythonpath`` (:meth:`_pytest_pythonpath`). A file
+        from pytest's ``pythonpath`` (:meth:`_pytest_settings`). A file
         that is missing, excluded, outside the root, over the byte cap or
         unparsable declares none, and so does a path that is absolute or
         climbs out.
@@ -154,31 +156,44 @@ class ModuleLayout:
             PurePosixPath(item).parent.as_posix() for item in _list(wheel, "packages") if isinstance(item, str)
         )
         declared.append(_table(_table(tool, "pdm"), "build").get("package-dir"))
-        declared.extend(self._pytest_pythonpath(pyproject))
+        self._pytest = self._pytest_settings(pyproject)
+        declared.extend(self._pytest.pythonpath)
         return {prefix for prefix in map(_project_directory, declared) if prefix}
 
-    def _pytest_pythonpath(self, pyproject: bytes | Literal[False] | None) -> list[Any]:
-        """The ``pythonpath`` of pytest's configuration at the root: the first config file that holds one.
+    def is_test_module(self, relative: str) -> bool:
+        """Whether pytest collects the module at ``relative``, under the root configuration's ``python_files``.
+
+        Read with the source roots (:attr:`prefixes`), so the config files
+        that decide it are the request's shared reads, as they are for
+        ``pythonpath``. pytest's own patterns replace the defaults rather
+        than adding to them (:func:`.pytest_config.is_test_module`).
+        """
+        _ = self.prefixes
+        return is_test_module(relative, self._pytest.python_files)
+
+    def _pytest_settings(self, pyproject: bytes | Literal[False] | None) -> PytestSettings:
+        """pytest's configuration at the root: the settings of the first config file that holds its section.
 
         pytest tries its config files in a fixed order and reads only the
         first that holds its section (:mod:`.pytest_config`), so a later
-        file's ``pythonpath`` is no path of the run. Each file tried is
-        probed (:meth:`_root_config`), and the search stops at the first that
-        is there: a file pytest would read but this index may not (excluded,
-        outside the root, over the cap) declares nothing, rather than letting
-        a later file's ``pythonpath`` stand in. ``pyproject`` is what
-        :meth:`_root_config` already gave for ``pyproject.toml``.
+        file's ``pythonpath`` or ``python_files`` is no setting of the run.
+        Each file tried is probed (:meth:`_root_config`), and the search
+        stops at the first that is there: a file pytest would read but this
+        index may not (excluded, outside the root, over the cap) declares
+        nothing, rather than letting a later file's settings stand in.
+        ``pyproject`` is what :meth:`_root_config` already gave for
+        ``pyproject.toml``.
         """
         for name in PYTEST_CONFIG_FILES:
             source = pyproject if name == "pyproject.toml" else self._root_config(name)
             if source is False:
                 continue
             if source is None:
-                return []
-            entries = pytest_pythonpath(name, source)
-            if entries is not None:
-                return entries
-        return []
+                return NO_SETTINGS
+            settings = pytest_settings(name, source)
+            if settings is not None:
+                return settings
+        return NO_SETTINGS
 
     def _root_config(self, name: str) -> bytes | Literal[False] | None:
         """The bytes of the root's config file ``name``; ``False`` when no file is there, ``None`` when unreadable.

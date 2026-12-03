@@ -118,9 +118,11 @@ be definite in one language and a warning in another:
   A patch target such as `patch("pkg.mod.x")` resolves against the repo root,
   `src/`, the package directories a build backend declares and pytest's
   `pythonpath`, read from the root's pytest configuration as pytest finds it
-  (see [module names](../languages/python.md#module-names)). A test module
-  also resolves against the directories that a `conftest.py` above it adds
-  to `sys.path` with a path spelled from its own `__file__`. A path that
+  (see [module names](../languages/python.md#module-names)). A test module,
+  one that pytest's `python_files` from the same configuration collects
+  (`test_*.py` and `*_test.py` when it names none), also resolves against the
+  directories that a `conftest.py` above it adds to `sys.path` with a path
+  spelled from its own `__file__`. A path that
   depends on the working directory or is computed some other way is not
   followed, so a target through it stays unresolved.
 - **Rust**: mockall and hand-written fakes. The compiler already rejects a

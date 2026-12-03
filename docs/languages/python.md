@@ -75,10 +75,17 @@ a configuration that pytest finds elsewhere from its command-line arguments is
 not.
 
 A `conftest.py` that adds a directory to `sys.path` the same way, with a path
-built from its own `__file__`, lets the test modules below it (`test_*.py` and
-`*_test.py`, in its directory or under it) import that directory's modules by
-their bare names. It does not apply to a sibling directory's tests or to a
-module that is not a test. A path that depends on the working directory
+built from its own `__file__`, lets the test modules below it (in its directory
+or under it) import that directory's modules by their bare names. A parameter
+of a test function there that names a conftest fixture loading a project file
+by path (`importlib.util.spec_from_file_location`) is that file's module. A
+test module is one pytest collects: a `.py` file matching the `python_files`
+patterns of the configuration that `pythonpath` is read from, or pytest's own
+`test_*.py` and `*_test.py` when it names none. The patterns replace the
+defaults, as in pytest. A pattern matches the file name, or the path below the
+root when it holds a `/`. A value pytest could not read as patterns, such as a
+string in a `pytest.toml`, leaves the defaults. The conftest does not apply to a
+sibling directory's tests or to a module that is not a test. A path that depends on the working directory
 (`sys.path.insert(0, "lib")`), an absolute path, or one computed in another way
 is not followed, so an import through it stays unresolved rather than guessed.
 
@@ -460,7 +467,8 @@ Not read at all: a `@property` patched without `PropertyMock`; a
 constructor's arguments asserted through the class double
 (`MockCls.assert_called_with(...)`); a dotted target whose module does not
 exist; an `assert` on a tuple (`assert (x, "msg")`, which always passes);
-pytest's collection settings (`python_files`, `python_classes`); the test
+pytest's collection settings for test cases (`python_files`, `python_classes`:
+`python_files` decides only which modules a conftest governs); the test
 cases and doubles of a `conftest.py` at the project root, which is no test
 module (its fixtures are read); and frameworks other than these, such as
 `responses` or `freezegun`.

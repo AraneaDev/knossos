@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any
 
 from .accumulator import PythonFactAccumulator
 from .ast_helpers import absolute_import, ref
-from .conftest_index import is_test_module
 from .module_index import ProjectModuleIndex
 from .sys_paths import sys_path_directories
 
@@ -139,12 +138,13 @@ class ModuleImports:
     def bind_fixture_modules(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         """Bind each parameter of a test function that takes a path-loading fixture to the module it loads.
 
-        Only in a module pytest collects (``test_*.py``, ``*_test.py``):
-        there a parameter named after a fixture is that fixture's value, and
-        a fixture that loads a file by path hands over that file's module
+        Only in a module pytest collects (its ``python_files``,
+        :meth:`ModuleLayout.is_test_module`): there a parameter named after a
+        fixture is that fixture's value, and a fixture that loads a file by
+        path hands over that file's module
         (:meth:`ConftestIndex.path_loaded_fixtures`).
         """
-        if not is_test_module(self.relative):
+        if not self.index.layout.is_test_module(self.relative):
             return
         if self.fixture_modules is None:
             self.fixture_modules = self.index.conftests.path_loaded_fixtures(self.relative)
