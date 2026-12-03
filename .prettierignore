@@ -24,3 +24,8 @@ CHANGELOG.md
 infection.json5
 tools/chaos-loop.mjs
 tools/coverage-badge.mjs
+
+# Theseus run output, git-ignored by tests/theseus/.gitignore, which Prettier
+# does not read.
+tests/theseus/.theseus-runs/
+tests/theseus/artifacts/
