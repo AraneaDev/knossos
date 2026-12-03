@@ -41,11 +41,6 @@ class PytestSettings(NamedTuple):
     # when it declares none pytest would run with (absent, or refused).
     python_files: tuple[str, ...] | None = None
 
-    @property
-    def patterns(self) -> tuple[str, ...]:
-        """The patterns that decide which modules pytest collects: the declared ones, else pytest's defaults."""
-        return DEFAULT_PYTHON_FILES if self.python_files is None else self.python_files
-
 
 # A configuration that declares nothing: no file, or one pytest would refuse.
 NO_SETTINGS = PytestSettings([])
@@ -64,7 +59,7 @@ def pytest_settings(name: str, source: bytes) -> PytestSettings | None:
     ``shlex`` cannot split, a string where TOML mode wants a list, a list
     holding a non-string) is treated the same way: it declares nothing, so
     ``pythonpath`` adds no directory and ``python_files`` leaves pytest's
-    defaults (:attr:`PytestSettings.patterns`).
+    defaults (:data:`DEFAULT_PYTHON_FILES`).
     """
     try:
         text = source.decode("utf-8")

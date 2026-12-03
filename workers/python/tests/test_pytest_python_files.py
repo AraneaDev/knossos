@@ -194,7 +194,6 @@ def test_python_files_is_parsed_as_pytest_parses_it(
     settings = _config(worker).pytest_settings(name, body.encode())
     assert settings is not None
     assert settings.python_files == patterns
-    assert settings.patterns == (("test_*.py", "*_test.py") if patterns is None else patterns)
 
 
 @pytest.mark.parametrize(

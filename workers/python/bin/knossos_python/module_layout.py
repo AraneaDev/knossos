@@ -7,7 +7,14 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from .exclusions import RESOLUTION_ALLOWED_EXCLUDED, Exclusions
-from .pytest_config import NO_SETTINGS, PYTEST_CONFIG_FILES, PytestSettings, is_test_module, pytest_settings
+from .pytest_config import (
+    DEFAULT_PYTHON_FILES,
+    NO_SETTINGS,
+    PYTEST_CONFIG_FILES,
+    PytestSettings,
+    is_test_module,
+    pytest_settings,
+)
 from .reads import ReadRecorder
 from .safe_io import S_IFMT, S_IFREG, UnreadableInput, names_python_in_shebang, read_bounded, walk_path
 
@@ -169,7 +176,8 @@ class ModuleLayout:
         than adding to them (:func:`.pytest_config.is_test_module`).
         """
         _ = self.prefixes
-        return is_test_module(relative, self._pytest.patterns)
+        declared = self._pytest.python_files
+        return is_test_module(relative, DEFAULT_PYTHON_FILES if declared is None else declared)
 
     def test_verdict(self, relative: str) -> bool | None:
         """Whether the file at ``relative`` is test code, when pytest's configuration declares ``python_files``.
