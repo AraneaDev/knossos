@@ -16,18 +16,21 @@ final readonly class SearchArguments
     private function __construct() {}
 
     /**
-     * The query's words, once the offset and the filters are known to be in range.
+     * Check the offset and the filters, then split the query into its words.
      *
-     * @param list<list<mixed>> $filters the kind, role, boundary and confidence filters
-     * @param list<string> $confidences the confidence filter, which only names known levels
+     * Refuses, in this order: an offset outside 0 to 100000; a filter that is
+     * not a list of at most 20 non-empty strings; a confidence that is not a
+     * known level; and a query of more than 8 words.
+     *
+     * @param list<string> $kinds @param list<string> $roles @param list<string> $boundaryIds @param list<string> $confidences
      * @return list<string>
      */
-    public static function terms(string $query, int $offset, array $filters, array $confidences): array
+    public static function validatedTerms(string $query, int $offset, array $kinds, array $roles, array $boundaryIds, array $confidences): array
     {
         if ($offset < 0 || $offset > 100_000) {
             throw new InvalidArgumentException('offset must be between 0 and 100000.');
         }
-        foreach ($filters as $filter) {
+        foreach ([$kinds, $roles, $boundaryIds, $confidences] as $filter) {
             if (!array_is_list($filter) || count($filter) > 20) {
                 throw new InvalidArgumentException('Search filters must be lists of at most 20 values.');
             }

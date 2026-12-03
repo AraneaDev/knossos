@@ -410,7 +410,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
             throw new InvalidArgumentException('query must not be empty.');
         }
         self::assertLimit($limit);
-        $terms = SearchArguments::terms($query, $offset, [$kinds, $roles, $boundaryIds, $confidences], $confidences);
+        $terms = SearchArguments::validatedTerms($query, $offset, $kinds, $roles, $boundaryIds, $confidences);
         $rows = $this->searchRows($projectId, $query, $terms, $kinds, $roles, $boundaryIds, $confidences, $limit + 1, $offset, false);
         $match = 'all_terms';
         // A description with one word the code never uses found nothing at

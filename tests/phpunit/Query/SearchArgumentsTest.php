@@ -24,7 +24,7 @@ final class SearchArgumentsTest extends KnossosTestCase
         self::assertCount(8, SearchArguments::validatedTerms('a b c d e f g h', 100_000, [], [], [], []));
     }
 
-    /** @return iterable<string, array{string, int, list<mixed>, list<mixed>, list<mixed>, list<mixed>, string}> */
+    /** @return iterable<string, array{string, int, array<mixed>, array<mixed>, array<mixed>, array<mixed>, string}> */
     public static function refusals(): iterable
     {
         yield 'negative offset' => ['x', -1, [], [], [], [], 'offset must be between 0 and 100000.'];
@@ -41,7 +41,7 @@ final class SearchArgumentsTest extends KnossosTestCase
     }
 
     /**
-     * @param list<mixed> $kinds @param list<mixed> $roles @param list<mixed> $boundaryIds @param list<mixed> $confidences
+     * @param array<mixed> $kinds @param array<mixed> $roles @param array<mixed> $boundaryIds @param array<mixed> $confidences
      */
     #[DataProvider('refusals')]
     public function testEachRefusalNamesWhatIsWrong(string $query, int $offset, array $kinds, array $roles, array $boundaryIds, array $confidences, string $message): void
@@ -49,7 +49,6 @@ final class SearchArgumentsTest extends KnossosTestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage($message);
 
-        /** @phpstan-ignore argument.type (malformed filters are what is being refused) */
         SearchArguments::validatedTerms($query, $offset, $kinds, $roles, $boundaryIds, $confidences);
     }
 }
