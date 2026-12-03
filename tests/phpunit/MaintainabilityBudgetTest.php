@@ -106,6 +106,63 @@ final class MaintainabilityBudgetTest extends KnossosTestCase
         $this->assertNoDuplicateBlocks($root);
     }
 
+    public function testCodeAfterABlockCommentOnTheSameLineStillCountsTowardsADuplicateBlock(): void
+    {
+        $body = implode('', array_map(static fn(string $line): string => "/* shared note */ {$line}\n", explode("\n", rtrim(self::body(), "\n"))));
+        $root = $this->tree(['src/First.php' => self::prelude('First') . $body, 'src/Second.php' => self::prelude('Second') . $body]);
+
+        [$exit, , $errors] = $this->report($this->write(['cross_file_duplicate_blocks' => 0] + $this->repositoryBudgets()), $root);
+
+        assertSame(1, $exit, $errors);
+        assertSame(1, preg_match('/^cross_file_duplicate_blocks is [1-9]\d*; budget is 0\.$/m', $errors), $errors);
+    }
+
+    public function testASlashStarInsideAStringLiteralDoesNotStartAComment(): void
+    {
+        $body = "function globs(): array\n{\n";
+        foreach (range(1, 8) as $n) {
+            $body .= "    \$glob{$n} = '/* a pattern both files spell the same way, number {$n} */';\n";
+        }
+        $body .= "    return [\$glob1, \$glob8];\n}\n";
+        $root = $this->tree(['src/First.php' => self::prelude('First') . $body, 'src/Second.php' => self::prelude('Second') . $body]);
+
+        [$exit, , $errors] = $this->report($this->write(['cross_file_duplicate_blocks' => 0] + $this->repositoryBudgets()), $root);
+
+        assertSame(1, $exit, $errors);
+        assertSame(1, preg_match('/^cross_file_duplicate_blocks is [1-9]\d*; budget is 0\.$/m', $errors), $errors);
+    }
+
+    /**
+     * The logical lines themselves: a block comment is dropped whether it
+     * closes on its own line or a later one, the code after its close is kept,
+     * and a slash-star that does not start the line is text.
+     */
+    public function testLogicalLinesDropBlockCommentsAndKeepTheCodeAroundThem(): void
+    {
+        require_once self::repositoryRoot() . '/tools/lib/duplicate-blocks.php';
+
+        $lines = [
+            '<?php',
+            '',
+            '/* one line */ $a = 1;',
+            '/** @var int $b */ $b = 2; /* trailing */',
+            '/* opens here',
+            '   prose that does not start with a star',
+            '   closes here */ $c = 3;',
+            '/*',
+            ' * a docblock line',
+            ' */',
+            '/* first */ /* second */ $d = 4;',
+            '/**/ $e = 5;',
+            '$f = \'/* in a string */\';',
+            '// a line comment',
+            '# a hash comment',
+            '* a continuation',
+        ];
+
+        assertSame(['<?php', '$a = 1;', '$b = 2; /* trailing */', '$c = 3;', '$d = 4;', '$e = 5;', '$f = \'/* in a string */\';'], logicalLines($lines));
+    }
+
     public function testAMissingBudgetIsRefusedBeforeAnythingIsMeasured(): void
     {
         $budgets = $this->repositoryBudgets();

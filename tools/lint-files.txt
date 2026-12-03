@@ -1101,6 +1101,7 @@ php	tests/phpunit/Query/RustReceiverDeadCodeTest.php
 php	tests/phpunit/Query/ScanChronologyTest.php
 php	tests/phpunit/Query/ScannerFactoryTest.php
 php	tests/phpunit/Query/SearchAnyTermFallbackTest.php
+php	tests/phpunit/Query/SearchArgumentsTest.php
 php	tests/phpunit/Query/SearchMatchingTest.php
 php	tests/phpunit/Query/SemanticTest.php
 php	tests/phpunit/Query/SessionBriefGatesRenderTest.php
