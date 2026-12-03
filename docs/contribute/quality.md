@@ -526,16 +526,16 @@ sources. The Rust worker is the one first-party runtime outside it: `tools/quali
 
 The budgets in `maintainability-budgets.json` are:
 
-- no more than 0 normalized cross-file duplicate blocks;
+- no normalized cross-file duplicate blocks (a budget of 0);
 - PHP function cyclomatic complexity no higher than 28 and function length no
   higher than 127 lines;
 - direct per-file dependency fanout no higher than 15;
 - docstring coverage of 100% for `src`, `workers-php`, `tools` and overall, and
   type-docblock coverage of 100%.
 
-A file's decision-point total counts tokens for PHP, as a function's count does, so keywords in its comments and strings are not counted. JavaScript and Python still match a regular expression over logical lines, which can count them.
+A file's decision-point total counts tokens for PHP, as a function's count does, so keywords in its comments and strings are not counted. JavaScript and Python still match a regular expression over logical lines, which can count them. Since 0.57 the report's `logical_lines` total and the JavaScript and Python decision-point totals leave block comments opened with `/*` or `/**` out, as they already left out lines starting `*`, so both totals dropped once without any code changing.
 
-A duplicate block is a window of eight logical lines, at least 160 characters once whitespace is collapsed, that appears in more than one file. Logical lines leave out blank lines and comment lines (those starting `//`, `#`, `/*`, `/**` or `*`), and the windows start after a PHP file's import prelude (`<?php`, `declare`, `namespace` and `use`), so files that only share their imports are not duplicates.
+A duplicate block is a window of eight logical lines, at least 160 characters once whitespace is collapsed, that appears in more than one file. Logical lines leave out blank lines, line comments (lines starting `//` or `#`), docblock continuation lines (starting `*`) and block comments: a comment opened by a line starting `/*` or `/**` is left out up to its closing `*/`, on that line or a later one, and code after the close is kept. A `/*` that does not start the line, as in a string literal, is text. The windows start after a PHP file's import prelude (`<?php`, `declare`, `namespace` and `use`), so files that only share their imports are not duplicates.
 
 `php tools/documentation-check.php` compares each number above with the file,
 so the list cannot drift from what the lane enforces. Each of these must be in the file as a JSON number, and every area the
