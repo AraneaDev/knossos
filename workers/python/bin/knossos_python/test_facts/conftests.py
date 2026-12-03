@@ -17,14 +17,12 @@ reading a conftest's doubles and calls needs the very readers that ask here.
 from __future__ import annotations
 
 import ast
-import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from weakref import WeakKeyDictionary
 
 from ..module_index import ProjectModuleIndex
-from ..safe_io import read_bounded, walk_path
 
 
 @dataclass(frozen=True)
@@ -91,7 +89,7 @@ def _fixtures(index: ProjectModuleIndex, relative: str, derive: Derive) -> dict[
             keys = index.close_scope()
         cached = (fixtures, keys)
         read[relative] = cached
-    index._note(cached[1])
+    index.note(cached[1])
     return cached[0]
 
 
@@ -100,16 +98,9 @@ def _parse(index: ProjectModuleIndex, relative: str) -> ast.Module | None:
     path = index.root / relative
     if not index.layout.is_project_file(path, hash_found=False):
         return None
-    walked = walk_path(path)
-    location = index._in_root_file(walked)
-    try:
-        source = None if location is None else read_bounded(location, index.max_bytes)
-    except OSError:
-        source = None
-    if source is None or len(source) > index.max_bytes:
-        index._record_walk(walked, None)
+    source = index.read_file(path)
+    if source is None:
         return None
-    index._record_walk(walked, hashlib.sha256(source).hexdigest())
     try:
         return ast.parse(source)
     except (SyntaxError, ValueError, RecursionError):

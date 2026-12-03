@@ -34,60 +34,120 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
     }
 
     /**
+     * The review's default `timeout_ms`: the whole call's budget. Measured on
+     * this repository's own graph (about 38,000 components, 156,000
+     * dependencies, 24 policies, 41 changed files): about 7 s once the
+     * baseline's gate figures are kept, and about 11 s the first time, which
+     * decodes the baseline archive. The first review after a scan is that
+     * first time unless the scan's warmer has kept the figures, so the
+     * default holds it with room to spare. 1,000 ms, the old default, held
+     * no gate here even warm; it was never enforced on the gate, which ran
+     * for 10 s.
+     */
+    public const DEFAULT_TIMEOUT_MS = 15_000;
+
+    /** The longest budget a review takes, in milliseconds. */
+    public const MAX_TIMEOUT_MS = 30_000;
+
+    /** The most one section's own walk accepts, in milliseconds: the checks it runs take 5,000 at most. */
+    private const SECTION_MAX_MS = 5000;
+
+    /**
      * One-call review: impact, policy violations, gate delta, and cycles.
+     *
+     * `$timeoutMs` bounds the whole call. The change's impact has a fifth of
+     * it (at least 1,000 ms, at most 5,000), the policy checks and the cycle scan what is
+     * left (5,000 ms each at most), and the quality gate, which runs last,
+     * the rest: it stops between its phases once that is spent (`status`
+     * `truncated`, `reason` `time_limit`) rather than pass on a part. A gate
+     * phase is never cut short, so a call can overrun `$timeoutMs` by up to
+     * one phase (about 2 s on this repository's graph). The change's impact
+     * is one walk from all its direct components at once
+     * ({@see ChangeImpactQueryService::changeReach()}), every dependant within
+     * `$maxDepth` and every edge of each, until its share is spent; past it,
+     * the walk stops and names `time_limit` in its warnings. A change cut by
+     * that or by the change set's limits is `truncated`, with
+     * `truncation_reasons` naming the bounds, never `evaluated` on a part;
+     * so is the policy or cycle section whose own check was cut.
+     * `$limit` bounds only how many impacted components are listed: the
+     * policy and cycle sections match the whole impacted set, and
+     * `impacted_total` counts it, direct components apart. The baseline's gate
+     * figures are kept per archive, so the first review against a new
+     * baseline (after any scan, a refresh_if_stale rescan included) decodes
+     * the archive and is the slow one.
      *
      * @param list<string> $files
      * @param list<array<string, mixed>>|null $policies
      * @param array<string, int>|null $budgets
      */
-    public function reviewDiff(string $projectId, ?string $baseRef = null, array $files = [], ?array $policies = null, ?array $budgets = null, ?string $baselineSnapshot = null, int $maxDepth = 4, int $limit = 100, string $minConfidence = 'possible', int $timeoutMs = 1000): ResultEnvelope
+    public function reviewDiff(string $projectId, ?string $baseRef = null, array $files = [], ?array $policies = null, ?array $budgets = null, ?string $baselineSnapshot = null, int $maxDepth = 4, int $limit = 100, string $minConfidence = 'possible', int $timeoutMs = self::DEFAULT_TIMEOUT_MS): ResultEnvelope
     {
         if ($files !== [] && $baseRef !== null) {
             throw new InvalidArgumentException('Provide either files or base_ref, not both.');
         }
+        if ($timeoutMs < 1 || $timeoutMs > self::MAX_TIMEOUT_MS) {
+            throw new InvalidArgumentException(sprintf('timeout_ms must be between 1 and %d.', self::MAX_TIMEOUT_MS));
+        }
+        $deadline = $this->now() + $timeoutMs * 1_000_000;
         $project = $this->project($projectId);
-        $change = $this->changeQueries->changedFilesImpact(
+        [$change, $impactedIds] = $this->changeQueries->changeReach(
             $projectId,
             $files,
             $files === [],
             $files === [] ? $baseRef : null,
             $maxDepth,
             $limit,
-            [],
             $minConfidence,
-            $timeoutMs,
+            // A share, not all of it: every millisecond it takes is one the gate does not have. A fifth: the
+            // whole walk of a 26-file change of this repository (523 components, 1,908 dependants) took 1.65 s,
+            // which a tenth (1.5 s of the default) cut short.
+            $this->msLeft($deadline, 1, min(5000, max(1000, intdiv($timeoutMs, 5)))),
         );
         $touched = [];
         foreach ($change->data['direct_components'] as $component) {
             $touched[$component['id']] = true;
         }
-        foreach ($change->data['impacted_components'] as $record) {
-            $touched[$record['node']['id']] = true;
+        // The whole impacted set, not the `limit` listed: the list is for reading, and
+        // a policy or cycle past it touches the change all the same.
+        foreach ($impactedIds as $id) {
+            $touched[$id] = true;
         }
         foreach ($this->fileComponents($projectId, $change->data['changed_files']) as $id) {
             $touched[$id] = true;
         }
         [$policies, $budgets, $configReason] = $this->withProjectConfig($project, $policies, $budgets);
         $touchingIds = array_map('strval', array_keys($touched));
-        $policyCheck = $this->policySection($projectId, $policies, $touchingIds, $minConfidence, $timeoutMs, $configReason);
-        $qualityGate = $this->gateSection($projectId, $project, $budgets, $policies, $baselineSnapshot, $baseRef, $configReason);
-        $cycles = $this->cyclesSection($projectId, $touchingIds, $minConfidence, $timeoutMs);
+        [$policyCheck, $wholeCheck] = $this->policySection($projectId, $policies, $touchingIds, $minConfidence, $deadline, $configReason);
+        $cycles = $this->cyclesSection($projectId, $touchingIds, $minConfidence, $this->msLeft($deadline));
+        // Last, so it has whatever the others left; its check counts the whole project's violations
+        // with the policy section's when that one ran at the gate's confidence.
+        $qualityGate = $this->gateSection($projectId, $project, $budgets, $policies, $baselineSnapshot, $baseRef, $configReason, $deadline, $minConfidence === 'possible' ? $wholeCheck : null);
         $sections = [$policyCheck, $qualityGate, $cycles];
+        // What cut the reading of the change, never its list.
+        $changeReasons = $change->data['bounds']['truncation_reasons'];
 
         return new ResultEnvelope(
             $projectId,
             $project['active_scan_id'],
-            self::summaryLine($change, $policyCheck->data, $qualityGate->data),
+            self::summaryLine($change, count($impactedIds), $policyCheck->data, $qualityGate->data),
             [
-                'change' => ['status' => 'evaluated'] + array_intersect_key($change->data, array_flip(['changed_files', 'unresolved_files', 'direct_components', 'impacted_components', 'git'])),
+                // A change whose analysis was cut (its time share, Git's or the components' cap)
+                // was matched in part: truncated, naming the bounds, never evaluated. A list cut at `limit`
+                // is neither: `impacted_total` says how many it was cut from.
+                'change' => ['status' => $changeReasons === [] ? 'evaluated' : 'truncated']
+                    + array_intersect_key($change->data, array_flip(['changed_files', 'unresolved_files', 'direct_components', 'impacted_components']))
+                    + ['impacted_total' => count($impactedIds), 'git' => $change->data['git']]
+                    + ['truncation_reasons' => $changeReasons],
                 'policy_check' => $policyCheck->data,
                 'quality_gate' => $qualityGate->data,
                 'cycles_touching_change' => $cycles->data,
-                'bounds' => $change->data['bounds'] + ['cycle_scan_limit' => 100],
+                // The review's whole budget, not the impact share the change section reported, and
+                // not the change's truncation reasons, which its section carries.
+                'bounds' => ['timeout_ms' => $timeoutMs] + array_diff_key($change->data['bounds'], ['truncation_reasons' => true]) + ['cycle_scan_limit' => 100],
             ],
             array_slice([...$change->evidence, ...array_merge(...array_map(static fn(ReviewSection $section): array => $section->evidence, $sections))], 0, 100),
             array_values(array_unique([...$change->warnings, ...array_merge(...array_map(static fn(ReviewSection $section): array => $section->warnings, $sections))])),
-            $change->truncated || $policyCheck->truncated || $qualityGate->truncated || $cycles->truncated,
+            $changeReasons !== [] || $policyCheck->truncated || $qualityGate->truncated || $cycles->truncated,
         );
     }
 
@@ -115,16 +175,26 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
     }
 
     /**
+     * What is left of the review's budget, in whole milliseconds, between
+     * `$floor` and `$cap`.
+     */
+    private function msLeft(int $deadline, int $floor = 1, int $cap = self::SECTION_MAX_MS): int
+    {
+        return min($cap, max($floor, (int) ceil(($deadline - $this->now()) / 1_000_000)));
+    }
+
+    /**
      * The boundary policy violations touching the change, against the
-     * whole project's count.
+     * whole project's count, and the whole project's check, for the gate.
      *
      * @param list<array<string, mixed>> $policies
      * @param list<string> $touchingIds
+     * @return array{0: ReviewSection, 1: ?ResultEnvelope}
      */
-    private function policySection(string $projectId, array $policies, array $touchingIds, string $minConfidence, int $timeoutMs, ?string $configReason): ReviewSection
+    private function policySection(string $projectId, array $policies, array $touchingIds, string $minConfidence, int $deadline, ?string $configReason): array
     {
         if ($policies === []) {
-            return ReviewSection::notEvaluated($configReason ?? 'No boundary policies declared in knossos.json or supplied.');
+            return [ReviewSection::notEvaluated($configReason ?? 'No boundary policies declared in knossos.json or supplied.'), null];
         }
         try {
             // Two checks: the whole project's for the total, and one scoped
@@ -132,43 +202,54 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
             // counts are the checks' exact `violation_count`, never the
             // length of a 100-violation page, and the touching ones are not
             // filtered out of the whole project's first page.
-            $check = $this->policyQueries->checkArchitecture($projectId, $policies, $minConfidence, 100, ArchitecturePolicyQueryService::DEFAULT_MAX_EDGES, $timeoutMs);
+            $check = $this->policyQueries->checkArchitecture($projectId, $policies, $minConfidence, 100, ArchitecturePolicyQueryService::DEFAULT_MAX_EDGES, $this->msLeft($deadline));
+            // More touching components than the narrowed read takes (a change's whole impacted set can be
+            // thousands): every edge is read again and those with neither end among them are left out.
+            $narrow = count($touchingIds) <= ArchitecturePolicyQueryService::MAX_TOUCHING_IDS;
+            $touchingSet = $narrow ? [] : array_fill_keys($touchingIds, true);
             $touching = $touchingIds === [] ? null : $this->policyQueries->checkArchitecture(
                 $projectId,
                 $policies,
                 $minConfidence,
                 100,
                 ArchitecturePolicyQueryService::DEFAULT_MAX_EDGES,
-                $timeoutMs,
-                touchingIds: $touchingIds,
+                $this->msLeft($deadline),
+                touchingIds: $narrow ? $touchingIds : [],
+                include: $narrow ? null : static fn(array $edge): bool => isset($touchingSet[$edge['source_id']]) || isset($touchingSet[$edge['target_id']]),
             );
         } catch (InvalidArgumentException $error) {
-            return ReviewSection::notEvaluated('Policy check failed: ' . $error->getMessage());
+            return [ReviewSection::notEvaluated('Policy check failed: ' . $error->getMessage()), null];
         }
 
-        return new ReviewSection(
+        // What cut either check short: both counts are then lower bounds. A list cut at its 100 is not one.
+        $reasons = self::cutBy([...$check->data['bounds']['truncation_reasons'], ...($touching === null ? [] : $touching->data['bounds']['truncation_reasons'])]);
+
+        return [new ReviewSection(
             [
-                'status' => 'evaluated',
+                'status' => $reasons === [] ? 'evaluated' : 'truncated',
                 'policies_evaluated' => count($check->data['policies_evaluated']),
                 'total_violations' => (int) ($check->data['bounds']['violation_count'] ?? count($check->data['violations'])),
                 'touching_violation_count' => $touching === null ? 0 : (int) ($touching->data['bounds']['violation_count'] ?? count($touching->data['violations'])),
                 'violations_touching_change' => $touching === null ? [] : $touching->data['violations'],
+                'truncation_reasons' => $reasons,
             ],
             $touching === null ? $check->evidence : $touching->evidence,
             [...$check->warnings, ...($touching === null ? [] : $touching->warnings)],
             $check->truncated || ($touching !== null && $touching->truncated),
-        );
+        ), $check];
     }
 
     /**
      * The quality gate against the given baseline snapshot, or the latest
-     * retained one other than the active scan.
+     * retained one other than the active scan, in what is left of the
+     * review's budget: `truncated` when that ran out first.
      *
      * @param array<string, mixed> $project
      * @param array<string, int> $budgets
      * @param list<array<string, mixed>> $policies
+     * @param ResultEnvelope|null $wholeCheck the policy section's whole-project check, when it is the one the gate would run
      */
-    private function gateSection(string $projectId, array $project, array $budgets, array $policies, ?string $baselineSnapshot, ?string $baseRef, ?string $configReason): ReviewSection
+    private function gateSection(string $projectId, array $project, array $budgets, array $policies, ?string $baselineSnapshot, ?string $baseRef, ?string $configReason, int $deadline, ?ResultEnvelope $wholeCheck): ReviewSection
     {
         if ($budgets === []) {
             return ReviewSection::notEvaluated($configReason ?? 'No quality budgets declared in knossos.json or supplied.');
@@ -179,7 +260,7 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
             return ReviewSection::notEvaluated('No retained snapshot other than the active scan; scan again after the next change to establish a baseline.');
         }
         try {
-            $gate = $this->gateQueries->qualityGate($projectId, $baselineSnapshot, $budgets, $policies);
+            $gate = $this->gateQueries->qualityGate($projectId, $baselineSnapshot, $budgets, $policies, timeoutMs: $this->msLeft($deadline, 0, PHP_INT_MAX), policyCheck: $wholeCheck);
             $baseline = $this->baseline($projectId, (string) $gate->data['baseline_snapshot'], $source);
         } catch (InvalidArgumentException $error) {
             return ReviewSection::notEvaluated('Quality gate failed: ' . $error->getMessage());
@@ -192,6 +273,16 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
                 $baseline['snapshot'],
                 $baseRef,
                 $baseRef,
+            );
+        }
+
+        if (($gate->data['status'] ?? null) === 'truncated') {
+            // Stopped part-way: no budget passed or failed, so there is no verdict to report.
+            return new ReviewSection(
+                ['status' => 'truncated', 'reason' => $gate->data['reason'], 'baseline_snapshot' => $gate->data['baseline_snapshot'], 'baseline' => $baseline],
+                [],
+                $warnings,
+                true,
             );
         }
 
@@ -219,7 +310,7 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
         // cycle is found however many others sort ahead of it. An empty
         // filter means every cycle, so a change touching nothing skips it.
         if ($touchingIds === []) {
-            return new ReviewSection(['status' => 'evaluated', 'cycles' => []]);
+            return new ReviewSection(['status' => 'evaluated', 'cycles' => [], 'truncation_reasons' => []]);
         }
         try {
             $cycleResult = $this->cycleQueries->dependencyCycles($projectId, [], $minConfidence, 100, QueryBounds::MAX_NODES, QueryBounds::MAX_EDGES, $timeoutMs, touchingIds: $touchingIds);
@@ -227,7 +318,27 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
             return ReviewSection::notEvaluated('Cycle scan failed: ' . $error->getMessage());
         }
 
-        return new ReviewSection(['status' => 'evaluated', 'cycles' => $cycleResult->data['cycles']], $cycleResult->evidence, $cycleResult->warnings, $cycleResult->truncated);
+        // A search cut short may have missed a touching cycle: truncated, never evaluated on a part.
+        $reasons = self::cutBy($cycleResult->data['bounds']['truncation_reasons']);
+
+        return new ReviewSection(
+            ['status' => $reasons === [] ? 'evaluated' : 'truncated', 'cycles' => $cycleResult->data['cycles'], 'truncation_reasons' => $reasons],
+            $cycleResult->evidence,
+            $cycleResult->warnings,
+            $cycleResult->truncated,
+        );
+    }
+
+    /**
+     * The bounds that cut a check short, each once: every reason but
+     * `result_limit`, which cuts only the list a finished check returns.
+     *
+     * @param list<string> $reasons
+     * @return list<string>
+     */
+    private static function cutBy(array $reasons): array
+    {
+        return array_values(array_unique(array_diff($reasons, ['result_limit'])));
     }
 
     /**
@@ -236,18 +347,24 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
      * @param array<string, mixed> $policyCheck
      * @param array<string, mixed> $qualityGate
      */
-    private static function summaryLine(ResultEnvelope $change, array $policyCheck, array $qualityGate): string
+    private static function summaryLine(ResultEnvelope $change, int $impactedTotal, array $policyCheck, array $qualityGate): string
     {
         return sprintf(
             '%d changed file%s, %d impacted component%s, %s, gate %s.',
             count($change->data['changed_files']),
             count($change->data['changed_files']) === 1 ? '' : 's',
-            count($change->data['impacted_components']),
-            count($change->data['impacted_components']) === 1 ? '' : 's',
-            $policyCheck['status'] === 'evaluated'
-                ? sprintf('%d policy violation%s touching the change', $policyCheck['touching_violation_count'], $policyCheck['touching_violation_count'] === 1 ? '' : 's')
-                : 'policies not evaluated',
-            $qualityGate['status'] === 'evaluated' ? ($qualityGate['passed'] ? 'passed' : 'FAILED') : 'not evaluated',
+            $impactedTotal,
+            $impactedTotal === 1 ? '' : 's',
+            match ($policyCheck['status']) {
+                'evaluated' => sprintf('%d policy violation%s touching the change', $policyCheck['touching_violation_count'], $policyCheck['touching_violation_count'] === 1 ? '' : 's'),
+                'truncated' => 'policies truncated',
+                default => 'policies not evaluated',
+            },
+            match ($qualityGate['status']) {
+                'evaluated' => $qualityGate['passed'] ? 'passed' : 'FAILED',
+                'truncated' => 'truncated',
+                default => 'not evaluated',
+            },
         );
     }
 

@@ -4,9 +4,10 @@ import hashlib
 import sys
 import tomllib
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Literal
 
 from .exclusions import RESOLUTION_ALLOWED_EXCLUDED, Exclusions
+from .pytest_config import PYTEST_CONFIG_FILES, pytest_pythonpath
 from .reads import ReadRecorder
 from .safe_io import S_IFMT, S_IFREG, UnreadableInput, names_python_in_shebang, read_bounded, walk_path
 
@@ -105,7 +106,7 @@ class ModuleLayout:
 
         ``src/`` is a source root when it is a directory and not a package
         (the src layout). Whether ``src/__init__.py`` is a file decides every
-        module id below it, so that probe is recorded (:meth:`_record_probe`).
+        module id below it, so that probe is recorded (:meth:`record_probe`).
         Any other top-level directory is an ordinary directory, a package or a
         namespace package below the bare root, so ``app/models/user.py`` is
         ``app.models.user``, the name an import of it spells. The pyproject's
@@ -120,38 +121,27 @@ class ModuleLayout:
             # Only the marker's absence is a read: deleting it is a layout
             # change the core rebuilds the whole language for, and an edit
             # of its bytes moves no source root.
-            self._recorder._record_probe(walk_path(marker), present, hashed=False)
+            self._recorder.record_probe(walk_path(marker), present, hashed=False)
             if not present:
                 roots.add(("src",))
         return [(), *sorted(roots)]
 
     def _declared_roots(self) -> set[tuple[str, ...]]:
-        """The directories the project's ``pyproject.toml`` says its packages live in.
+        """The directories the project's ``pyproject.toml`` and pytest configuration say its modules live in.
 
         Read from setuptools (``packages.find.where``, the ``""`` entry of
         ``package-dir``), Poetry (``packages[].from``), Hatch (the parent of
-        each wheel ``packages`` path), PDM (``build.package-dir``) and pytest
-        (``ini_options.pythonpath``, a list or one whitespace-separated string). A file
-        that is missing, excluded, outside the root, over the byte cap or not
-        TOML declares none, and so does a path that is absolute or climbs out.
-
-        The probe is recorded, hashed, as the request's shared read: a
-        pyproject discovery leaves out (a gitignored one) is no unit, so no
-        configuration hash covers it, and editing, creating or deleting it
-        must still reach every file.
+        each wheel ``packages`` path) and PDM (``build.package-dir``), and
+        from pytest's ``pythonpath`` (:meth:`_pytest_pythonpath`). A file
+        that is missing, excluded, outside the root, over the byte cap or
+        unparsable declares none, and so does a path that is absolute or
+        climbs out.
         """
-        walked = walk_path(self.root / "pyproject.toml")
-        location = self._recorder._in_root_file(walked)
-        self._recorder._record_probe(walked, location is not None)
+        pyproject = self._root_config("pyproject.toml")
         try:
-            if location is None or self.exclusions.excludes(("pyproject.toml",)):
-                return set()
-            source = read_bounded(location, self.max_bytes)
-            if len(source) > self.max_bytes:
-                return set()
-            data = tomllib.loads(source.decode("utf-8"))
-        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
-            return set()
+            data = tomllib.loads(pyproject.decode("utf-8")) if pyproject else {}
+        except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+            data = {}
         tool = _table(data, "tool")
         setuptools = _table(tool, "setuptools")
         declared: list[Any] = list(_list(_table(_table(setuptools, "packages"), "find"), "where"))
@@ -164,11 +154,52 @@ class ModuleLayout:
             PurePosixPath(item).parent.as_posix() for item in _list(wheel, "packages") if isinstance(item, str)
         )
         declared.append(_table(_table(tool, "pdm"), "build").get("package-dir"))
-        pythonpath = _table(_table(tool, "pytest"), "ini_options").get("pythonpath")
-        if isinstance(pythonpath, str):
-            pythonpath = pythonpath.split()
-        declared.extend(pythonpath if isinstance(pythonpath, list) else [])
+        declared.extend(self._pytest_pythonpath(pyproject))
         return {prefix for prefix in map(_project_directory, declared) if prefix}
+
+    def _pytest_pythonpath(self, pyproject: bytes | Literal[False] | None) -> list[Any]:
+        """The ``pythonpath`` of pytest's configuration at the root: the first config file that holds one.
+
+        pytest tries its config files in a fixed order and reads only the
+        first that holds its section (:mod:`.pytest_config`), so a later
+        file's ``pythonpath`` is no path of the run. Each file tried is
+        probed (:meth:`_root_config`), and the search stops at the first that
+        is there: a file pytest would read but this index may not (excluded,
+        outside the root, over the cap) declares nothing, rather than letting
+        a later file's ``pythonpath`` stand in. ``pyproject`` is what
+        :meth:`_root_config` already gave for ``pyproject.toml``.
+        """
+        for name in PYTEST_CONFIG_FILES:
+            source = pyproject if name == "pyproject.toml" else self._root_config(name)
+            if source is False:
+                continue
+            if source is None:
+                return []
+            entries = pytest_pythonpath(name, source)
+            if entries is not None:
+                return entries
+        return []
+
+    def _root_config(self, name: str) -> bytes | Literal[False] | None:
+        """The bytes of the root's config file ``name``; ``False`` when no file is there, ``None`` when unreadable.
+
+        The probe is recorded, hashed, as the request's shared read: a
+        config file discovery leaves out (a gitignored one, or any pytest
+        ini file, which is no unit) is covered by no configuration hash, and
+        editing, creating or deleting it must still reach every file.
+        """
+        walked = walk_path(self.root / name)
+        location = self._recorder.in_root_file(walked)
+        self._recorder.record_probe(walked, location is not None)
+        if walked.kind != "file":
+            return False
+        if location is None or self.exclusions.excludes((name,)):
+            return None
+        try:
+            source = read_bounded(location, self.max_bytes)
+        except OSError:
+            return None
+        return source if len(source) <= self.max_bytes else None
 
     def module_for(self, relative: str) -> str:
         parts = PurePosixPath(relative).parts
@@ -194,14 +225,14 @@ class ModuleLayout:
         key = (module, hash_found)
         found = self._found.get(key)
         if found is not None:
-            self._recorder._note(set(found[1]))
+            self._recorder.note(set(found[1]))
             return found[0]
         self._recorder.open_scope()
         try:
             path = self._probe_module_file(module, hash_found)
         finally:
             read = frozenset(self._recorder.close_scope())
-            self._recorder._note(set(read))
+            self._recorder.note(set(read))
         self._found[key] = (path, read)
         return path
 
@@ -316,7 +347,7 @@ class ModuleLayout:
         """Whether the project directory ``directory`` holds an ``__init__.py``; the probe is recorded."""
         marker = self.root.joinpath(*directory.parts, "__init__.py")
         present = marker.is_file()
-        self._recorder._record_probe(walk_path(marker), present)
+        self._recorder.record_probe(walk_path(marker), present)
         return present
 
     def _is_python_script(self, path: Path, hash_found: bool = True) -> bool:
@@ -332,7 +363,7 @@ class ModuleLayout:
         except UnreadableInput:
             named = False
         if not named:
-            self._recorder._record_probe(walk_path(path), True)
+            self._recorder.record_probe(walk_path(path), True)
         return named
 
     def is_project_file(self, path: Path, hash_found: bool = True) -> bool:
@@ -365,11 +396,11 @@ class ModuleLayout:
         except ValueError:
             pass
         walked = walk_path(path)
-        location = self._recorder._in_root_file(walked)
+        location = self._recorder.in_root_file(walked)
         try:
             status = None if location is None else location.stat()
             if status is not None and status.st_mode & S_IFMT == S_IFREG and status.st_size <= self.max_bytes:
-                self._recorder._record_probe(walked, True, hash_found)
+                self._recorder.record_probe(walked, True, hash_found)
                 return True
         except OSError:
             pass

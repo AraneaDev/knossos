@@ -28,7 +28,9 @@ use Knossos\TestFidelity\OnRequestCategory;
  *
  * A key that spells a field in another case style (`weightKg` for
  * `weight_kg`) is taken as that field: a name converter the scan cannot see
- * may map one to the other (Review Focus 2). An object under a field whose
+ * may map one to the other (Review Focus 2). A type read under exact names
+ * ({@see FixtureType::$exactNames}) has no such converter: there the key is
+ * drift, and the field it spells is the suggestion. An object under a field whose
  * type names another candidate is checked as a record of that type, to a
  * depth of {@see self::MAX_NESTING} and never through a type already being
  * checked; a `Record` or map is not. One finding per file, field and
@@ -85,7 +87,7 @@ final class FixtureDrift
                 $this->value($value, $owner, $field, (string) $meta['type'], $prefix . $key, $seen);
             }
             if ($value === null && $owner->requires($field)) {
-                $suggestion = self::nearest($field, $record->keys());
+                $suggestion = self::suggested($field, $record->keys());
                 $this->add('missing_required', $record->line, $owner, $field, sprintf("is missing required field '%s' of %s.", $prefix . $field, $owner->name), $suggestion === null ? '' : sprintf("'%s'", $suggestion));
             }
         }
@@ -96,7 +98,7 @@ final class FixtureDrift
         foreach ($record->children as $key => $value) {
             $key = (string) $key;
             if (!isset($owner->fields[$key]) && !isset($spelled[$key])) {
-                $suggestion = self::nearest($key, array_map(strval(...), array_keys($owner->fields)));
+                $suggestion = self::suggested($key, array_map(strval(...), array_keys($owner->fields)));
                 $this->add('unknown_key', $value->line, $owner, $key, sprintf("has field '%s' which no longer exists on %s.", $prefix . $key, $owner->name), $suggestion === null ? '' : sprintf("'%s'", $suggestion));
             }
         }
@@ -154,12 +156,16 @@ final class FixtureDrift
 
     /**
      * The fields a record spells in another case style: field => the key
-     * that spells it, for a field the record does not hold by its own name.
+     * that spells it, for a field the record does not hold by its own name;
+     * none for a type read under exact names.
      *
      * @return array<string, string>
      */
     private static function aliases(Value $record, FixtureType $owner): array
     {
+        if ($owner->exactNames) {
+            return [];
+        }
         $byStyle = [];
         foreach (array_keys($owner->fields) as $field) {
             $byStyle[FixtureType::styleless((string) $field)][] = (string) $field;
@@ -173,6 +179,19 @@ final class FixtureDrift
         }
 
         return $aliases;
+    }
+
+    /**
+     * The one candidate that spells `$name` in another case style, else the
+     * nearest by edit distance; null when neither is.
+     *
+     * @param list<string> $candidates
+     */
+    private static function suggested(string $name, array $candidates): ?string
+    {
+        $styled = array_values(array_filter($candidates, static fn(string $candidate): bool => FixtureType::styleless($candidate) === FixtureType::styleless($name)));
+
+        return count($styled) === 1 ? $styled[0] : self::nearest($name, $candidates);
     }
 
     /**

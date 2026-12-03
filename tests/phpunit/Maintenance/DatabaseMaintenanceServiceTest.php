@@ -302,7 +302,7 @@ final class DatabaseMaintenanceServiceTest extends \Knossos\Tests\Phpunit\Knosso
     }
 
     /**
-     * A removed scan takes the metrics of its snapshot with it, also on a
+     * A removed scan takes the metrics and gate figures of its snapshot with it, also on a
      * connection that does not enforce foreign keys.
      */
     public function testCleanupStaleScansExecuteDeletesTheMetricsOfARemovedScan(): void
@@ -310,12 +310,12 @@ final class DatabaseMaintenanceServiceTest extends \Knossos\Tests\Phpunit\Knosso
         $this->seedProject();
         $this->seedScan('old', 'proj-1', 'failed', '2000-01-01T00:00:00Z');
         $this->pdo->exec("INSERT INTO scan_snapshots(scan_id, project_id, scanner_set_hash, config_hash, complete, fact_count, byte_size, payload_json, captured_at) VALUES ('old', 'proj-1', 'h', 'c', 1, 0, 2, '{}', '2000-01-01T00:00:00Z')");
-        $this->pdo->exec("INSERT INTO snapshot_metrics(scan_id, fingerprint, captured_at, byte_size, payload_json) VALUES ('old', 'f', '2000-01-01T00:00:00Z', 2, '{}')");
+        $this->pdo->exec("INSERT INTO snapshot_metrics(scan_id, fingerprint, captured_at, byte_size, payload_json) VALUES ('old', 'f', '2000-01-01T00:00:00Z', 2, '{}'); INSERT INTO snapshot_gate_figures SELECT * FROM snapshot_metrics");
         $this->pdo->exec('PRAGMA foreign_keys = OFF');
 
         $this->makeService()->cleanupStaleScans('proj-1', 24, true);
 
-        assertSame(0, (int) $this->pdo->query("SELECT COUNT(*) FROM snapshot_metrics WHERE scan_id = 'old'")->fetchColumn());
+        assertSame([0, 0], array_map('intval', $this->pdo->query("SELECT (SELECT COUNT(*) FROM snapshot_metrics WHERE scan_id = 'old'), (SELECT COUNT(*) FROM snapshot_gate_figures WHERE scan_id = 'old')")->fetch(PDO::FETCH_NUM)));
     }
 
     public function testCleanupStaleScansExecuteSkipsWhenNoRemovable(): void

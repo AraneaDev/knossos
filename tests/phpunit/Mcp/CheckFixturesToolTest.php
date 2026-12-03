@@ -24,12 +24,14 @@ final class CheckFixturesToolTest extends KnossosTestCase
 {
     private const FIXTURES = 'test-fidelity/fixtures/';
 
-    /** The healthy tree's fixtures that hold records of a type whose wire names may differ: open, so never a candidate. */
+    /**
+     * The healthy tree's fixtures that hold records of a type whose wire names may differ: open, so never a candidate.
+     * Rust's serde renames the worker computes (`tracking`, `cartons`) are matched by their wire names instead.
+     */
     private const OPEN = [
         'php/fixtures/ignoredSecret.fixture.json', 'php/fixtures/jmsUser.fixture.json', 'php/fixtures/renamedUser.fixture.json',
         'python/fixtures/camelOrders.fixture.json', 'python/fixtures/labelled.fixture.json',
-        'rust/fixtures/bundles.fixture.json', 'rust/fixtures/cartons.fixture.json', 'rust/fixtures/tracking.fixture.json',
-        'typescript/fixtures/exposed.fixture.json',
+        'rust/fixtures/bundles.fixture.json', 'typescript/fixtures/exposed.fixture.json',
     ];
 
     /** The healthy tree's committed hostile files, each unparsable and why. */
@@ -148,6 +150,10 @@ final class CheckFixturesToolTest extends KnossosTestCase
                 // A validator before the type check spares a field's kind, never its name.
                 'python/fixtures/orders.fixture.json' => ['"order_id": 1, "tags": "a,b"' => '"order_id": "one", "tag": "a,b"'],
                 'rust/fixtures/pallets.fixture.json' => ['{ "id": 1, "dock": "North" }' => '{ "id": "one", "dock": "East", "colour": "red" }, { "dock": "South" }'],
+                // Keys under the Rust field names, not the wire names a `rename` and a `rename_all` give:
+                // serde matches keys exactly, so a closed Rust list forgives no case style.
+                'rust/fixtures/cartons.fixture.json' => ['"cartonId"' => '"carton_id"'],
+                'rust/fixtures/tracking.fixture.json' => ['"trackingCode"' => '"tracking_code"'],
             ];
             foreach ($plants as $file => $replacements) {
                 file_put_contents($root . '/' . $file, strtr((string) file_get_contents($root . '/' . $file), $replacements));
@@ -168,16 +174,29 @@ final class CheckFixturesToolTest extends KnossosTestCase
                 ['not_a_case', 'python/fixtures/parcels.yaml', 5, 'Parcel.courier'],
                 ['kind_mismatch', 'python/fixtures/stops.fixture.json', 1, 'Stop.city'],
                 ['unknown_key', 'python/fixtures/stops.fixture.json', 1, 'Stop.street'],
+                ['missing_required', 'rust/fixtures/cartons.fixture.json', 1, 'Carton.cartonId'],
+                ['unknown_key', 'rust/fixtures/cartons.fixture.json', 1, 'Carton.carton_id'],
                 ['kind_mismatch', 'rust/fixtures/pallets.fixture.json', 1, 'Pallet.id'],
                 ['missing_required', 'rust/fixtures/pallets.fixture.json', 1, 'Pallet.id'],
                 ['not_a_case', 'rust/fixtures/pallets.fixture.json', 1, 'Pallet.dock'],
                 ['unknown_key', 'rust/fixtures/pallets.fixture.json', 1, 'Pallet.colour'],
+                ['missing_required', 'rust/fixtures/tracking.fixture.json', 1, 'Tracking.trackingCode'],
+                ['unknown_key', 'rust/fixtures/tracking.fixture.json', 1, 'Tracking.tracking_code'],
                 ['kind_mismatch', 'typescript/fixtures/cargos.fixture.json', 2, 'CargoRecord.weight'],
                 ['missing_required', 'typescript/fixtures/cargos.fixture.json', 3, 'CargoRecord.id'],
                 ['missing_required', 'typescript/fixtures/routes.fixture.json', 4, 'AddressRecord.city'],
                 ['unknown_key', 'typescript/fixtures/routes.fixture.json', 4, 'AddressRecord.town'],
                 ['not_a_case', 'typescript/fixtures/trips.fixture.json', 3, 'TripRecord.speed'],
             ], self::findings($items));
+            // Each Rust name is said with the wire key it spells as the suggestion.
+            $renamed = array_values(array_filter($items, static fn(array $item): bool => in_array($item['file'], ['rust/fixtures/cartons.fixture.json', 'rust/fixtures/tracking.fixture.json'], true) && $item['sub_rule'] === 'unknown_key'));
+            self::assertSame([
+                "Fixture 'cartons.fixture.json' has field 'carton_id' which no longer exists on Carton. Did you mean 'cartonId'?",
+                "Fixture 'tracking.fixture.json' has field 'tracking_code' which no longer exists on Tracking. Did you mean 'trackingCode'?",
+            ], array_column($renamed, 'message'));
+            // Another language still forgives a case style, as a converter the scan cannot see:
+            // `snakes.fixture.json` holds camelCase keys for TypeScript's snake_case `SnakeRecord`, and gives nothing.
+            self::assertSame([], array_values(array_filter($items, static fn(array $item): bool => $item['file'] === 'typescript/fixtures/snakes.fixture.json')));
         });
     }
 
@@ -215,7 +234,7 @@ final class CheckFixturesToolTest extends KnossosTestCase
             self::assertSame([12, ['php/fixtures/ignoredSecret.fixture.json', 'php/fixtures/jmsUser.fixture.json', 'php/fixtures/renamedUser.fixture.json'], []], [$php['scanned'], array_column($php['unmatched'], 'file'), $php['unparsable']]);
 
             $one = $tools->call('check_fixtures', ['project_id' => $projectId, 'paths' => ['./typescript/fixtures/trips.fixture.json', 'rust/fixtures']])->data;
-            self::assertSame([6, ['rust/fixtures/bundles.fixture.json', 'rust/fixtures/cartons.fixture.json', 'rust/fixtures/tracking.fixture.json']], [$one['scanned'], array_column($one['unmatched'], 'file')]);
+            self::assertSame([6, ['rust/fixtures/bundles.fixture.json']], [$one['scanned'], array_column($one['unmatched'], 'file')]);
 
             // A file outside any fixture directory is no fixture, unless it is named: then it is taken at its word.
             mkdir($root . '/data');
@@ -259,13 +278,15 @@ final class CheckFixturesToolTest extends KnossosTestCase
     /**
      * A language with no type that carries field facts matches nothing, and
      * both tools say so: a Rust type without a derived `Deserialize` holds the
-     * only record type here.
+     * only record type here, so the note counts the types that did not qualify:
+     * its structs and enums outside test code, not its trait, its type alias or
+     * the struct in `tests/order_test.rs`.
      */
     #[Group('rust-scanner')]
     public function testALanguageWithoutFieldFactsIsNamedNotSilent(): void
     {
         $this->withScan('factless-rust', function (ToolService $tools, string $projectId): void {
-            $note = ['FIXTURE_DRIFT: no type with field facts from knossos.rust'];
+            $note = ['FIXTURE_DRIFT: no rust type here declares deserialisable fields (1 type scanned)'];
             $checked = $tools->call('check_fixtures', ['project_id' => $projectId]);
             self::assertSame([0, 1, ['fixtures/order.json']], [$checked->data['total'], $checked->data['scanned'], array_column($checked->data['unmatched'], 'file')]);
             self::assertSame($note, $checked->data['summary']['by_language']['rust']['notes']);
@@ -275,6 +296,26 @@ final class CheckFixturesToolTest extends KnossosTestCase
             // The scan tier walks no fixture, so it says nothing about field facts.
             self::assertArrayNotHasKey('notes', $tools->call('audit_tests', ['project_id' => $projectId])->data['summary']['by_language']['rust']);
         });
+    }
+
+    /**
+     * A worker that is not packaged may send no field facts at all, so its
+     * language's note names the worker, not its types: the same graph, its
+     * nodes relabelled as another worker's.
+     */
+    #[Group('rust-scanner')]
+    public function testAWorkerThatSendsNoFieldFactsIsNamed(): void
+    {
+        [$tools, $projectId, $root, $pdo] = $this->buildToolServiceWithScan(self::FIXTURES . 'factless-rust');
+        try {
+            $pdo->prepare("UPDATE nodes SET language = 'go' WHERE project_id = ?")->execute([$projectId]);
+            $note = ['FIXTURE_DRIFT: no type with field facts from go'];
+            self::assertSame($note, $tools->call('check_fixtures', ['project_id' => $projectId])->data['summary']['by_language']['go']['notes']);
+            self::assertSame($note, $tools->call('audit_tests', ['project_id' => $projectId, 'tier' => 'on_request'])->data['summary']['by_language']['go']['notes']);
+            self::assertArrayNotHasKey('notes', $tools->call('check_fixtures', ['project_id' => $projectId])->data['summary']['by_language']['rust']);
+        } finally {
+            $this->removeTempTree($root);
+        }
     }
 
     /**

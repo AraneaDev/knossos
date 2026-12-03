@@ -45,3 +45,7 @@ export const outFor = (shot, out) =>
         "images",
         shot.kind === "browser" ? "web-client" : "claude-code",
     );
+
+/** The Chrome or Chromium the captures render with: KNOSSOS_CAPTURE_CHROME when set and not empty, else /usr/bin/google-chrome. */
+export const chromePath = (env = process.env) =>
+    env.KNOSSOS_CAPTURE_CHROME || "/usr/bin/google-chrome";

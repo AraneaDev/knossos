@@ -417,6 +417,10 @@ final class CyclesTest extends KnossosTestCase
      * architecture_health flags cycle participants from its own cycle search,
      * which it used to run with its 10,000-node cap: on a graph past that size
      * the search was cut short and no participant was flagged.
+     *
+     * The budget is explicit, 5000 ms: the point is the node cap, not the
+     * default second, which a busy or coverage-collecting host can spend
+     * before the cycle search finishes.
      */
     #[Group('cycles'), Group('slow')]
     #[RunInSeparateProcess]
@@ -424,7 +428,7 @@ final class CyclesTest extends KnossosTestCase
     {
         [$pdo, $project, , $node] = $this->largeGraph();
 
-        $result = ArchitectureQueryService::forDatabase($pdo)->services()->healthQueries->architectureHealth($project);
+        $result = ArchitectureQueryService::forDatabase($pdo)->services()->healthQueries->architectureHealth($project, timeoutMs: 5000);
 
         assertSame(false, $result->data['bounds']['cycle_scan_truncated']);
         assertSame([], array_values(array_diff($result->data['bounds']['truncation_reasons'], ['result_limit'])));

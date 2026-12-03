@@ -283,6 +283,26 @@ final class FixtureDriftTest extends KnossosTestCase
     }
 
     /**
+     * A type read under exact names (a closed Rust serde list) forgives no
+     * case style: serde matches keys as written, so the Rust spelling of a
+     * camelCase key is drift, and the field it spells is the suggestion, even
+     * past the edit distance a near name is sought within.
+     */
+    public function testAKeyInAnotherCaseStyleIsDriftForATypeReadUnderExactNames(): void
+    {
+        $fields = ['parcelId' => self::field('u64'), 'aBCDEF' => self::field('u8', false)];
+        $parcel = new FixtureType('Parcel', 'shipping::Parcel', 'rust', 'src/lib.rs', $fields, exactNames: true);
+
+        self::assertSame([
+            "missing_required 1 Fixture 'consignments.fixture.json' is missing required field 'parcelId' of Parcel. Did you mean 'parcel_id'?",
+            "unknown_key 1 Fixture 'consignments.fixture.json' has field 'parcel_id' which no longer exists on Parcel. Did you mean 'parcelId'?",
+            "unknown_key 1 Fixture 'consignments.fixture.json' has field 'a_b_c_d_e_f' which no longer exists on Parcel. Did you mean 'aBCDEF'?",
+        ], self::drift('{"parcel_id": 1, "a_b_c_d_e_f": 2}', 'Parcel', [$parcel]));
+        // The same type without exact names takes both keys as the fields they spell.
+        self::assertSame([], self::drift('{"parcel_id": 1, "a_b_c_d_e_f": 2}', 'Parcel', [new FixtureType('Parcel', 'shipping::Parcel', 'rust', 'src/lib.rs', $fields)]));
+    }
+
+    /**
      * A near name is sought only between names of at most
      * FixtureDrift::MAX_SUGGESTED bytes, so a huge key costs no quadratic
      * edit distance; the finding stands without its suggestion.

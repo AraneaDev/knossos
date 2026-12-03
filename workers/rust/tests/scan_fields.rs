@@ -121,18 +121,10 @@ fn a_container_default_makes_every_field_optional() {
 }
 
 #[test]
-fn a_camel_case_rename_all_opens_the_struct() {
-    let source = "#[derive(Deserialize)]\n#[serde(rename_all = \"camelCase\")]\npub struct User {\n    user_id: u64,\n}\n";
-
-    assert_eq!(Some(&json!(true)), class("User", source).get("fields_open"));
-}
-
-#[test]
 fn every_renaming_serde_attribute_opens_the_struct() {
     let attributes = [
         "#[serde(rename = \"U\")]",
         "#[serde(rename(deserialize = \"U\"))]",
-        "#[serde(rename_all(deserialize = \"kebab-case\"))]",
         "#[serde(transparent)]",
         "#[serde(tag = \"type\")]",
         "#[serde(untagged)]",
@@ -164,8 +156,6 @@ fn every_renaming_serde_attribute_opens_the_struct() {
 #[test]
 fn every_renaming_field_attribute_opens_the_struct() {
     let attributes = [
-        "#[serde(rename = \"userId\")]",
-        "#[serde(rename(deserialize = \"userId\"))]",
         "#[serde(alias = \"userId\")]",
         "#[serde(flatten)]",
         "#[serde(something_new)]",
@@ -416,9 +406,17 @@ fn a_unit_only_enum_lists_its_cases_by_name() {
 #[test]
 fn an_enum_whose_wire_names_may_differ_sends_no_cases() {
     let sources = [
-        "#[derive(Deserialize)]\n#[serde(rename_all = \"snake_case\")]\npub enum Lane { Fast, Slow }\n",
-        "#[derive(Deserialize)]\npub enum Lane { #[serde(rename = \"fast\")] Fast, Slow }\n",
         "#[derive(Deserialize)]\npub enum Lane { #[serde(alias = \"quick\")] Fast, Slow }\n",
+        "#[derive(Deserialize)]\npub enum Lane { Fast, #[serde(other)] Slow }\n",
+        "#[derive(Deserialize)]\n#[serde(rename_all = \"Snake_Case\")]\npub enum Lane { Fast, Slow }\n",
+        "#[derive(Deserialize)]\n#[serde(rename_all_fields = \"camelCase\")]\npub enum Lane { Fast, Slow }\n",
+        "#[derive(Deserialize)]\n#[serde(rename = \"lane\")]\npub enum Lane { Fast, Slow }\n",
+        "#[derive(Deserialize)]\n#[cfg_attr(feature = \"wire\", serde(rename_all = \"lowercase\"))]\npub enum Lane { Fast, Slow }\n",
+        "#[derive(Deserialize)]\npub enum Lane { #[serde(rename = \"fast\", rename = \"quick\")] Fast, Slow }\n",
+        "#[derive(Deserialize)]\npub enum Lane { #[serde(rename_all = \"lowercase\")] Fast, Slow }\n",
+        "#[derive(Deserialize)]\npub enum Lane { #[serde(rename = \"slow\")] Fast, #[serde(rename = \"slow\")] Slow }\n",
+        "#[derive(Deserialize)]\n#[serde(rename_all = \"lowercase\")]\npub enum Lane { Fast, FAST }\n",
+        "#[derive(Deserialize)]\n#[serde(rename_all = \"camelCase\")]\npub enum Lane { Éclair, Slow }\n",
         "#[derive(Deserialize)]\n#[serde(tag = \"t\", content = \"c\")]\npub enum Lane { Fast, Slow }\n",
         "#[derive(Deserialize)]\n#[serde(untagged)]\npub enum Lane { Fast, Slow }\n",
         "#[derive(Deserialize)]\n#[serde(deny_unknown_fields)]\npub enum Lane { Fast, Slow }\n",

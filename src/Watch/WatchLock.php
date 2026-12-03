@@ -39,7 +39,8 @@ final class WatchLock
             throw new \RuntimeException(sprintf('Cannot create the watch lock directory %s.', $dir));
         }
         $base = $dir . '/' . self::key($projectId);
-        $handle = @fopen($base . '.lock', 'c');
+        // Close-on-exec: a scan the watcher starts, and the metrics warmer that scan starts, never inherit the lock.
+        $handle = @fopen($base . '.lock', 'ce');
         if ($handle === false) {
             throw new \RuntimeException(sprintf('Cannot open the watch lock %s.lock.', $base));
         }

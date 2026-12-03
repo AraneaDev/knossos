@@ -58,16 +58,70 @@ own declared rules. Pass either explicitly (as with `check_architecture` and
 The CLI accepts `--policies=FILE` and `--budgets=FILE`, read the same way as
 `check-architecture` and `quality-gate`.
 
+### Time budget
+
+`timeout_ms` (default 15000, at most 30000) bounds the whole review, not each
+part of it. The change's impact has a fifth of it (at least 1000 ms, at most
+5000 ms), the policy checks and the cycle scan have what is left (at most 5000
+ms each), and the quality gate runs last with the rest. The gate checks the time between its
+phases (the baseline's figures, the active graph's, the test findings, the
+policy check). Once the budget is spent it stops, and its section reports
+`status: 'truncated'` with `reason: 'time_limit'`. A truncated gate has no
+`passed` field: it never reports a pass it did not finish. No gate phase is
+cut short, so a call can overrun `timeout_ms` by up to one phase (about 2 s on
+this repository). The change's impact is one walk outward from all the
+changed components at once, every dependant within `max_depth` and every edge
+into each, however many: only its share of the budget can cut it. On this
+repository a 26-file change (523 components, about 1,900 dependants) is read
+whole in about 1.7 s. When the share runs out first, the walk stops and the
+`change` section reports `status: 'truncated'`, with `time_limit` among its
+`truncation_reasons`, not `evaluated`. `limit` plays no part in this: it caps
+only how many impacted components are listed.
+
+The baseline's gate figures are computed from its archive once and kept, since
+a retained archive never changes. The first review against a new baseline
+decodes the archive unless the figures are already kept. After each scan, the
+previous scan becomes the default baseline, and the warmer the scan starts in
+the background computes its figures within seconds
+([`limits.warm_metrics`](../get-started/project-configuration.md#limits)).
+A review that runs before the warmer is done, or with warming off, decodes the
+archive itself. Later reviews read the kept figures. On this repository (about
+38,000 components and 156,000 dependencies) a review takes about 10 s when it
+decodes the archive and about 6.5 s when it reads the kept figures. The gate also counts
+boundary violations from the policy section's whole-project check, so the
+project is checked once rather than twice.
+
 ### Result shape
 
 Each of the four sections carries its own `status`, `'evaluated'` or
 `'not_evaluated'` (with a `reason` in the latter case): a review with partial
 signal beats an error, so a missing config file, an unreadable project root,
 or the absence of a retained baseline snapshot degrades the affected section
-instead of failing the whole call:
+instead of failing the whole call. Every section but the gate can also be
+`'truncated'`, with `truncation_reasons` naming the bounds that cut its
+reading, and the gate can be `'truncated'` too (see
+[Time budget](#time-budget)). A truncated section never reads as finished:
 
-- `change`: the `changed_files_impact` result: `changed_files`,
-  `unresolved_files`, `direct_components`, `impacted_components`, `git`.
+- `change`: `changed_files`, `unresolved_files`, `direct_components`,
+  `impacted_components`, `impacted_total`, `git`, and `truncation_reasons`.
+  The changed files map to their direct components as in
+  `changed_files_impact`, but what depends on them is read by one walk from
+  all of them at once rather than one walk each. The impacted set it finds
+  is the one those walks find together: a component is within `max_depth` of
+  the change exactly when the walk from some changed component reaches it.
+  Two things differ from `changed_files_impact`'s list. A direct component is
+  never listed as another's dependant, since the walk starts from all of them;
+  and where two paths of the same length and confidence reach a dependant,
+  `via` names the one this walk met first, which can be another one.
+  `impacted_total` counts the impacted set, direct components apart, and
+  `impacted_components` lists its first `limit`, nearest first, then by name.
+  The policy and cycle sections match the direct components and the whole
+  impacted set, not only the listed part, so a list cut at `limit` leaves the
+  section `evaluated`. `truncation_reasons` names what cut the reading
+  itself, and the section is `truncated` when anything did: its share of the
+  budget ran out (`time_limit`), or Git or the files named more than are read
+  (`changed_file_limit`, `direct_component_limit`). The policy and cycle
+  sections then cover part of the change.
 - `policy_check`: `policies_evaluated`; `total_violations`, the whole
   project's violation count; `touching_violation_count`, the exact number of
   violations whose source or target is a direct or impacted component of the
@@ -75,8 +129,11 @@ instead of failing the whole call:
   reads) whose path is one of the changed files; and
   `violations_touching_change`, the first 100 of those. The touching ones come
   from a check scoped to the change's components, not from the first page of
-  the whole project's. `not_evaluated` when no policies are declared or
-  supplied.
+  the whole project's. `truncation_reasons` names what cut either check
+  (`time_limit`, `edge_limit`); the section is then `truncated` and both
+  counts are lower bounds, never `evaluated` on a check that did not finish.
+  A violation list cut at 100 is not one of them: the counts stay exact.
+  `not_evaluated` when no policies are declared or supplied.
 - `quality_gate`: `passed`, `checks`, `baseline_snapshot` and `baseline`,
   computed against the most recently retained non-active snapshot unless
   `baseline_snapshot` is given explicitly. `baseline` names that snapshot, its
@@ -86,17 +143,23 @@ instead of failing the whole call:
   When `base_ref` is given and the gate used the previous scan, a warning says
   so; pass `baseline_snapshot` with a scan of that ref to gate against it.
   `not_evaluated` when no budgets are declared or supplied, or when no retained
-  baseline snapshot exists yet. The `new_definite_test_findings` budget counts
+  baseline snapshot exists yet. `truncated` (with `reason: 'time_limit'`,
+  `baseline_snapshot` and `baseline`, and no `passed` or `checks`) when the
+  time budget ran out before the gate finished. The `new_definite_test_findings` budget counts
   stale-double findings the baseline did not have, and is `indeterminate` when
   the baseline predates stored test findings.
 - `cycles_touching_change`: the subset of `dependency_cycles`'s cycles with
   at least one member among the change's direct or impacted components or its
   changed `file` components, matched on every member (`member_ids`), not only
-  the first 100 listed. `not_evaluated` (with a reason) if the cycle scan
-  itself fails.
+  the first 100 listed. `truncated`, with `truncation_reasons` naming what
+  cut the search (`time_limit`, `node_limit`, `edge_limit`), when the search
+  stopped before it finished: a touching cycle may then be missing.
+  `not_evaluated` (with a reason) if the cycle scan itself fails.
 
 `bounds` mirrors `changed_files_impact`'s bounds with `cycle_scan_limit`
-added. The envelope's evidence, warnings, and truncation flag are the union of
+added, except that its `timeout_ms` is the review's whole budget, not the
+change's share, and it leaves out the change's `truncation_reasons`, which
+the `change` section carries. The envelope's evidence, warnings, and truncation flag are the union of
 the underlying calls': evidence from `change`, the policy check (when
 evaluated, the scoped check's evidence for the violations touching the change),
 the quality gate (when evaluated), and the cycle scan (when evaluated), capped
@@ -154,6 +217,25 @@ includes untracked files, with or without a base ref. Deleted and
 old rename paths can still resolve when they exist in the active indexed
 snapshot.
 
+`timeout_ms` bounds the whole call, Git included: Git has what is left of it
+as its own timeout. The impact of each direct component is read in turn, and
+the deadline is checked before each one as well as inside it. Once it is spent
+the call stops: the summary and a warning say
+`Stopped at time_limit after N of M direct components were read in full`, and
+the impacted components listed are those the components read reach, nearest
+first. `truncated` is then true. A file that declares many components (up to
+1,000 are read) is where this matters.
+
+`bounds.truncation_reasons` names every bound that cut the answer, as
+`test_impact`'s does, and is empty when nothing did: `changed_file_limit` when
+Git listed more files than are read, `direct_component_limit` when the files
+declare more than 1,000 components, `time_limit` when the budget ran out, and
+`result_limit` when an analysis or the impacted list was cut at `limit`.
+`review_diff` reads the change's dependants by one walk instead, every one
+within `max_depth`, since its policy and cycle sections match the whole
+impacted set; there `limit` cuts only the list (see
+[Result shape](#result-shape)).
+
 Results are static and conservative. Dynamic dispatch may be absent, unresolved
 paths are returned explicitly, and truncation means the reported set may be incomplete.
 
@@ -204,7 +286,8 @@ tests directly.
 fields. `bounds` reports the limits and what the search did:
 
 - `max_files`, `max_direct_components`, `limit` and `max_depth`: the change
-  set and answer limits, as in `changed_files_impact`.
+  set and answer limits, as in `changed_files_impact`, and `timeout_ms`, the
+  time budget the call ran with (both tools report it).
 - `max_visited` (50,000 components) and `max_edges` (500,000 relationships):
   the search's own bounds. `timeout_ms` bounds the whole request, and on a
   graph of a few hundred thousand relationships it is the bound met first.

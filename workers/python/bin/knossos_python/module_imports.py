@@ -7,97 +7,13 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from .accumulator import PythonFactAccumulator
-from .ast_helpers import absolute_import, dotted, ref
+from .ast_helpers import absolute_import, ref
+from .conftest_index import is_test_module
 from .module_index import ProjectModuleIndex
+from .sys_paths import sys_path_directories
 
 if TYPE_CHECKING:
     from .collector import PythonAstFactCollector
-
-
-def sys_path_directories(tree: ast.Module, relative: str) -> list[PurePosixPath]:
-    """The project directories ``tree``'s ``sys.path.insert(i, d)`` and ``sys.path.append(d)`` calls add, in order.
-
-    Only a directory the call spells from ``__file__`` counts, through
-    ``Path(__file__)``, ``.resolve()``, ``.parent``, ``.parents[n]`` and ``/``,
-    or ``os.path.dirname``, ``abspath``, ``realpath`` and ``join``, wrapped in
-    ``str()`` or ``os.fspath()`` or not: that is a directory of the project
-    relative to the file. One that climbs out of the project names none.
-    """
-    found: list[PurePosixPath] = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
-            continue
-        if dotted(node.func.value) != "sys.path" or node.func.attr not in ("insert", "append"):
-            continue
-        argument = node.args[-1] if node.args else None
-        directory = file_relative_path(argument, relative) if argument is not None else None
-        if directory is not None and directory not in found:
-            found.append(directory)
-    return found
-
-
-def file_relative_path(node: ast.AST, relative: str) -> PurePosixPath | None:
-    """The project path ``node`` computes from ``__file__``, see :func:`sys_path_directories`."""
-    parts = file_relative_parts(node, list(PurePosixPath(relative).parts))
-    return PurePosixPath(*parts) if parts is not None else None
-
-
-def file_relative_parts(node: ast.AST, file: list[str]) -> list[str] | None:
-    """The path segments ``node`` evaluates to below the project root, or None."""
-    if isinstance(node, ast.Name) and node.id == "__file__":
-        return list(file)
-    if isinstance(node, ast.Call):
-        name = dotted(node.func)
-        if (
-            name in ("Path", "pathlib.Path", "str", "os.fspath", "os.path.abspath", "os.path.realpath")
-            and len(node.args) == 1
-        ):
-            return file_relative_parts(node.args[0], file)
-        if name == "os.path.dirname" and len(node.args) == 1:
-            inner = file_relative_parts(node.args[0], file)
-            return inner[:-1] if inner else None
-        if name == "os.path.join" and node.args:
-            base = file_relative_parts(node.args[0], file)
-            rest = [arg.value for arg in node.args[1:] if isinstance(arg, ast.Constant) and isinstance(arg.value, str)]
-            if base is None or len(rest) != len(node.args) - 1:
-                return None
-            return joined(base, rest)
-        if isinstance(node.func, ast.Attribute) and node.func.attr in ("resolve", "absolute") and not node.args:
-            return file_relative_parts(node.func.value, file)
-        return None
-    if isinstance(node, ast.Attribute) and node.attr == "parent":
-        inner = file_relative_parts(node.value, file)
-        return inner[:-1] if inner else None
-    if (
-        isinstance(node, ast.Subscript)
-        and isinstance(node.value, ast.Attribute)
-        and node.value.attr == "parents"
-        and isinstance(node.slice, ast.Constant)
-        and isinstance(node.slice.value, int)
-    ):
-        inner = file_relative_parts(node.value.value, file)
-        levels = node.slice.value + 1
-        return inner[:-levels] if inner is not None and 0 < levels <= len(inner) else None
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-        base = file_relative_parts(node.left, file)
-        if base is None or not isinstance(node.right, ast.Constant) or not isinstance(node.right.value, str):
-            return None
-        return joined(base, [node.right.value])
-    return None
-
-
-def joined(base: list[str], rest: list[str]) -> list[str] | None:
-    """``base`` with the segments of ``rest`` appended, or None when that leaves the project."""
-    parts = list(base)
-    for piece in rest:
-        for segment in PurePosixPath(piece).parts:
-            if segment == "..":
-                if not parts:
-                    return None
-                parts.pop()
-            elif segment not in (".", "/"):
-                parts.append(segment)
-    return parts
 
 
 class ModuleImports:
@@ -141,7 +57,10 @@ class ModuleImports:
             found = self.index.layout.module_in_directory(directory, module)
             if found is not None:
                 return found
-        return module
+        # Then what the conftests over a test module put on the path, which
+        # pytest imports before it.
+        found = self.index.conftests.module(self.relative, module)
+        return module if found is None else found
 
     def runs_from_own_directory(self) -> bool:
         """Whether this file's own directory is first on ``sys.path`` when it runs.
@@ -223,13 +142,12 @@ class ModuleImports:
         Only in a module pytest collects (``test_*.py``, ``*_test.py``):
         there a parameter named after a fixture is that fixture's value, and
         a fixture that loads a file by path hands over that file's module
-        (:meth:`ProjectModuleIndex.path_loaded_fixtures`).
+        (:meth:`ConftestIndex.path_loaded_fixtures`).
         """
-        stem = PurePosixPath(self.relative).stem
-        if not (stem.startswith("test_") or stem.endswith("_test")):
+        if not is_test_module(self.relative):
             return
         if self.fixture_modules is None:
-            self.fixture_modules = self.index.path_loaded_fixtures(self.relative)
+            self.fixture_modules = self.index.conftests.path_loaded_fixtures(self.relative)
         arguments = node.args
         for argument in [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]:
             module = self.fixture_modules.get(argument.arg)

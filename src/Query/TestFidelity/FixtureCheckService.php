@@ -30,7 +30,7 @@ use Knossos\TestFidelity\TestRuleCatalog;
  * cap, or a link out of the root, is `skipped`; one matched to no type is
  * `unmatched`, with the best near miss. None of those is a finding.
  *
- * @phpstan-type Run array{findings: list<OnRequestFinding>, languages: array<string, string>, scanned: int, unmatched: list<array{file: string, best: ?array{type: string, score: int}}>, unparsable: list<array{file: string, reason: string}>, skipped: int, truncated: bool, partial: bool, factless: list<string>}
+ * @phpstan-type Run array{findings: list<OnRequestFinding>, languages: array<string, string>, scanned: int, unmatched: list<array{file: string, best: ?array{type: string, score: int}}>, unparsable: list<array{file: string, reason: string}>, skipped: int, truncated: bool, partial: bool, factless: array<string, string>}
  */
 final readonly class FixtureCheckService extends AbstractArchitectureQueryService
 {
@@ -90,7 +90,7 @@ final readonly class FixtureCheckService extends AbstractArchitectureQueryServic
      * bound cut the walk short; and the languages whose worker sent no field
      * facts, so their zero is said to be the worker's.
      *
-     * @return array{findings: list<OnRequestFinding>, languages: array<string, string>, partial: bool, factless: list<string>}
+     * @return array{findings: list<OnRequestFinding>, languages: array<string, string>, partial: bool, factless: array<string, string>}
      */
     public function findings(string $projectId, string $root, ?int $deadline): array
     {
@@ -193,7 +193,7 @@ final readonly class FixtureCheckService extends AbstractArchitectureQueryServic
      *
      * @param list<array<string, mixed>> $items
      * @param array<string, string> $languages fixture file => its type's language
-     * @param list<string> $factless
+     * @param array<string, string> $factless each language with no type that carries field facts, and its note
      * @return array<string, array<string, int|list<string>>>
      */
     private static function byLanguage(array $items, array $languages, array $factless): array
@@ -205,9 +205,9 @@ final readonly class FixtureCheckService extends AbstractArchitectureQueryServic
             $byLanguage[$language] ??= $zeros;
             ++$byLanguage[$language][(string) $item['confidence']];
         }
-        foreach ($factless as $language) {
+        foreach ($factless as $language => $note) {
             $byLanguage[$language] ??= $zeros;
-            $byLanguage[$language]['notes'] = ['FIXTURE_DRIFT: no type with field facts from ' . PackagedLanguages::scannerOf($language)];
+            $byLanguage[$language]['notes'] = [$note];
         }
         ksort($byLanguage);
 

@@ -121,6 +121,28 @@ final class ProjectConfigTest extends KnossosTestCase
         }
     }
 
+    /** A scan starts the metrics warmer unless the project says false; anything but a boolean is refused. */
+    #[Group('project-config')]
+    public function testWarmMetricsIsATrueOrFalseLimit(): void
+    {
+        $root = self::scratchPath('knossos-stale');
+        mkdir($root, 0o700);
+        try {
+            assertSame(null, ProjectConfigurationLoader::load($root, [$root])->warmMetrics);
+            foreach (['false' => false, 'true' => true] as $text => $value) {
+                file_put_contents($root . '/knossos.json', '{"version":1,"limits":{"warm_metrics":' . $text . '}}');
+                assertSame($value, ProjectConfigurationLoader::load($root, [$root])->warmMetrics);
+            }
+            foreach (['0', '"false"', 'null'] as $invalid) {
+                file_put_contents($root . '/knossos.json', '{"version":1,"limits":{"warm_metrics":' . $invalid . '}}');
+                $error = captureThrows(fn() => ProjectConfigurationLoader::load($root, [$root]), DiscoveryException::class);
+                assertSame('PROJECT_CONFIG_INVALID: warm_metrics must be true or false.', $error->getMessage());
+            }
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
     /**
      * The shared watcher's scan time limit was fixed at 300 s, out of reach
      * for a project whose scan needs longer: the plugin's hooks start the

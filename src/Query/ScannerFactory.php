@@ -6,6 +6,7 @@ namespace Knossos\Query;
 
 use Knossos\Configuration\EnrichersFile;
 use Knossos\Roots\AllowedRoots;
+use Knossos\Scan\MetricsWarmSpawner;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Scan\ScanFailureLog;
 use PDO;
@@ -14,7 +15,8 @@ use PDO;
  * Builds the scanners every writer of one graph database uses.
  *
  * One place that wires a scan to the installation's workers and to the
- * enrichers file beside the database, and that puts it behind the
+ * enrichers file beside the database and to the metrics warmer that follows
+ * every scan that publishes ({@see MetricsWarmSpawner}), and that puts it behind the
  * {@see LedgeredScanner}: a writer built anywhere else is how a scan slips
  * past the scan ledger, and a turn brief or branch gate then cannot account
  * for it.
@@ -23,6 +25,7 @@ final readonly class ScannerFactory
 {
     private EnrichersFile $enrichers;
     private ?ScanFailureLog $failures;
+    private MetricsWarmSpawner $warmer;
 
     /**
      * @param PDO $pdo the graph database the scans write
@@ -36,6 +39,8 @@ final readonly class ScannerFactory
     ) {
         $this->enrichers = EnrichersFile::forDatabase($databasePath);
         $this->failures = ScanFailureLog::forDatabase($databasePath);
+        // Every scan built here starts the metrics warmer once it publishes, for the database it wrote.
+        $this->warmer = new MetricsWarmSpawner($installationRoot, $databasePath);
     }
 
     /**
@@ -45,7 +50,7 @@ final readonly class ScannerFactory
      */
     public function ledgered(AllowedRoots|array $roots): LedgeredScanner
     {
-        return LedgeredScanner::local($this->pdo, $this->installationRoot, $roots, enrichers: $this->enrichers, failures: $this->failures);
+        return LedgeredScanner::local($this->pdo, $this->installationRoot, $roots, enrichers: $this->enrichers, failures: $this->failures, warmer: $this->warmer);
     }
 
     /**
@@ -57,6 +62,6 @@ final readonly class ScannerFactory
      */
     public function underOwnLease(AllowedRoots|array $roots): ProjectScanService
     {
-        return new ProjectScanService($this->pdo, $this->installationRoot, $roots, enrichers: $this->enrichers, failures: $this->failures);
+        return new ProjectScanService($this->pdo, $this->installationRoot, $roots, enrichers: $this->enrichers, failures: $this->failures, warmer: $this->warmer);
     }
 }

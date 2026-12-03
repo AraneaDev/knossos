@@ -20,8 +20,12 @@ use Knossos\Scanner\Protocol\ScanContribution;
  * before the tail, so `x.php` names `tools/x.php` and not another `x.php`, and
  * a bare name (`coverage`, `bare`) names a file at all.
  *
- * Built once per reconcile from every contribution; the method index is built
- * on the first launch that names a helper.
+ * One instance serves a whole reconcile, the file components that name the
+ * launched files and the graph assembly alike: the method index is built on
+ * the first launch that names a helper, and read by every later one. The
+ * index reads only the methods and the inheritance edges, which the language
+ * contributions alone hold unless an enricher adds an edge of that kind
+ * ({@see self::extendedWith()}).
  */
 final class LaunchHelpers
 {
@@ -36,8 +40,47 @@ final class LaunchHelpers
 
     private ?TypeMemberLookup $members = null;
 
+    private int $indexBuilds = 0;
+
     /** @param list<ScanContribution> $contributions */
     public function __construct(private readonly array $contributions) {}
+
+    /**
+     * The helpers of these contributions and the ones that follow them: this
+     * instance, with its index, when none of the later ones holds a method or
+     * an inheritance edge (the only facts the index reads), else a new one
+     * over all of them.
+     *
+     * @param list<ScanContribution> $later
+     */
+    public function extendedWith(array $later): self
+    {
+        foreach ($later as $contribution) {
+            foreach ($contribution->nodes as $node) {
+                if ($node->kind === 'method') {
+                    return new self([...$this->contributions, ...$later]);
+                }
+            }
+            foreach ($contribution->edges as $edge) {
+                if (TypeMemberLookup::isInheritanceKind($edge->kind)) {
+                    return new self([...$this->contributions, ...$later]);
+                }
+            }
+        }
+
+        return $this;
+    }
+
+    /**
+     * How many times the method index has been built: once, however many
+     * launches and consumers read it.
+     *
+     * @internal Public only so tests can count the builds; production code has no use for it.
+     */
+    public function indexBuilds(): int
+    {
+        return $this->indexBuilds;
+    }
 
     /**
      * The target reference a launch edge names its file by: with the helper's
@@ -71,6 +114,7 @@ final class LaunchHelpers
     private function prefix(string $helper): ?string
     {
         if ($this->methods === null) {
+            ++$this->indexBuilds;
             $this->methods = [];
             foreach ($this->contributions as $contribution) {
                 foreach ($contribution->nodes as $node) {

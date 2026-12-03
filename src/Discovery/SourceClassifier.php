@@ -34,6 +34,37 @@ final class SourceClassifier
         'rs' => 'rust',
     ];
 
+    /**
+     * The unit kind of each exact lower-case basename that is one.
+     *
+     * - An Azure Functions binding manifest (`function.json`): the basename is
+     *   generic enough that another tool could own it, so its reader asks for
+     *   the `scriptFile` key rather than assuming the shape; a function.json
+     *   that is something else contributes no entry points and costs one unit.
+     * - A Claude Code plugin runs its hooks and MCP servers from commands in
+     *   `hooks.json`, `.mcp.json` and `plugin.json`, which name the scripts by
+     *   path; nothing imports them.
+     * - requirements.txt is the legacy Python dependency manifest, the
+     *   pyproject.toml of projects that never migrated to PEP 621. Recorded as
+     *   its own unit so an edit invalidates the analyzer cache the way a
+     *   composer.json edit does.
+     *
+     * @var array<string, UnitKind>
+     */
+    private const UNIT_KIND_BY_BASENAME = [
+        '.gitignore' => UnitKind::Gitignore,
+        'composer.json' => UnitKind::Composer,
+        'knossos.json' => UnitKind::Knossos, 'knossos.jsonc' => UnitKind::Knossos,
+        'package.json' => UnitKind::Node,
+        'function.json' => UnitKind::AzureFunction,
+        'hooks.json' => UnitKind::AgentConfig, '.mcp.json' => UnitKind::AgentConfig, 'plugin.json' => UnitKind::AgentConfig,
+        'knip.json' => UnitKind::Knip, 'knip.jsonc' => UnitKind::Knip, '.knip.json' => UnitKind::Knip, '.knip.jsonc' => UnitKind::Knip,
+        'pyproject.toml' => UnitKind::Python,
+        'requirements.txt' => UnitKind::Requirements,
+        'tsconfig.json' => UnitKind::Typescript, 'jsconfig.json' => UnitKind::Typescript,
+        'cargo.toml' => UnitKind::Cargo,
+    ];
+
     /** Bytes read when probing an extensionless file's shebang; one short line is enough. */
     private const SHEBANG_PROBE_BYTES = 256;
 
@@ -246,104 +277,67 @@ final class SourceClassifier
     private static function unitKindByName(string $relativePath): ?string
     {
         $basename = strtolower(basename($relativePath));
-        if ($basename === '.gitignore') {
-            return UnitKind::Gitignore->value;
+        // No rule below matches an exact name here, so the map is asked first.
+        if (isset(self::UNIT_KIND_BY_BASENAME[$basename])) {
+            return self::UNIT_KIND_BY_BASENAME[$basename]->value;
         }
-        // A README writes down the command that runs a one-off script.
-        if (preg_match('/^readme(?:\.[a-z]+)?\.md$/', $basename) === 1) {
-            return UnitKind::Readme->value;
-        }
-        // A VitePress or VuePress page compiles to a Vue component, and its
-        // `<script setup>` is the only thing that reaches the components it
-        // imports. Read as a unit for those imports, as an HTML page is;
-        // whether the page is in a site at all is decided once every file
-        // is known ({@see EntryPointResolver}).
-        if (str_ends_with($basename, '.md')) {
-            return UnitKind::Markdown->value;
-        }
-        // A shell script starts the programs it runs, which nothing imports.
-        if (str_ends_with($basename, '.sh') || str_ends_with($basename, '.bash')) {
-            return UnitKind::Shell->value;
-        }
-        // A container's CMD and ENTRYPOINT start a script nothing imports.
-        if ($basename === 'dockerfile' || str_starts_with($basename, 'dockerfile.') || str_ends_with($basename, '.dockerfile')) {
-            return UnitKind::Dockerfile->value;
-        }
-        if ($basename === 'composer.json') {
-            return UnitKind::Composer->value;
-        }
-        if ($basename === 'knossos.json' || $basename === 'knossos.jsonc') {
-            return UnitKind::Knossos->value;
-        }
-        if ($basename === 'package.json') {
-            return UnitKind::Node->value;
-        }
-        // An Azure Functions binding manifest. The basename is generic enough
-        // that another tool could own it, so the reader below asks for the
-        // `scriptFile` key rather than assuming the shape; a function.json that
-        // is something else contributes no entry points and costs one unit.
-        if ($basename === 'function.json') {
-            return UnitKind::AzureFunction->value;
-        }
-        // An HTML shell is the only thing that reaches a single-page
-        // application's entry module, and nothing in the project imports it.
-        // Read as a unit rather than as a file: it contributes entry points,
-        // not nodes, and no scanner parses HTML.
-        if (str_ends_with($basename, '.html') || str_ends_with($basename, '.htm')) {
-            return UnitKind::Html->value;
-        }
-        // Compose files, CI workflows and deployment manifests all name source
-        // files by path. Read for those paths only; no YAML parser is involved
-        // and none is needed, for the same reason the Composer script reader
-        // tokenises shell commands crudely.
-        if (str_ends_with($basename, '.yml') || str_ends_with($basename, '.yaml')) {
-            return UnitKind::Yaml->value;
-        }
-        // NEON, PHPStan's config format, is YAML's shape: the rules and
-        // extensions it registers are class names nothing in PHP references.
-        if (str_ends_with($basename, '.neon') || str_ends_with($basename, '.neon.dist')) {
-            return UnitKind::Yaml->value;
-        }
-        // A Claude Code plugin runs its hooks and MCP servers from commands in
-        // these files, which name the scripts by path; nothing imports them.
-        $normalized = str_replace('\\', '/', $relativePath);
-        if (in_array($basename, ['hooks.json', '.mcp.json', 'plugin.json'], true)
-            || preg_match('#(?:^|/)\.claude/settings(?:\.[a-z]+)?\.json$#', strtolower($normalized)) === 1) {
-            return UnitKind::AgentConfig->value;
-        }
-        if (in_array($basename, ['knip.json', 'knip.jsonc', '.knip.json', '.knip.jsonc'], true)) {
-            return UnitKind::Knip->value;
-        }
-        if ($basename === 'pyproject.toml') {
-            return UnitKind::Python->value;
-        }
-        // requirements.txt and its per-environment siblings (requirements-dev.txt,
-        // requirements-prod.txt) are the legacy Python dependency manifest — the
-        // pyproject.toml of projects that never migrated to PEP 621. Recorded as
-        // their own unit so an edit invalidates the analyzer cache the way a
-        // composer.json edit does.
-        if ($basename === 'requirements.txt' || (str_starts_with($basename, 'requirements-') && str_ends_with($basename, '.txt'))) {
-            return UnitKind::Requirements->value;
-        }
-        // A jsconfig.json is a tsconfig for JavaScript: the TypeScript worker reads it the same way.
-        foreach (['tsconfig', 'jsconfig'] as $config) {
-            if ($basename === $config . '.json' || (str_starts_with($basename, $config . '.') && str_ends_with($basename, '.json'))) {
-                return UnitKind::Typescript->value;
+        foreach (self::unitKindRules() as [$matches, $kind]) {
+            if ($matches($basename, $relativePath)) {
+                return $kind->value;
             }
-        }
-        if ($basename === 'cargo.toml') {
-            return UnitKind::Cargo->value;
-        }
-
-        // A tool config is read TWICE: as an ordinary source module by the
-        // language worker, and as a unit here for the files it tells its tool
-        // to load. The two `if` blocks in discover() are independent, so one
-        // file may be both — which is why this needs no scanner change.
-        if (ToolConfigModuleRule::isToolConfigPath($relativePath) || $basename === 'cypress.json') {
-            return UnitKind::ToolConfig->value;
         }
 
         return null;
+    }
+
+    /**
+     * The unit kinds a name says by its suffix, prefix or pattern, tried in
+     * order: the first that matches wins, so `readme*.md` is a README before
+     * it is Markdown. Each test takes the lower-case basename and the
+     * relative path as given.
+     *
+     * @return list<array{\Closure(string, string): bool, UnitKind}>
+     */
+    private static function unitKindRules(): array
+    {
+        return [
+            // A README writes down the command that runs a one-off script.
+            [static fn(string $basename): bool => preg_match('/^readme(?:\.[a-z]+)?\.md$/', $basename) === 1, UnitKind::Readme],
+            // A VitePress or VuePress page compiles to a Vue component, and its
+            // `<script setup>` is the only thing that reaches the components it
+            // imports. Read as a unit for those imports, as an HTML page is;
+            // whether the page is in a site at all is decided once every file
+            // is known ({@see EntryPointResolver}).
+            [static fn(string $basename): bool => str_ends_with($basename, '.md'), UnitKind::Markdown],
+            // A shell script starts the programs it runs, which nothing imports.
+            [static fn(string $basename): bool => str_ends_with($basename, '.sh') || str_ends_with($basename, '.bash'), UnitKind::Shell],
+            // A container's CMD and ENTRYPOINT start a script nothing imports.
+            [static fn(string $basename): bool => $basename === 'dockerfile' || str_starts_with($basename, 'dockerfile.') || str_ends_with($basename, '.dockerfile'), UnitKind::Dockerfile],
+            // An HTML shell is the only thing that reaches a single-page
+            // application's entry module, and nothing in the project imports it.
+            // Read as a unit rather than as a file: it contributes entry points,
+            // not nodes, and no scanner parses HTML.
+            [static fn(string $basename): bool => str_ends_with($basename, '.html') || str_ends_with($basename, '.htm'), UnitKind::Html],
+            // Compose files, CI workflows and deployment manifests all name source
+            // files by path. Read for those paths only; no YAML parser is involved
+            // and none is needed, for the same reason the Composer script reader
+            // tokenises shell commands crudely.
+            [static fn(string $basename): bool => str_ends_with($basename, '.yml') || str_ends_with($basename, '.yaml'), UnitKind::Yaml],
+            // NEON, PHPStan's config format, is YAML's shape: the rules and
+            // extensions it registers are class names nothing in PHP references.
+            [static fn(string $basename): bool => str_ends_with($basename, '.neon') || str_ends_with($basename, '.neon.dist'), UnitKind::Yaml],
+            // Claude Code's settings run hooks from commands that name the scripts by path.
+            [static fn(string $basename, string $path): bool => preg_match('#(?:^|/)\.claude/settings(?:\.[a-z]+)?\.json$#', strtolower(str_replace('\\', '/', $path))) === 1, UnitKind::AgentConfig],
+            // The per-environment siblings of requirements.txt (requirements-dev.txt, requirements-prod.txt).
+            [static fn(string $basename): bool => str_starts_with($basename, 'requirements-') && str_ends_with($basename, '.txt'), UnitKind::Requirements],
+            // A jsconfig.json is a tsconfig for JavaScript: the TypeScript worker reads it the same way.
+            [static fn(string $basename): bool => (str_starts_with($basename, 'tsconfig.') || str_starts_with($basename, 'jsconfig.')) && str_ends_with($basename, '.json'), UnitKind::Typescript],
+            // A tool config is read TWICE: as an ordinary source module by the
+            // language worker, and as a unit here for the files it tells its tool
+            // to load. The two `if` blocks in discover() are independent, so one
+            // file may be both — which is why this needs no scanner change.
+            [static fn(string $basename, string $path): bool => ToolConfigModuleRule::isToolConfigPath($path) || $basename === 'cypress.json', UnitKind::ToolConfig],
+        ];
     }
 
     /**

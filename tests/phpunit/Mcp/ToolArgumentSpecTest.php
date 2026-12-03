@@ -27,6 +27,22 @@ final class ToolArgumentSpecTest extends KnossosTestCase
         assertSame(true, in_array('rings', $impact->properties(), true));
     }
 
+    /** A walk tool's timeout_ms has no default: absent or null, it is left to the handler; given, it is bounded. */
+    #[Group('mcp')]
+    public function testAnIntegerWithoutADefaultIsNullWhenAbsentOrNull(): void
+    {
+        $check = ToolArgumentSpec::for('check_architecture');
+
+        assertSame(['minimum' => 1, 'maximum' => 5000], $check->range('timeout_ms'));
+        assertSame([null, null, 1, 5000], [
+            $check->read([], 'timeout_ms'),
+            $check->read(['timeout_ms' => null], 'timeout_ms'),
+            $check->read(['timeout_ms' => 1], 'timeout_ms'),
+            $check->read(['timeout_ms' => 5000], 'timeout_ms'),
+        ]);
+        assertSame('timeout_ms must be an integer between 1 and 5000.', captureThrows(static fn() => $check->read(['timeout_ms' => 0], 'timeout_ms'), \InvalidArgumentException::class)->getMessage());
+    }
+
     #[Group('mcp')]
     public function testAValueOutsideTheAdvertisedBoundsIsRefusedWithThem(): void
     {

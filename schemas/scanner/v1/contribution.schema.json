@@ -191,7 +191,11 @@
         "additionalProperties": false,
         "required": ["name", "required", "line"],
         "properties": {
-          "name": { "type": "string", "minLength": 1 },
+          "name": {
+            "description": "The key the deserialiser reads.",
+            "type": "string",
+            "minLength": 1
+          },
           "type": {
             "description": "The field's type as the source writes it, but a PHP class name fully qualified; absent when it writes none.",
             "type": "string"
@@ -204,6 +208,11 @@
           "visibility": {
             "description": "The field's declared visibility; absent means public. A non-public field is a known key but never required of a fixture.",
             "enum": ["public", "protected", "private"]
+          },
+          "source_name": {
+            "description": "The field's name in the source, sent only when it differs from name, the key the deserialiser reads (a Rust serde rename).",
+            "type": "string",
+            "minLength": 1
           }
         }
       }

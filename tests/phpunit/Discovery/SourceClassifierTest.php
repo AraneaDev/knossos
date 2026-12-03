@@ -283,4 +283,105 @@ final class SourceClassifierTest extends \Knossos\Tests\Phpunit\KnossosTestCase
             self::assertNotNull(SourceClassifier::classify('src/a.' . strtoupper($extension))['language'], $extension);
         }
     }
+
+    /**
+     * Every basename the old chain of `if`s branched on, with near misses, gets
+     * the unit kind that chain gave it, in upper and lower case and under each
+     * folder: plain, nested, `.claude`, `.vitepress` and Windows-separated.
+     *
+     * The table was generated once from the chain as it stood at e73c3099,
+     * before it became an exact-name map and ordered rules, over these same
+     * names, folders and spellings. Each entry is the kind with no folder,
+     * then the folders where the kind differs. A Windows separator is not a
+     * separator to basename(), so the whole path is the name there.
+     */
+    public function testTheUnitKindByNameMatchesTheChainItReplacedOnEveryBranch(): void
+    {
+        $expected = [
+            '.gitignore' => ['gitignore', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'gitignore' => [null],
+            'README.md' => ['readme', 'Sub\\Dir\\' => 'markdown', '.claude\\' => 'markdown'],
+            'readme.en.md' => ['readme', 'Sub\\Dir\\' => 'markdown', '.claude\\' => 'markdown'],
+            'readme.EN.md' => ['readme', 'Sub\\Dir\\' => 'markdown', '.claude\\' => 'markdown'],
+            'readme-dev.md' => ['markdown'],
+            'readme.md.txt' => [null],
+            'readme' => [null],
+            'guide.md' => ['markdown'],
+            'a.MD' => ['markdown'],
+            'build.sh' => ['shell'],
+            'run.bash' => ['shell'],
+            'x.shell' => [null],
+            'Dockerfile' => ['dockerfile', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'dockerfile.dev' => ['dockerfile', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'api.Dockerfile' => ['dockerfile'],
+            'dockerfiles' => [null],
+            'composer.json' => ['composer', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'composer.lock' => [null],
+            'knossos.json' => ['knossos', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'knossos.jsonc' => ['knossos', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'knossos.yaml' => ['yaml'],
+            'package.json' => ['node', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'package-lock.json' => [null],
+            'function.json' => ['azure_function', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'functions.json' => [null],
+            'index.html' => ['html'],
+            'page.htm' => ['html'],
+            'a.xhtml' => [null],
+            'docker-compose.yml' => ['yaml'],
+            'ci.yaml' => ['yaml'],
+            'a.yml.dist' => [null],
+            'phpstan.neon' => ['yaml'],
+            'phpstan.neon.dist' => ['yaml'],
+            'neon' => [null],
+            'hooks.json' => ['agent_config', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            '.mcp.json' => ['agent_config', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'mcp.json' => [null],
+            'plugin.json' => ['agent_config', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'settings.json' => [null, '.claude/' => 'agent_config', 'x/.claude/' => 'agent_config', '.claude\\' => 'agent_config'],
+            'settings.local.json' => [null, '.claude/' => 'agent_config', 'x/.claude/' => 'agent_config', '.claude\\' => 'agent_config'],
+            'knip.json' => ['knip', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'knip.jsonc' => ['knip', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            '.knip.json' => ['knip', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            '.knip.jsonc' => ['knip', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'knip.config.ts' => ['tool_config'],
+            'pyproject.toml' => ['python', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'requirements.txt' => ['requirements', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'requirements-dev.txt' => ['requirements', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'requirements-.txt' => ['requirements', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'requirements_dev.txt' => [null],
+            'requirements-dev.in' => [null],
+            'tsconfig.json' => ['typescript', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'tsconfig.build.json' => ['typescript', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'tsconfig.json5' => [null],
+            'jsconfig.json' => ['typescript', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'jsconfig.app.json' => ['typescript', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'tsconfig' => [null],
+            'Cargo.toml' => ['cargo', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'cargo.lock' => [null],
+            'vite.config.ts' => ['tool_config'],
+            'jest.config.js' => ['tool_config'],
+            'vitest.config.mts' => ['tool_config'],
+            'cypress.json' => ['tool_config', 'Sub\\Dir\\' => null, '.claude\\' => null],
+            'webpack.config.cjs' => ['tool_config'],
+            'index.ts' => [null, '.vitepress/theme/' => 'tool_config', '.claude\\' => 'tool_config'],
+            'main.py' => [null, '.claude\\' => 'tool_config'],
+            'lib.rs' => [null],
+            'Makefile' => [null],
+            'LICENSE' => [null],
+            '.env' => [null],
+            'config.js' => [null, '.vitepress/' => 'tool_config', '.claude\\' => 'tool_config'],
+        ];
+        $folders = ['', 'sub/', 'a/b/', '.claude/', 'x/.claude/', '.vitepress/', '.vitepress/theme/', 'Sub\\Dir\\', '.claude\\'];
+        $compared = 0;
+        foreach ($expected as $name => $kinds) {
+            foreach ([$name, strtoupper($name)] as $spelled) {
+                foreach ($folders as $folder) {
+                    $path = $folder . $spelled;
+                    self::assertSame(array_key_exists($folder, $kinds) ? $kinds[$folder] : $kinds[0], SourceClassifier::unitKindFor($path), $path);
+                    ++$compared;
+                }
+            }
+        }
+        self::assertSame(72 * 2 * 9, $compared);
+    }
 }

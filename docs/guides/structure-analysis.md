@@ -26,7 +26,15 @@ Full input schemas are in the [MCP tool reference](../reference/mcp-tools.md).
 Each tool takes the bounds that make sense for it: `max_depth` or
 `max_nodes`/`max_edges` cap the walk, `timeout_ms` caps the time,
 `min_confidence` filters weaker static facts (it never upgrades them), and
-`edge_kinds` narrows which relationships count. Exceeding a bound sets
+`edge_kinds` narrows which relationships count.
+
+The walk tools (`impact_analysis`, `dependency_cycles`, `architecture_health`,
+`check_architecture`, `suggest_location`, `change_impact`,
+`changed_files_impact` and `test_impact`) size an omitted `timeout_ms` to the
+graph: 1,000 ms plus one millisecond per 50 relationships, at most 5,000. A
+graph of 20,000 relationships gets 1,400 ms; Knossos's own 156,000 get about
+4,100 ms. A `timeout_ms` you pass is always used as given, and
+`bounds.timeout_ms` reports the budget the call ran with. Exceeding a bound sets
 `truncated` on the [envelope](../reference/response-envelopes.md) and records
 why in `bounds`, so a partial answer never passes for a complete one.
 
@@ -203,11 +211,10 @@ The default bounds cover the whole graph of most projects: `max_nodes`
 relationship, and `max_edges` defaults to 500,000. The search reads bare
 endpoint pairs first and loads names, files and lines only for the cycles it
 reports, so a graph of tens of thousands of relationships is searched well
-inside the default `timeout_ms` of one second: Knossos's own 84,000
-relationships take about 0.3 s. Past roughly 250,000 the one second runs out
-before `max_edges` does, so such a graph meets `time_limit` first; pass a
-larger `timeout_ms` (up to 5,000) for a complete answer. When a bound does stop the
-search, the summary names it, and the Claude Code pane shows the count as `?`
+inside the default `timeout_ms`: Knossos's own 84,000 relationships take about
+0.3 s. Past roughly 1,000,000 relationships even the 5,000 ms ceiling runs out
+before `max_edges` does, so such a graph meets `time_limit` first; when a bound
+stops the search, the summary names it. The Claude Code pane shows the count as `?`
 rather than `0+` when nothing was found before the stop. A cycle that runs
 through an edge whose node no longer exists, which only a graph written before
 foreign keys were enforced can hold, lists the members it could load and is
@@ -368,7 +375,10 @@ Cohesion counts dependency relationships only, the same kinds
 own members, is left out, so a boundary is not rewarded for how many
 declarations it holds. Members and relationships are read within
 `timeout_ms`, `max_members` and `max_edges`, and `bounds.truncation_reasons`
-names whichever cut the read.
+names whichever cut the read. When the project has more boundary members than
+`max_members`, the cap is shared evenly across the boundaries (a boundary with
+fewer members than its share leaves the rest to the others), and a boundary
+cut to its share is scored on its first members by node id.
 
 ### Optional semantic ranking
 

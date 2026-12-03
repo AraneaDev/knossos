@@ -43,7 +43,7 @@ final class RescanFatalTest extends KnossosTestCase
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
             null,
-            ['KNOSSOS_MEMORY_LIMIT' => $memoryLimit, 'KNOSSOS_ALLOWED_ROOTS' => $project, 'PATH' => (string) getenv('PATH')],
+            ['KNOSSOS_MEMORY_LIMIT' => $memoryLimit, 'KNOSSOS_ALLOWED_ROOTS' => $project, 'PATH' => (string) getenv('PATH'), 'KNOSSOS_NO_WARM' => '1'],
         );
         assertNotFalse($process);
         $stdout = (string) stream_get_contents($pipes[1]);

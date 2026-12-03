@@ -18,6 +18,10 @@ namespace Knossos\TestFidelity\Fixtures;
  * `__construct(int $amount)` setting `$this->cents`), or a private or
  * protected one reached only through a factory, says the wire's keys are
  * not the fields' names at all.
+ *
+ * A type with `exactNames` (a Rust struct with a closed serde field list) is
+ * read under its fields' names exactly: serde matches keys as written, so a
+ * key in another case style is no alias of a field but drift.
  */
 final readonly class FixtureType
 {
@@ -27,6 +31,7 @@ final readonly class FixtureType
      * @param string $file the project-relative file that declares it
      * @param array<string, array{type: ?string, required: bool, line: int, visibility?: string}> $fields every field, inherited ones included
      * @param list<string> $promoted the fields a constructor takes as its parameters
+     * @param bool $exactNames whether the deserialiser reads the fields' names exactly, never in another case style
      */
     public function __construct(
         public string $name,
@@ -38,6 +43,7 @@ final readonly class FixtureType
         public bool $constructed = false,
         public bool $keysRenamed = false,
         public array $promoted = [],
+        public bool $exactNames = false,
     ) {}
 
     /**

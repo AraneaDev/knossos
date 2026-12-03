@@ -30,7 +30,8 @@ source, never from stale bytecode.
   `__init__.py`, and the directories `pyproject.toml` declares through
   setuptools (`packages.find.where`, the `""` entry of `package-dir`), Poetry
   (`packages[].from`), Hatch (wheel `packages`), PDM (`build.package-dir`) or
-  pytest (`[tool.pytest.ini_options] pythonpath` in the root `pyproject.toml`).
+  pytest's `pythonpath`, read from the root's pytest configuration (see
+  [module names](#module-names)).
   Adding such a root renames the modules under it: with `bin` declared,
   `bin/pkg/x.py` is `pkg.x`, where it was `bin.pkg.x`.
 
@@ -60,6 +61,26 @@ with `sys.path.insert(..)` or `sys.path.append(..)` of a path built from
 `__file__` (`Path(__file__).resolve().parents[1]`, `.parent / "lib"`, or
 `os.path.dirname`, `abspath` and `join`), finds a bare import in that
 directory too, when no source root has the module.
+
+pytest's `pythonpath` is read from the configuration file pytest itself would
+use at the project root. It tries `pytest.toml`, `.pytest.toml`, `pytest.ini`,
+`.pytest.ini`, `pyproject.toml` (`[tool.pytest]` or
+`[tool.pytest.ini_options]`), `tox.ini` (`[pytest]`) and `setup.cfg`
+(`[tool:pytest]`), in that order, and the first file that holds a pytest
+section is the configuration (a `pytest.toml`, `.pytest.toml`, `pytest.ini` or
+`.pytest.ini` is one even without). The later files are not read, as pytest does
+not read them. A file pytest would refuse, such as one it cannot parse or a
+`pyproject.toml` with both tables, adds no directory. Only the root is read:
+a configuration that pytest finds elsewhere from its command-line arguments is
+not.
+
+A `conftest.py` that adds a directory to `sys.path` the same way, with a path
+built from its own `__file__`, lets the test modules below it (`test_*.py` and
+`*_test.py`, in its directory or under it) import that directory's modules by
+their bare names. It does not apply to a sibling directory's tests or to a
+module that is not a test. A path that depends on the working directory
+(`sys.path.insert(0, "lib")`), an absolute path, or one computed in another way
+is not followed, so an import through it stays unresolved rather than guessed.
 
 Two files never share a module id. When an import of a file's name finds
 another file (`utils.py` at the root and `src/utils.py`, or `mod.py` beside a

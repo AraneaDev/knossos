@@ -409,7 +409,7 @@ Before editing a symbol, find everything that depends on it. Answers 'what break
 | `limit` | integer | no | minimum=1; maximum=100; default=100 | none |
 | `edge_kinds` | array | no | maxItems=23 | none |
 | `min_confidence` | string | no | default="possible"; enum=certain, probable, possible | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=5000; default=1000 | none |
+| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
 | `seed_members` | boolean | no | default=true | Start from a class's or module's members too, so a caller of a static method counts; each dependant found that way names the member as via_member. |
 | `rings` | boolean | no | default=false | Add rings: the dependants counted one hop out, two, and three or more, tests counted apart, by path confidence. |
 
@@ -430,7 +430,7 @@ Find circular dependencies. Use before a refactor to see which modules are tangl
 | `limit` | integer | no | minimum=1; maximum=100; default=20 | none |
 | `max_nodes` | integer | no | minimum=1; maximum=200000; default=200000 | none |
 | `max_edges` | integer | no | minimum=1; maximum=500000; default=500000 | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=5000; default=1000 | none |
+| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
 | `include_self_loops` | boolean | no | default=false | Include single-symbol self-recursion; excluded by default because recursion is not an architectural cycle. |
 | `within_type` | boolean | no | default=false | Also list cycles whose members all sit in one class, interface, trait or enum, after the others, each marked within_type with its type; single-symbol recursion stays out. |
 | `include_facades` | boolean | no | default=false | Keep the edges a re-export facade adds: re_exports edges and imports between a module and its own ancestor (a parent re-exporting its children while they import shared items back through it). Left out by default, so a real cycle between siblings stands out. |
@@ -452,7 +452,7 @@ Rank the structural hotspots, hubs, and likely-dead code. Use to decide where cl
 | `limit` | integer | no | minimum=1; maximum=100; default=20 | none |
 | `max_nodes` | integer | no | minimum=1; maximum=200000; default=200000 | none |
 | `max_edges` | integer | no | minimum=1; maximum=500000; default=500000 | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=5000; default=1000 | none |
+| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
 | `include_external` | boolean | no | default=false | Include external/unresolved symbols (builtins, vendor targets) in hubs and hotspots. |
 | `include_tests` | boolean | no | default=false | Include test-role components in hubs and hotspots. |
 | `candidate_confidence` | string | no | default="possible"; enum=probable, possible | Report only dead-code candidates at this confidence or above; probable leaves out framework-invoked members. |
@@ -481,7 +481,7 @@ Verify declared boundary rules still hold. Use to confirm a change did not intro
 | `min_confidence` | string | no | default="possible"; enum=certain, probable, possible | none |
 | `limit` | integer | no | minimum=1; maximum=100; default=100 | none |
 | `max_edges` | integer | no | minimum=1; maximum=500000; default=500000 | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=5000; default=1000 | none |
+| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 
@@ -499,7 +499,7 @@ Decide where new code for a feature belongs. Ranks existing boundaries by lexica
 | `limit` | integer | no | minimum=1; maximum=20; default=5 | none |
 | `max_members` | integer | no | minimum=1; maximum=50000; default=20000 | none |
 | `max_edges` | integer | no | minimum=1; maximum=500000; default=500000 | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=5000; default=1000 | none |
+| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
 | `ranking_mode` | string | no | default="deterministic"; enum=deterministic, semantic_if_available | none |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
@@ -521,13 +521,13 @@ Blend static blast radius with recent Git churn to prioritize review. Use when y
 | `limit` | integer | no | minimum=1; maximum=100; default=100 | none |
 | `edge_kinds` | array | no | maxItems=23 | none |
 | `min_confidence` | string | no | default="possible"; enum=certain, probable, possible | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=5000; default=1000 | none |
+| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 
 ## `changed_files_impact`
 
-Map changed files to the components they affect, to scope review or tests to what a change touches. Pass either files, or working_tree: true (optionally with base_ref) to let Git supply them.
+Map changed files to the components they affect, to scope review or tests to what a change touches. Pass either files, or working_tree: true (optionally with base_ref) to let Git supply them. bounds.truncation_reasons names each bound that cut the answer (time_limit, result_limit, direct_component_limit, changed_file_limit).
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
@@ -542,7 +542,7 @@ Map changed files to the components they affect, to scope review or tests to wha
 | `limit` | integer | no | minimum=1; maximum=100; default=100 | none |
 | `edge_kinds` | array | no | maxItems=23 | none |
 | `min_confidence` | string | no | default="possible"; enum=certain, probable, possible | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=5000; default=1000 | none |
+| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 
@@ -563,13 +563,13 @@ Map a change set to the test files that statically exercise it, ranked by distan
 | `limit` | integer | no | minimum=1; maximum=100; default=100 | none |
 | `edge_kinds` | array | no | maxItems=23 | none |
 | `min_confidence` | string | no | default="possible"; enum=certain, probable, possible | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=5000; default=1000 | none |
+| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 
 ## `review_diff`
 
-One-call architectural review of a change set: blast radius, boundary-policy violations touching the change, quality-gate delta vs the last snapshot, and cycles the change participates in. Defaults to the working tree; policies/budgets default to knossos.json.
+One-call architectural review of a change set: blast radius, boundary-policy violations touching the change, quality-gate delta vs the last snapshot, and cycles the change participates in. Defaults to the working tree; policies/budgets default to knossos.json. The change's dependants are read by one walk from all its components; limit caps only the change.impacted_components listed, change.impacted_total counts them all (direct components apart), and the policy and cycle sections match the whole set. A change whose reading was cut (its time share, Git's or the components' cap) is status truncated, with change.truncation_reasons naming the bounds; so are policy_check and cycles_touching_change when their own check was cut (the policy counts then lower bounds), and quality_gate when the budget ran out before it finished (no passed).
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
@@ -585,7 +585,7 @@ One-call architectural review of a change set: blast radius, boundary-policy vio
 | `max_depth` | integer | no | minimum=1; maximum=8; default=4 | none |
 | `limit` | integer | no | minimum=1; maximum=100; default=100 | none |
 | `min_confidence` | string | no | default="possible"; enum=certain, probable, possible | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=5000; default=1000 | none |
+| `timeout_ms` | integer | no | minimum=1; maximum=30000; default=15000 | Budget for the whole review, in milliseconds. The quality gate runs last with what the other sections left; once that is spent it reports status truncated (reason time_limit) instead of a verdict. |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 

@@ -44,7 +44,7 @@ final class ProjectConfigurationLoader
      * raises a worker's heap as invalid. Nothing compared the two.
      * {@see \Knossos\Tests\Phpunit\Configuration\ProjectConfigurationSchemaAgreementTest} now does.
      */
-    public const LIMIT_KEYS = ['max_files', 'max_file_bytes', 'worker_timeout_ms', 'worker_memory_mb', 'watch_scan_timeout_ms', 'refresh_budget_ms'];
+    public const LIMIT_KEYS = ['max_files', 'max_file_bytes', 'worker_timeout_ms', 'worker_memory_mb', 'watch_scan_timeout_ms', 'refresh_budget_ms', 'warm_metrics'];
     public const BOUNDARY_KEYS = ['name', 'path_prefix', 'namespace_prefix'];
     public const GATE_KEYS = ['name', 'command', 'applies_to'];
     public const POLICY_KEYS = ['id', 'from_boundary', 'allow_targets', 'deny_targets', 'edge_kinds'];
@@ -104,6 +104,7 @@ final class ProjectConfigurationLoader
             testFindingSuppressions: $testFindingSuppressions,
             watchScanTimeoutMs: $limits['watch_scan_timeout_ms'],
             refreshBudgetMs: $limits['refresh_budget_ms'],
+            warmMetrics: $limits['warm_metrics'],
             webRoots: $webRoots,
             enrichers: $enrichers,
             gates: $gates,
@@ -166,7 +167,7 @@ final class ProjectConfigurationLoader
     /**
      * The `limits` object, every setting bounded and null when absent.
      *
-     * @return array{max_files: ?int, max_file_bytes: ?int, worker_timeout_ms: ?int, worker_memory_mb: ?int, watch_scan_timeout_ms: ?int, refresh_budget_ms: ?int}
+     * @return array{max_files: ?int, max_file_bytes: ?int, worker_timeout_ms: ?int, worker_memory_mb: ?int, watch_scan_timeout_ms: ?int, refresh_budget_ms: ?int, warm_metrics: ?bool}
      */
     private static function limits(mixed $value): array
     {
@@ -187,6 +188,8 @@ final class ProjectConfigurationLoader
             'watch_scan_timeout_ms' => self::optionalInteger($limits, 'watch_scan_timeout_ms', 10_000, 3_600_000),
             // How long refresh_if_stale may rescan inside a query; read when the query runs, not by the scan.
             'refresh_budget_ms' => self::optionalInteger($limits, 'refresh_budget_ms', 0, 600_000),
+            // Whether a scan that publishes starts the metrics warmer; read by the scan.
+            'warm_metrics' => self::optionalBoolean($limits, 'warm_metrics'),
         ];
     }
 
@@ -485,6 +488,22 @@ final class ProjectConfigurationLoader
             }
         }
         return $value;
+    }
+
+    /**
+     * An optional true-or-false setting, null when absent.
+     *
+     * @param array<string, mixed> $data
+     */
+    private static function optionalBoolean(array $data, string $key): ?bool
+    {
+        if (!array_key_exists($key, $data)) {
+            return null;
+        }
+        if (!is_bool($data[$key])) {
+            throw new DiscoveryException(sprintf('PROJECT_CONFIG_INVALID: %s must be true or false.', $key));
+        }
+        return $data[$key];
     }
 
     /**

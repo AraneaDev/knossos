@@ -251,7 +251,7 @@ class ProductionCalls:
             return Reach()
         found = conftest_fixture(self.index, self.names.relative, name, self.bindings.conftests)
         reach = Reach(1) if found is None else Reach(found.calls, set(found.subjects))
-        loaded = self.index.path_loaded_fixtures(self.names.relative).get(name)
+        loaded = self.index.conftests.path_loaded_fixtures(self.names.relative).get(name)
         if loaded is not None:
             path = self.index.layout.module_file(loaded, hash_found=False)
             if path is not None:

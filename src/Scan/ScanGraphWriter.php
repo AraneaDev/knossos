@@ -7,7 +7,7 @@ namespace Knossos\Scan;
 use Knossos\Cancellation\CancellationToken;
 use Knossos\Cancellation\ScanCancelledException;
 use Knossos\Enrichment\EnrichmentPhase;
-use Knossos\Reconciliation\{FullScanRequest, GraphReconciler, ReconciliationResult, ScannerSetHash};
+use Knossos\Reconciliation\{FullScanRequest, GraphReconciler, LaunchHelpers, ReconciliationResult, ScannerSetHash};
 use Knossos\Scanner\Protocol\ScanContribution;
 use Knossos\Store\ProjectRepository;
 use Knossos\Store\ScanBusyException;
@@ -45,6 +45,7 @@ final readonly class ScanGraphWriter
         ScanAnalysis $analysis,
         array $projectConfig,
         ScanContribution $named,
+        LaunchHelpers $launchHelpers,
         ScanOptions $options,
         CancellationToken $cancellation,
         ProjectWriterLease $lease,
@@ -62,7 +63,7 @@ final readonly class ScanGraphWriter
         // Refresh the lease immediately before the exclusive reconcile write.
         self::renewLease($lease, $projectId);
         $result = (new GraphReconciler($repository))->reconcile(
-            self::fullScanRequest($preparation, $plan, $language, $analysis, $projectConfig, $options->name, [...$language->contributions, $named, ...$enriched], $this->enrichment->active(), $scanId),
+            self::fullScanRequest($preparation, $plan, $language, $analysis, $projectConfig, $options->name, [...$language->contributions, $named, ...$enriched], $this->enrichment->active(), $scanId, $launchHelpers->extendedWith($enriched)),
             self::undiscoveredVerifier($preparation, $language, $plan),
         );
         $clock->recordAll($result->phaseMilliseconds, 'reconciliation.');
@@ -109,6 +110,7 @@ final readonly class ScanGraphWriter
      * @param array<string, mixed> $projectConfig
      * @param list<ScanContribution> $contributions every language's, then the file components (NamedFiles), then the enrichers'
      * @param list<\Knossos\Configuration\EnricherDefinition> $enrichers the active enrichers, for the scanner-set hash
+     * @param LaunchHelpers $launchHelpers the scan's, extended by the enrichers' contributions when they change what it reads
      */
     private static function fullScanRequest(
         ScanPreparation $preparation,
@@ -120,6 +122,7 @@ final readonly class ScanGraphWriter
         array $contributions,
         array $enrichers,
         string $scanId,
+        LaunchHelpers $launchHelpers,
     ): FullScanRequest {
         return new FullScanRequest(
             'root:' . $preparation->discovery->rootRealpath,
@@ -143,6 +146,7 @@ final readonly class ScanGraphWriter
             $scanId,
             $analysis->testFindings,
             $analysis->testFidelityRules,
+            $launchHelpers,
         );
     }
 

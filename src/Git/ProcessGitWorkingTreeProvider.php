@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Git;
 
+use Closure;
 use Knossos\Scanner\Protocol\RelativePath;
 use RuntimeException;
 use Throwable;
@@ -20,20 +21,30 @@ use Throwable;
  * On a branch with no commit yet `HEAD` names nothing, so the index is
  * compared with nothing (every staged file is an add) and the worktree with
  * the index, instead of failing.
+ *
+ * `timeout_ms` bounds the whole query, not each command in it: every git
+ * command is given what is left of one deadline set when the query starts,
+ * so the five or six it runs together stay within the budget.
  */
 final readonly class ProcessGitWorkingTreeProvider implements GitWorkingTreeProvider
 {
     private GitProcessRunnerInterface $runner;
+
+    /** @var Closure(): int nanosecond clock */
+    private Closure $clock;
 
     /**
      * Sized for a listing by default. The untracked listing names every file
      * no `.gitignore` in the tree excludes, so a directory ignored only by
      * `.git/info/exclude` or a global ignore is listed file by file, and the
      * `max_files` bound can only be applied to an answer that was read.
+     *
+     * @param (Closure(): int)|null $clock nanosecond clock, injectable so the shared deadline is testable
      */
-    public function __construct(int $maxOutputBytes = GitListingRunner::OUTPUT_BYTES, int $maxErrorBytes = 65_536, ?GitProcessRunnerInterface $runner = null)
+    public function __construct(int $maxOutputBytes = GitListingRunner::OUTPUT_BYTES, int $maxErrorBytes = 65_536, ?GitProcessRunnerInterface $runner = null, ?Closure $clock = null)
     {
         $this->runner = $runner ?? new GitProcessRunner($maxOutputBytes, $maxErrorBytes);
+        $this->clock = $clock ?? static fn(): int => hrtime(true);
     }
 
     /** {@inheritDoc} */
@@ -43,33 +54,34 @@ final readonly class ProcessGitWorkingTreeProvider implements GitWorkingTreeProv
             throw new RuntimeException('max_files must be between 1 and 1000.');
         }
         $git = GitCommand::checked($projectRoot, $timeoutMs);
+        $deadline = ($this->clock)() + $timeoutMs * 1_000_000;
         if ($baseRef !== null && preg_match('/^[A-Za-z0-9][A-Za-z0-9._\/@{}~^:+-]{0,199}$/D', $baseRef) !== 1) {
             throw new RuntimeException('base_ref contains unsupported characters.');
         }
-        $this->assertWorkTree($git, $timeoutMs);
+        $this->assertWorkTree($git, $this->left($deadline));
         $diff = [...$git, 'diff', '--name-status', '-z', '--no-ext-diff', '--find-renames', '--relative'];
         $paths = [];
         $renames = [];
         $born = true;
         if ($baseRef !== null) {
-            $revision = trim($this->runner->run([...$git, 'rev-parse', '--verify', $baseRef . '^{commit}'], $timeoutMs, 'working-tree query'));
+            $revision = trim($this->runner->run([...$git, 'rev-parse', '--verify', $baseRef . '^{commit}'], $this->left($deadline), 'working-tree query'));
             if (preg_match('/^[a-f0-9]{40,64}$/D', $revision) !== 1) {
                 throw new RuntimeException('base_ref did not resolve to a commit.');
             }
-            $this->collect($this->runner->run([...$diff, $revision, '--', '.'], $timeoutMs, 'working-tree query'), $paths, $renames);
-        } elseif ($this->born($git, $timeoutMs)) {
-            $this->collect($this->runner->run([...$diff, 'HEAD', '--', '.'], $timeoutMs, 'working-tree query'), $paths, $renames);
+            $this->collect($this->runner->run([...$diff, $revision, '--', '.'], $this->left($deadline), 'working-tree query'), $paths, $renames);
+        } elseif ($this->born($git, $this->left($deadline))) {
+            $this->collect($this->runner->run([...$diff, 'HEAD', '--', '.'], $this->left($deadline), 'working-tree query'), $paths, $renames);
         } else {
             $born = false;
-            $this->collect($this->runner->run([...$diff, '--cached', '--', '.'], $timeoutMs, 'working-tree query'), $paths, $renames);
-            $this->collect($this->runner->run([...$diff, '--', '.'], $timeoutMs, 'working-tree query'), $paths, $renames);
+            $this->collect($this->runner->run([...$diff, '--cached', '--', '.'], $this->left($deadline), 'working-tree query'), $paths, $renames);
+            $this->collect($this->runner->run([...$diff, '--', '.'], $this->left($deadline), 'working-tree query'), $paths, $renames);
         }
         // Untracked files changed against any ref, as Momus's `gitChangedPaths` lists them.
         foreach (explode("\0", $this->runner->run([
             // The tree's own .gitignore files only, as discovery reads them; not
             // .git/info/exclude, which belongs to one machine's checkout.
             ...$git, 'ls-files', '--others', '--exclude-per-directory=.gitignore', '-z', '--', '.',
-        ], $timeoutMs, 'working-tree query')) as $path) {
+        ], $this->left($deadline), 'working-tree query')) as $path) {
             if ($path === '') {
                 continue;
             }
@@ -85,6 +97,16 @@ final readonly class ProcessGitWorkingTreeProvider implements GitWorkingTreeProv
         sort($paths, SORT_STRING);
         $truncated = count($paths) > $maxFiles;
         return ['paths' => array_slice($paths, 0, $maxFiles), 'renames' => $renames, 'truncated' => $truncated, 'born' => $born];
+    }
+
+    /**
+     * What is left of the query's deadline for the next git command, in
+     * milliseconds: at least one, so a spent budget makes the command time
+     * out rather than run unbounded.
+     */
+    private function left(int $deadline): int
+    {
+        return max(1, (int) ceil(($deadline - ($this->clock)()) / 1_000_000));
     }
 
     /**

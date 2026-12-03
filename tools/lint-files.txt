@@ -129,6 +129,7 @@ php	src/Cli/Command/ServeCommand.php
 php	src/Cli/Command/SessionCommand.php
 php	src/Cli/Command/SessionDiffCommand.php
 php	src/Cli/Command/TuiCommand.php
+php	src/Cli/Command/WarmMetricsCommand.php
 php	src/Cli/Command/WatchCommand.php
 php	src/Cli/Command/WebCommand.php
 php	src/Cli/DirectoryArgument.php
@@ -237,6 +238,7 @@ php	src/Mcp/AuditTestsToolDefinition.php
 php	src/Mcp/BoundaryLegend.php
 php	src/Mcp/ComponentLegend.php
 php	src/Mcp/CreationBriefToolDefinition.php
+php	src/Mcp/GraphWalkToolDefinitions.php
 php	src/Mcp/HttpEndpoint.php
 php	src/Mcp/HttpSessionStore.php
 php	src/Mcp/JsonRpc.php
@@ -298,6 +300,8 @@ php	src/Query/CreationBrief/Neighbours.php
 php	src/Query/CreationBrief/PathRole.php
 php	src/Query/CreationBrief/Placement.php
 php	src/Query/CreationBrief/SubtreeFacts.php
+php	src/Query/CycleGraphBuilder.php
+php	src/Query/CycleListing.php
 php	src/Query/DashboardService.php
 php	src/Query/DeadCodeAnalysis.php
 php	src/Query/DeadCodeCandidates.php
@@ -337,12 +341,14 @@ php	src/Query/FlowQuery.php
 php	src/Query/FlowState.php
 php	src/Query/FrameworkHookMethods.php
 php	src/Query/GraphSearchService.php
+php	src/Query/GraphSizedBudget.php
 php	src/Query/GraphSummaryQuery.php
 php	src/Query/ImpactAnalysisQuery.php
 php	src/Query/InheritanceGraph.php
 php	src/Query/JsTestRunner.php
 php	src/Query/LedgeredScanner.php
 php	src/Query/LocationSuggestionService.php
+php	src/Query/LocationTokenMatcher.php
 php	src/Query/MagicMethods.php
 php	src/Query/NewCycles.php
 php	src/Query/NoTestNeeded.php
@@ -357,12 +363,14 @@ php	src/Query/PaneProject.php
 php	src/Query/PathBetweenService.php
 php	src/Query/PluginHarness.php
 php	src/Query/PolicyScope.php
+php	src/Query/PolicyVerdicts.php
 php	src/Query/ProjectCatalogQueryService.php
 php	src/Query/ProjectFile.php
 php	src/Query/ProjectFileHash.php
 php	src/Query/ProjectFindings.php
 php	src/Query/ProjectRelativePath.php
 php	src/Query/PropertyOwners.php
+php	src/Query/QualityGateFindings.php
 php	src/Query/QualityGateQueryService.php
 php	src/Query/QueryBounds.php
 php	src/Query/QueryServices.php
@@ -376,6 +384,7 @@ php	src/Query/ReviewDiffService.php
 php	src/Query/ReviewSection.php
 php	src/Query/ScanLedgerEntry.php
 php	src/Query/ScannerFactory.php
+php	src/Query/SearchArguments.php
 php	src/Query/SearchExclusions.php
 php	src/Query/SemanticRanker.php
 php	src/Query/SessionBrief.php
@@ -390,6 +399,7 @@ php	src/Query/SnapshotDiffQuery.php
 php	src/Query/SnapshotGraphReader.php
 php	src/Query/SnapshotMetrics.php
 php	src/Query/SnapshotMetricsCache.php
+php	src/Query/SnapshotMetricsWarmer.php
 php	src/Query/SnapshotResolver.php
 php	src/Query/SnapshotTooLargeException.php
 php	src/Query/SourceExcerptReader.php
@@ -478,6 +488,7 @@ php	src/Scan/LanguageScanResult.php
 php	src/Scan/LanguageScanRunner.php
 php	src/Scan/LanguageWorkerPool.php
 php	src/Scan/LeftOutFiles.php
+php	src/Scan/MetricsWarmSpawner.php
 php	src/Scan/OrphanedProjectHint.php
 php	src/Scan/OversizedBatch.php
 php	src/Scan/PartitionContext.php
@@ -769,6 +780,7 @@ php	tests/phpunit/Cli/SettingsDirectoryTest.php
 php	tests/phpunit/Cli/TestFidelityCommandContractTest.php
 php	tests/phpunit/Cli/TestHomeIsolationTest.php
 php	tests/phpunit/Cli/TuiCommandTest.php
+php	tests/phpunit/Cli/WarmMetricsCommandTest.php
 php	tests/phpunit/Cli/WatchCommandTest.php
 php	tests/phpunit/Cli/WebCommandTest.php
 php	tests/phpunit/Configuration/EnrichersFileTest.php
@@ -889,6 +901,7 @@ php	tests/phpunit/Mcp/DiskToolRootsTest.php
 php	tests/phpunit/Mcp/EnvelopeBudgetTest.php
 php	tests/phpunit/Mcp/FaultInjectionTest.php
 php	tests/phpunit/Mcp/FileContextToolTest.php
+php	tests/phpunit/Mcp/GraphSizedBudgetTest.php
 php	tests/phpunit/Mcp/HttpEndpointHeaderTest.php
 php	tests/phpunit/Mcp/HttpLegacySessionTest.php
 php	tests/phpunit/Mcp/HttpRouterInProcessTest.php
@@ -953,6 +966,7 @@ php	tests/phpunit/Query/BranchDiffServiceTest.php
 php	tests/phpunit/Query/CandidateConfidenceSummaryTest.php
 php	tests/phpunit/Query/CandidateGraphFactsTest.php
 php	tests/phpunit/Query/ChangeImpactRankingTest.php
+php	tests/phpunit/Query/ChangedFilesDeadlineTest.php
 php	tests/phpunit/Query/ChangedFilesPlanTest.php
 php	tests/phpunit/Query/ComponentBoundsTest.php
 php	tests/phpunit/Query/ComponentDetailServiceTest.php
@@ -973,6 +987,7 @@ php	tests/phpunit/Query/CreationBrief/NeighboursTest.php
 php	tests/phpunit/Query/CreationBrief/PathRoleTest.php
 php	tests/phpunit/Query/CreationBrief/SubtreeFactsTest.php
 php	tests/phpunit/Query/CyclesTest.php
+php	tests/phpunit/Query/DashboardOverBudgetTest.php
 php	tests/phpunit/Query/DashboardServiceTest.php
 php	tests/phpunit/Query/DeadCodeCandidatePlanTest.php
 php	tests/phpunit/Query/DeadCodeVisitorHooksTest.php
@@ -996,6 +1011,8 @@ php	tests/phpunit/Query/Drift/ScannedPathsTest.php
 php	tests/phpunit/Query/Drift/UnitInputDriftTest.php
 php	tests/phpunit/Query/Drift/WalkDriftOracleAdditionsTest.php
 php	tests/phpunit/Query/Drift/WalkDriftOracleTest.php
+php	tests/phpunit/Query/EdgePagingPlanTest.php
+php	tests/phpunit/Query/EdgePagingTest.php
 php	tests/phpunit/Query/EdgeWalkTest.php
 php	tests/phpunit/Query/EloquentFactoryStatesTest.php
 php	tests/phpunit/Query/EloquentMagicReferencesTest.php
@@ -1018,6 +1035,8 @@ php	tests/phpunit/Query/GateCycleAgreementTest.php
 php	tests/phpunit/Query/GateScaleTest.php
 php	tests/phpunit/Query/GraphScaleTest.php
 php	tests/phpunit/Query/GraphSearchServiceTest.php
+php	tests/phpunit/Query/GraphSizedBudgetPlanTest.php
+php	tests/phpunit/Query/HealthCycleReadTest.php
 php	tests/phpunit/Query/HealthFiltersTest.php
 php	tests/phpunit/Query/HealthTest.php
 php	tests/phpunit/Query/HubRankingPlanTest.php
@@ -1032,7 +1051,10 @@ php	tests/phpunit/Query/LedgeredWritersTest.php
 php	tests/phpunit/Query/LibraryPublicApiTest.php
 php	tests/phpunit/Query/ListUsagesSupertypeTest.php
 php	tests/phpunit/Query/ListUsagesTest.php
+php	tests/phpunit/Query/LiveTrendPointTest.php
+php	tests/phpunit/Query/LocationMemberPlanTest.php
 php	tests/phpunit/Query/LocationScoringTest.php
+php	tests/phpunit/Query/LocationTokenMatchingTest.php
 php	tests/phpunit/Query/ManifestLibraryApiTest.php
 php	tests/phpunit/Query/MemberDeclaredInTest.php
 php	tests/phpunit/Query/MovedCycleTest.php
@@ -1048,6 +1070,8 @@ php	tests/phpunit/Query/PaneNotesTransferTest.php
 php	tests/phpunit/Query/PaneProjectTest.php
 php	tests/phpunit/Query/PluginHarnessPlanTest.php
 php	tests/phpunit/Query/PolicyBoundaryReferencesTest.php
+php	tests/phpunit/Query/PolicyNarrowStreamTest.php
+php	tests/phpunit/Query/PolicyStreamPlanTest.php
 php	tests/phpunit/Query/PolicyTest.php
 php	tests/phpunit/Query/PolicyValidationBoundsTest.php
 php	tests/phpunit/Query/ProjectFileTest.php
@@ -1070,12 +1094,15 @@ php	tests/phpunit/Query/ReportableComponentTest.php
 php	tests/phpunit/Query/RepresentsTraversalTest.php
 php	tests/phpunit/Query/RescanFatalTest.php
 php	tests/phpunit/Query/RescanServiceTest.php
+php	tests/phpunit/Query/ReviewDiffBudgetTest.php
 php	tests/phpunit/Query/ReviewDiffReportTest.php
 php	tests/phpunit/Query/ReviewDiffTest.php
+php	tests/phpunit/Query/ReviewReachEquivalenceTest.php
 php	tests/phpunit/Query/RustReceiverDeadCodeTest.php
 php	tests/phpunit/Query/ScanChronologyTest.php
 php	tests/phpunit/Query/ScannerFactoryTest.php
 php	tests/phpunit/Query/SearchAnyTermFallbackTest.php
+php	tests/phpunit/Query/SearchArgumentsTest.php
 php	tests/phpunit/Query/SearchMatchingTest.php
 php	tests/phpunit/Query/SemanticTest.php
 php	tests/phpunit/Query/SessionBriefGatesRenderTest.php
@@ -1093,6 +1120,7 @@ php	tests/phpunit/Query/SnapshotGraphReaderBlobStreamTest.php
 php	tests/phpunit/Query/SnapshotGraphReaderMalformedPayloadTest.php
 php	tests/phpunit/Query/SnapshotGraphReaderTest.php
 php	tests/phpunit/Query/SnapshotMetricsCacheTest.php
+php	tests/phpunit/Query/SnapshotMetricsWarmerTest.php
 php	tests/phpunit/Query/SourceExcerptTest.php
 php	tests/phpunit/Query/StalenessProbeBoundaryTest.php
 php	tests/phpunit/Query/StalenessProbeRootsTest.php
@@ -1102,6 +1130,7 @@ php	tests/phpunit/Query/SuggestionTest.php
 php	tests/phpunit/Query/SuggestionTruncationTest.php
 php	tests/phpunit/Query/SupertypeMethodsTest.php
 php	tests/phpunit/Query/TestFactsExcludedFromCountsTest.php
+php	tests/phpunit/Query/TestFidelity/MockValueTypesTest.php
 php	tests/phpunit/Query/TestFidelity/OnRequestFindingsTest.php
 php	tests/phpunit/Query/TestFidelityQueryServiceTest.php
 php	tests/phpunit/Query/TestFindingsCountedTest.php
@@ -1141,6 +1170,7 @@ php	tests/phpunit/Reconciliation/GraphReconcilerTest.php
 php	tests/phpunit/Reconciliation/IncrementalLanguageTest.php
 php	tests/phpunit/Reconciliation/IncrementalTest.php
 php	tests/phpunit/Reconciliation/IncrementalWriteTest.php
+php	tests/phpunit/Reconciliation/LaunchHelpersSharingTest.php
 php	tests/phpunit/Reconciliation/MaintenanceTest.php
 php	tests/phpunit/Reconciliation/MillisecondsTest.php
 php	tests/phpunit/Reconciliation/NodeReferenceIndexTest.php
@@ -1210,6 +1240,7 @@ php	tests/phpunit/Scan/Laravel13LivewireFixtureTest.php
 php	tests/phpunit/Scan/LeftOutFilesTest.php
 php	tests/phpunit/Scan/MalformedFactScanTest.php
 php	tests/phpunit/Scan/MalformedTypescriptFileScanTest.php
+php	tests/phpunit/Scan/MetricsWarmSpawnerTest.php
 php	tests/phpunit/Scan/NamedFileComponentsTest.php
 php	tests/phpunit/Scan/NestedPackageFallbackTest.php
 php	tests/phpunit/Scan/OrphanedProjectHintTest.php
@@ -1416,6 +1447,7 @@ php	tests/phpunit/Support/SupportTraitsTest.php
 php	tests/phpunit/Support/SyntheticGraph.php
 php	tests/phpunit/Support/TempRootGuard.php
 php	tests/phpunit/Support/TempTrees.php
+php	tests/phpunit/Support/WidePolicyOracle.php
 php	tests/phpunit/Support/WorkerClients.php
 php	tests/phpunit/TagSlowTestsTest.php
 php	tests/phpunit/TestFidelity/ActiveTestFindingsTest.php
@@ -1527,6 +1559,7 @@ php	tools/lib/cli-arguments.php
 php	tools/lib/coverage-budgets.php
 php	tools/lib/dependency-fanout.php
 php	tools/lib/docblocks.php
+php	tools/lib/duplicate-blocks.php
 php	tools/lib/git-ignore.php
 php	tools/lib/mock-goldens.php
 php	tools/lib/php-function-metrics.php

@@ -40,6 +40,28 @@ final class ProcessGitProviderLimitsTest extends KnossosTestCase
     }
 
     /**
+     * The budget is the whole query's: each git command is given what is
+     * left of one deadline, not the whole budget again. A clock 100 ms on at
+     * each command leaves the four commands 900, 800, 700 and 600 of 1,000.
+     */
+    public function testTheCommandsShareOneDeadline(): void
+    {
+        $runner = new RecordingGitRunner(static fn(array $command): string => match (true) {
+            in_array('--is-inside-work-tree', $command, true) => "true\n",
+            in_array('rev-parse', $command, true) => "abc\n",
+            default => '',
+        });
+        $reads = 0;
+        $clock = static function () use (&$reads): int {
+            return ($reads++) * 100 * 1_000_000;
+        };
+
+        (new ProcessGitWorkingTreeProvider(runner: $runner, clock: $clock))->changes(sys_get_temp_dir(), null, 10, 1000);
+
+        self::assertSame([900, 800, 700, 600], $runner->timeouts);
+    }
+
+    /**
      * A log past the output limit is asked for again with a tenth of the
      * commits and reported as cut, so the ranking keeps a change signal.
      */

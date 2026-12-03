@@ -35,7 +35,7 @@ final class WholeProjectOrderPlanTest extends KnossosTestCase
     {
         [$pdo, $project, $boundaries] = $this->callGraph();
 
-        $plans = $this->plansOf($pdo, 'e.confidence, e.origin, e.start_line', static function (ArchitectureQueryService $queries) use ($project, $boundaries): void {
+        $plans = $this->plansOf($pdo, 'SELECT e.id, e.kind, e.source_id, e.target_id FROM edges e ', static function (ArchitectureQueryService $queries) use ($project, $boundaries): void {
             $queries->services()->policyQueries->checkArchitecture($project, [['id' => 'odd-not-even', 'from_boundary' => $boundaries[0], 'deny_targets' => [$boundaries[1]]]], timeoutMs: 5000);
         });
 
@@ -51,13 +51,49 @@ final class WholeProjectOrderPlanTest extends KnossosTestCase
     {
         [$pdo, $project, $boundaries] = $this->callGraph();
 
-        $plans = $this->plansOf($pdo, 'e.confidence, e.origin, e.start_line', static function (ArchitectureQueryService $queries) use ($project, $boundaries): void {
+        $plans = $this->plansOf($pdo, 'SELECT e.id, e.kind, e.source_id, e.target_id FROM edges e ', static function (ArchitectureQueryService $queries) use ($project, $boundaries): void {
             $queries->services()->policyQueries->checkArchitecture($project, [['id' => 'odd-not-even', 'from_boundary' => $boundaries[0], 'deny_targets' => [$boundaries[1]], 'edge_kinds' => ['imports']]], timeoutMs: 5000);
         });
 
         foreach ($plans as $plan) {
             assertSame(true, str_contains($plan, 'edges_project_kind_idx'), $plan);
         }
+    }
+
+    /**
+     * The one read architecture_health makes for its degrees and its cycle
+     * signal, and dependency_cycles for its graph: in source order, sorting
+     * each source's edges alone.
+     */
+    #[Group('query')]
+    public function testTheDegreeAndCycleReadOfEveryDependencyKindIsInSourceOrder(): void
+    {
+        [$pdo, $project] = $this->callGraph();
+
+        $plans = $this->plansOf($pdo, 'END AS attributes_json FROM edges e ', static function (ArchitectureQueryService $queries) use ($project): void {
+            $queries->services()->healthQueries->architectureHealth($project, timeoutMs: 5000);
+            $queries->services()->cycleQueries->dependencyCycles($project, timeoutMs: 5000);
+        });
+
+        assertSame(2, count($plans));
+        foreach ($plans as $plan) {
+            assertSame(true, str_contains($plan, 'SEARCH e USING INDEX edges_project_source_idx (project_id=?)'), $plan);
+            assertSame(false, str_contains($plan, 'USE TEMP B-TREE FOR ORDER BY'), $plan);
+        }
+    }
+
+    /** The same read of a kind the project has few of seeks that kind. */
+    #[Group('query')]
+    public function testTheDegreeAndCycleReadOfARareKindKeepsTheKindIndex(): void
+    {
+        [$pdo, $project] = $this->callGraph();
+
+        $plans = $this->plansOf($pdo, 'END AS attributes_json FROM edges e ', static function (ArchitectureQueryService $queries) use ($project): void {
+            $queries->services()->healthQueries->architectureHealth($project, ['imports'], timeoutMs: 5000);
+        });
+
+        assertSame(1, count($plans));
+        assertSame(true, str_contains($plans[0], 'SEARCH e USING INDEX edges_project_kind_idx (project_id=? AND kind=?)'), $plans[0]);
     }
 
     #[Group('query')]

@@ -300,7 +300,7 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
      * @param list<OnRequestFinding> $onRequest the on-request findings the project holds
      * @param array<string, string> $languages each test file's language
      * @param list<string> $silent the languages `OVER_MOCKING` could not judge
-     * @param list<string> $factless the languages with no type that carries field facts for `FIXTURE_DRIFT`
+     * @param array<string, string> $factless each language with no type that carries field facts for `FIXTURE_DRIFT`, and its note
      * @return array<string, array<string, int|list<string>>>
      */
     private function byLanguage(string $projectId, TestFindingSuppressions $suppressions, bool $scan, ?array $changed, array $onRequest, array $languages, array $silent, array $factless = []): array
@@ -320,9 +320,9 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
             $byLanguage[$language] ??= $zeros;
             $byLanguage[$language]['notes'] = ['OVER_MOCKING: no imports from worker ' . PackagedLanguages::scannerOf($language)];
         }
-        foreach ($factless as $language) {
+        foreach ($factless as $language => $note) {
             $byLanguage[$language] ??= $zeros;
-            $byLanguage[$language]['notes'] = [...($byLanguage[$language]['notes'] ?? []), 'FIXTURE_DRIFT: no type with field facts from ' . PackagedLanguages::scannerOf($language)];
+            $byLanguage[$language]['notes'] = [...($byLanguage[$language]['notes'] ?? []), $note];
         }
         ksort($byLanguage);
 

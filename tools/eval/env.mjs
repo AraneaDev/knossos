@@ -68,6 +68,8 @@ export async function evalEnv(paths, { base = process.env } = {}) {
         ENABLE_CLAUDEAI_MCP_SERVERS: "false",
         DISABLE_AUTOUPDATER: "1",
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+        // The scans an eval runs start no detached metrics warmer: it would outlive the run and skew its timings.
+        KNOSSOS_NO_WARM: "1",
     };
     guardEnv(env, {
         realDataDir: path.join(os.homedir(), ".knossos"),

@@ -20,7 +20,8 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-TMPDIR=$given sh "$@"
+# KNOSSOS_NO_WARM: a scan a script runs starts no detached metrics warmer, which would outlive it.
+TMPDIR=$given KNOSSOS_NO_WARM=1 sh "$@"
 status=$?
 left=$(ls -A "$given")
 if [ -n "$left" ]; then

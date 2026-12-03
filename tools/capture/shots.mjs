@@ -61,7 +61,7 @@ export const FIXTURE = {
     // cycle between types, only ones within one type, so the first is one of those.
     cycleDrawn: "members · within one type",
     // The Issues tab's Over budget rule: max_php_function_lines in maintainability-budgets.json.
-    overBudget: "functions over 199 lines",
+    overBudget: "functions over 127 lines",
     // The small file the hero's turn edits, and the line the edit goes above.
     edited: "hooks/lib/paths.ts",
     editAnchor: "function normalise",

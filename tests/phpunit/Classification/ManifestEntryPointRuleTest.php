@@ -132,13 +132,16 @@ final class ManifestEntryPointRuleTest extends TestCase
             $attributes,
         );
 
-        $main = $rule->classify($node('function', 'benches::speed::main', 'benches/speed.rs'));
+        $main = $rule->classify($node('function', 'benches::speed::main', 'benches/speed.rs', ['root_main' => true]));
         assertSame(1, count($main));
         assertSame('application.entry_point', $main[0]->role);
         assertSame('Cargo.toml', $main[0]->attributes['named_by']);
         assertSame(1, count($rule->classify($node('module', 'examples::tour', 'examples/tour.rs', ['executable' => true]))));
-        assertSame(1, count($rule->classify($node('function', 'examples::tour::main', 'examples/tour.rs'))));
+        assertSame(1, count($rule->classify($node('function', 'examples::tour::main', 'examples/tour.rs', ['root_main' => true]))));
+        assertSame([], $rule->classify($node('function', 'examples::tour::m::main', 'examples/tour.rs')));
+        assertSame([], $rule->classify($node('method', 'examples::tour::S::main', 'examples/tour.rs')));
 
+        assertSame([], $rule->classify($node('function', 'src::lib::main', 'src/lib.rs', ['root_main' => true])));
         assertSame([], $rule->classify($node('function', 'benches::speed::helper', 'benches/speed.rs')));
         assertSame([], $rule->classify($node('function', 'examples::tour::helper', 'examples/tour.rs')));
         assertSame([], $rule->classify($node('module', 'examples::tour::inner', 'examples/tour.rs')));
