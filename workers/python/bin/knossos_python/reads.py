@@ -3,7 +3,7 @@
 import hashlib
 from pathlib import Path
 
-from .safe_io import PathWalk, _inside, read_bounded, walk_keys
+from .safe_io import PathWalk, _inside, read_bounded, walk_keys, walk_path
 
 
 class ReadRecorder:
@@ -40,9 +40,9 @@ class ReadRecorder:
             content_hash = None
         self.read_hashes[relative] = content_hash
         if attributed:
-            self._note({relative})
+            self.note({relative})
 
-    def _note(self, keys: set[str]) -> None:
+    def note(self, keys: set[str]) -> None:
         """Name ``keys`` as read by the innermost open scope, or by the whole request outside any."""
         (self._scopes[-1] if self._scopes else self.shared_reads).update(keys)
 
@@ -54,7 +54,24 @@ class ReadRecorder:
         """Stop collecting for the innermost scope and return what it read."""
         return self._scopes.pop()
 
-    def _in_root_file(self, walked: PathWalk) -> Path | None:
+    def read_file(self, path: Path) -> bytes | None:
+        """The bytes of the in-root file ``path`` opens, recorded by their hash; ``None``, recorded failed, otherwise.
+
+        A file outside the root, over the byte cap or unreadable is not read.
+        """
+        walked = walk_path(path)
+        location = self.in_root_file(walked)
+        try:
+            source = None if location is None else read_bounded(location, self.max_bytes)
+        except OSError:
+            source = None
+        if source is None or len(source) > self.max_bytes:
+            self._record_walk(walked, None)
+            return None
+        self._record_walk(walked, hashlib.sha256(source).hexdigest())
+        return source
+
+    def in_root_file(self, walked: PathWalk) -> Path | None:
         """The file a walked path opens, when that file lies inside the root.
 
         Discovery never follows a symlink, so a module reached through a linked
@@ -73,7 +90,7 @@ class ReadRecorder:
         for relative in ([final] if final is not None else []) + linked:
             self.record_read(relative, content_hash)
 
-    def _record_probe(self, walked: PathWalk, present: bool, hashed: bool = True) -> None:
+    def record_probe(self, walked: PathWalk, present: bool, hashed: bool = True) -> None:
         """Record an existence probe whose answer feeds facts.
 
         A probe answering absent, or not a file, records ``None`` under every key
@@ -92,11 +109,11 @@ class ReadRecorder:
             self.record_read(final, None)
         for relative in linked:
             self.record_read(relative, None)
-        location = self._in_root_file(walked) if present and hashed else None
+        location = self.in_root_file(walked) if present and hashed else None
         if location is None or final is None:
             return
         if final in self.read_hashes:
-            self._note({final})
+            self.note({final})
             return
         try:
             source = read_bounded(location, self.max_bytes)

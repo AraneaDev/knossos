@@ -52,7 +52,7 @@ final readonly class NamedFiles
      * @param list<ScanContribution> $contributions every contribution of the scan, reused ones included
      * @param list<string> $ignores the project's ignore patterns
      */
-    public function contribution(string $projectId, DiscoveryResult $discovery, array $ignores, array $contributions): ScanContribution
+    public function contribution(string $projectId, DiscoveryResult $discovery, array $ignores, array $contributions, LaunchHelpers $helpers): ScanContribution
     {
         $root = $discovery->rootRealpath;
         $scanned = array_fill_keys(array_map(static fn($file): string => $file->relativePath, $discovery->files), true);
@@ -80,7 +80,7 @@ final readonly class NamedFiles
                 );
             }
         }
-        [$named, $tails] = $this->namedPaths($projectId, [...$contributions, new ScanContribution(self::OWNER, edges: $edges)]);
+        [$named, $tails] = $this->namedPaths($projectId, [...$contributions, new ScanContribution(self::OWNER, edges: $edges)], $helpers);
         foreach ($named as $path) {
             if ($filter->admits($path)) {
                 $paths[$path] = true;
@@ -163,11 +163,10 @@ final readonly class NamedFiles
      * @param list<ScanContribution> $contributions
      * @return array{0: list<string>, 1: list<string>}
      */
-    private function namedPaths(string $projectId, array $contributions): array
+    private function namedPaths(string $projectId, array $contributions, LaunchHelpers $helpers): array
     {
         $paths = [];
         $tails = [];
-        $helpers = new LaunchHelpers($contributions);
         foreach ($contributions as $contribution) {
             foreach ($contribution->edges as $edge) {
                 // A tail is named below the directory of the helper that built it, when that is known.

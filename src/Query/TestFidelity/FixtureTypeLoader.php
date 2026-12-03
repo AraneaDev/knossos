@@ -49,10 +49,11 @@ final readonly class FixtureTypeLoader
     public function __construct(private PDO $pdo) {}
 
     /**
-     * The project's fixture types, and the languages whose worker sent no
-     * field facts; null when the graph holds more nodes than a read takes.
+     * The project's fixture types, and for each language none of whose types
+     * carries field facts, the note that says so; null when the graph holds
+     * more nodes than a read takes.
      *
-     * @return array{types: FixtureTypes, factless: list<string>}|null
+     * @return array{types: FixtureTypes, factless: array<string, string>}|null
      */
     public function load(string $projectId): ?array
     {
@@ -97,14 +98,15 @@ final readonly class FixtureTypeLoader
      * The fixture types of the type nodes, the test code's left out.
      *
      * @param list<array{NodeFact, string, bool}> $typeNodes each type node, its language, and whether it is test code
-     * @return array{types: FixtureTypes, factless: list<string>}
+     * @return array{types: FixtureTypes, factless: array<string, string>}
      */
     private static function index(TestFidelityGraph $graph, array $typeNodes): array
     {
         $records = $enums = $names = [];
         $languages = $withFacts = [];
         foreach ($typeNodes as [$node, $language, $test]) {
-            $languages[$language] = true;
+            // What may declare fields for a fixture: a class or enum node (a Rust struct, enum or union) outside test code.
+            $languages[$language] = ($languages[$language] ?? 0) + (!$test && in_array($node->kind, ['class', 'enum'], true) ? 1 : 0);
             if (array_key_exists('fields', $node->attributes) || array_key_exists('cases', $node->attributes)) {
                 $withFacts[$language] = true;
             }
@@ -118,12 +120,30 @@ final readonly class FixtureTypeLoader
                 $records[] = self::type($graph, $node, $language, $fields->fields());
             }
         }
-        // A language none of whose types carries field facts: nothing to match its fixtures against,
-        // whether its worker sends no facts at all or its types send none (a Rust struct without `Deserialize`).
-        $factless = array_values(array_diff(array_keys($languages), array_keys($withFacts)));
-        sort($factless);
+        // A language none of whose types carries field facts: nothing to match its fixtures against.
+        $factless = [];
+        foreach (array_diff_key($languages, $withFacts) as $language => $count) {
+            $factless[(string) $language] = self::factlessNote((string) $language, $count);
+        }
+        ksort($factless);
 
         return ['types' => new FixtureTypes($records, $enums, $names, $graph), 'factless' => $factless];
+    }
+
+    /**
+     * The `FIXTURE_DRIFT` note for a language with `$types` class and enum
+     * nodes outside test code (for Rust: its structs, enums and unions), no
+     * type node of which carries field facts. Every packaged worker sends them (protocol
+     * "Field lists"), so for its language none of the types qualifies here (a
+     * Rust struct without `Deserialize`); any other worker may send none.
+     */
+    private static function factlessNote(string $language, int $types): string
+    {
+        if (!in_array($language, PackagedLanguages::languages(), true)) {
+            return 'FIXTURE_DRIFT: no type with field facts from ' . PackagedLanguages::scannerOf($language);
+        }
+
+        return sprintf('FIXTURE_DRIFT: no %s type here declares deserialisable fields (%d %s scanned)', $language, $types, $types === 1 ? 'type' : 'types');
     }
 
     /**
@@ -151,7 +171,8 @@ final readonly class FixtureTypeLoader
             $renamed = ($constructor->attributes['visibility'] ?? 'public') !== 'public' || !is_array($params) || array_filter($params, static fn(mixed $param): bool => !is_array($param) || !isset($fields[(string) ($param['name'] ?? '')])) !== [];
         }
 
-        return new FixtureType($node->displayName, $node->canonicalName, $language, $node->evidence->relativePath, $fields, $magic, $constructor !== null, $renamed, $promoted);
+        // serde matches a closed Rust list's keys exactly: no converter the scan cannot see renames them.
+        return new FixtureType($node->displayName, $node->canonicalName, $language, $node->evidence->relativePath, $fields, $magic, $constructor !== null, $renamed, $promoted, $language === 'rust');
     }
 
     /**

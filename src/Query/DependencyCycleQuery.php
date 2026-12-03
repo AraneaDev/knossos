@@ -6,7 +6,6 @@ namespace Knossos\Query;
 
 use InvalidArgumentException;
 use Knossos\Result\ResultEnvelope;
-use Knossos\Scanner\Protocol\ConfidenceRank;
 use Knossos\Store\ChunkedInQuery;
 use Knossos\Store\EnrichedFacts;
 use Knossos\Store\NodeQueries;
@@ -19,7 +18,11 @@ use Knossos\Store\NodeQueries;
  * cycles `review_diff` reports. Each reaches the same search with the same
  * bounds, so none of them can come to count a cycle the others do not. A
  * cycle is a fact about native code, so enriched edges never close one
- * ({@see EnrichedFacts}).
+ * ({@see EnrichedFacts}). The graph is built by {@see CycleGraphBuilder},
+ * from rows this class reads or from rows `architecture_health` read for its
+ * degrees and handed on ({@see self::listing()}).
+ *
+ * @phpstan-import-type CycleGraph from CycleGraphBuilder
  */
 final readonly class DependencyCycleQuery extends AbstractArchitectureQueryService
 {
@@ -66,12 +69,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
     public function dependencyCycles(string $projectId, array $edgeKinds = [], string $minConfidence = 'possible', int $limit = 20, int $maxNodes = QueryBounds::MAX_NODES, int $maxEdges = QueryBounds::MAX_EDGES, int $timeoutMs = 1000, bool $includeSelfLoops = false, array $touchingIds = [], bool $withinType = false, bool $includeFacades = false): ResultEnvelope
     {
         $project = $this->project($projectId);
-        self::assertLimit($limit);
-        if ($maxNodes < 1 || $maxNodes > QueryBounds::MAX_NODES) {
-            throw new InvalidArgumentException(sprintf('max_nodes must be between 1 and %d.', QueryBounds::MAX_NODES));
-        }
-        $confidenceRank = $this->confidenceQueryBounds($maxEdges, $timeoutMs, $minConfidence);
-        $edgeKinds = self::selectedEdgeKinds($edgeKinds, self::IMPACT_EDGE_KINDS, 'dependency');
+        [$confidenceRank, $edgeKinds] = $this->cycleArguments($edgeKinds, $minConfidence, $limit, $maxNodes, $maxEdges, $timeoutMs);
 
         $deadline = $this->now() + ($timeoutMs * 1_000_000);
         // One read transaction over both phases, so the details are loaded
@@ -79,12 +77,119 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
         // between cannot take away a row the search counted on.
         $own = !$this->pdo->inTransaction() && $this->pdo->beginTransaction();
         try {
-            $search = $this->cycleSearch($projectId, $edgeKinds, $confidenceRank, $minConfidence, $limit, $maxNodes, $maxEdges, $deadline, $includeSelfLoops, $touchingIds, $withinType, $includeFacades);
+            $builder = $this->graphBuilder($projectId, $edgeKinds, $confidenceRank[$minConfidence], $maxNodes, $maxEdges, $includeFacades);
+            $reasons = $this->streamBounded(
+                CycleGraphBuilder::read($this->pdo, $projectId, $edgeKinds, $confidenceRank[$minConfidence], $maxEdges),
+                $maxEdges,
+                $deadline,
+                $builder->add(...),
+            );
+            $search = $this->cycleSearch($builder->graph($reasons), $confidenceRank, $limit, $deadline, $includeSelfLoops, $touchingIds, $withinType);
         } finally {
             if ($own) {
                 $this->pdo->commit();
             }
         }
+
+        return $this->cyclesEnvelope($project, $search, ['limit' => $limit, 'max_nodes' => $maxNodes, 'max_edges' => $maxEdges, 'timeout_ms' => $timeoutMs], $withinType, $includeFacades);
+    }
+
+    /**
+     * The cycles `$listing` asks for, searched in `$graph` when that is the
+     * graph the listing would read, and read afresh otherwise.
+     *
+     * `$graph` is one a caller built from rows it read for itself (see
+     * {@see self::graphBuilder()}), and searched already when it carries its
+     * `scan` ({@see self::searched()}). It is the listing's own graph when it
+     * selected the same edge kinds at the same confidence, under the same node
+     * and edge caps, with facades left out or kept alike; the answer is then
+     * the one {@see self::dependencyCycles()} gives, but for a bound: the
+     * graph is cut where the caller's read was, and searched within the
+     * caller's deadline when it was searched already. The listing's own time
+     * budget bounds the rest. The caller holds the read transaction.
+     *
+     * The listing reports the budget it ran under: `$windowMs`, the caller's,
+     * when the caller both read and searched the graph, since nothing of the
+     * listing's own budget was then spent; else its own.
+     *
+     * @param array<string, mixed>|null $graph a {@see CycleGraphBuilder} graph
+     * @phpstan-param CycleGraph|null $graph
+     * @param int|null $windowMs the time budget the caller read and searched `$graph` within
+     */
+    public function listing(string $projectId, CycleListing $listing, ?array $graph, ?int $windowMs = null): ResultEnvelope
+    {
+        [$confidenceRank, $edgeKinds] = $this->cycleArguments($listing->edgeKinds, $listing->minConfidence, $listing->limit, $listing->maxNodes, $listing->maxEdges, $listing->timeoutMs);
+        $kinds = $edgeKinds;
+        sort($kinds);
+        $wanted = ['kinds' => $kinds, 'rank' => $confidenceRank[$listing->minConfidence], 'max_nodes' => $listing->maxNodes, 'max_edges' => $listing->maxEdges, 'facades_left_out' => !$listing->includeFacades];
+        if ($graph === null || $graph['read'] !== $wanted) {
+            return $this->dependencyCycles($projectId, $listing->edgeKinds, $listing->minConfidence, $listing->limit, $listing->maxNodes, $listing->maxEdges, $listing->timeoutMs, withinType: $listing->withinType, includeFacades: $listing->includeFacades);
+        }
+        $project = $this->project($projectId);
+        $search = $this->cycleSearch($graph, $confidenceRank, $listing->limit, $this->now() + ($listing->timeoutMs * 1_000_000), false, [], $listing->withinType);
+
+        $timeoutMs = isset($graph['scan']) && $windowMs !== null ? $windowMs : $listing->timeoutMs;
+
+        return $this->cyclesEnvelope($project, $search, ['limit' => $listing->limit, 'max_nodes' => $listing->maxNodes, 'max_edges' => $listing->maxEdges, 'timeout_ms' => $timeoutMs], $listing->withinType, $listing->includeFacades);
+    }
+
+    /**
+     * An empty graph for the project's edges of `$edgeKinds`, at least
+     * `$minimumRank` sure, to be fed the rows of {@see CycleGraphBuilder::read()}.
+     * Unless `$includeFacades`, it leaves out the edges a re-export facade
+     * adds, read here from the project's `contains` edges.
+     *
+     * @param list<string> $edgeKinds
+     */
+    public function graphBuilder(string $projectId, array $edgeKinds, int $minimumRank, int $maxNodes, int $maxEdges, bool $includeFacades = false): CycleGraphBuilder
+    {
+        return new CycleGraphBuilder($edgeKinds, $minimumRank, $maxNodes, $maxEdges, $includeFacades ? null : $this->facades($projectId));
+    }
+
+    /**
+     * `$graph` with its strongly connected components found, searched until
+     * `$deadline` at most, so every listing over it shares the one search.
+     *
+     * @param array<string, mixed> $graph a {@see CycleGraphBuilder} graph
+     * @phpstan-param CycleGraph $graph
+     * @return array<string, mixed>
+     * @phpstan-return CycleGraph
+     */
+    public function searched(array $graph, int $deadline): array
+    {
+        $graph['scan'] = $this->stronglyConnectedComponents($graph['adjacency'], $graph['reverse'], $deadline);
+
+        return $graph;
+    }
+
+    /**
+     * The validated bounds of a cycle search, with the confidence ranks and
+     * the edge kinds it reads.
+     *
+     * @param list<string> $edgeKinds
+     * @return array{0: array<string, int>, 1: list<string>}
+     */
+    private function cycleArguments(array $edgeKinds, string $minConfidence, int $limit, int $maxNodes, int $maxEdges, int $timeoutMs): array
+    {
+        self::assertLimit($limit);
+        if ($maxNodes < 1 || $maxNodes > QueryBounds::MAX_NODES) {
+            throw new InvalidArgumentException(sprintf('max_nodes must be between 1 and %d.', QueryBounds::MAX_NODES));
+        }
+        $confidenceRank = $this->confidenceQueryBounds($maxEdges, $timeoutMs, $minConfidence);
+
+        return [$confidenceRank, self::selectedEdgeKinds($edgeKinds, self::IMPACT_EDGE_KINDS, 'dependency')];
+    }
+
+    /**
+     * The dependency_cycles envelope for a search, its bounds named in the
+     * summary when it was cut.
+     *
+     * @param array<string, mixed> $project
+     * @param array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_truncated: bool, facade_edges_ignored: int} $search
+     * @param array{limit: int, max_nodes: int, max_edges: int, timeout_ms: int} $bounds the caller's bounds, reported first and in this order
+     */
+    private function cyclesEnvelope(array $project, array $search, array $bounds, bool $withinType, bool $includeFacades): ResultEnvelope
+    {
         $truncationReasons = $search['truncation_reasons'];
         // A bounded search must not read as an exhaustive one: "Found 0
         // dependency cycle components" is the same sentence a genuinely acyclic
@@ -98,14 +203,13 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
         }
 
         return new ResultEnvelope(
-            $projectId,
+            $project['id'],
             $project['active_scan_id'],
             $summary,
             [
                 'cycles' => $cycles,
-                'bounds' => [
-                    'limit' => $limit, 'max_nodes' => $maxNodes, 'max_edges' => $maxEdges,
-                    'timeout_ms' => $timeoutMs, 'nodes_examined' => $search['nodes_examined'],
+                'bounds' => $bounds + [
+                    'nodes_examined' => $search['nodes_examined'],
                     'edges_examined' => $search['edges_examined'], 'truncation_reasons' => $truncationReasons,
                     'include_facades' => $includeFacades, 'facade_edges_ignored' => $search['facade_edges_ignored'],
                 ] + ($withinType ? ['within_type_truncated' => $search['within_type_truncated']] : []),
@@ -121,20 +225,21 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
     }
 
     /**
-     * Both phases of the cycle search: the whole selected graph searched as
-     * numbered endpoint pairs, then the reported components' details loaded.
+     * Both phases of the cycle search: the graph searched as numbered
+     * endpoint pairs (or its search taken from its `scan`, when it was
+     * searched already), then the reported components' details loaded.
      *
-     * @param list<string> $edgeKinds
+     * @param array<string, mixed> $graph a {@see CycleGraphBuilder} graph
+     * @phpstan-param CycleGraph $graph
      * @param array<string, int> $confidenceRank
      * @param list<string> $touchingIds
      * @return array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_truncated: bool, facade_edges_ignored: int}
      */
-    private function cycleSearch(string $projectId, array $edgeKinds, array $confidenceRank, string $minConfidence, int $limit, int $maxNodes, int $maxEdges, int $deadline, bool $includeSelfLoops, array $touchingIds, bool $withinType = false, bool $includeFacades = false): array
+    private function cycleSearch(array $graph, array $confidenceRank, int $limit, int $deadline, bool $includeSelfLoops, array $touchingIds, bool $withinType = false): array
     {
-        $graph = $this->cycleSearchGraph($projectId, $edgeKinds, $confidenceRank[$minConfidence], $maxNodes, $maxEdges, $deadline, $includeFacades ? null : $this->facades($projectId));
         $truncation = new Truncation();
         $truncation->add(...$graph['truncation_reasons']);
-        $componentScan = $this->stronglyConnectedComponents($graph['adjacency'], $graph['reverse'], $deadline);
+        $componentScan = $graph['scan'] ?? $this->stronglyConnectedComponents($graph['adjacency'], $graph['reverse'], $deadline);
         if ($componentScan['timed_out']) {
             $truncation->add('time_limit');
         }
@@ -209,112 +314,6 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             'truncation_reasons' => $truncation->reasons(),
             'cycles' => $detail['cycles'], 'evidence' => $detail['evidence'],
             'within_type_truncated' => $insideCut, 'facade_edges_ignored' => $graph['facade_edges'],
-        ];
-    }
-
-    /**
-     * The selected dependency graph as numbered adjacency lists, read in one narrow pass.
-     *
-     * Each node is numbered in the order the edge walk first meets it, and the
-     * search runs over those numbers rather than over the ids. An edge keeps its
-     * id and its two ends, so the details of the few edges inside a reported
-     * component can be loaded afterwards in the order the walk read them.
-     *
-     * The walk stops at the first edge whose new node would exceed max_nodes;
-     * that edge's source still counts when it was new, as it always has.
-     *
-     * With `$facades`, the edges a re-export facade adds are left out and
-     * counted (see {@see self::dependencyCycles()}).
-     *
-     * @param list<string> $edgeKinds
-     * @param ?ReExportFacades $facades the project's facades, when they are left out
-     * @return array{node_ids: list<string>, node_index: array<string, int>, adjacency: list<list<int>>, reverse: list<list<int>>, self_loops: array<int, true>, edge_ids: list<string>, edge_sources: list<int>, edge_targets: list<int>, truncation_reasons: list<string>, facade_edges: int}
-     */
-    private function cycleSearchGraph(string $projectId, array $edgeKinds, int $minimumRank, int $maxNodes, int $maxEdges, int $deadline, ?ReExportFacades $facades = null): array
-    {
-        $facadeEdges = 0;
-        $placeholders = implode(',', array_fill(0, count($edgeKinds), '?'));
-        // Only what the search and the erased-import test read: the attributes
-        // of any other kind are never decoded, so they are not read either.
-        $statement = $this->pdo->prepare(
-            "SELECT e.id, e.kind, e.source_id, e.target_id, CASE WHEN e.kind IN ('imports', 're_exports') THEN e.attributes_json END AS attributes_json " .
-            'FROM edges e WHERE e.project_id = ? AND ' . EnrichedFacts::excludeSql('e') . ' ' .
-            sprintf('AND e.kind IN (%s) ', $placeholders) .
-            'AND ' . ConfidenceRank::atLeast('e.confidence') . ' ' .
-            'ORDER BY e.source_id, e.target_id, e.kind, e.id LIMIT ?',
-        );
-        $statement->execute([$projectId, ...$edgeKinds, $minimumRank, $maxEdges + 1]);
-        $nodeIds = $nodeIndex = $adjacency = $reverse = $selfLoops = $edgeIds = $edgeSources = $edgeTargets = [];
-        $nodeLimitHit = false;
-        // The graph is built in local arrays, each end looked up once and
-        // written out, because this runs once per selected edge: on a scan of
-        // this repository (85,000 edges) writing through one nested $graph
-        // array, and numbering both ends in a loop, cost 80 ms of 470.
-        $reasons = $this->streamBounded(
-            $statement,
-            $maxEdges,
-            $deadline,
-            static function (array $row) use (&$nodeIds, &$nodeIndex, &$adjacency, &$reverse, &$selfLoops, &$edgeIds, &$edgeSources, &$edgeTargets, &$nodeLimitHit, &$facadeEdges, $maxNodes, $facades): bool {
-                // Dropped before the node cap sees it, so a pair joined by
-                // nothing but erased type imports contributes neither the edge
-                // nor the two nodes it would have introduced. Only imports
-                // carry attributes here, so any other edge is kept unread.
-                if ($row['attributes_json'] !== null && self::isErasedTypeEdge($row)) {
-                    return true;
-                }
-                if ($facades !== null && $facades->isFacadeEdge((string) $row['kind'], (string) $row['source_id'], (string) $row['target_id'])) {
-                    ++$facadeEdges;
-
-                    return true;
-                }
-                $sourceId = (string) $row['source_id'];
-                $targetId = (string) $row['target_id'];
-                $source = $nodeIndex[$sourceId] ?? null;
-                if ($source === null) {
-                    if (count($nodeIds) >= $maxNodes) {
-                        $nodeLimitHit = true;
-
-                        return false;
-                    }
-                    $source = $nodeIndex[$sourceId] = count($nodeIds);
-                    $nodeIds[] = $sourceId;
-                    $adjacency[] = [];
-                    $reverse[] = [];
-                }
-                $target = $nodeIndex[$targetId] ?? null;
-                if ($target === null) {
-                    if (count($nodeIds) >= $maxNodes) {
-                        $nodeLimitHit = true;
-
-                        return false;
-                    }
-                    $target = $nodeIndex[$targetId] = count($nodeIds);
-                    $nodeIds[] = $targetId;
-                    $adjacency[] = [];
-                    $reverse[] = [];
-                }
-                $adjacency[$source][] = $target;
-                $reverse[$target][] = $source;
-                if ($source === $target) {
-                    $selfLoops[$source] = true;
-                }
-                $edgeIds[] = (string) $row['id'];
-                $edgeSources[] = $source;
-                $edgeTargets[] = $target;
-
-                return true;
-            },
-        );
-        // The node cap is the one stop condition streamBounded cannot see, so it
-        // reports itself here rather than being folded into a row reason.
-        if ($nodeLimitHit) {
-            $reasons[] = 'node_limit';
-        }
-
-        return [
-            'node_ids' => $nodeIds, 'node_index' => $nodeIndex, 'adjacency' => $adjacency, 'reverse' => $reverse, 'self_loops' => $selfLoops,
-            'edge_ids' => $edgeIds, 'edge_sources' => $edgeSources, 'edge_targets' => $edgeTargets, 'truncation_reasons' => $reasons,
-            'facade_edges' => $facadeEdges,
         ];
     }
 

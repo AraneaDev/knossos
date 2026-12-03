@@ -9,7 +9,6 @@ use InvalidArgumentException;
 use Knossos\Boundary\BoundaryAliases;
 use Knossos\Boundary\BoundaryReferences;
 use Knossos\Scanner\Protocol\ConfidenceRank;
-use Knossos\Scanner\Protocol\ErasedTypeEdge;
 use Knossos\Store\ChunkedInQuery;
 use Knossos\Store\ProjectRepository;
 use PDO;
@@ -63,16 +62,6 @@ abstract readonly class AbstractArchitectureQueryService
         protected PDO $pdo,
         protected ?Closure $clock = null,
     ) {}
-
-    /**
-     * Whether an edge exists only in the source and is gone from the built code; see {@see ErasedTypeEdge}.
-     *
-     * @param array<string, mixed> $edge An edge row carrying `kind` and `attributes_json`.
-     */
-    protected static function isErasedTypeEdge(array $edge): bool
-    {
-        return ErasedTypeEdge::matches($edge);
-    }
 
     /**
      * What a hop along this edge kind is: `identity` for a `represents` link,
@@ -467,31 +456,6 @@ abstract readonly class AbstractArchitectureQueryService
             ];
         }
         ksort($result, SORT_STRING);
-        return $result;
-    }
-
-    /**
-     * Boundary names for every node in a project, keyed the same way {@see boundaryNames} keys them.
-     *
-     * For a walk that streams its rows rather than collecting them: the node ids
-     * are not known in advance, and asking per node would issue a query per edge.
-     * Membership rows are far smaller and far fewer than the joined edge rows a
-     * caller would otherwise have to hold in memory to build the id list first.
-     *
-     * @return array<string, list<array{id: string, name: string, source: string}>>
-     */
-    protected function projectBoundaryNames(string $projectId): array
-    {
-        $statement = $this->pdo->prepare(
-            'SELECT bm.node_id, b.id, b.name, b.source FROM boundary_memberships bm JOIN boundaries b ON b.id = bm.boundary_id ' .
-            'WHERE bm.project_id = :project ORDER BY bm.node_id, b.source, b.name',
-        );
-        $statement->execute(['project' => $projectId]);
-        $result = [];
-        while (($row = $statement->fetch()) !== false) {
-            $result[$row['node_id']][] = ['id' => $row['id'], 'name' => $row['name'], 'source' => $row['source']];
-        }
-
         return $result;
     }
 

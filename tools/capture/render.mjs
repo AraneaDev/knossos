@@ -1,12 +1,13 @@
 /** Dev-only. Screenshots frame pages (from framePage) to PNGs with headless Chrome. */
 import { rm, writeFile } from "node:fs/promises";
 import puppeteer from "puppeteer-core";
+import { chromePath } from "./options.mjs";
 
 const MARGIN = 16;
 
 export async function renderPng(pages, outPaths, { cols, rows }) {
     const browser = await puppeteer.launch({
-        executablePath: "/usr/bin/google-chrome",
+        executablePath: chromePath(),
         args: ["--no-sandbox", "--allow-file-access-from-files"],
     });
     try {

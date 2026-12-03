@@ -23,9 +23,31 @@ final readonly class RouteTemplates
      */
     public static function forRoutes(array $nodes, array $edges, array $evidencePaths = []): array
     {
+        [$byLocal, $rootUrlconfs, $nestPrefixes] = self::nodeIndex($nodes);
+        [$mountsInto, $mountPrefixes] = self::mountIndex($edges);
+        $routes = [];
+        foreach ($nodes as $id => $node) {
+            $route = self::routeRecord($id, $node, $nodes, $evidencePaths, $byLocal, $rootUrlconfs, $nestPrefixes, $mountsInto, $mountPrefixes);
+            if ($route !== null) {
+                $routes[$id] = $route;
+            }
+        }
+
+        return $routes;
+    }
+
+    /**
+     * The node index the routes are resolved against: node id by scanner-local id, the urlconf
+     * module names a ROOT_URLCONF setting names, and each NestJS setGlobalPrefix the scan read
+     * (its prefix, null when not a literal, and its excluded paths).
+     *
+     * @param array<string, array<string, mixed>> $nodes
+     * @return array{0: array<string, string>, 1: array<string, true>, 2: list<array{prefix: ?string, exclude: list<string>}>}
+     */
+    private static function nodeIndex(array $nodes): array
+    {
         $byLocal = [];
         $rootUrlconfs = [];
-        // Each NestJS setGlobalPrefix the scan read: its prefix (null when not a literal) and excluded paths.
         $nestPrefixes = [];
         foreach ($nodes as $id => $node) {
             if ($node['kind'] === 'setting' && ($node['attributes']['framework'] ?? null) === 'nestjs') {
@@ -46,6 +68,18 @@ final readonly class RouteTemplates
                 }
             }
         }
+
+        return [$byLocal, $rootUrlconfs, $nestPrefixes];
+    }
+
+    /**
+     * The mounts each router is mounted by, keyed by the mounted node, and each mount edge's prefix.
+     *
+     * @param array<string, array<string, mixed>> $edges
+     * @return array{0: array<string, list<array{id: string, prefix: string, onto: mixed}>>, 1: array<string, string>}
+     */
+    private static function mountIndex(array $edges): array
+    {
         $mountsInto = [];
         $mountPrefixes = [];
         foreach ($edges as $edgeId => $edge) {
@@ -54,39 +88,54 @@ final readonly class RouteTemplates
                 $mountPrefixes[$edgeId] = (string) ($edge['attributes']['prefix'] ?? '');
             }
         }
-        $routes = [];
-        foreach ($nodes as $id => $node) {
-            if ($node['kind'] !== 'route') {
-                continue;
+
+        return [$mountsInto, $mountPrefixes];
+    }
+
+    /**
+     * One route's record, or null when the node is not a route with a literal path.
+     *
+     * @param array<string, mixed> $node
+     * @param array<string, array<string, mixed>> $nodes
+     * @param array<string, string> $evidencePaths
+     * @param array<string, string> $byLocal
+     * @param array<string, true> $rootUrlconfs
+     * @param list<array{prefix: ?string, exclude: list<string>}> $nestPrefixes
+     * @param array<string, list<array{id: string, prefix: string, onto: mixed}>> $mountsInto
+     * @param array<string, string> $mountPrefixes
+     * @return ?array{methods: list<string>, name: ?string, family: ?string, templates: list<array{template: UrlTemplate, prefix: string, mounts: list<string>}>}
+     */
+    private static function routeRecord(int|string $id, array $node, array $nodes, array $evidencePaths, array $byLocal, array $rootUrlconfs, array $nestPrefixes, array $mountsInto, array $mountPrefixes): ?array
+    {
+        if ($node['kind'] !== 'route') {
+            return null;
+        }
+        $attributes = $node['attributes'];
+        $path = $attributes['path'] ?? null;
+        if (!is_string($path)) {
+            return null;
+        }
+        // A pattern is not a path: matching its text as segments would invent routes.
+        if (($attributes['regex'] ?? false) === true) {
+            return null;
+        }
+        $own = UrlTemplate::parse($path);
+        $templates = [];
+        $chains = ($attributes['framework'] ?? null) === 'nestjs'
+            ? self::nestGlobalPrefix($path, $nestPrefixes)
+            : self::prefixes($node, $evidencePaths[$id] ?? (string) ($node['evidence_path'] ?? ''), $byLocal, $mountsInto, $rootUrlconfs);
+        foreach ($chains as [$prefix, $status, $mounts]) {
+            foreach (self::ownTemplates($path, $own, $nodes[$byLocal[$attributes['router'] ?? ''] ?? ''] ?? null, $mounts === [] ? null : $mountPrefixes[$mounts[array_key_last($mounts)]] ?? null) as $template) {
+                $templates[] = ['template' => $prefix === null ? $template : $template->prepend($prefix), 'prefix' => $status, 'mounts' => $mounts];
             }
-            $attributes = $node['attributes'];
-            $path = $attributes['path'] ?? null;
-            if (!is_string($path)) {
-                continue;
-            }
-            // A pattern is not a path: matching its text as segments would invent routes.
-            if (($attributes['regex'] ?? false) === true) {
-                continue;
-            }
-            $own = UrlTemplate::parse($path);
-            $templates = [];
-            $chains = ($attributes['framework'] ?? null) === 'nestjs'
-                ? self::nestGlobalPrefix($path, $nestPrefixes)
-                : self::prefixes($node, $evidencePaths[$id] ?? (string) ($node['evidence_path'] ?? ''), $byLocal, $mountsInto, $rootUrlconfs);
-            foreach ($chains as [$prefix, $status, $mounts]) {
-                foreach (self::ownTemplates($path, $own, $nodes[$byLocal[$attributes['router'] ?? ''] ?? ''] ?? null, $mounts === [] ? null : $mountPrefixes[$mounts[array_key_last($mounts)]] ?? null) as $template) {
-                    $templates[] = ['template' => $prefix === null ? $template : $template->prepend($prefix), 'prefix' => $status, 'mounts' => $mounts];
-                }
-            }
-            $routes[$id] = [
-                'methods' => self::methods($attributes),
-                'name' => is_string($attributes['name'] ?? null) && $attributes['name'] !== '' ? $attributes['name'] : null,
-                'family' => is_string($attributes['framework'] ?? null) ? $attributes['framework'] : null,
-                'templates' => $templates,
-            ];
         }
 
-        return $routes;
+        return [
+            'methods' => self::methods($attributes),
+            'name' => is_string($attributes['name'] ?? null) && $attributes['name'] !== '' ? $attributes['name'] : null,
+            'family' => is_string($attributes['framework'] ?? null) ? $attributes['framework'] : null,
+            'templates' => $templates,
+        ];
     }
 
     /**

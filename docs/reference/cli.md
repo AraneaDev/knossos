@@ -175,6 +175,12 @@ Usage:
                 (for the hook wrappers: keeps a scan that was killed or timed out in
                  scan-failures.jsonl beside the database, where doctor reads it; C is
                  killed, lock, worker, other, timed-out or brief-timeout)
+  knossos warm-metrics <project-id> [--foreground] [--db=FILE] [--json]
+                (every scan that publishes a snapshot starts this in the background:
+                 it computes the trend and quality-gate figures the next dashboard
+                 and review would, one warmer per project, for at most 120 s;
+                 --foreground runs it here instead; off with KNOSSOS_NO_WARM=1 or
+                 limits.warm_metrics false in knossos.json)
   knossos autostart <path> [--set=on|off] [--db=FILE] [--json]
   knossos self-update [--check [--quiet]] [--rollback] [--version=V] [--json]
                 (an installed release only: fetches the newest release, checks it

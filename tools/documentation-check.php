@@ -49,7 +49,7 @@ const DOCUMENTATION_ROOTS = ['docs', 'skills', 'plugins'];
  */
 const RESTATED_BUDGETS = [
     'docs/contribute/quality.md' => ['maintainability-budgets.json', [
-        ['/no more than (\d+) normalized cross-file duplicate blocks/', [['cross_file_duplicate_blocks']]],
+        ['/normalized cross-file duplicate blocks \(a budget of (\d+)\)/', [['cross_file_duplicate_blocks']]],
         ['/complexity no higher than (\d+) and function length no\s+higher than (\d+) lines/', [['max_php_function_complexity'], ['max_php_function_lines']]],
         ['/dependency fanout no higher than (\d+)/', [['max_dependency_fanout']]],
         ['/docstring coverage of ([\d.]+)% for `src`, `workers-php`, `tools` and overall/', [['min_docstring_coverage.src', 'min_docstring_coverage.workers-php', 'min_docstring_coverage.tools', 'min_docstring_coverage.overall']]],

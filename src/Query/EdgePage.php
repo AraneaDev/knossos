@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Query;
 
+use Closure;
 use Knossos\Scanner\Protocol\ConfidenceRank;
 use Knossos\Store\EdgeQueries;
 use PDO;
@@ -21,6 +22,9 @@ final class EdgePage
 {
     /** The most edges read for one node; the query reads one more to tell a full page from a cut one. */
     public const LIMIT = 500;
+
+    /** The rows {@see self::fetchAll()} reads at once. */
+    public const PAGE = 500;
 
     /** The reason a node's page recorded when it held more than {@see self::LIMIT} edges. */
     public const TRUNCATION_REASON = 'per_node_edge_limit';
@@ -66,6 +70,62 @@ final class EdgePage
         if ($cut) {
             $truncation->add(self::TRUNCATION_REASON);
         }
+
+        return $rows;
+    }
+
+    /**
+     * Every edge into `$nodeId` (and, `$withMembers`, into what it contains)
+     * of the given kinds, in {@see self::fetch()}'s order, with no cap: read
+     * {@see self::PAGE} at a time by rowid on `edges_target_idx`, a keyset
+     * that seeks each page, until there are no more or `$expired` says the
+     * deadline has passed. Then `time_limit` is recorded and the edges read so
+     * far are returned, so only the deadline cuts a node's edges.
+     *
+     * @param list<string> $kinds
+     * @param Closure(): bool $expired
+     * @return list<array<string, mixed>>
+     */
+    public static function fetchAll(PDO $pdo, string $projectId, string $nodeId, array $kinds, int $minRank, Closure $expired, Truncation $truncation, bool $withMembers = false): array
+    {
+        $targets = [$nodeId];
+        if ($withMembers) {
+            // Unordered: the rows are sorted once all are read.
+            $members = $pdo->prepare(
+                "SELECT target_id FROM edges INDEXED BY edges_project_source_idx WHERE project_id = ? AND source_id = ? AND kind = 'contains'",
+            );
+            $members->execute([$projectId, $nodeId]);
+            // Once each, as fetch()'s IN reads them: two `contains` edges to one member would read its edges twice.
+            $targets = array_values(array_unique([...$targets, ...array_map('strval', $members->fetchAll(PDO::FETCH_COLUMN))]));
+        }
+        $statement = $pdo->prepare(
+            'SELECT e.rowid AS page_key, e.*, ' . EdgeEvidencePath::sql() . ' AS relative_path, source.display_name AS source_name, target.display_name AS target_name ' .
+            'FROM edges e INDEXED BY edges_target_idx JOIN nodes source ON source.id = e.source_id JOIN nodes target ON target.id = e.target_id ' .
+            'LEFT JOIN files f ON f.id = e.file_id WHERE e.target_id = ? AND e.rowid > ? AND e.project_id = ? ' .
+            'AND ' . EdgeQueries::kindIn('e.kind', $kinds) . ' AND ' . ConfidenceRank::atLeast('e.confidence') . ' ' .
+            sprintf('ORDER BY e.rowid LIMIT %d', self::PAGE),
+        );
+        $rows = [];
+        foreach ($targets as $target) {
+            $after = 0;
+            do {
+                if ($rows !== [] && $expired()) {
+                    $truncation->add('time_limit');
+                    break 2;
+                }
+                $statement->execute([$target, $after, $projectId, ...$kinds, $minRank]);
+                $page = $statement->fetchAll();
+                foreach ($page as $row) {
+                    $after = (int) $row['page_key'];
+                    unset($row['page_key']);
+                    $rows[] = $row;
+                }
+            } while (count($page) === self::PAGE);
+        }
+        // fetch()'s order: strongest first, then kind, then id.
+        usort($rows, static fn(array $a, array $b): int => (ConfidenceRank::rank((string) $b['confidence']) <=> ConfidenceRank::rank((string) $a['confidence']))
+            ?: strcmp((string) $a['kind'], (string) $b['kind'])
+            ?: strcmp((string) $a['id'], (string) $b['id']));
 
         return $rows;
     }

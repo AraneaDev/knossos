@@ -146,7 +146,8 @@ echo "  so no restart or re-registration is needed."
 
 if [ "$SEED_SCAN" = "1" ]; then
     echo "Seeding an initial scan of $ALLOW_ROOT ..."
-    if KNOSSOS_DATA_DIR="$DATA_DIR" "$ROOT/bin/knossos" scan "$ALLOW_ROOT" >/dev/null 2>&1; then
+    # The seed scan starts no detached metrics warmer: the installer's caller may wait on everything it started.
+    if KNOSSOS_DATA_DIR="$DATA_DIR" KNOSSOS_NO_WARM=1 "$ROOT/bin/knossos" scan "$ALLOW_ROOT" >/dev/null 2>&1; then
         log "scan complete"
     else
         # A large tree can exhaust a constrained worker; registration still proceeds.

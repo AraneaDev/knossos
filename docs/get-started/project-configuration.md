@@ -114,6 +114,7 @@ refreshes picks up the frozen settings too.
 | `worker_memory_mb`      | 64 to 65,536                  | Heap cap for a language worker.                          |
 | `watch_scan_timeout_ms` | 10,000 to 3,600,000 (300,000) | How long one scan of the shared watcher may run.         |
 | `refresh_budget_ms`     | 0 to 600,000 (5,000)          | How long `refresh_if_stale` may rescan inside one query. |
+| `warm_metrics`          | true or false (true)          | Whether a scan starts the metrics warmer when it ends.   |
 
 Every file a worker reports and every heartbeat restarts the `worker_timeout_ms`
 wait, and no request runs longer than 120,000 milliseconds. The PHP, Python and
@@ -140,6 +141,24 @@ the query answers from the last graph with a warning naming the estimate. Raise
 the budget when your client waits longer than 5 seconds for a tool call, or set
 it to 0 to keep every rescan out of queries. Queries read the value when they
 run.
+
+`warm_metrics` controls the warmer that every scan which publishes a new
+snapshot starts in the background. The warmer computes what the pane's next
+dashboard and the next `review_diff` would otherwise compute while you wait:
+
+- the trend point of the new graph;
+- the quality-gate figures of the snapshot before it, the default baseline;
+- the trend figures of retained snapshots that have none yet, newest first.
+
+It runs at a lower priority, one per project, and for at most 120 seconds.
+When another scan replaces the snapshot it started for, it finishes the item in
+hand and moves on to the newer snapshot within the same 120 seconds, and the
+newer scan's own warmer exits at once. Set
+`warm_metrics` to `false` to keep it from starting for this project, or set
+`KNOSSOS_NO_WARM=1` in the environment to turn it off everywhere. Each scan
+reads the value when it ends. Importing a graph bundle publishes a snapshot
+without starting the warmer; its figures are computed by the next dashboard
+read or the next scan that publishes.
 
 ### Boundaries
 

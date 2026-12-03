@@ -410,26 +410,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
             throw new InvalidArgumentException('query must not be empty.');
         }
         self::assertLimit($limit);
-        if ($offset < 0 || $offset > 100_000) {
-            throw new InvalidArgumentException('offset must be between 0 and 100000.');
-        }
-        foreach ([$kinds, $roles, $boundaryIds, $confidences] as $filter) {
-            if (!array_is_list($filter) || count($filter) > 20) {
-                throw new InvalidArgumentException('Search filters must be lists of at most 20 values.');
-            }
-            foreach ($filter as $value) {
-                if (!is_string($value) || $value === '') {
-                    throw new InvalidArgumentException('Search filters must contain non-empty strings.');
-                }
-            }
-        }
-        if (array_diff($confidences, ['certain', 'probable', 'possible']) !== []) {
-            throw new InvalidArgumentException('confidence filter is invalid.');
-        }
-        $terms = array_values(array_filter(preg_split('/\s+/', trim($query)) ?: [], static fn(string $term): bool => $term !== ''));
-        if (count($terms) > 8) {
-            throw new InvalidArgumentException('query must contain at most 8 words.');
-        }
+        $terms = SearchArguments::validatedTerms($query, $offset, $kinds, $roles, $boundaryIds, $confidences);
         $rows = $this->searchRows($projectId, $query, $terms, $kinds, $roles, $boundaryIds, $confidences, $limit + 1, $offset, false);
         $match = 'all_terms';
         // A description with one word the code never uses found nothing at

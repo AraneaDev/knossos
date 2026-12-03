@@ -63,45 +63,111 @@ final class Conventions
         if ($files < self::MIN_FILES) {
             return [];
         }
-        $shown = [];
+
+        return [
+            ...self::kindShown($files, $facts['kinds'] ?? null),
+            ...self::modifiersShown($files, $facts['modifiers'] ?? null),
+            ...self::suffixShown($files, $facts['suffix'] ?? null),
+            ...($role === 'source' ? self::nameCaseShown($files, $facts['name_case'] ?? null) : []),
+            ...self::typesShown($files, $facts),
+            ...self::linesShown($files, $facts['lines'] ?? null),
+        ];
+    }
+
+    /**
+     * The first kind in KIND_TEXT's order that enough files are.
+     *
+     * @return list<array{id: string, text: string, files: int, of: int}>
+     */
+    private static function kindShown(int $files, mixed $kinds): array
+    {
         foreach (self::KIND_TEXT as $kind => $text) {
-            $count = self::count($facts['kinds'] ?? null, $kind);
+            $count = self::count($kinds, $kind);
             if (self::passes($count, $files)) {
-                $shown[] = ['id' => 'kind', 'text' => $text, 'files' => $count, 'of' => $files];
-                break;
+                return [['id' => 'kind', 'text' => $text, 'files' => $count, 'of' => $files]];
             }
         }
 
-        $modifiers = is_array($facts['modifiers'] ?? null) ? $facts['modifiers'] : [];
+        return [];
+    }
+
+    /**
+     * Each modifier enough files have, alphabetical.
+     *
+     * @return list<array{id: string, text: string, files: int, of: int}>
+     */
+    private static function modifiersShown(int $files, mixed $modifiers): array
+    {
+        $modifiers = is_array($modifiers) ? $modifiers : [];
         ksort($modifiers, SORT_STRING);
+        $shown = [];
         foreach ($modifiers as $name => $count) {
             if (is_int($count) && self::passes($count, $files)) {
                 $shown[] = ['id' => 'modifier:' . $name, 'text' => (string) $name, 'files' => $count, 'of' => $files];
             }
         }
 
-        $suffix = $facts['suffix'] ?? null;
+        return $shown;
+    }
+
+    /**
+     * The name suffix, when enough files share it.
+     *
+     * @return list<array{id: string, text: string, files: int, of: int}>
+     */
+    private static function suffixShown(int $files, mixed $suffix): array
+    {
         if (is_array($suffix) && is_string($suffix['value'] ?? null) && is_int($suffix['files'] ?? null) && self::passes($suffix['files'], $files)) {
-            $shown[] = ['id' => 'suffix', 'text' => 'named *' . $suffix['value'], 'files' => $suffix['files'], 'of' => $files];
+            return [['id' => 'suffix', 'text' => 'named *' . $suffix['value'], 'files' => $suffix['files'], 'of' => $files]];
         }
 
-        $nameCase = $facts['name_case'] ?? null;
-        if ($role === 'source' && is_array($nameCase) && is_string($nameCase['value'] ?? null) && isset(self::NAME_CASE_TEXT[$nameCase['value']]) && is_int($nameCase['files'] ?? null) && self::passes($nameCase['files'], $files)) {
-            $shown[] = ['id' => 'name_case', 'text' => self::NAME_CASE_TEXT[$nameCase['value']], 'files' => $nameCase['files'], 'of' => $files];
+        return [];
+    }
+
+    /**
+     * The name case, when it is a known one and enough files share it.
+     *
+     * @return list<array{id: string, text: string, files: int, of: int}>
+     */
+    private static function nameCaseShown(int $files, mixed $nameCase): array
+    {
+        if (is_array($nameCase) && is_string($nameCase['value'] ?? null) && isset(self::NAME_CASE_TEXT[$nameCase['value']]) && is_int($nameCase['files'] ?? null) && self::passes($nameCase['files'], $files)) {
+            return [['id' => 'name_case', 'text' => self::NAME_CASE_TEXT[$nameCase['value']], 'files' => $nameCase['files'], 'of' => $files]];
         }
 
+        return [];
+    }
+
+    /**
+     * The most widespread injected types, then the most widespread used types.
+     *
+     * @param array<string, mixed> $facts
+     * @return list<array{id: string, text: string, files: int, of: int}>
+     */
+    private static function typesShown(int $files, array $facts): array
+    {
+        $shown = [];
         foreach (['injects' => 'inject', 'uses' => 'use'] as $key => $verb) {
             foreach (self::topTypes($facts[$key] ?? null, $files) as $type) {
                 $shown[] = ['id' => $key . ':' . $type['type'], 'text' => $verb . ' ' . self::shortName($type['type']), 'files' => $type['files'], 'of' => $files];
             }
         }
 
-        $lines = $facts['lines'] ?? null;
+        return $shown;
+    }
+
+    /**
+     * The median and largest line counts, when both are known.
+     *
+     * @return list<array{id: string, text: string, files: int, of: int}>
+     */
+    private static function linesShown(int $files, mixed $lines): array
+    {
         if (is_array($lines) && is_int($lines['median'] ?? null) && is_int($lines['max'] ?? null)) {
-            $shown[] = ['id' => 'lines', 'text' => sprintf('median %d lines, largest %d', $lines['median'], $lines['max']), 'files' => $files, 'of' => $files];
+            return [['id' => 'lines', 'text' => sprintf('median %d lines, largest %d', $lines['median'], $lines['max']), 'files' => $files, 'of' => $files]];
         }
 
-        return $shown;
+        return [];
     }
 
     /** Whether `$count` of `$files` reaches the share, as `count * 5 >= files * 4` by default. */

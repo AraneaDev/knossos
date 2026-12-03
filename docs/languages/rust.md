@@ -167,7 +167,8 @@ target and owner, keeping the surest site's evidence (see
 These get an attribute, so they stay off the
 [dead-code candidates](../guides/dead-code-candidates.md) list:
 
-- A crate-root `fn main` marks its module `executable`. Manifest entry-point
+- A crate-root `fn main` marks its module `executable` and itself `root_main`
+  (a `main` in an inline `mod` gets neither). Manifest entry-point
   classification can additionally mark every node from an exact binary path with
   `application.entry_point`.
 - A function exported to a foreign caller (`#[no_mangle]`, `#[export_name]`,
@@ -697,13 +698,32 @@ another file is still read as required, a known gap that can give a false
 as optional, though serde then requires its key: a missing one is not
 reported.
 
-The list is open for any `serde` key not known to keep the field names
-(`rename`, `rename_all`, `alias`, `flatten`, `tag`, `untagged` and the rest),
-a derive outside the standard set and `Serialize`/`Deserialize`, an attribute
-that may be a macro, a `cfg` on a field, and a second declaration of the same
-path. Any serde attribute on an enum drops its cases. A derive named
-`Deserialize` but imported from another crate is trusted. The full rules are
-in the [scanner protocol](../reference/scanner-protocol-v1.md#field-lists).
+Each field is listed under the key serde reads, so a fixture is checked
+against its wire names. A field's `#[serde(rename = "...")]`, or the
+`deserialize` name of `rename(serialize = ..., deserialize = ...)`, gives that
+key exactly. Otherwise the struct's `rename_all` rule for deserialising
+applies, computed as serde computes it for all eight rules (`lowercase`,
+`UPPERCASE`, `PascalCase`, `camelCase`, `snake_case`, `SCREAMING_SNAKE_CASE`,
+`kebab-case` and `SCREAMING-KEBAB-CASE`). A `rename` for serialising alone
+changes nothing. An enum's cases take their values the same way, from the
+enum's `rename_all` and a variant's `rename`, and keep the variant names.
+
+The list is open for any other `serde` key not known to keep the field names
+(`alias`, `flatten`, `tag`, `untagged` and the rest), a `rename_all` rule
+serde does not know, a second `rename` or `rename_all`, one that a `cfg_attr`
+applies (unless that `cfg_attr` holds the type's only `derive(Deserialize)`,
+as in `cfg_attr(feature = "serde", derive(Deserialize), serde(rename_all =
+"camelCase"))`), two fields renamed to one key, a derive outside the standard set and
+`Serialize`/`Deserialize`, an attribute that may be a macro, a `cfg` on a
+field, and a second declaration of the same path. Any other serde attribute on
+an enum or a variant drops its cases, `#[serde(other)]` included. A derive
+named `Deserialize` but imported from another crate is trusted. The full rules
+are in the [scanner protocol](../reference/scanner-protocol-v1.md#field-lists).
+
+serde matches a key exactly, so a fixture checked against a Rust list gets no
+case-style tolerance: a `tracking_code` key for a `rename_all = "camelCase"`
+struct is an unknown key, with `trackingCode` suggested, and the missing
+`trackingCode` is reported too.
 
 ## Limits
 

@@ -110,11 +110,17 @@ class NameResolver:
         return found
 
     def _sibling(self, spelled: str) -> str | None:
-        """A module beside a test in a directory that is no package: pytest puts that directory on the path."""
+        """A module pytest puts on the path for this test: beside it, or in a directory its conftests add.
+
+        A test in a directory that is no package has that directory on the
+        path; a ``conftest.py`` over it may add more (:meth:`ConftestIndex.module`).
+        """
         directory = PurePosixPath(self.relative).parent
-        if not directory.parts or self.index.layout.is_package_directory(directory):
-            return None
-        return self.index.layout.script_sibling_module(self.relative, spelled)
+        if directory.parts and not self.index.layout.is_package_directory(directory):
+            sibling = self.index.layout.script_sibling_module(self.relative, spelled)
+            if sibling is not None:
+                return sibling
+        return self.index.conftests.module(self.relative, spelled)
 
     def _standard(self, qualified: str) -> str:
         """``mock`` is the backport of ``unittest.mock``: one name for both, unless the project has a ``mock``."""

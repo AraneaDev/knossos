@@ -66,11 +66,34 @@ final readonly class RedactionMap
         if (strlen($salt) < self::MIN_SALT_BYTES) {
             throw new InvalidArgumentException('A redaction salt must be at least 32 bytes.');
         }
+        [$replacements, $paths, $directories, $ancestors] = self::fileKeys($tables['files'] ?? [], $salt);
+        $replacements = self::pythonNameKeys($tables['nodes'] ?? [], $ancestors, $replacements, $salt);
+        foreach ($tables['boundaries'] ?? [] as $boundary) {
+            $directory = self::namedDirectory($boundary['matcher_json'] ?? null);
+            if ($directory !== null) {
+                $directories[$directory] = $directory;
+            }
+        }
+        [$replacements, $paths] = self::directoryKeys($directories, $replacements, $paths, $salt);
+        [$replacements, $paths] = self::separatorSpellings($replacements, $paths);
+        $longest = max([0, ...array_map(strlen(...), array_keys($replacements))]);
+        return new self($salt, $replacements, $paths, $longest, self::rootPattern($roots));
+    }
+
+    /**
+     * Each file's path keyed to its token, the path keys, the nested directories
+     * the files are in, and every directory above a file.
+     *
+     * @param list<array<string, mixed>> $files
+     * @return array{0: array<string, string>, 1: array<string, string>, 2: array<string, string>, 3: array<string, string>}
+     */
+    private static function fileKeys(array $files, #[SensitiveParameter] string $salt): array
+    {
         $replacements = [];
         $paths = [];
         $directories = [];
         $ancestors = [];
-        foreach ($tables['files'] ?? [] as $file) {
+        foreach ($files as $file) {
             $path = $file['relative_path'] ?? null;
             if (!is_string($path) || $path === '') {
                 continue;
@@ -85,25 +108,49 @@ final readonly class RedactionMap
                 }
             }
         }
-        foreach ($tables['nodes'] ?? [] as $node) {
+
+        return [$replacements, $paths, $directories, $ancestors];
+    }
+
+    /**
+     * The replacements with a token added for each Python module read from a
+     * file, and each top-level Python name that is a directory holding files.
+     *
+     * A namespace package has no file of its own and reaches the graph only as
+     * the name of an import. A dotted one is already a key, as the dotted form
+     * of a directory.
+     *
+     * @param list<array<string, mixed>> $nodes
+     * @param array<string, string> $ancestors
+     * @param array<string, string> $replacements
+     * @return array<string, string>
+     */
+    private static function pythonNameKeys(array $nodes, array $ancestors, array $replacements, #[SensitiveParameter] string $salt): array
+    {
+        foreach ($nodes as $node) {
             $name = $node['canonical_name'] ?? null;
             if (($node['language'] ?? null) !== 'py' || !is_string($name) || $name === '') {
                 continue;
             }
-            // A module read from a file, or a top-level name that is a
-            // directory holding files: a namespace package has no file of its
-            // own and reaches the graph only as the name of an import. A
-            // dotted one is already a key, as the dotted form of a directory.
             if ((($node['kind'] ?? null) === 'module' && is_string($node['file_id'] ?? null)) || isset($ancestors[$name])) {
                 $replacements[$name] ??= 'redacted_' . self::digest($name, $salt, 24);
             }
         }
-        foreach ($tables['boundaries'] ?? [] as $boundary) {
-            $directory = self::namedDirectory($boundary['matcher_json'] ?? null);
-            if ($directory !== null) {
-                $directories[$directory] = $directory;
-            }
-        }
+
+        return $replacements;
+    }
+
+    /**
+     * The replacements and path keys with a token for each directory not yet
+     * a key, and for its dotted form.
+     *
+     * @param array<string, string> $directories
+     * @param array<string, string> $replacements
+     * @param array<string, string> $paths
+     * @return array{0: array<string, string>, 1: array<string, string>}
+     */
+    private static function directoryKeys(array $directories, array $replacements, array $paths, #[SensitiveParameter] string $salt): array
+    {
         foreach ($directories as $directory) {
             if (!isset($replacements[$directory])) {
                 $replacements[$directory] = 'redacted-dir/' . self::digest($directory, $salt, 24);
@@ -112,6 +159,20 @@ final readonly class RedactionMap
             $dotted = str_replace('/', '.', $directory);
             $replacements[$dotted] ??= 'redacted_' . self::digest($dotted, $salt, 24);
         }
+
+        return [$replacements, $paths];
+    }
+
+    /**
+     * The replacements and path keys with every key also spelled with Windows
+     * separators and with JSON-escaped slashes.
+     *
+     * @param array<string, string> $replacements
+     * @param array<string, string> $paths
+     * @return array{0: array<string, string>, 1: array<string, string>}
+     */
+    private static function separatorSpellings(array $replacements, array $paths): array
+    {
         foreach ($replacements as $key => $replacement) {
             foreach (['\\', '\\/'] as $separator) {
                 $spelled = str_replace('/', $separator, (string) $key);
@@ -124,8 +185,8 @@ final readonly class RedactionMap
                 }
             }
         }
-        $longest = max([0, ...array_map(strlen(...), array_keys($replacements))]);
-        return new self($salt, $replacements, $paths, $longest, self::rootPattern($roots));
+
+        return [$replacements, $paths];
     }
 
     /** The token for a key, or null when it is not a discovered path. */

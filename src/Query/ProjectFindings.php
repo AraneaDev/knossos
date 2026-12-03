@@ -188,6 +188,10 @@ final readonly class ProjectFindings
      * count the other budgets measure, and a figure it cannot measure the
      * way the budget does would flag files the budget passes.
      *
+     * Test code is left out, as the maintainability gate leaves it out: a
+     * function or method the classifiers give the test role
+     * ({@see ReportableComponent::TEST_ROLE}) is never over the budget.
+     *
      * Null when the project declares no such budget (no file, an unreadable
      * one, or no line budget in it).
      *
@@ -201,20 +205,24 @@ final readonly class ProjectFindings
             return null;
         }
         $over = "FROM nodes n JOIN files f ON f.id = n.file_id WHERE n.project_id = :project AND n.language = 'php' "
-            . "AND n.kind IN ('function', 'method') AND n.start_line IS NOT NULL AND n.end_line IS NOT NULL AND n.end_line - n.start_line + 1 > :max";
+            . "AND n.kind IN ('function', 'method') AND n.start_line IS NOT NULL AND n.end_line IS NOT NULL AND n.end_line - n.start_line + 1 > :max "
+            . 'AND NOT EXISTS (SELECT 1 FROM classifications c WHERE c.node_id = n.id AND c.role = :test)';
         $count = $this->pdo->prepare("SELECT COUNT(DISTINCT f.id) {$over}");
         $count->bindValue(':project', $projectId);
         // Bound as an integer: SQLite ranks any number below a text value, so a string budget would match nothing.
         $count->bindValue(':max', $max, PDO::PARAM_INT);
+        $count->bindValue(':test', ReportableComponent::TEST_ROLE);
         $count->execute();
         $statement = $this->pdo->prepare(
             'SELECT f.relative_path, COUNT(*) AS functions, MAX(n.end_line - n.start_line + 1) AS longest, '
             . "(SELECT m.start_line FROM nodes m WHERE m.file_id = f.id AND m.language = 'php' AND m.kind IN ('function', 'method') "
-            . 'AND m.start_line IS NOT NULL AND m.end_line IS NOT NULL ORDER BY m.end_line - m.start_line DESC, m.start_line LIMIT 1) AS line '
+            . 'AND m.start_line IS NOT NULL AND m.end_line IS NOT NULL AND NOT EXISTS (SELECT 1 FROM classifications d WHERE d.node_id = m.id AND d.role = :test) '
+            . 'ORDER BY m.end_line - m.start_line DESC, m.start_line LIMIT 1) AS line '
             . "{$over} GROUP BY f.id ORDER BY longest DESC, f.relative_path LIMIT :limit",
         );
         $statement->bindValue(':project', $projectId);
         $statement->bindValue(':max', $max, PDO::PARAM_INT);
+        $statement->bindValue(':test', ReportableComponent::TEST_ROLE);
         $statement->bindValue(':limit', self::OVER_BUDGET, PDO::PARAM_INT);
         $statement->execute();
 

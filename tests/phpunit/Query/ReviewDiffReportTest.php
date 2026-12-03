@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Tests\Phpunit\Query;
 
 use Knossos\Query\ArchitectureQueryService;
+use Knossos\Query\ReviewDiffService;
 use Knossos\Store\StableId;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PHPUnit\Framework\Attributes\Group;
@@ -81,12 +82,16 @@ final class ReviewDiffReportTest extends KnossosTestCase
         $result = $this->queries()->services()->reviewQueries->reviewDiff($this->project, files: ['src/Checkout.php']);
 
         assertSame(
-            ['status', 'changed_files', 'unresolved_files', 'direct_components', 'impacted_components', 'git'],
+            ['status', 'changed_files', 'unresolved_files', 'direct_components', 'impacted_components', 'impacted_total', 'git', 'truncation_reasons'],
             array_keys($result->data['change']),
             'The change section is a selection, not the whole impact payload.',
         );
         assertSame(['change', 'policy_check', 'quality_gate', 'cycles_touching_change', 'bounds'], array_keys($result->data));
         assertSame(100, $result->data['bounds']['cycle_scan_limit']);
+        // The whole review's budget, not the tenth of it the change's impact ran with.
+        assertSame(ReviewDiffService::DEFAULT_TIMEOUT_MS, $result->data['bounds']['timeout_ms']);
+        $budgeted = $this->queries()->services()->reviewQueries->reviewDiff($this->project, files: ['src/Checkout.php'], timeoutMs: 20_000);
+        assertSame(20_000, $budgeted->data['bounds']['timeout_ms']);
         // The de-duplication of warnings is deliberately not asserted. No two
         // sections emit the same caveat against this fixture, so any assertion
         // about it would hold whether the envelope de-duplicates or not, and

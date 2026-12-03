@@ -17,6 +17,7 @@ declare(strict_types=1);
  */
 require_once __DIR__ . '/lib/budget-numbers.php';
 require_once __DIR__ . '/lib/dependency-fanout.php';
+require_once __DIR__ . '/lib/duplicate-blocks.php';
 require_once __DIR__ . '/lib/php-function-metrics.php';
 
 const MAINTAINABILITY_METRICS = ['cross_file_duplicate_blocks', 'max_php_function_complexity', 'max_php_function_lines', 'max_dependency_fanout'];
@@ -58,7 +59,7 @@ foreach (array_keys($paths) as $path) {
     if (!is_array($lines)) {
         throw new RuntimeException('Unable to read ' . $relative);
     }
-    $logical = array_values(array_filter(array_map(static fn(string $line): string => trim($line), $lines), static fn(string $line): bool => $line !== '' && !str_starts_with($line, '//') && !str_starts_with($line, '#') && !str_starts_with($line, '*')));
+    $logical = logicalLines($lines);
     $source = implode("\n", $logical);
     // PHP counts tokens; JS and Python are still a regex over logical lines and can include comment and string text.
     $decisions = match ($extension) {
@@ -72,7 +73,8 @@ foreach (array_keys($paths) as $path) {
     if ($extension === 'php') {
         $functions = array_merge($functions, phpFunctionMetrics((string) file_get_contents($path), $relative));
     }
-    for ($offset = 0; $offset + 7 < count($logical); ++$offset) {
+    // Files that share their imports are not duplicates: the windows start after the prelude.
+    for ($offset = importPreludeLength($logical); $offset + 7 < count($logical); ++$offset) {
         $window = array_slice($logical, $offset, 8);
         $normalized = preg_replace('/\s+/', ' ', implode("\n", $window));
         if (!is_string($normalized) || strlen($normalized) < 160) {

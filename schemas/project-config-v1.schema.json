@@ -43,7 +43,8 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 600000
-        }
+        },
+        "warm_metrics": { "type": "boolean" }
       }
     },
     "boundaries": {

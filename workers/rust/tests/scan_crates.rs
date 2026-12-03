@@ -20,6 +20,28 @@ fn a_crate_root_main_marks_the_module_executable() {
 }
 
 #[test]
+fn only_the_crate_root_main_carries_root_main() {
+    let source = "fn main() {}\nmod m {\n    pub fn main() {}\n}\nstruct S;\nimpl S {\n    fn main(&self) {}\n}\n";
+    let contributions = scan_fixture("root-main", &[("examples/x.rs", source)]);
+    let marked: Vec<String> = contributions
+        .iter()
+        .flat_map(|contribution| contribution["nodes"].as_array().unwrap().clone())
+        .filter(|node| node["attributes"]["root_main"] == Value::Bool(true))
+        .map(|node| node["canonical_name"].as_str().unwrap().to_owned())
+        .collect();
+    let mains = contributions
+        .iter()
+        .flat_map(|contribution| contribution["nodes"].as_array().unwrap().clone())
+        .filter(|node| {
+            node["kind"] == "function" && node["canonical_name"].as_str().unwrap().ends_with("main")
+        })
+        .count();
+    assert_eq!(2, mains, "both free mains are scanned");
+    assert_eq!(1, marked.len(), "{marked:?}");
+    assert!(!marked[0].contains("::m::"), "{marked:?}");
+}
+
+#[test]
 fn a_library_file_without_main_is_not_executable() {
     let contributions = scan_fixture("not-executable", &[("src/lib.rs", "pub fn go() {}\n")]);
     let module = contributions[0]["nodes"].as_array().unwrap()[0].clone();

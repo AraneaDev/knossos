@@ -162,7 +162,8 @@ final class QueryCommand implements CliCommand
         }
 
         return match ($type) {
-            'integer' => $context->options->integer($options, $option, ...array_values($spec->bounds($argument))),
+            // The option is given, so no default applies: an argument without one (a walk tool's timeout_ms) reads the same.
+            'integer' => $context->options->integer($options, $option, ...$spec->range($argument), default: 0),
             // `--no-values` sets `include_values` false: a `no-` option says the opposite of its argument.
             'boolean' => str_starts_with($option, 'no-') ? !$context->options->flag($options, $option) : $context->options->flag($options, $option, $spec->booleanDefault($argument)),
             'array' => $context->options->values($options, $option),

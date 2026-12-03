@@ -14,6 +14,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from conftest import NO_PYTEST_CONFIG
 
 
 def _scan(worker: ModuleType, root: Path, files: list[str]) -> dict[str, dict[str, Any]]:
@@ -84,7 +85,7 @@ def test_src_is_a_source_root_only_without_a_marker(worker: ModuleType, project:
     root = project({"src/a.py": "", "app/b.py": "", "tests/c.py": ""})
     index = worker.ProjectModuleIndex(root, 2_000_000)
     assert index.layout.prefixes == [(), ("src",)]
-    assert index.read_hashes == {"pyproject.toml": None, "src/__init__.py": None}
+    assert index.read_hashes == {**NO_PYTEST_CONFIG, "src/__init__.py": None}
     assert [index.layout.module_for(path) for path in ("src/a.py", "app/b.py", "tests/c.py")] == [
         "a",
         "app.b",

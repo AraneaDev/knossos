@@ -125,38 +125,123 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
     /**
      * Boundary members, indexed both ways, with the roles ranking scores against.
      *
-     * Streamed and bounded by the deadline as well as by `max_members`: a
-     * fetchAll() of up to 50,000 rows finished before the deadline was first
-     * consulted.
+     * `max_members` is shared out across the boundaries ({@see self::quotas()}),
+     * so a cap leaves every boundary scored on some of its members rather than
+     * the first boundaries by id on all of theirs and the rest on none. Each
+     * boundary's share is read from the membership key (boundary, node): the
+     * first members by node id, the same ones whatever order a scan wrote
+     * them in, with no sort. They are then put in name order here: the read sorted every
+     * membership by name in SQL with the node's file joined, a second of the
+     * default budget on this repository, before the first row came back.
+     *
+     * Bounded by the deadline as well, checked as the rows arrive: a fetchAll()
+     * of up to 50,000 rows finished before the deadline was first consulted.
      *
      * @return array{0: list<array<string, mixed>>, 1: array<string, list<array<string, mixed>>>, 2: array<string, list<string>>, 3: array<string, list<array<string, mixed>>>}
      */
     private function members(string $projectId, int $maxMembers, int $deadline, Truncation $truncation): array
     {
+        $countStatement = $this->pdo->prepare('SELECT boundary_id, COUNT(*) FROM boundary_memberships INDEXED BY boundary_memberships_project_boundary_idx WHERE project_id = ? GROUP BY boundary_id ORDER BY boundary_id');
+        $countStatement->execute([$projectId]);
+        $counts = array_map(intval(...), $countStatement->fetchAll(PDO::FETCH_KEY_PAIR));
+        if (array_sum($counts) > $maxMembers) {
+            $truncation->add('member_limit');
+        }
         $memberStatement = $this->pdo->prepare(
-            'SELECT bm.boundary_id, n.id, n.kind, n.canonical_name, n.display_name, n.start_line, n.end_line, f.relative_path ' .
-            'FROM boundary_memberships bm JOIN nodes n ON n.id = bm.node_id LEFT JOIN files f ON f.id = n.file_id AND ' . SharedNodeKinds::ownedByFileSql('n.kind') . ' ' .
-            'WHERE bm.project_id = :project ORDER BY bm.boundary_id, n.canonical_name, n.id LIMIT :limit',
+            'SELECT bm.boundary_id, n.id, n.kind, n.canonical_name, n.display_name, n.start_line, n.end_line ' .
+            'FROM boundary_memberships bm INDEXED BY sqlite_autoindex_boundary_memberships_1 JOIN nodes n ON n.id = bm.node_id ' .
+            'WHERE bm.boundary_id = ? AND bm.project_id = ? ORDER BY bm.node_id LIMIT ?',
         );
-        $memberStatement->bindValue(':project', $projectId);
-        $memberStatement->bindValue(':limit', $maxMembers + 1, PDO::PARAM_INT);
-        $memberStatement->execute();
-        $memberRows = [];
-        $reasons = $this->streamBounded($memberStatement, $maxMembers, $deadline, static function (array $row) use (&$memberRows): bool {
-            $memberRows[] = $row;
-
-            return true;
-        }, 'member_limit');
-        $truncation->add(...$reasons);
         $membersByBoundary = [];
+        foreach (self::quotas($counts, $maxMembers) as $boundaryId => $quota) {
+            if ($quota === 0) {
+                continue;
+            }
+            $memberStatement->bindValue(1, (string) $boundaryId);
+            $memberStatement->bindValue(2, $projectId);
+            $memberStatement->bindValue(3, $quota, PDO::PARAM_INT);
+            $memberStatement->execute();
+            $members = [];
+            $reasons = $this->streamBounded($memberStatement, $quota, $deadline, static function (array $row) use (&$members): bool {
+                $members[] = $row;
+
+                return true;
+            });
+            // The name order the ranking reads members in: its first matches, its first hundred names.
+            usort($members, static fn(array $a, array $b): int => strcmp((string) $a['canonical_name'], (string) $b['canonical_name']) ?: strcmp((string) $a['id'], (string) $b['id']));
+            if ($members !== []) {
+                $membersByBoundary[(string) $boundaryId] = $members;
+            }
+            if ($reasons !== []) {
+                $truncation->add(...$reasons);
+                break;
+            }
+        }
+        $memberRows = $membersByBoundary === [] ? [] : array_merge(...array_values($membersByBoundary));
         $boundariesByNode = [];
         foreach ($memberRows as $member) {
-            $membersByBoundary[$member['boundary_id']][] = $member;
             $boundariesByNode[$member['id']][] = $member['boundary_id'];
         }
         $roles = $this->roles(array_values(array_unique(array_column($memberRows, 'id'))));
 
         return [$memberRows, $membersByBoundary, $boundariesByNode, $roles];
+    }
+
+    /**
+     * How many of each boundary's members to score: all of them when the
+     * project's memberships fit `$maxMembers`; else an even share each, a
+     * boundary smaller than its share passing what it leaves to the others,
+     * and a share that does not divide evenly going one each to the first
+     * boundaries by id.
+     *
+     * @param array<string, int> $counts each boundary's member count, by boundary id in order
+     * @return array<string, int>
+     */
+    private static function quotas(array $counts, int $maxMembers): array
+    {
+        if (array_sum($counts) <= $maxMembers) {
+            return $counts;
+        }
+        $quotas = array_map(static fn(int $count): int => 0, $counts);
+        $open = $counts;
+        $left = $maxMembers;
+        while ($left > 0 && $open !== []) {
+            $share = intdiv($left, count($open));
+            foreach ($open as $boundaryId => $count) {
+                $take = $share === 0 ? 1 : min($share, $count - $quotas[$boundaryId]);
+                $quotas[$boundaryId] += $take;
+                $left -= $take;
+                if ($quotas[$boundaryId] === $count) {
+                    unset($open[$boundaryId]);
+                }
+                if ($left === 0) {
+                    break;
+                }
+            }
+        }
+
+        return $quotas;
+    }
+
+    /**
+     * The file each of these members is declared in, for its evidence: read
+     * for the few members a page cites, not joined to every member read.
+     *
+     * @param list<string> $nodeIds
+     * @return array<string, string>
+     */
+    private function memberPaths(array $nodeIds): array
+    {
+        if ($nodeIds === []) {
+            return [];
+        }
+        $statement = $this->pdo->prepare(
+            'SELECT n.id, f.relative_path FROM nodes n INDEXED BY sqlite_autoindex_nodes_1 JOIN files f ON f.id = n.file_id ' .
+            'WHERE n.id IN (SELECT value FROM json_each(?)) AND ' . SharedNodeKinds::ownedByFileSql('n.kind'),
+        );
+        $statement->execute([json_encode($nodeIds, JSON_THROW_ON_ERROR)]);
+
+        return array_map(strval(...), $statement->fetchAll(PDO::FETCH_KEY_PAIR));
     }
 
     /**
@@ -226,12 +311,13 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
     private function rank(array $boundaryRows, array $membersByBoundary, array $roles, array $tokens, array $cohesion, int $deadline, Truncation $truncation): array
     {
         $candidates = [];
+        $matcher = new LocationTokenMatcher($tokens);
         foreach ($boundaryRows as $boundary) {
             if ($this->now() > $deadline) {
                 $truncation->add('time_limit');
                 break;
             }
-            $candidates[] = self::scoreBoundary($boundary, $membersByBoundary[$boundary['id']] ?? [], $roles, $tokens, $cohesion[$boundary['id']]);
+            $candidates[] = self::scoreBoundary($boundary, $membersByBoundary[$boundary['id']] ?? [], $roles, $matcher, $cohesion[$boundary['id']]);
         }
 
         return $candidates;
@@ -243,26 +329,25 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
      * @param array<string, mixed> $boundary
      * @param list<array<string, mixed>> $members
      * @param array<string, list<array<string, mixed>>> $roles
-     * @param list<string> $tokens
      * @param array{internal: int, incident: int} $cohesion
      *
      * @return array<string, mixed>
      */
-    private static function scoreBoundary(array $boundary, array $members, array $roles, array $tokens, array $cohesion): array
+    private static function scoreBoundary(array $boundary, array $members, array $roles, LocationTokenMatcher $matcher, array $cohesion): array
     {
         $matchedTokens = [];
         $related = [];
         $memberScore = $roleScore = 0;
-        $nameMatches = self::matchingTokens(self::identifierWords($boundary['name']), $tokens);
+        $nameMatches = $matcher->matching($boundary['name']);
         $nameScore = 12 * count($nameMatches);
         foreach ($nameMatches as $token) {
             $matchedTokens[$token] = true;
         }
         foreach ($members as $member) {
-            $memberMatches = self::matchingTokens(self::identifierWords($member['canonical_name'] . ' ' . $member['display_name']), $tokens);
+            $memberMatches = $matcher->matching($member['canonical_name'] . ' ' . $member['display_name']);
             $roleMatches = [];
             foreach ($roles[$member['id']] ?? [] as $role) {
-                array_push($roleMatches, ...self::matchingTokens(self::identifierWords($role['role']), $tokens));
+                array_push($roleMatches, ...$matcher->matching($role['role']));
             }
             foreach ([...$memberMatches, ...$roleMatches] as $token) {
                 $matchedTokens[$token] = true;
@@ -306,19 +391,6 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
                 array_slice($members, 0, 100),
             )), 0, 4000),
         ];
-    }
-
-    /**
-     * The tokens that name one of these words, in token order.
-     *
-     * @param list<string> $words
-     * @param list<string> $tokens
-     *
-     * @return list<string>
-     */
-    private static function matchingTokens(array $words, array $tokens): array
-    {
-        return array_values(array_filter($tokens, static fn(string $token): bool => self::matchesWord($words, $token)));
     }
 
     /**
@@ -409,6 +481,7 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
         if ($cut) {
             $truncation->add('result_limit');
         }
+        $paths = $this->memberPaths(array_values(array_unique(array_merge([], ...array_map(static fn(array $candidate): array => array_column($candidate['related_members'], 'id'), $candidates)))));
         $evidence = [];
         foreach ($candidates as $candidateIndex => $candidate) {
             foreach ($candidate['related_members'] as $related) {
@@ -419,9 +492,9 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
                         break;
                     }
                 }
-                if ($member !== null && $member['relative_path'] !== null) {
+                if ($member !== null && isset($paths[$member['id']])) {
                     $evidence[] = [
-                        'candidate_index' => $candidateIndex, 'component_id' => $member['id'], 'path' => $member['relative_path'],
+                        'candidate_index' => $candidateIndex, 'component_id' => $member['id'], 'path' => $paths[$member['id']],
                         'start_line' => $member['start_line'], 'end_line' => $member['end_line'],
                     ];
                 }
@@ -439,7 +512,8 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
             $projectId,
             $project['active_scan_id'],
             sprintf('Ranked %d existing architecture location candidate%s.', count($candidates), count($candidates) === 1 ? '' : 's')
-                . ($truncationReasons === [] ? '' : sprintf(' The ranking was truncated (%s).', implode(', ', $truncationReasons))),
+                . ($truncationReasons === [] ? '' : sprintf(' The ranking was truncated (%s).', implode(', ', $truncationReasons)))
+                . (in_array('member_limit', $truncationReasons, true) ? sprintf(' member_limit is a bound of its own, not the time budget: the project has more boundary members than max_members (%d, up to 50000), so that many were scored, shared evenly across the boundaries.', $bounds['max_members']) : ''),
             [
                 'feature_description' => $featureDescription, 'tokens' => $tokens, 'ranking' => $ranking, 'candidates' => $candidates,
                 'bounds' => $bounds + [
@@ -478,56 +552,13 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
     }
 
     /**
-     * Split an identifier into its lowercase words, across case and separators.
-     *
-     * `NdjsonRpcChannel` yields ndjson/rpc/channel, and
-     * `testRunWithVersionAndJsonFlagReturnsZero` yields …/and/json/… — which is
-     * the whole point: matching tokens as bare substrings made "ndjson" match
-     * the latter, because "AndJson" contains it across a word boundary.
-     *
-     * @return list<string>
-     */
-    private static function identifierWords(string $text): array
-    {
-        $spaced = preg_replace(
-            // camelCase, then an acronym run followed by a word (NDJSONChannel).
-            ['/(\p{Ll}|\p{N})(\p{Lu})/u', '/(\p{Lu}+)(\p{Lu}\p{Ll})/u'],
-            ['$1 $2', '$1 $2'],
-            $text,
-        ) ?? $text;
-        $words = preg_split('/[^\pL\pN]+/u', mb_strtolower($spaced), -1, PREG_SPLIT_NO_EMPTY);
-
-        return is_array($words) ? $words : [];
-    }
-
-    /**
-     * Whether a token names one of these words.
-     *
-     * A token matches a whole word or the start of one, so "worker" still finds
-     * `workers` — a prefix at a word boundary is a real match, unlike a
-     * substring that begins mid-word.
-     *
-     * @param list<string> $words
-     */
-    private static function matchesWord(array $words, string $token): bool
-    {
-        foreach ($words as $word) {
-            if (str_starts_with($word, $token)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
      * Tokenise a feature description into the terms ranking scores against.
      *
      * @return list<string>
      */
     private function featureTokens(string $description): array
     {
-        // `mb_strtolower`, matching identifierWords(): ASCII-only lowering left
+        // `mb_strtolower`, matching LocationTokenMatcher::words(): ASCII-only lowering left
         // an accented query token in a case no indexed word is ever written in,
         // so it could never match the identifier it names.
         $parts = preg_split('/[^\pL\pN]+/u', mb_strtolower($description), -1, PREG_SPLIT_NO_EMPTY);

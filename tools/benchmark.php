@@ -13,6 +13,9 @@ declare(strict_types=1);
  */
 require_once __DIR__ . '/lib/benchmark-budgets.php';
 
+// The scans measured here start no detached metrics warmer: it would outlive the run and skew the timings.
+putenv('KNOSSOS_NO_WARM=1');
+
 const BENCHMARK_ROOT = __DIR__ . '/..';
 
 /**

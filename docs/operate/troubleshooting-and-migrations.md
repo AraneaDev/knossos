@@ -124,6 +124,26 @@ echoes back. Responses that arrive without a matching in-flight request
 protocol violations, so a client that answers late or not at all does not
 break the session.
 
+## A tool call through MCP is slower than the same CLI command
+
+The server runs the same code as the CLI, and a warm call through `knossos
+serve` takes about as long as the command does: a full `check_architecture` on
+this repository took about 0.7 to 1.0 s either way. What differs is the first
+call after the server has sat idle. The server is one long-lived process, and
+while it waits the host may move its memory to swap (on a host with zram and a
+high `vm.swappiness`, hundreds of megabytes of it) and drop the database's
+pages from its file cache. The likely cost is that the next call pays to bring
+both back inside its time budget, so it examines fewer relationships before
+`time_limit`. With an older version and a 1 s budget, one such call examined
+8,700 relationships where the next two, a minute later, examined 41,700 and
+29,900, as many as the CLI did with the same version.
+
+So a call cut short by `time_limit` right after a pause is usually not a
+regression. Repeat it, or pass a larger `timeout_ms`. Neither `XDEBUG_MODE=off`
+nor opcache or the JIT changes the warm figures. A loaded `pcov` extension
+costs about 15% even when it is not collecting, so a host that loads it for
+coverage runs every call a little slower, through MCP and the CLI alike.
+
 ## Versioned database migration
 
 Knossos migrations are forward-only, ordered, and recorded in
@@ -143,6 +163,12 @@ The first scan of each project after upgrading from a release that did not
 record which files each cached result read rescans every file, even in `auto`
 or `incremental` mode, and takes as long as a full scan. Scans after it reuse
 the cache again.
+
+The first scan of a Python project after upgrading from 0.57.0 or earlier rereads
+every Python file once, in any mode. The worker now looks for each pytest
+configuration file and for each `conftest.py` above a test module, so the
+inputs recorded for every cached result have changed. Scans after it reuse the
+cache again.
 
 The full quality profile automates this clean install, idempotent upgrade, and
 verified rollback sequence through `tools/release-lifecycle`. Schema downgrades

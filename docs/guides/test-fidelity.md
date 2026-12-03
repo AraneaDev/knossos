@@ -117,9 +117,12 @@ be definite in one language and a warning in another:
   and [what the Python rules do not see](../languages/python.md#what-the-python-rules-do-not-see).
   A patch target such as `patch("pkg.mod.x")` resolves against the repo root,
   `src/`, the package directories a build backend declares and pytest's
-  `pythonpath`. Only the root `pyproject.toml`'s `pythonpath` is read:
-  `pytest.ini`, `setup.cfg`, `tox.ini` and a `sys.path` edit in a conftest are
-  not.
+  `pythonpath`, read from the root's pytest configuration as pytest finds it
+  (see [module names](../languages/python.md#module-names)). A test module
+  also resolves against the directories that a `conftest.py` above it adds
+  to `sys.path` with a path spelled from its own `__file__`. A path that
+  depends on the working directory or is computed some other way is not
+  followed, so a target through it stays unresolved.
 - **Rust**: mockall and hand-written fakes. The compiler already rejects a
   double that no longer fits its trait, so the drift rules skip Rust doubles,
   and its findings are assertions that cannot fail. See
@@ -147,8 +150,13 @@ Some silences cross languages:
 - `STALE_SINCE` compares changed files, not changed lines.
 - `FIXTURE_DRIFT` reads JSON and a subset of YAML (no anchors, aliases, tags,
   merge keys or second documents) and no other format. A type whose wire names
-  may differ from its field names, such as one with serde or pydantic renames,
-  is never matched.
+  may differ from its field names, such as one with pydantic aliases or a serde
+  `alias`, is never matched. Rust's serde `rename` and `rename_all` are the
+  exception: the scan computes the wire names and checks against them.
+- A key that spells a field in another case style (`weightKg` for
+  `weight_kg`) is taken as that field, since a converter the scan cannot see
+  may map one to the other. Rust is the exception: serde matches keys exactly,
+  so there the key is drift, and the field it spells is suggested.
 
 ## Configuration
 

@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 namespace Knossos\Mcp;
 
-use Knossos\Enrichment\Profiles;
 use Knossos\Query\AbstractArchitectureQueryService;
+use Knossos\Query\GraphSizedBudget;
 use Knossos\Query\QueryBounds;
+use Knossos\Query\ReviewDiffService;
 use Knossos\Scanner\Protocol\ConfidenceRank;
 
 /**
@@ -228,11 +229,11 @@ final readonly class ToolCatalog
     }
 
     /**
-     * Component lookup, dossier, summary, and file metric tools.
+     * Component lookup, dossier, summary and agent brief tools.
      *
      * @return list<array<string, mixed>>
      */
-    private static function componentDefinitions(): array
+    private static function componentLookupDefinitions(): array
     {
         return [
             [
@@ -323,6 +324,18 @@ final readonly class ToolCatalog
                 ],
                 'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => true, 'openWorldHint' => false],
             ],
+        ];
+    }
+
+    /**
+     * Component lookup, dossier, summary, and file metric tools.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function componentDefinitions(): array
+    {
+        return [
+            ...self::componentLookupDefinitions(),
             self::fileMetricsDefinition(), self::untestedCodeDefinition(),
             CreationBriefToolDefinition::definition(), AuditTestsToolDefinition::definition(), ...TestFidelityToolDefinitions::definitions(),
             [
@@ -390,109 +403,7 @@ final readonly class ToolCatalog
     private static function analysisDefinitions(): array
     {
         return [
-            [
-                'name' => 'explain_flow',
-                'title' => 'Explain flow',
-                'description' => 'Answer \'how does A reach B?\' Traces evidence-backed static paths between two components, more reliable than grepping call sites across layers.',
-                'inputSchema' => [
-                    'type' => 'object',
-                    'properties' => [
-                        ...self::commonReadProperties(),
-                        'project_id' => ['type' => 'string', 'minLength' => 1],
-                        'from' => ['type' => 'string', 'minLength' => 1],
-                        'to' => ['type' => 'string', 'minLength' => 1],
-                        'max_depth' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 12, 'default' => 6],
-                        'max_paths' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 20, 'default' => 5],
-                        'edge_kinds' => self::edgeKindsSchema(),
-                        'min_confidence' => ['type' => 'string', 'enum' => ConfidenceRank::enum(), 'default' => 'possible'],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 3000],
-                        'both_directions' => ['type' => 'boolean', 'default' => false, 'description' => 'When from reaches to by no route, look from to to from as well; the answer then says reversed.'],
-                        'profile' => ['type' => 'string', 'pattern' => Profiles::PATTERN, 'description' => 'Follow only paths valid in this profile (an enricher edge attribute, such as a brand): an enricher edge tagged only with other profiles is not followed, and unprofiled edges always are. Without it, the first profiled edge a path crosses binds that path.'],
-                    ],
-                    'required' => ['project_id', 'from', 'to'],
-                    'additionalProperties' => false,
-                ],
-                'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => true, 'openWorldHint' => false],
-            ],
-            [
-                'name' => 'impact_analysis',
-                'title' => 'Impact analysis',
-                'description' => 'Before editing a symbol, find everything that depends on it. Answers \'what breaks if I change this?\' by following real static references, so it is more complete than grepping for callers.',
-                'inputSchema' => [
-                    'type' => 'object',
-                    'properties' => [
-                        ...self::commonReadProperties(),
-                        'project_id' => ['type' => 'string', 'minLength' => 1],
-                        'symbol' => ['type' => 'string', 'minLength' => 1],
-                        'max_depth' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 8, 'default' => 6],
-                        'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 100],
-                        'edge_kinds' => self::edgeKindsSchema(),
-                        'min_confidence' => ['type' => 'string', 'enum' => ConfidenceRank::enum(), 'default' => 'possible'],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1000],
-                        'seed_members' => ['type' => 'boolean', 'default' => true, 'description' => 'Start from a class\'s or module\'s members too, so a caller of a static method counts; each dependant found that way names the member as via_member.'],
-                        'rings' => ['type' => 'boolean', 'default' => false, 'description' => 'Add rings: the dependants counted one hop out, two, and three or more, tests counted apart, by path confidence.'],
-                    ],
-                    'required' => ['project_id', 'symbol'],
-                    'additionalProperties' => false,
-                ],
-                'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => true, 'openWorldHint' => false],
-            ],
-            [
-                'name' => 'dependency_cycles',
-                'title' => 'Dependency cycles',
-                'description' => 'Find circular dependencies. Use before a refactor to see which modules are tangled, instead of tracing imports by hand.',
-                'inputSchema' => [
-                    'type' => 'object',
-                    'properties' => [
-                        ...self::commonReadProperties(),
-                        'project_id' => ['type' => 'string', 'minLength' => 1],
-                        'edge_kinds' => self::edgeKindsSchema(),
-                        'min_confidence' => ['type' => 'string', 'enum' => ConfidenceRank::enum(), 'default' => 'possible'],
-                        'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 20],
-                        'max_nodes' => ['type' => 'integer', 'minimum' => 1, 'maximum' => QueryBounds::MAX_NODES, 'default' => QueryBounds::MAX_NODES],
-                        'max_edges' => ['type' => 'integer', 'minimum' => 1, 'maximum' => QueryBounds::MAX_EDGES, 'default' => QueryBounds::MAX_EDGES],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1000],
-                        'include_self_loops' => ['type' => 'boolean', 'default' => false, 'description' => 'Include single-symbol self-recursion; excluded by default because recursion is not an architectural cycle.'],
-                        'within_type' => ['type' => 'boolean', 'default' => false, 'description' => 'Also list cycles whose members all sit in one class, interface, trait or enum, after the others, each marked within_type with its type; single-symbol recursion stays out.'],
-                        'include_facades' => ['type' => 'boolean', 'default' => false, 'description' => 'Keep the edges a re-export facade adds: re_exports edges and imports between a module and its own ancestor (a parent re-exporting its children while they import shared items back through it). Left out by default, so a real cycle between siblings stands out.'],
-                    ],
-                    'required' => ['project_id'],
-                    'additionalProperties' => false,
-                ],
-                'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => true, 'openWorldHint' => false],
-            ],
-            [
-                'name' => 'architecture_health',
-                'title' => 'Architecture health',
-                'description' => 'Rank the structural hotspots, hubs, and likely-dead code. Use to decide where cleanup or extra test coverage pays off most.',
-                'inputSchema' => [
-                    'type' => 'object',
-                    'properties' => [
-                        ...self::commonReadProperties(),
-                        'project_id' => ['type' => 'string', 'minLength' => 1],
-                        'edge_kinds' => self::edgeKindsSchema(),
-                        'min_confidence' => ['type' => 'string', 'enum' => ConfidenceRank::enum(), 'default' => 'possible'],
-                        'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 20],
-                        'max_nodes' => ['type' => 'integer', 'minimum' => 1, 'maximum' => QueryBounds::MAX_NODES, 'default' => QueryBounds::MAX_NODES],
-                        'max_edges' => ['type' => 'integer', 'minimum' => 1, 'maximum' => QueryBounds::MAX_EDGES, 'default' => QueryBounds::MAX_EDGES],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1000],
-                        'include_external' => ['type' => 'boolean', 'default' => false, 'description' => 'Include external/unresolved symbols (builtins, vendor targets) in hubs and hotspots.'],
-                        'include_tests' => ['type' => 'boolean', 'default' => false, 'description' => 'Include test-role components in hubs and hotspots.'],
-                        'candidate_confidence' => ['type' => 'string', 'enum' => ['probable', 'possible'], 'default' => 'possible', 'description' => 'Report only dead-code candidates at this confidence or above; probable leaves out framework-invoked members.'],
-                        'candidate_offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 100000, 'default' => 0, 'description' => 'Skip this many dead-code candidates, to page past the first page; pagination.next_offset says where the next page starts, also when max_chars cut this one short.'],
-                        'candidate_limit' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 1000, 'default' => 0, 'description' => 'How many dead-code candidates one page lists; 0 means the value of limit. At most 100, or 1000 with candidates_only. Set it to page through the candidates without paging the hubs and hotspots too.'],
-                        'candidates_only' => ['type' => 'boolean', 'default' => false, 'description' => 'Answer with the dead-code candidates alone, each as component, kind, path, line, reachability, confidence and reason_code, plus their tallies: no hubs, hotspots or histogram are computed or sent, and candidate_limit may go to 1000.'],
-                        'path_prefix' => ['type' => 'string', 'maxLength' => 1000, 'description' => 'Only list dead-code candidates under this project-relative path; the candidate counts then describe that part.'],
-                        'include_annotated' => ['type' => 'boolean', 'default' => false, 'description' => 'Also list the candidates a false_positive or intentional annotation hid, each with its annotation and hidden_by_annotation.'],
-                        'include_untyped_receiver' => ['type' => 'boolean', 'default' => false, 'description' => 'Also list the candidates whose only ground for doubt is a call by their name on a receiver the scan could not type (reason_code untyped_receiver), after every other candidate; left out by default and counted in bounds.excluded_untyped_receiver.'],
-                        'include_examples' => ['type' => 'boolean', 'default' => false, 'description' => 'Also judge example code (examples/, example/, samples/, demo/ outside a source root, docs/**/examples/) as dead-code candidates; left out by default and counted in bounds.excluded_example_components.'],
-                        'candidate_timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 60000, 'default' => 5000, 'description' => 'Time budget for finding dead-code candidates across the whole project, separate from timeout_ms, which bounds the hub walk. When it runs out, bounds.candidate_truncation_reasons holds time_limit.'],
-                    ],
-                    'required' => ['project_id'],
-                    'additionalProperties' => false,
-                ],
-                'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => true, 'openWorldHint' => false],
-            ],
+            ...GraphWalkToolDefinitions::definitions(),
             [
                 'name' => 'check_architecture',
                 'title' => 'Check architecture policies',
@@ -509,7 +420,7 @@ final readonly class ToolCatalog
                         'min_confidence' => ['type' => 'string', 'enum' => ConfidenceRank::enum(), 'default' => 'possible'],
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 100],
                         'max_edges' => ['type' => 'integer', 'minimum' => 1, 'maximum' => QueryBounds::MAX_EDGES, 'default' => QueryBounds::MAX_EDGES],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1000],
+                        'timeout_ms' => self::scaledTimeout(),
                     ],
                     'required' => ['project_id'],
                     'additionalProperties' => false,
@@ -529,7 +440,7 @@ final readonly class ToolCatalog
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 20, 'default' => 5],
                         'max_members' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 50000, 'default' => 20000],
                         'max_edges' => ['type' => 'integer', 'minimum' => 1, 'maximum' => QueryBounds::MAX_EDGES, 'default' => QueryBounds::MAX_EDGES],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1000],
+                        'timeout_ms' => self::scaledTimeout(),
                         'ranking_mode' => ['type' => 'string', 'enum' => ['deterministic', 'semantic_if_available'], 'default' => 'deterministic'],
                     ],
                     'required' => ['project_id', 'feature_description'],
@@ -553,7 +464,7 @@ final readonly class ToolCatalog
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 100],
                         'edge_kinds' => self::edgeKindsSchema(),
                         'min_confidence' => ['type' => 'string', 'enum' => ConfidenceRank::enum(), 'default' => 'possible'],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1000],
+                        'timeout_ms' => self::scaledTimeout(),
                     ],
                     'required' => ['project_id', 'symbol'],
                     'additionalProperties' => false,
@@ -563,7 +474,7 @@ final readonly class ToolCatalog
             [
                 'name' => 'changed_files_impact',
                 'title' => 'Changed files impact',
-                'description' => 'Map changed files to the components they affect, to scope review or tests to what a change touches. Pass either files, or working_tree: true (optionally with base_ref) to let Git supply them.',
+                'description' => 'Map changed files to the components they affect, to scope review or tests to what a change touches. Pass either files, or working_tree: true (optionally with base_ref) to let Git supply them. bounds.truncation_reasons names each bound that cut the answer (time_limit, result_limit, direct_component_limit, changed_file_limit).',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -576,7 +487,7 @@ final readonly class ToolCatalog
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 100],
                         'edge_kinds' => self::edgeKindsSchema(),
                         'min_confidence' => ['type' => 'string', 'enum' => ConfidenceRank::enum(), 'default' => 'possible'],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1000],
+                        'timeout_ms' => self::scaledTimeout(),
                     ],
                     'required' => ['project_id'],
                     'additionalProperties' => false,
@@ -611,7 +522,7 @@ final readonly class ToolCatalog
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 100],
                         'edge_kinds' => self::edgeKindsSchema(),
                         'min_confidence' => ['type' => 'string', 'enum' => ConfidenceRank::enum(), 'default' => 'possible'],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1000],
+                        'timeout_ms' => self::scaledTimeout(),
                     ],
                     'required' => ['project_id'],
                     'additionalProperties' => false,
@@ -621,7 +532,7 @@ final readonly class ToolCatalog
             [
                 'name' => 'review_diff',
                 'title' => 'Review diff',
-                'description' => 'One-call architectural review of a change set: blast radius, boundary-policy violations touching the change, quality-gate delta vs the last snapshot, and cycles the change participates in. Defaults to the working tree; policies/budgets default to knossos.json.',
+                'description' => 'One-call architectural review of a change set: blast radius, boundary-policy violations touching the change, quality-gate delta vs the last snapshot, and cycles the change participates in. Defaults to the working tree; policies/budgets default to knossos.json. The change\'s dependants are read by one walk from all its components; limit caps only the change.impacted_components listed, change.impacted_total counts them all (direct components apart), and the policy and cycle sections match the whole set. A change whose reading was cut (its time share, Git\'s or the components\' cap) is status truncated, with change.truncation_reasons naming the bounds; so are policy_check and cycles_touching_change when their own check was cut (the policy counts then lower bounds), and quality_gate when the budget ran out before it finished (no passed).',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -635,7 +546,7 @@ final readonly class ToolCatalog
                         'max_depth' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 8, 'default' => 4],
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 100],
                         'min_confidence' => ['type' => 'string', 'enum' => ConfidenceRank::enum(), 'default' => 'possible'],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1000],
+                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => ReviewDiffService::MAX_TIMEOUT_MS, 'default' => ReviewDiffService::DEFAULT_TIMEOUT_MS, 'description' => 'Budget for the whole review, in milliseconds. The quality gate runs last with what the other sections left; once that is spent it reports status truncated (reason time_limit) instead of a verdict.'],
                     ],
                     'required' => ['project_id'],
                     'additionalProperties' => false,
@@ -808,7 +719,7 @@ final readonly class ToolCatalog
      *
      * @return array<string, mixed>
      */
-    private static function edgeKindsSchema(): array
+    public static function edgeKindsSchema(): array
     {
         return ['type' => 'array', 'maxItems' => count(AbstractArchitectureQueryService::IMPACT_EDGE_KINDS), 'items' => ['type' => 'string']];
     }
@@ -841,6 +752,21 @@ final readonly class ToolCatalog
         }
 
         return $properties;
+    }
+
+    /**
+     * The `timeout_ms` of a walk tool: no fixed default, because an omitted
+     * one scales with the graph ({@see GraphSizedBudget}). A schema default
+     * would invite a client that fills defaults in to pin every call to it.
+     *
+     * @return array<string, mixed>
+     */
+    public static function scaledTimeout(): array
+    {
+        return [
+            'type' => 'integer', 'minimum' => 1, 'maximum' => GraphSizedBudget::CEILING_MS,
+            'description' => 'Omitted: scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000.',
+        ];
     }
 
     /**

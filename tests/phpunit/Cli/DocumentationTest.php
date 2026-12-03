@@ -268,7 +268,7 @@ final class DocumentationTest extends KnossosTestCase
     {
         [$exit, , $errors] = $this->checkDocumentationTree([
             'README.md' => "# Home\n",
-            'docs/contribute/quality.md' => "# Quality\n\n- no more than 13 normalized cross-file duplicate blocks;\n",
+            'docs/contribute/quality.md' => "# Quality\n\n- no normalized cross-file duplicate blocks (a budget of 13);\n",
             'maintainability-budgets.json' => '{"cross_file_duplicate_blocks": 14}',
             'docs/contribute/coverage.md' => "# Coverage\n\n| component | floor |\n| --- | ---: |\n| `storage` | 98.0% |\n| `gone` | 90% |\n",
             'coverage-budgets.json' => '{"php": {"components": {"storage": 97.5, "transport": 96.8}}}',

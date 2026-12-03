@@ -19,8 +19,8 @@ from .ast_helpers import (
     top_level_declarations,
 )
 from .class_members import rebinding_names
+from .conftest_index import ConftestIndex
 from .exclusions import Exclusions
-from .fixtures import path_loading_fixtures
 from .module_layout import QUALIFIED, ModuleLayout
 from .reads import ReadRecorder
 from .safe_io import read_bounded, walk_path
@@ -61,8 +61,8 @@ class ProjectModuleIndex(ReadRecorder):
         # The project class each function or method returns, by its ref, as
         # its return annotation names it (:meth:`return_type`).
         self._returns: dict[str, str] = {}
-        # Each conftest.py looked for: its fixtures that load a module by path, and what reading it cost.
-        self._conftests: dict[str, tuple[dict[str, str], set[str]]] = {}
+        # What each conftest.py looked for gives the test modules below it.
+        self.conftests = ConftestIndex(self)
         # The project classes that declare their own ``__init__``, by ref (:meth:`initialiser`).
         self._initialised: set[str] = set()
         # The project class each class-body annotation names, and the project
@@ -87,59 +87,6 @@ class ProjectModuleIndex(ReadRecorder):
         # The modules a discovered file's own scan declares, which names what
         # resolving their classes reads.
         self._self_scanned: set[str] = set()
-
-    def path_loaded_fixtures(self, relative: str) -> dict[str, str]:
-        """The fixtures a test module at ``relative`` can take that load a project file by path, with its module.
-
-        pytest hands a test the fixtures of every ``conftest.py`` from the root
-        down to the test's own directory, the nearest one winning
-        (:func:`path_loading_fixtures` reads each). Every conftest looked for
-        is recorded as read by the open scope, found or not.
-        """
-        directory = PurePosixPath(relative).parent
-        fixtures: dict[str, str] = {}
-        for folder in reversed([directory, *directory.parents]):
-            fixtures.update(self._conftest_fixtures((folder / "conftest.py").as_posix()))
-        return fixtures
-
-    def _conftest_fixtures(self, relative: str) -> dict[str, str]:
-        """The path-loading fixtures of the conftest at ``relative``, memoised; its reads are named each time."""
-        cached = self._conftests.get(relative)
-        if cached is None:
-            self.open_scope()
-            try:
-                fixtures = self._read_conftest(relative)
-            finally:
-                keys = self.close_scope()
-            cached = (fixtures, keys)
-            self._conftests[relative] = cached
-        self._note(cached[1])
-        return cached[0]
-
-    def _read_conftest(self, relative: str) -> dict[str, str]:
-        """Read the conftest at ``relative``, recording probe and read, for its fixtures by the module each loads."""
-        path = self.root / relative
-        if not self.layout.is_project_file(path, hash_found=False):
-            return {}
-        walked = walk_path(path)
-        location = self._in_root_file(walked)
-        try:
-            source = None if location is None else read_bounded(location, self.max_bytes)
-        except OSError:
-            source = None
-        if source is None or len(source) > self.max_bytes:
-            self._record_walk(walked, None)
-            return {}
-        self._record_walk(walked, hashlib.sha256(source).hexdigest())
-        try:
-            tree = ast.parse(source)
-        except (SyntaxError, ValueError, RecursionError):
-            return {}
-        modules: dict[str, str] = {}
-        for name, loaded in path_loading_fixtures(tree, PurePosixPath(relative)).items():
-            if loaded.suffix == ".py" and self.layout.is_project_file(self.root / loaded):
-                modules[name] = self.layout.module_for(loaded.as_posix())
-        return modules
 
     def module_declarations(self, module: str) -> dict[str, str]:
         """The top-level declarations of ``module``, memoised, named as read by whatever asked.
@@ -169,7 +116,7 @@ class ProjectModuleIndex(ReadRecorder):
             except BaseException:
                 # What was read before the failure is in input_hashes, so the
                 # caller names it, and the failure reaches the file it fails.
-                self._note(self.close_scope())
+                self.note(self.close_scope())
                 raise
             located = self.close_scope()
             self._exposed[module] = located
@@ -182,7 +129,7 @@ class ProjectModuleIndex(ReadRecorder):
                     cached = self._declare(tree, name, path.stem == "__init__", location, module)
                 except BaseException:
                     located |= self.close_scope()
-                    self._note(located)
+                    self.note(located)
                     # Left in place, the empty placeholder would answer every
                     # later importer in the request with no declarations at all.
                     if self._cache.get(module) is placeholder:
@@ -204,7 +151,7 @@ class ProjectModuleIndex(ReadRecorder):
 
     def _expose(self, module: str) -> None:
         """Name what ``module``'s declarations cost as read by the open scope."""
-        self._note(self._exposed.get(module, set()))
+        self.note(self._exposed.get(module, set()))
 
     def _owns(self, path: Path) -> bool:
         """Whether ``path`` has a contribution of its own that names what it re-exports.
@@ -222,7 +169,7 @@ class ProjectModuleIndex(ReadRecorder):
         # One walk decides whether the module may be read, the file its bytes
         # are read from, and the key the read goes under, so none can disagree.
         walked = None if path is None else walk_path(path)
-        location = None if walked is None else self._in_root_file(walked)
+        location = None if walked is None else self.in_root_file(walked)
         if walked is None:
             return None, None
         if location is None:
@@ -424,7 +371,7 @@ class ProjectModuleIndex(ReadRecorder):
                 self._class_attributes[canonical] = held_by
                 self._class_bases[canonical] = [base for base in map(named_class, bases) if base is not None]
         except BaseException:
-            self._note(self.close_scope())
+            self.note(self.close_scope())
             raise
         reads = self.close_scope()
         self._class_reads[module] = reads
@@ -487,7 +434,7 @@ class ProjectModuleIndex(ReadRecorder):
         if module in self._self_scanned:
             self.unattributed_reads |= reads
         else:
-            self._note(reads)
+            self.note(reads)
         return self._class_attributes.get(held, {}), self._class_bases.get(held, [])
 
     def initialiser(self, target: str) -> str | None:
@@ -567,7 +514,7 @@ class ProjectModuleIndex(ReadRecorder):
             located = self.close_scope()
         # Which file the id resolves to is this file's fact too: a package
         # added beside it takes the id over.
-        self._note(located)
+        self.note(located)
         if owner is None:
             return name, None
         # An importer later in the batch names this file, as a read would.
@@ -576,14 +523,14 @@ class ProjectModuleIndex(ReadRecorder):
         # Resolved again from this tree, and named as this file's reads.
         self._class_reads.pop(name, None)
         self._self_scanned.add(name)
-        self._note(self._class_attribute_reads(name))
+        self.note(self._class_attribute_reads(name))
         return name, None if name == location else owner.relative_to(self.root).as_posix()
 
     def collides(self, absolute: Path, is_package: bool) -> bool:
         """A ``mod.py``/``mod/__init__.py`` pair maps to the same module id.
 
         The answer decides the file's module identity, so the probe is recorded
-        (:meth:`_record_probe`).
+        (:meth:`record_probe`).
         """
         if is_package:
             competitor = absolute.parent.with_suffix(".py")
@@ -593,5 +540,5 @@ class ProjectModuleIndex(ReadRecorder):
             present = competitor.is_file()
         except OSError:
             present = False
-        self._record_probe(walk_path(competitor), present)
+        self.record_probe(walk_path(competitor), present)
         return present

@@ -7,6 +7,7 @@ namespace Knossos\Mcp;
 use Closure;
 use InvalidArgumentException;
 use Knossos\Query\ArchitectureQueryService;
+use Knossos\Query\GraphSizedBudget;
 use Knossos\Result\ResultEnvelope;
 use LogicException;
 
@@ -122,10 +123,18 @@ final class ToolBindings
     /**
      * Ask the query `$tool` is bound to, with the values {@see self::read()} returned.
      *
+     * A walk tool's `timeout_ms` reads as null when the caller left it out,
+     * and becomes the budget its project's graph is sized for here
+     * ({@see GraphSizedBudget}), so the service reports the budget it ran with.
+     *
      * @param array<string, mixed> $values
      */
     public static function call(string $tool, ArchitectureQueryService $queries, array $values): ResultEnvelope
     {
+        if (array_key_exists('timeout_ms', $values) && $values['timeout_ms'] === null) {
+            $values['timeout_ms'] = (new GraphSizedBudget($queries->services()->pdo))->timeoutMs((string) ($values['project_id'] ?? ''));
+        }
+
         return (self::binding($tool)['call'])($queries, array_values($values), $values);
     }
 
@@ -253,6 +262,16 @@ final class ToolBindings
      */
     private static function componentTools(): array
     {
+        return [...self::lookupTools(), ...self::testTools(), ...self::noteTools()];
+    }
+
+    /**
+     * The tools that find, inspect and search components, and measure files.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function lookupTools(): array
+    {
         return [
             'find_component' => [
                 'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->findComponent(...$v),
@@ -294,6 +313,17 @@ final class ToolBindings
                     'path_contains' => self::as('path'), 'language' => [], 'sort_by' => [], 'order' => [], 'limit' => [], 'offset' => [],
                 ],
             ],
+        ];
+    }
+
+    /**
+     * The tools about tests: untested code, the creation brief and the test-fidelity audits.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function testTools(): array
+    {
+        return [
             'untested_code' => [
                 'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->untestedQueries->untested(...$v),
                 'arguments' => [
@@ -342,6 +372,17 @@ final class ToolBindings
                     'framework' => [], 'language' => [], 'include_values' => self::as('no-values'),
                 ],
             ],
+        ];
+    }
+
+    /**
+     * The tools that read a file's context, list and write notes, and export the agent brief.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function noteTools(): array
+    {
+        return [
             // MCP only: the CLI's file-context is the pane's, a different answer.
             'file_context' => [
                 'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->fileContext(...$v),

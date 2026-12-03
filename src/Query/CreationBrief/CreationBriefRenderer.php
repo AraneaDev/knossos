@@ -88,45 +88,59 @@ final class CreationBriefRenderer
      */
     private static function body(array $data, ?string $gatesLine): array
     {
-        $placement = is_array($data['placement'] ?? null) ? $data['placement'] : [];
-        $boundary = is_string($placement['boundary'] ?? null) ? $placement['boundary'] : null;
-        $denied = self::strings($placement['may_not_use'] ?? null);
-        $neighbours = self::strings($data['neighbours'] ?? null);
-        $conventions = is_array($data['conventions'] ?? null) ? $data['conventions'] : [];
-        $test = is_array($data['test'] ?? null) && is_string($data['test']['path'] ?? null) ? $data['test'] : null;
-        $goesWith = is_array($data['goes_with'] ?? null) ? $data['goes_with'] : [];
-        $gates = is_array($data['gates'] ?? null) ? $data['gates'] : [];
-        $notes = is_int($data['notes'] ?? null) ? $data['notes'] : 0;
-        if ($boundary === null && $denied === [] && $neighbours === [] && $conventions === [] && $test === null && $goesWith === [] && $gates === [] && $notes === 0) {
+        $parts = self::parts($data);
+        if ($parts['boundary'] === null && $parts['denied'] === [] && $parts['neighbours'] === [] && $parts['conventions'] === [] && $parts['test'] === null && $parts['goes_with'] === [] && $parts['gates'] === [] && $parts['notes'] === 0) {
             return [];
         }
 
         $directory = (string) ($data['directory'] ?? '');
-        $lines = ['knossos · new file in ' . ($boundary ?? ($directory === '' ? '.' : $directory))];
-        if ($denied !== []) {
-            $lines[] = 'may not use: ' . implode(', ', $denied);
+        $lines = ['knossos · new file in ' . ($parts['boundary'] ?? ($directory === '' ? '.' : $directory))];
+        if ($parts['denied'] !== []) {
+            $lines[] = 'may not use: ' . implode(', ', $parts['denied']);
         }
-        if ($neighbours !== []) {
-            $lines[] = 'like: ' . implode(', ', $neighbours);
+        if ($parts['neighbours'] !== []) {
+            $lines[] = 'like: ' . implode(', ', $parts['neighbours']);
         }
-        if ($conventions !== []) {
+        if ($parts['conventions'] !== []) {
             $label = self::hereLabel(is_array($data['basis'] ?? null) ? $data['basis'] : []);
-            array_push($lines, ...self::wrapped($label, array_map(self::convention(...), $conventions)));
+            array_push($lines, ...self::wrapped($label, array_map(self::convention(...), $parts['conventions'])));
         }
-        if ($test !== null) {
-            $lines[] = sprintf('test: %s (%d of %d here have theirs there)', $test['path'], (int) ($test['files'] ?? 0), (int) ($test['of'] ?? 0));
+        if ($parts['test'] !== null) {
+            $lines[] = sprintf('test: %s (%d of %d here have theirs there)', $parts['test']['path'], (int) ($parts['test']['files'] ?? 0), (int) ($parts['test']['of'] ?? 0));
         }
-        if ($goesWith !== []) {
-            $lines[] = 'goes with: ' . implode(' · ', array_map(static fn(array $entry): string => $entry['path'] . (isset($entry['commits'], $entry['of']) ? sprintf(' (%d of %d additions)', $entry['commits'], $entry['of']) : ''), $goesWith));
+        if ($parts['goes_with'] !== []) {
+            $lines[] = 'goes with: ' . implode(' · ', array_map(static fn(array $entry): string => $entry['path'] . (isset($entry['commits'], $entry['of']) ? sprintf(' (%d of %d additions)', $entry['commits'], $entry['of']) : ''), $parts['goes_with']));
         }
         if ($gatesLine !== null) {
             $lines[] = $gatesLine;
         }
-        if ($notes > 0) {
-            $lines[] = sprintf('notes: %d on the neighbours and the boundary (list_annotations)', $notes);
+        if ($parts['notes'] > 0) {
+            $lines[] = sprintf('notes: %d on the neighbours and the boundary (list_annotations)', $parts['notes']);
         }
 
         return $lines;
+    }
+
+    /**
+     * The parts of the brief's data the body reads, each empty when absent or malformed.
+     *
+     * @param array<string, mixed> $data
+     * @return array{boundary: ?string, denied: list<string>, neighbours: list<string>, conventions: array<mixed>, test: ?array<string, mixed>, goes_with: array<mixed>, gates: array<mixed>, notes: int}
+     */
+    private static function parts(array $data): array
+    {
+        $placement = is_array($data['placement'] ?? null) ? $data['placement'] : [];
+
+        return [
+            'boundary' => is_string($placement['boundary'] ?? null) ? $placement['boundary'] : null,
+            'denied' => self::strings($placement['may_not_use'] ?? null),
+            'neighbours' => self::strings($data['neighbours'] ?? null),
+            'conventions' => is_array($data['conventions'] ?? null) ? $data['conventions'] : [],
+            'test' => is_array($data['test'] ?? null) && is_string($data['test']['path'] ?? null) ? $data['test'] : null,
+            'goes_with' => is_array($data['goes_with'] ?? null) ? $data['goes_with'] : [],
+            'gates' => is_array($data['gates'] ?? null) ? $data['gates'] : [],
+            'notes' => is_int($data['notes'] ?? null) ? $data['notes'] : 0,
+        ];
     }
 
     /**

@@ -240,6 +240,7 @@ These environment variables apply to the installer and to the server it register
 | `KNOSSOS_MCP_SCOPE`    | `user`                  | `claude mcp` scope: local, user, project. |
 | `KNOSSOS_SEED_SCAN`    | `1`                     | `0` skips the initial scan.               |
 | `KNOSSOS_MEMORY_LIMIT` | `1G`                    | The PHP memory limit of the core.         |
+| `KNOSSOS_NO_WARM`      | unset                   | `1` keeps scans from starting the warmer. |
 
 `KNOSSOS_MEMORY_LIMIT` is not read by the installer. The CLI, the MCP server and
 the HTTP server all read it when they start. The core sets its own memory limit,
@@ -250,6 +251,13 @@ such as `512M` or `2G`, or `-1` for no limit. An invalid value is ignored, and
 so is a limit PHP refuses; `knossos doctor` reports either as an error on the
 `php.memory_limit` check, which also shows the effective limit and where it came
 from: `default`, `KNOSSOS_MEMORY_LIMIT` or `php.ini`.
+
+`KNOSSOS_NO_WARM` is read by every scan. Unset, a scan that publishes a new
+snapshot starts `knossos warm-metrics` in the background, which computes the
+figures the pane's next dashboard and the next `review_diff` would otherwise
+compute while you wait. Set it to `1` where no process may outlive the command
+that started it, such as a CI job. A project can opt out on its own with
+[`limits.warm_metrics`](project-configuration.md#limits).
 
 Restart Claude Code afterwards, or reload its MCP servers. Then
 [scan your first project](first-scan.md). To get the session brief and the
