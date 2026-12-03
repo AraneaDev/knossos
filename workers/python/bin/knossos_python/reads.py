@@ -60,7 +60,7 @@ class ReadRecorder:
         A file outside the root, over the byte cap or unreadable is not read.
         """
         walked = walk_path(path)
-        location = self._in_root_file(walked)
+        location = self.in_root_file(walked)
         try:
             source = None if location is None else read_bounded(location, self.max_bytes)
         except OSError:
@@ -71,7 +71,7 @@ class ReadRecorder:
         self._record_walk(walked, hashlib.sha256(source).hexdigest())
         return source
 
-    def _in_root_file(self, walked: PathWalk) -> Path | None:
+    def in_root_file(self, walked: PathWalk) -> Path | None:
         """The file a walked path opens, when that file lies inside the root.
 
         Discovery never follows a symlink, so a module reached through a linked
@@ -90,7 +90,7 @@ class ReadRecorder:
         for relative in ([final] if final is not None else []) + linked:
             self.record_read(relative, content_hash)
 
-    def _record_probe(self, walked: PathWalk, present: bool, hashed: bool = True) -> None:
+    def record_probe(self, walked: PathWalk, present: bool, hashed: bool = True) -> None:
         """Record an existence probe whose answer feeds facts.
 
         A probe answering absent, or not a file, records ``None`` under every key
@@ -109,7 +109,7 @@ class ReadRecorder:
             self.record_read(final, None)
         for relative in linked:
             self.record_read(relative, None)
-        location = self._in_root_file(walked) if present and hashed else None
+        location = self.in_root_file(walked) if present and hashed else None
         if location is None or final is None:
             return
         if final in self.read_hashes:

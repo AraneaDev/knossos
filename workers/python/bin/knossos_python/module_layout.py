@@ -106,7 +106,7 @@ class ModuleLayout:
 
         ``src/`` is a source root when it is a directory and not a package
         (the src layout). Whether ``src/__init__.py`` is a file decides every
-        module id below it, so that probe is recorded (:meth:`_record_probe`).
+        module id below it, so that probe is recorded (:meth:`record_probe`).
         Any other top-level directory is an ordinary directory, a package or a
         namespace package below the bare root, so ``app/models/user.py`` is
         ``app.models.user``, the name an import of it spells. The pyproject's
@@ -121,7 +121,7 @@ class ModuleLayout:
             # Only the marker's absence is a read: deleting it is a layout
             # change the core rebuilds the whole language for, and an edit
             # of its bytes moves no source root.
-            self._recorder._record_probe(walk_path(marker), present, hashed=False)
+            self._recorder.record_probe(walk_path(marker), present, hashed=False)
             if not present:
                 roots.add(("src",))
         return [(), *sorted(roots)]
@@ -189,8 +189,8 @@ class ModuleLayout:
         editing, creating or deleting it must still reach every file.
         """
         walked = walk_path(self.root / name)
-        location = self._recorder._in_root_file(walked)
-        self._recorder._record_probe(walked, location is not None)
+        location = self._recorder.in_root_file(walked)
+        self._recorder.record_probe(walked, location is not None)
         if walked.kind != "file":
             return False
         if location is None or self.exclusions.excludes((name,)):
@@ -347,7 +347,7 @@ class ModuleLayout:
         """Whether the project directory ``directory`` holds an ``__init__.py``; the probe is recorded."""
         marker = self.root.joinpath(*directory.parts, "__init__.py")
         present = marker.is_file()
-        self._recorder._record_probe(walk_path(marker), present)
+        self._recorder.record_probe(walk_path(marker), present)
         return present
 
     def _is_python_script(self, path: Path, hash_found: bool = True) -> bool:
@@ -363,7 +363,7 @@ class ModuleLayout:
         except UnreadableInput:
             named = False
         if not named:
-            self._recorder._record_probe(walk_path(path), True)
+            self._recorder.record_probe(walk_path(path), True)
         return named
 
     def is_project_file(self, path: Path, hash_found: bool = True) -> bool:
@@ -396,11 +396,11 @@ class ModuleLayout:
         except ValueError:
             pass
         walked = walk_path(path)
-        location = self._recorder._in_root_file(walked)
+        location = self._recorder.in_root_file(walked)
         try:
             status = None if location is None else location.stat()
             if status is not None and status.st_mode & S_IFMT == S_IFREG and status.st_size <= self.max_bytes:
-                self._recorder._record_probe(walked, True, hash_found)
+                self._recorder.record_probe(walked, True, hash_found)
                 return True
         except OSError:
             pass

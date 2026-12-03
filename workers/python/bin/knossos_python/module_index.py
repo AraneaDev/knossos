@@ -169,7 +169,7 @@ class ProjectModuleIndex(ReadRecorder):
         # One walk decides whether the module may be read, the file its bytes
         # are read from, and the key the read goes under, so none can disagree.
         walked = None if path is None else walk_path(path)
-        location = None if walked is None else self._in_root_file(walked)
+        location = None if walked is None else self.in_root_file(walked)
         if walked is None:
             return None, None
         if location is None:
@@ -530,7 +530,7 @@ class ProjectModuleIndex(ReadRecorder):
         """A ``mod.py``/``mod/__init__.py`` pair maps to the same module id.
 
         The answer decides the file's module identity, so the probe is recorded
-        (:meth:`_record_probe`).
+        (:meth:`record_probe`).
         """
         if is_package:
             competitor = absolute.parent.with_suffix(".py")
@@ -540,5 +540,5 @@ class ProjectModuleIndex(ReadRecorder):
             present = competitor.is_file()
         except OSError:
             present = False
-        self._record_probe(walk_path(competitor), present)
+        self.record_probe(walk_path(competitor), present)
         return present
