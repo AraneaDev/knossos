@@ -164,6 +164,12 @@ record which files each cached result read rescans every file, even in `auto`
 or `incremental` mode, and takes as long as a full scan. Scans after it reuse
 the cache again.
 
+The first scan of a Python project after upgrading from 0.57.0 or earlier rereads
+every Python file once, in any mode. The worker now looks for each pytest
+configuration file and for each `conftest.py` above a test module, so the
+inputs recorded for every cached result have changed. Scans after it reuse the
+cache again.
+
 The full quality profile automates this clean install, idempotent upgrade, and
 verified rollback sequence through `tools/release-lifecycle`. Schema downgrades
 are deliberately unsupported; rollback restores the complete pre-migration

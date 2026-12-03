@@ -117,9 +117,12 @@ be definite in one language and a warning in another:
   and [what the Python rules do not see](../languages/python.md#what-the-python-rules-do-not-see).
   A patch target such as `patch("pkg.mod.x")` resolves against the repo root,
   `src/`, the package directories a build backend declares and pytest's
-  `pythonpath`. Only the root `pyproject.toml`'s `pythonpath` is read:
-  `pytest.ini`, `setup.cfg`, `tox.ini` and a `sys.path` edit in a conftest are
-  not.
+  `pythonpath`, read from the root's pytest configuration as pytest finds it
+  (see [module names](../languages/python.md#module-names)). A test module
+  also resolves against the directories that a `conftest.py` above it adds
+  to `sys.path` with a path spelled from its own `__file__`. A path that
+  depends on the working directory or is computed some other way is not
+  followed, so a target through it stays unresolved.
 - **Rust**: mockall and hand-written fakes. The compiler already rejects a
   double that no longer fits its trait, so the drift rules skip Rust doubles,
   and its findings are assertions that cannot fail. See
