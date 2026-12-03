@@ -12,7 +12,7 @@ import path from "node:path";
 import { clearTimeout, setTimeout } from "node:timers";
 import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
-import { outFor } from "./options.mjs";
+import { chromePath, outFor } from "./options.mjs";
 import {
     copyData,
     guardEnv,
@@ -145,7 +145,7 @@ export async function shootPage(
     try {
         const url = await web.address;
         browser = await launch({
-            executablePath: "/usr/bin/google-chrome",
+            executablePath: chromePath(),
             args: ["--no-sandbox"],
         });
         const tab = await browser.newPage();

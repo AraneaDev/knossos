@@ -28,7 +28,7 @@ import {
     WAIT_BUDGET_MS,
     FIXTURE,
 } from "./shots.mjs";
-import { outFor } from "./options.mjs";
+import { chromePath, outFor } from "./options.mjs";
 import { REPO } from "./worktree.mjs";
 
 /** The shots played in a terminal, step by step: all but the browser's. */
@@ -238,6 +238,18 @@ describe("RINGS_LOADED", () => {
                 expect(before?.match ?? before?.until, name).toBe(RINGS_LOADED);
             });
         }
+    });
+});
+
+describe("chromePath", () => {
+    it("takes KNOSSOS_CAPTURE_CHROME and falls back to google-chrome", () => {
+        expect(
+            chromePath({ KNOSSOS_CAPTURE_CHROME: "/usr/bin/chromium" }),
+        ).toBe("/usr/bin/chromium");
+        expect(chromePath({ KNOSSOS_CAPTURE_CHROME: "" })).toBe(
+            "/usr/bin/google-chrome",
+        );
+        expect(chromePath({})).toBe("/usr/bin/google-chrome");
     });
 });
 

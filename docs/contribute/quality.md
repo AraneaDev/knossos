@@ -507,7 +507,8 @@ node tools/capture/shoot.mjs --out=/tmp/shots
 With no options it shoots every shot into `docs/images/claude-code/`. `--only` takes
 a comma-separated list of shot names from `tools/capture/shots.mjs`, and `--out`
 changes the directory. You need `npm ci` for `puppeteer-core`, Chrome at
-`/usr/bin/google-chrome`, `ffmpeg`, and a logged-in `claude` CLI.
+`/usr/bin/google-chrome` (or another Chrome or Chromium named by
+`KNOSSOS_CAPTURE_CHROME`), `ffmpeg`, and a logged-in `claude` CLI.
 
 The sessions never touch your own setup. Each runs under a temporary
 `CLAUDE_CONFIG_DIR` that holds a copy of your `~/.claude/.credentials.json` and
