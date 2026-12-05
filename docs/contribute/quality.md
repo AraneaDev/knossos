@@ -79,8 +79,9 @@ no coverage lane to run PHPUnit instead.
 
 `php -l`, PHP-CS-Fixer, PHPStan, ESLint and ShellCheck read their files from
 `tools/lint-files.txt`, which `php tools/lint-files.php --write` derives from
-`git ls-files`: every tracked file of its kind, by extension or by its `#!` line,
-except the scanner input under `tests/Fixtures/`. The quality image carries no
+`git ls-files`: every file of its kind that git tracks, or would stage with
+`git add -A` without it being staged, by extension or by its `#!` line, except
+the scanner input under `tests/Fixtures/`. The quality image carries no
 `.git`, so the list is committed, and the `static` lane derives it again and
 refuses a committed copy that differs. When you add, rename or remove a script,
 a PHP file or a JavaScript or TypeScript module, run:

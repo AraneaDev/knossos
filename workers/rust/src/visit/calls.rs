@@ -7,6 +7,7 @@
 //! known, or emitted as speculative, never invented.
 
 use syn::spanned::Spanned;
+use syn::visit::Visit;
 
 use super::state::Calls;
 use crate::facts::reference;
@@ -255,6 +256,31 @@ impl Calls<'_, '_> {
         }
     }
 
+    /// What a clap `#[arg(...)]`, `#[command(...)]` or `#[clap(...)]`
+    /// attribute names in code rather than in a string: `value_parser = f`
+    /// references the function clap calls to parse the value, and any other
+    /// `key = expr` that is not a literal (`default_value_t = default()`) is
+    /// walked as the expression it is.
+    pub(super) fn clap_references(&mut self, attrs: &[syn::Attribute]) {
+        for attr in attrs {
+            if !["arg", "command", "clap"]
+                .iter()
+                .any(|name| attr.path().is_ident(name))
+            {
+                continue;
+            }
+            for (key, value) in clap_values(attr) {
+                match &value {
+                    syn::Expr::Lit(_) => {}
+                    syn::Expr::Path(path) if key == "value_parser" && path.qself.is_none() => {
+                        self.function_reference(&path.path, attr.span());
+                    }
+                    _ => self.visit_expr(&value),
+                }
+            }
+        }
+    }
+
     /// The module an inline path reaches, imported as a `use` of it would be:
     /// `grep::cli::CommandReaderBuilder::new()` written without a `use` line
     /// depends on `grep_cli` just as `use grep::cli::CommandReaderBuilder;`
@@ -436,6 +462,24 @@ pub(super) fn serde_function_paths(attr: &syn::Attribute) -> Vec<(syn::Path, boo
         Ok(())
     });
     named
+}
+
+/// The `key = expr` pairs of a clap attribute, in order; what precedes a
+/// part that does not parse still counts.
+fn clap_values(attr: &syn::Attribute) -> Vec<(String, syn::Expr)> {
+    let mut values = Vec::new();
+    let _ = attr.parse_nested_meta(|meta| {
+        if meta.input.peek(syn::Token![=]) {
+            let value: syn::Expr = meta.value()?.parse()?;
+            if let Some(key) = meta.path.get_ident() {
+                values.push((ident_name(key), value));
+            }
+        } else if meta.input.peek(syn::token::Paren) {
+            let _: proc_macro2::Group = meta.input.parse()?;
+        }
+        Ok(())
+    });
+    values
 }
 
 #[cfg(test)]
