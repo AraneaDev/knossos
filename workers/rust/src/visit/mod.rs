@@ -373,6 +373,13 @@ impl Walk<'_> {
             Item::Macro(node) if node.mac.path.is_ident("macro_rules") => {
                 self.walk_macro_rules(container, container_kind, &node.mac.tokens);
             }
+            Item::Macro(node) if container_kind == "module" => {
+                // What the invocation expands to (`impl Shape for Options`)
+                // is not seen, and may be all that makes the module used.
+                self.facts
+                    .node_attribute(container, "item_macros", true.into());
+                self.walk_module_macro(container, &node.mac);
+            }
             _ => {}
         }
     }

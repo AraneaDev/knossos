@@ -506,3 +506,68 @@ pub fn parse(s: &str) { let _ = s.parse::<Id>(); }
         );
     }
 }
+
+#[test]
+fn calls_in_a_module_level_macro_invocation_are_edges_from_the_module() {
+    // `shape!(..)` invoked at item level expands to items; the functions
+    // its arguments call are called nowhere else, so they read as
+    // unreferenced unless the invocation is walked.
+    let source = r#"
+macro_rules! shape {
+    ($ty:ty, $value:expr, reply $reply:expr) => {};
+    ($ty:ty, $value:expr) => {};
+}
+pub struct Options;
+pub struct Named;
+fn cols() -> u16 { 80 }
+fn named_source(_reply: bool) -> u16 { 0 }
+shape!(Options, fields(json!({ "cols": cols() })));
+shape!(Named, named_source(false), reply named_source(true));
+fn fields(value: u16) -> u16 { value }
+"#;
+    let contributions = scan_fixture("item-macro-calls", &[("src/lib.rs", source)]);
+    let calls = edges_of(&contributions, "calls");
+
+    for target in [
+        "rust:function:crate::cols",
+        "rust:function:crate::named_source",
+        "rust:function:crate::fields",
+    ] {
+        assert!(
+            calls.contains(&("rust:module:crate".to_owned(), target.to_owned())),
+            "{target} missing from {calls:?}"
+        );
+    }
+}
+
+#[test]
+fn a_clap_value_parser_references_the_function_it_names() {
+    let source = r#"
+#[derive(clap::Args)]
+pub struct Resize {
+    #[arg(long, value_parser = parse_resolution)]
+    pub resolution: (u16, u16),
+    #[arg(long, value_parser = crate::parsing::parse_elements, default_value_t = default_count())]
+    pub elements: u16,
+}
+fn parse_resolution(_: &str) -> Result<(u16, u16), String> { Ok((0, 0)) }
+fn default_count() -> u16 { 1 }
+pub mod parsing {
+    pub fn parse_elements(_: &str) -> Result<u16, String> { Ok(0) }
+}
+"#;
+    let contributions = scan_fixture("clap-value-parser", &[("src/lib.rs", source)]);
+    let mut seen = edges_of(&contributions, "references");
+    seen.extend(edges_of(&contributions, "calls"));
+
+    for target in [
+        "rust:function:crate::parse_resolution",
+        "rust:function:crate::parsing::parse_elements",
+        "rust:function:crate::default_count",
+    ] {
+        assert!(
+            seen.contains(&("rust:class:crate::Resize".to_owned(), target.to_owned())),
+            "{target} missing from {seen:?}"
+        );
+    }
+}
