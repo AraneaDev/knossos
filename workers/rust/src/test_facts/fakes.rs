@@ -394,11 +394,11 @@ fn fake_impl(
         return None;
     };
     if ty.qself.is_some()
-        || !ty
+        || ty
             .path
             .segments
             .last()
-            .is_some_and(|last| last.ident == name)
+            .is_none_or(|last| last.ident != name)
     {
         return None;
     }
