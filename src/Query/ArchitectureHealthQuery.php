@@ -449,7 +449,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
             [],
             [
                 'Dead-code results are candidates only; reflection, configuration, templates, registry arrays, callbacks, dispatch tables, and framework conventions may reference a component without a visible static edge.',
-                'reason_code names why a candidate is only possible: `framework_role` (a framework role may reach it by convention), `dynamic_origin` (it was found by a fallback, not the syntax tree), `untyped_receiver`, `shape_contract`, `uncontracted_literal`, `external_ancestor` or `implicit_protocol`; `unreferenced` or `test_only` when nothing qualifies it. inspect_component or the full answer gives the reason in words.',
+                'reason_code names why a candidate is only possible: `framework_role` (a framework role may reach it by convention), `dynamic_origin` (it was found by a fallback, not the syntax tree), `untyped_receiver`, `shape_contract`, `uncontracted_literal`, `external_ancestor`, `macro_items` (a module invoking a macro among its items, whose expansion is not seen) or `implicit_protocol`; `unreferenced` or `test_only` when nothing qualifies it. inspect_component or the full answer gives the reason in words.',
             ],
             $found['truncated'] || $candidateTruncationReasons !== [],
         );

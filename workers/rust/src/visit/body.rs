@@ -414,14 +414,17 @@ impl Walk<'_> {
             pushed: BTreeMap::new(),
         };
         visitor.serde_references(attrs);
+        visitor.clap_references(attrs);
         for fields in fields {
             visitor.visit_fields(fields);
             for field in fields.iter() {
                 visitor.serde_references(&field.attrs);
+                visitor.clap_references(&field.attrs);
             }
         }
         for attrs in field_attrs {
             visitor.serde_references(attrs);
+            visitor.clap_references(attrs);
         }
     }
 
@@ -452,6 +455,25 @@ impl Walk<'_> {
             pushed: BTreeMap::new(),
         };
         visitor.visit_token_calls(tokens.clone());
+    }
+
+    /// Walk a macro invoked at module level (`shape!(Options, fields(..))`)
+    /// for the calls its arguments make, on behalf of the module that
+    /// invokes it, read the way an invocation in a function body is.
+    pub(super) fn walk_module_macro(&mut self, container: &str, mac: &syn::Macro) {
+        let mut visitor = Calls {
+            walk: self,
+            enclosing: reference("module", container),
+            container: container.to_owned(),
+            receivers: BTreeMap::new(),
+            receiver_arguments: BTreeMap::new(),
+            prefixes: Vec::new(),
+            scrutinee: None,
+            closure_inputs: None,
+            replaying: 0,
+            pushed: BTreeMap::new(),
+        };
+        visitor.visit_macro(mac);
     }
 
     /// Walk a module-level `const` or `static`: its type and its initializer,

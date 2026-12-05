@@ -466,7 +466,7 @@
     },
     {
       "name": "lint-files",
-      "command": "git add -A && php tools/lint-files.php --write"
+      "command": "php tools/lint-files.php --write"
     },
     {
       "name": "reference",

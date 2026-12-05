@@ -301,3 +301,29 @@ fn a_files_trait_impls_are_listed_on_its_module_whatever_they_hold() {
         modules["crate::other"]["attributes"]["trait_impls"]
     );
 }
+
+#[test]
+fn a_module_invoking_a_macro_at_item_level_is_marked() {
+    // What `shape!(Options, ..)` expands to (`impl Shape for Options`) is
+    // invisible to the scan, so nothing may name the module that holds it.
+    let contributions = scan_fixture(
+        "signatures-extra-item-macros",
+        &[(
+            "src/lib.rs",
+            "macro_rules! shape { ($ty:ty) => {}; }\n\
+         pub struct Options;\n\
+         shape!(Options);\n\
+         pub mod plain { pub fn f() {} }\n\
+         pub mod nested { fn g() { println!(\"in a body\"); } }\n",
+        )],
+    );
+    let nodes = nodes_of(&contributions, "module");
+
+    assert_eq!(json!(true), nodes["crate"]["attributes"]["item_macros"]);
+    assert!(nodes["crate::plain"]["attributes"]
+        .get("item_macros")
+        .is_none());
+    assert!(nodes["crate::nested"]["attributes"]
+        .get("item_macros")
+        .is_none());
+}
