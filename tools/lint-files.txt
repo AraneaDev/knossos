@@ -1055,6 +1055,7 @@ php	tests/phpunit/Query/LiveTrendPointTest.php
 php	tests/phpunit/Query/LocationMemberPlanTest.php
 php	tests/phpunit/Query/LocationScoringTest.php
 php	tests/phpunit/Query/LocationTokenMatchingTest.php
+php	tests/phpunit/Query/MacroItemsDeadCodeTest.php
 php	tests/phpunit/Query/ManifestLibraryApiTest.php
 php	tests/phpunit/Query/MemberDeclaredInTest.php
 php	tests/phpunit/Query/MovedCycleTest.php

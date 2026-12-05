@@ -35,8 +35,8 @@ final class DeadCodeConfidence
      * The third element names the reason in a word, for a caller that
      * sorts or tallies by it: `unreferenced` or `test_only` alone,
      * `framework_role`, `dynamic_origin`, `untyped_receiver`,
-     * `shape_contract`, `uncontracted_literal`, `external_ancestor` or
-     * `implicit_protocol`.
+     * `shape_contract`, `uncontracted_literal`, `external_ancestor`,
+     * `macro_items` or `implicit_protocol`.
      *
      * @return array{0: string, 1: string, 2: string}
      */
@@ -97,6 +97,15 @@ final class DeadCodeConfidence
             );
             $code = 'external_ancestor';
         }
+        // A module invoking a macro among its items (`shape!(Options, ..)`)
+        // holds what the macro expands to, which the scan never sees: an
+        // `impl Shape for Options` is reached through the trait, never by a
+        // path that names the module.
+        if ($candidate['row']['kind'] === 'module' && self::invokesItemMacros($candidate['row'])) {
+            $confidence = 'possible';
+            $reason = $found . ', but this module invokes a macro among its items; what the macro expands to (a trait implementation, an item) is not visible to the scan and may be what reaches it.';
+            $code = 'macro_items';
+        }
         // The runtime calls these by name or symbol with no call site naming
         // them (`JSON.stringify` calls `toJSON`, `await` calls `then`, `for
         // ... of` calls `[Symbol.iterator]`), whatever the class extends.
@@ -108,6 +117,19 @@ final class DeadCodeConfidence
         }
 
         return [$confidence, $reason, $code];
+    }
+
+    /**
+     * Whether a module's scanner marked it as invoking a macro among its
+     * items, whose expansion the scan does not see.
+     *
+     * @param array<string, mixed> $row
+     */
+    private static function invokesItemMacros(array $row): bool
+    {
+        $attributes = is_string($row['attributes_json'] ?? null) ? json_decode($row['attributes_json'], true) : null;
+
+        return is_array($attributes) && ($attributes['item_macros'] ?? false) === true;
     }
 
     /**
