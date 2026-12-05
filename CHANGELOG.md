@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.60.0](https://github.com/AraneaDev/knossos/compare/v0.59.0...v0.60.0) (2026-12-05)
+
+
+### Features
+
+* see calls in module-level macros and clap value parsers, and qualify macro-only modules as possibly dead ([#574](https://github.com/AraneaDev/knossos/issues/574)) ([96e9ad8](https://github.com/AraneaDev/knossos/commit/96e9ad8c434299611f3825734bf2d30de22c9ccc))
+
 ## [0.59.0](https://github.com/AraneaDev/knossos/compare/v0.58.0...v0.59.0) (2026-12-03)
 
 
