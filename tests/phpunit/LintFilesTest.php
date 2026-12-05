@@ -90,6 +90,28 @@ final class LintFilesTest extends KnossosTestCase
         assertContains("missing  shell\ttools/new-tool.sh", $errors);
     }
 
+    /**
+     * A file not yet added is listed as `git add -A` would stage it, and
+     * nothing is staged: the gate used to run `git add -A` first, which
+     * staged every stray file in the checkout along with the new script.
+     */
+    public function testAFileNotYetAddedIsListedWithoutBeingStaged(): void
+    {
+        $this->commitAll('the tree');
+        $this->writeFile('.gitignore', "/ignored/\n");
+        $this->writeFile('tools/new-tool.sh', "#!/bin/sh\necho new\n");
+        $this->writeFile('ignored/skip.sh', "#!/bin/sh\necho skip\n");
+
+        [$exit, , $errors] = $this->lintFiles('--write');
+        assertSame(0, $exit, $errors);
+        [, $shell] = $this->lintFiles('--print=shell');
+        assertContains("tools/new-tool.sh\n", $shell);
+        assertSame(false, str_contains($shell, 'ignored/skip.sh'));
+
+        [, $staged] = $this->runFixtureCommandOutput(['git', '-C', $this->directory . '/repo', 'diff', '--cached', '--name-only']);
+        assertSame('', $staged);
+    }
+
     /** A list naming a file git no longer tracks is refused too. */
     public function testAListedFileGitNoLongerTracksIsRefused(): void
     {

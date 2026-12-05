@@ -79,7 +79,8 @@ function lintKindsOf(string $path, string $firstLine): array
 }
 
 /**
- * Derive every list from the files git tracks in `$repo`.
+ * Derive every list from the files git tracks in `$repo`, and the ones it
+ * does not yet track but does not ignore (what `git add -A` would stage).
  *
  * Symbolic links and submodules are left out: neither is a file a linter
  * reads. A tracked file missing from the working tree is left out too, since
@@ -89,29 +90,27 @@ function lintKindsOf(string $path, string $firstLine): array
  */
 function deriveLintLists(string $repo): array
 {
-    $process = proc_open(
-        ['git', '-c', 'safe.directory=' . $repo, '-C', $repo, 'ls-files', '--stage', '-z'],
-        [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-        $pipes,
-    );
-    if (!is_resource($process)) {
-        lintFilesRefuse('cannot start git');
-    }
-    $listing = (string) stream_get_contents($pipes[1]);
-    $errors = (string) stream_get_contents($pipes[2]);
-    fclose($pipes[1]);
-    fclose($pipes[2]);
-    if (proc_close($process) !== 0) {
-        lintFilesRefuse("git ls-files failed in {$repo}: " . trim($errors));
-    }
-    $lists = array_fill_keys(LINT_KINDS, []);
-    foreach (explode("\0", $listing) as $entry) {
+    $paths = [];
+    foreach (explode("\0", lintGitListing($repo, ['--stage'])) as $entry) {
         if ($entry === '' || !str_contains($entry, "\t")) {
             continue;
         }
         [$meta, $path] = explode("\t", $entry, 2);
         $mode = strtok($meta, ' ');
-        if ($mode === '120000' || $mode === '160000' || !is_file($repo . '/' . $path)) {
+        if ($mode !== '120000' && $mode !== '160000') {
+            $paths[] = $path;
+        }
+    }
+    // What `git add -A` would stage, without staging it: a new script is
+    // listed before the commit that adds it, and a stray file is not staged.
+    foreach (explode("\0", lintGitListing($repo, ['--others', '--exclude-standard'])) as $path) {
+        if ($path !== '' && !is_link($repo . '/' . $path)) {
+            $paths[] = $path;
+        }
+    }
+    $lists = array_fill_keys(LINT_KINDS, []);
+    foreach ($paths as $path) {
+        if (!is_file($repo . '/' . $path)) {
             continue;
         }
         $handle = fopen($repo . '/' . $path, 'rb');
@@ -129,6 +128,32 @@ function deriveLintLists(string $repo): array
     }
 
     return $lists;
+}
+
+/**
+ * `git ls-files -z` in `$repo` with `$options`, refusing when git fails.
+ *
+ * @param list<string> $options
+ */
+function lintGitListing(string $repo, array $options): string
+{
+    $process = proc_open(
+        ['git', '-c', 'safe.directory=' . $repo, '-C', $repo, 'ls-files', ...$options, '-z'],
+        [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+    );
+    if (!is_resource($process)) {
+        lintFilesRefuse('cannot start git');
+    }
+    $listing = (string) stream_get_contents($pipes[1]);
+    $errors = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    if (proc_close($process) !== 0) {
+        lintFilesRefuse("git ls-files failed in {$repo}: " . trim($errors));
+    }
+
+    return $listing;
 }
 
 /**
