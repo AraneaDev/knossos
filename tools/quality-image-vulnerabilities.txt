@@ -21,6 +21,9 @@ CVE-2026-78661	golang.org/x/net
 # tar 8.0.5 instead breaks npm (`npm install` exits 1). Prune these lines once an
 # npm release bundles tar 8. CVE-2026-140230 and CVE-2026-140231 joined them on
 # 2026-12-03 (main's Quality after #569), also with no tar 7.x fix.
+# CVE-2026-140229 (GHSA-9239-v992-p74f, published 2026-12-05) joined them on
+# 2026-12-06 (main's Quality after #576): patched in tar 8.0.0, no tar 7.x fix.
+CVE-2026-140229	tar
 CVE-2026-140230	tar
 CVE-2026-140231	tar
 CVE-2026-140234	tar
