@@ -190,6 +190,19 @@ Two call shapes reach project code that the compiler resolves to nothing.
   spread, `hold(...steps, { tape })`, is not read, since the spread decides
   which parameter it lands in.
 
+    A factory that takes its functions this way,
+    `createFind({ currentPane: () => id })` into
+    `function createFind({ currentPane }) { ... currentPane() ... }`, calls the
+    function the literal holds under that key: each call of the binding,
+    `currentPane()`, is a `probable` `calls` edge to the literal's member, and
+    each other read, a binding handed on (`on('click', close)`, `{ close }`), a
+    `probable` `references` edge. A call or read inside a function nested in the
+    factory is attributed to that function. Only a function the literal holds
+    as its own, an arrow, a function expression or a method, is followed: a
+    shorthand `{ close }` already references the function it names. The
+    binding must have no declared type, as above. Without these edges, every
+    member of such a literal read as an unused `uncontracted_literal` candidate.
+
     When several call sites hand the function different values, the method call
     reaches the member of each one, however many there are: the count is bounded
     by the call sites in your source.

@@ -188,6 +188,88 @@ describe("a method call on a destructured parameter, from another file", () => {
     });
 });
 
+// A factory that destructures the functions it is handed and calls them by
+// name: `createFind({ currentPane: () => id })` into
+// `function createFind({ currentPane }) { currentPane(); }`.
+describe("a destructured function the callee calls or hands on", () => {
+    it("calls each function of the literal the callee calls by name", () => {
+        expect(
+            edges({
+                "src/a.js":
+                    "function create({ pane, close }) { pane(); close(); }\nconst id = 1;\nconst { x } = create({ pane: () => id, close() {} });\n",
+            }),
+        ).toEqual([
+            "calls probable ts:function:src/a.js#create -> ts:method:src/a.js#{object}@3:22::close",
+            "calls probable ts:function:src/a.js#create -> ts:method:src/a.js#{object}@3:22::pane",
+        ]);
+    });
+
+    it("references a function the callee hands on uncalled, by name or in a shorthand", () => {
+        expect(
+            edges({
+                "src/a.js":
+                    "function create({ close, open }) { return [close, { open }]; }\nconst { x } = create({ close() {}, open() {} });\n",
+            }),
+        ).toEqual([
+            "references probable ts:function:src/a.js#create -> ts:method:src/a.js#{object}@2:22::close",
+            "references probable ts:function:src/a.js#create -> ts:method:src/a.js#{object}@2:22::open",
+        ]);
+    });
+
+    it("follows the binding a key is renamed to", () => {
+        expect(
+            edges({
+                "src/a.js":
+                    "function create({ close: shut }) { shut(); }\nconst { x } = create({ close() {} });\n",
+            }),
+        ).toEqual([
+            "calls probable ts:function:src/a.js#create -> ts:method:src/a.js#{object}@2:22::close",
+        ]);
+    });
+
+    it("attributes a call in a function nested in the callee to that function", () => {
+        expect(
+            edges({
+                "src/a.js":
+                    "function create({ pane }) { function toggle() { pane(); } return toggle; }\nconst { x } = create({ pane() {} });\n",
+            }),
+        ).toEqual([
+            "calls probable ts:function:src/a.js#create.toggle -> ts:method:src/a.js#{object}@2:22::pane",
+        ]);
+    });
+
+    it("reaches a literal in another file, the factory's caller", () => {
+        expect(
+            edges({
+                "src/find.js":
+                    "export function createFind({ currentPane }) { return () => currentPane(); }\n",
+                "src/main.js":
+                    "import { createFind } from './find.js';\nconst id = 1;\nconst { run } = createFind({ currentPane: () => id });\n",
+            }),
+        ).toEqual([
+            "calls probable ts:function:src/find.js#createFind -> ts:method:src/main.js#{object}@3:28::currentPane",
+        ]);
+    });
+
+    it("leaves a binding the callee never uses, and a function the literal holds by name", () => {
+        expect(
+            edges({
+                "src/a.js":
+                    "function done() {}\nfunction create({ pane, done: end }) { end(); }\nconst { x } = create({ pane() {}, done });\n",
+            }),
+        ).toEqual([]);
+    });
+
+    it("leaves a typed binding to the checker", () => {
+        expect(
+            edges({
+                "src/a.js":
+                    "/** @param {{ pane(): void }} options */\nfunction create({ pane }) { pane(); }\nconst { x } = create({ pane() {} });\n",
+            }).filter((edge) => edge.includes("probable")),
+        ).toEqual([]);
+    });
+});
+
 describe("a method call on a destructured parameter, from a CommonJS file", () => {
     it.each([
         [
