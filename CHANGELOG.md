@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.61.0](https://github.com/AraneaDev/knossos/compare/v0.60.0...v0.61.0) (2026-12-06)
+
+
+### Features
+
+* follow functions an object literal hands a factory that destructures and calls them ([3a8542e](https://github.com/AraneaDev/knossos/commit/3a8542e99bec2cb7f3ea7c9c6df62e2d9e12c39b))
+
+
+### Fixes
+
+* **ci:** accept CVE-2026-140229 in npm's bundled tar until npm bundles tar 8 ([#578](https://github.com/AraneaDev/knossos/issues/578)) ([09c6869](https://github.com/AraneaDev/knossos/commit/09c686963076d3eb012a5f60cea95140304062aa))
+
 ## [0.60.0](https://github.com/AraneaDev/knossos/compare/v0.59.0...v0.60.0) (2026-12-05)
 
 
