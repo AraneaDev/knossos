@@ -2,7 +2,6 @@ import ts from "typescript";
 import {
     callableKind,
     containerDeclaration,
-    isDeclaration,
     referenceableDeclaration,
     unalias,
 } from "./declaration-kinds.js";
@@ -28,9 +27,10 @@ export class TableDispatch {
      */
     constructor(context) {
         this.context = context;
-        // Each method call on a destructured binding, to each node reference
-        // of the function it is in and the members the call sites' values
-        // give the binding there.
+        // Each use of a destructured binding (a method call on it, a call of
+        // it, or a read handing it on), to the edge kind it makes and, for
+        // each node reference of the function it is in, the members the call
+        // sites' values give the binding there.
         this.inferred = new Map();
     }
 
@@ -121,18 +121,21 @@ export class TableDispatch {
      */
     finish() {
         this.crossFileArguments();
-        for (const [call, bySource] of this.inferred)
-            for (const [source, targets] of bySource)
+        for (const [use, { kind, bySource }] of this.inferred)
+            for (const [outer, targets] of bySource) {
+                const source = innerSource(this.context, use, outer);
                 for (const target of targets)
-                    this.context.addEdge(
-                        "calls",
-                        source,
-                        target,
-                        call,
-                        { inferred_from: "call_argument" },
-                        "ast",
-                        "probable",
-                    );
+                    if (target !== source)
+                        this.context.addEdge(
+                            kind,
+                            source,
+                            target,
+                            use,
+                            { inferred_from: "call_argument" },
+                            "ast",
+                            "probable",
+                        );
+            }
         this.inferred.clear();
     }
 
@@ -151,8 +154,9 @@ export class TableDispatch {
                 !ts.isObjectLiteralExpression(argument)
             )
                 return;
+            const untyped = untypedBinding(parameter);
             for (const element of parameter.name.elements)
-                this.boundCalls(fn.body, element, argument, target);
+                this.boundCalls(fn.body, element, argument, target, untyped);
         });
     }
 
@@ -171,18 +175,25 @@ export class TableDispatch {
     }
 
     /**
-     * The calls in `body` of a method on the binding `element` names, to the
-     * member of the value `argument` gives that binding.
+     * The uses in `body` of the binding `element` names, whose value
+     * `argument` gives: each method call on it, to the member of that value;
+     * and, when no type is declared for the binding (`untyped`) and the
+     * literal holds a function under that key, each call of the binding,
+     * `currentPane()`, to that function, and each other read, a binding
+     * handed on, as a reference of it. A function nested in `body` reads the
+     * binding too, so the walk goes into it.
      */
-    boundCalls(body, element, argument, source) {
+    boundCalls(body, element, argument, source, untyped) {
         if (element.dotDotDotToken || !ts.isIdentifier(element.name)) return;
-        const type = this.argumentType(element, argument);
-        if (type === undefined) return;
+        const property = argumentProperty(element, argument);
+        if (property === undefined) return;
+        const type = this.argumentType(property);
+        const held = untyped ? this.heldFunction(property) : null;
         const checker = this.context.checker;
         const binding = checker.getSymbolAtLocation(element.name);
         const visit = (child) => {
-            if (child !== body && isDeclaration(child)) return;
             if (
+                type !== undefined &&
                 ts.isCallExpression(child) &&
                 ts.isPropertyAccessExpression(child.expression) &&
                 ts.isIdentifier(child.expression.expression) &&
@@ -191,6 +202,13 @@ export class TableDispatch {
                 checker.getResolvedSignature(child)?.declaration === undefined
             )
                 this.boundCall(child, type, source);
+            else if (held !== null && readsBinding(checker, child, binding))
+                this.note(
+                    child,
+                    calledAt(child) ? "calls" : "references",
+                    source,
+                    held,
+                );
             ts.forEachChild(child, visit);
         };
         visit(body);
@@ -219,36 +237,110 @@ export class TableDispatch {
             target.startsWith("ts:external_")
         )
             return;
-        const bySource = this.inferred.get(call) ?? new Map();
-        const targets = bySource.get(source) ?? new Set();
+        this.note(call, "calls", source, target);
+    }
+
+    /** Note an inferred edge of `kind` from `source` to `target`, at `use`. */
+    note(use, kind, source, target) {
+        if (target === source) return;
+        const entry = this.inferred.get(use) ?? { kind, bySource: new Map() };
+        const targets = entry.bySource.get(source) ?? new Set();
         targets.add(target);
-        bySource.set(source, targets);
-        this.inferred.set(call, bySource);
+        entry.bySource.set(source, targets);
+        this.inferred.set(use, entry);
     }
 
     /**
-     * The type of the value `argument` gives the property `element` takes
-     * out of it: `{ tape }` or `{ tape: recorder() }`.
+     * The node reference of the function an argument's property holds as
+     * its own, `currentPane: () => id` or `close() {}`; null for a value
+     * named elsewhere, `{ done }` or `{ done: finish }`, which that name
+     * already references.
      */
-    argumentType(element, argument) {
-        const key = element.propertyName ?? element.name;
-        if (!ts.isIdentifier(key) && !ts.isStringLiteral(key)) return undefined;
-        const property = argument.properties.find(
-            (item) =>
-                (ts.isShorthandPropertyAssignment(item) ||
-                    ts.isPropertyAssignment(item)) &&
-                (ts.isIdentifier(item.name) || ts.isStringLiteral(item.name)) &&
-                item.name.text === key.text,
+    heldFunction(property) {
+        if (
+            !ts.isMethodDeclaration(property) &&
+            !(
+                ts.isPropertyAssignment(property) &&
+                (ts.isArrowFunction(unwrapExpression(property.initializer)) ||
+                    ts.isFunctionExpression(
+                        unwrapExpression(property.initializer),
+                    ))
+            )
+        )
+            return null;
+        const target = this.context.symbolReference(
+            this.context.checker.getSymbolAtLocation(property.name),
+            "method",
+            true,
         );
-        if (property === undefined) return undefined;
+        return target === null || target.startsWith("ts:external_")
+            ? null
+            : target;
+    }
+
+    /**
+     * The type of the value `property` of an argument gives the binding that
+     * takes it out: `{ tape }` or `{ tape: recorder() }`.
+     */
+    argumentType(property) {
         const checker = this.context.checker;
         if (ts.isPropertyAssignment(property))
             return checker.getTypeAtLocation(property.initializer);
+        if (ts.isMethodDeclaration(property))
+            return checker.getTypeAtLocation(property);
         const value = checker.getShorthandAssignmentValueSymbol(property);
         return value === undefined
             ? undefined
             : checker.getTypeOfSymbolAtLocation(value, property);
     }
+}
+
+/**
+ * The property of `argument` the binding `element` takes out of it,
+ * `{ tape }`, `{ tape: recorder() }` or `{ tape() {} }`; undefined when the
+ * literal has none under that key.
+ */
+function argumentProperty(element, argument) {
+    const key = element.propertyName ?? element.name;
+    if (!ts.isIdentifier(key) && !ts.isStringLiteral(key)) return undefined;
+    return argument.properties.find(
+        (item) =>
+            (ts.isShorthandPropertyAssignment(item) ||
+                ts.isPropertyAssignment(item) ||
+                ts.isMethodDeclaration(item)) &&
+            (ts.isIdentifier(item.name) || ts.isStringLiteral(item.name)) &&
+            item.name.text === key.text,
+    );
+}
+
+/**
+ * Whether `node` reads `binding` as a value: the name itself, outside the
+ * place that declares it, or a shorthand property handing it on, `{ close }`.
+ */
+function readsBinding(checker, node, binding) {
+    if (ts.isShorthandPropertyAssignment(node))
+        return checker.getShorthandAssignmentValueSymbol(node) === binding;
+    return (
+        ts.isIdentifier(node) &&
+        !ts.isShorthandPropertyAssignment(node.parent) &&
+        !(
+            ts.isPropertyAccessExpression(node.parent) &&
+            node.parent.name === node
+        ) &&
+        !(ts.isPropertyAssignment(node.parent) && node.parent.name === node) &&
+        checker.getSymbolAtLocation(node) === binding
+    );
+}
+
+/** Whether the read `node` is what a call calls, `close()`, past parentheses. */
+function calledAt(node) {
+    let current = node;
+    while (ts.isParenthesizedExpression(current.parent))
+        current = current.parent;
+    return (
+        ts.isCallExpression(current.parent) &&
+        current.parent.expression === current
+    );
 }
 
 /**
@@ -348,4 +440,18 @@ function bodySource(context, node) {
         if (id !== undefined && containerDeclaration(at)) return id;
     }
     return context.moduleId;
+}
+
+/**
+ * The node an inferred use is attributed to: the nearest enclosing container
+ * with a node of its own, a function nested in the callee (`function
+ * toggleSearch() { currentPane(); }`) or the callee itself; `outer`, the
+ * callee's reference, when none has one.
+ */
+function innerSource(context, use, outer) {
+    for (let at = use.parent; at !== undefined; at = at.parent) {
+        const id = context.declaredIds.get(at);
+        if (id !== undefined && containerDeclaration(at)) return id;
+    }
+    return outer;
 }
