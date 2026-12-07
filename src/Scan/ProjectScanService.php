@@ -15,6 +15,7 @@ use Knossos\Result\ResultEnvelope;
 use Knossos\Scan\Conventions\FolderCompanionsBuilder;
 use Knossos\Scan\Conventions\FolderFactsRefresher;
 use Knossos\Store\ProjectRepository;
+use Knossos\Store\SqliteConnection;
 use Knossos\Store\SqliteGraphRepository;
 use Knossos\TestFidelity\TestFidelityAnalysis;
 use PDO;
@@ -196,6 +197,7 @@ final class ProjectScanService implements ProjectScanner
                 $result = $this->graphWriter->reconcileFull($preparation, $plan, $language, $this->analysisPipeline->withNamedFiles($analysis, $plan, $named), $projectConfig, $named, $launchHelpers, $options, $cancellation, $lease, $repository, $clock);
                 $clock->record('reconciliation', Milliseconds::since($reconciliationStarted));
                 $this->folderFacts->refresh($projectId, $preparation->discovery->rootRealpath, $preparation->gitHead, $clock);
+                $clock->time('planner_stats', fn() => $this->refreshPlannerStatistics());
                 // What rebuilding this graph cost, end to end, recorded here
                 // because this is the only place that knows it: reconciliation
                 // completes the scan row but sees neither discovery nor analysis.
@@ -220,6 +222,19 @@ final class ProjectScanService implements ProjectScanner
         }
 
         return $existed ? $envelope : $this->orphanHint($envelope, $preparation->discovery->rootRealpath);
+    }
+
+    /**
+     * Refreshes the planner statistics after a scan rewrote the graph. The scan
+     * has succeeded by now, so a failure (a locked database, say) must not fail it.
+     */
+    private function refreshPlannerStatistics(): void
+    {
+        try {
+            SqliteConnection::refreshPlannerStatistics($this->pdo);
+        } catch (\Throwable) {
+            // The next scan that rewrites the graph tries again.
+        }
     }
 
     /**

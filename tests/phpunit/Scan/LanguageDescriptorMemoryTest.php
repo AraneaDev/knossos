@@ -39,6 +39,24 @@ final class LanguageDescriptorMemoryTest extends KnossosTestCase
         assertSame(count($php->command), count($adjusted->command), 'Rewritten in place, not appended.');
     }
 
+    #[Group('scan')]
+    public function testThePhpWorkerStartsWithXdebugOff(): void
+    {
+        $php = self::descriptor('php');
+        $position = array_search('xdebug.mode=off', $php->command, true);
+        assertSame(true, is_int($position), implode(' ', $php->command));
+        assertSame('-d', $php->command[$position - 1]);
+        assertSame(true, in_array('xdebug.mode=off', $php->withMemoryMb(777)->command, true), 'A memory rewrite keeps the flag.');
+    }
+
+    #[Group('scan')]
+    public function testPhpAcceptsTheXdebugFlagWithoutTheExtension(): void
+    {
+        exec(escapeshellarg(PHP_BINARY) . ' -d xdebug.mode=off -r ' . escapeshellarg('echo "ok";'), $output, $status);
+        assertSame(0, $status);
+        assertSame(['ok'], $output);
+    }
+
     /** A TypeScript worker's heap cap is rewritten in place too. */
     #[Group('scan')]
     public function testTheTypescriptWorkerHeapCapIsRewrittenInPlace(): void
