@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.62.1](https://github.com/AraneaDev/knossos/compare/v0.62.0...v0.62.1) (2026-12-07)
+
+
+### Fixes
+
+* clear more Rust dead-code false positives: binary children, trait imports, cfg re-exports, _test.rs names ([#586](https://github.com/AraneaDev/knossos/issues/586)) ([7acbbc8](https://github.com/AraneaDev/knossos/commit/7acbbc8af37fddd9cb684fb549a4f17d2086b237))
+* give dead-code marks a card of their own on the Issues tab ([#583](https://github.com/AraneaDev/knossos/issues/583)) ([5efe8cb](https://github.com/AraneaDev/knossos/commit/5efe8cbeb11ea414aee44786889c4cfe53a05f48))
+* read select! arms, serde-named methods and module paths past a shared name in Rust ([#585](https://github.com/AraneaDev/knossos/issues/585)) ([0a2c44a](https://github.com/AraneaDev/knossos/commit/0a2c44a7ee32836a0d90271d529a19d50e3e07a8))
+
 ## [0.62.0](https://github.com/AraneaDev/knossos/compare/v0.61.0...v0.62.0) (2026-12-07)
 
 
