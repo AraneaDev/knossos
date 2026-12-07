@@ -225,10 +225,11 @@ impl Walk<'_> {
         // names in two namespaces: the import can only be a function or a
         // constant (`use proto::catalog;` beside `mod catalog;`). It names
         // that path alone; a longer one goes through the module.
-        if self
-            .module_children
-            .get(container)
-            .is_some_and(|children| children.contains_key(&leaf.alias))
+        if !gated
+            && self
+                .module_children
+                .get(container)
+                .is_some_and(|children| children.contains_key(&leaf.alias))
         {
             self.value_exports.insert(name.clone());
         }
@@ -298,9 +299,13 @@ impl Walk<'_> {
     /// `cfg`, at one path per alternative binding.
     ///
     /// A head the scope declares a `mod` by (`children`) is that module when
-    /// the path goes on past it: a module and an imported function can share
-    /// a name, being in different namespaces, and `catalog::CatalogScope`
-    /// beside `mod catalog;` and `use proto::catalog;` starts at the module.
+    /// the path goes on past it and the leaf binding the same name is not
+    /// under a `cfg`: a module and an imported function can share a name,
+    /// being in different namespaces, and `catalog::CatalogScope` beside
+    /// `mod catalog;` and `use proto::catalog;` starts at the module. A gated
+    /// one is the module other builds compile instead (`#[cfg(windows)] pub
+    /// use crate::windows as platform;`) and still binds. A block passes no
+    /// `children`: its `use` items bind over the enclosing module's names.
     pub(super) fn place_scope_leaves(
         &self,
         leaves: &[(UseLeaf, bool)],
@@ -313,12 +318,10 @@ impl Walk<'_> {
             .enumerate()
             .map(|(index, (leaf, unrooted))| {
                 let head = leaf.full.split("::").next().unwrap_or(&leaf.full);
-                if !unrooted
-                    || is_root(head)
-                    || (leaf.full.contains("::") && children.contains_key(head))
-                {
+                if !unrooted || is_root(head) {
                     return Vec::new();
                 }
+                let through_module = leaf.full.contains("::") && children.contains_key(head);
                 leaves
                     .iter()
                     .enumerate()
@@ -326,6 +329,7 @@ impl Walk<'_> {
                         *other != index
                             && binder.alias == head
                             && binder.full.split("::").next() != Some(head)
+                            && (!through_module || gated[*other])
                     })
                     .map(|(other, _)| other)
                     .collect()

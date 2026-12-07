@@ -126,3 +126,57 @@ pub struct Snapshot {
         );
     }
 }
+
+#[test]
+fn a_bare_default_or_complete_arm_binds_nothing() {
+    // futures' `default =>` and `complete =>` are arms, not patterns: a
+    // receiver of that name outside the `select!` keeps its type inside.
+    let source = format!(
+        "{LANES}
+pub async fn run(mut lanes: Lanes, default: Lanes, complete: Lanes) {{
+    futures::select! {{
+        n = lanes.next() => lanes.route(n),
+        default => default.idle(),
+        complete => complete.stopped().await,
+    }}
+}}
+"
+    );
+    let contributions = scan_fixture("select-default", &[("src/lib.rs", source.as_str())]);
+    let calls = method_calls(&contributions, "rust:function:crate::run");
+    for target in [
+        "rust:method:crate::Lanes::idle",
+        "rust:method:crate::Lanes::stopped",
+    ] {
+        assert!(
+            calls.iter().any(|(called, _)| called == target),
+            "{target} missing from {calls:?}"
+        );
+    }
+}
+
+#[test]
+fn a_function_named_by_a_serde_attribute_in_an_uppercase_module_is_still_a_function() {
+    // An uppercase segment before the name is usually a type, but may be a
+    // module: both kinds are offered, and the declaration picks.
+    let source = r#"
+#[allow(non_snake_case)]
+pub mod Upper {
+    pub fn default_flag() -> bool { true }
+}
+#[derive(serde::Deserialize)]
+pub struct Config {
+    #[serde(default = "crate::Upper::default_flag")]
+    pub flag: bool,
+}
+"#;
+    let contributions = scan_fixture("serde-upper-module", &[("src/lib.rs", source)]);
+    let references = edges_of(&contributions, "references");
+    assert!(
+        references.contains(&(
+            "rust:class:crate::Config".to_owned(),
+            "rust:function:crate::Upper::default_flag".to_owned()
+        )),
+        "{references:?}"
+    );
+}

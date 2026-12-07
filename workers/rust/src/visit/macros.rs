@@ -265,8 +265,18 @@ pub(super) fn select_arms(input: syn::parse::ParseStream<'_>) -> syn::Result<Vec
     }
     let mut arms = Vec::new();
     while !input.is_empty() {
+        // `else`, and futures' bare `default` and `complete`, take no
+        // pattern: they bind nothing, not even their own name.
+        let bare = input
+            .fork()
+            .parse::<syn::Ident>()
+            .is_ok_and(|word| word == "default" || word == "complete")
+            && input.peek2(Token![=>]);
         let pattern = if input.peek(Token![else]) {
             input.parse::<Token![else]>()?;
+            None
+        } else if bare {
+            input.parse::<syn::Ident>()?;
             None
         } else {
             Some(syn::Pat::parse_multi_with_leading_vert(input)?)

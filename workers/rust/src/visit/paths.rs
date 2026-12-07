@@ -186,14 +186,18 @@ impl Walk<'_> {
             return answer;
         }
         // A path that goes on past a name the module declares a `mod` by
-        // starts at that module, whatever a `use` binds the same name to:
-        // only a function or a constant can share it, in the other namespace.
+        // starts at that module when its own ungated `use` binds the same
+        // name: only a function or a constant can share it, in the other
+        // namespace. A block's `use` of the name binds over both.
         if let Some((head, rest)) = rendered.split_once("::") {
-            let declares = self
-                .module_children
-                .get(container)
-                .is_some_and(|children| children.contains_key(head));
-            if declares && self.aliases.resolve(head).is_some() {
+            let value = self.value_exports.contains(&format!("{container}::{head}"));
+            let module_level = self.aliases.resolve(head)
+                == self
+                    .module_aliases
+                    .get(&(container.to_owned(), head.to_owned()))
+                    .cloned()
+                    .flatten();
+            if value && module_level {
                 return self
                     .renamed(format!("{container}::{head}::{rest}"))
                     .map(|target| (target, false));
