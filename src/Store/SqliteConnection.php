@@ -97,17 +97,15 @@ final class SqliteConnection
      */
     private static function analyseTablesWithStaleEstimates(PDO $pdo): void
     {
-        $hasStats = $pdo->query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sqlite_stat1'");
-        if ($hasStats === false || $hasStats->fetchColumn() === false) {
+        // The connection throws on error (open()), so query() returns a statement.
+        $hasStats = $pdo->query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sqlite_stat1'")->fetchColumn();
+        if ($hasStats === false) {
             return;
         }
 
         $estimates = [];
-        $rows = $pdo->query('SELECT tbl, stat FROM sqlite_stat1 ORDER BY tbl, idx IS NOT NULL, idx');
-        if ($rows === false) {
-            return;
-        }
-        foreach ($rows->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $rows = $pdo->query('SELECT tbl, stat FROM sqlite_stat1 ORDER BY tbl, idx IS NOT NULL, idx')->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as $row) {
             $table = (string) $row['tbl'];
             $estimates[$table] ??= (int) explode(' ', (string) $row['stat'])[0];
         }

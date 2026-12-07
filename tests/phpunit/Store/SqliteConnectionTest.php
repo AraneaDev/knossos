@@ -221,4 +221,27 @@ final class SqliteConnectionTest extends \Knossos\Tests\Phpunit\KnossosTestCase
 
         assertSame(200, $this->statEstimate($pdo, 't'));
     }
+
+    public function testRefreshPlannerStatisticsDoesNothingBeforeAnyAnalyze(): void
+    {
+        $pdo = SqliteConnection::open(':memory:');
+        $this->tableWithIndexAndRows($pdo, 20);
+
+        SqliteConnection::refreshPlannerStatistics($pdo);
+
+        assertSame(0, $this->pragmaValue($pdo, 'analysis_limit'));
+    }
+
+    public function testRefreshPlannerStatisticsSkipsAStatisticsRowForADroppedTable(): void
+    {
+        $pdo = SqliteConnection::open(':memory:');
+        $this->tableWithIndexAndRows($pdo, 20);
+        $pdo->exec('ANALYZE');
+        $pdo->exec("INSERT INTO sqlite_stat1 (tbl, idx, stat) VALUES ('gone', NULL, '5000')");
+
+        SqliteConnection::refreshPlannerStatistics($pdo);
+
+        assertSame(20, $this->statEstimate($pdo, 't'));
+        assertSame(5000, $this->statEstimate($pdo, 'gone'));
+    }
 }
