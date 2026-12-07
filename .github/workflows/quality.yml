@@ -53,7 +53,7 @@ jobs:
   # and exporting to the Actions cache layers a source change had invalidated.
   image:
     # A release-please pull request runs no lane, so it needs no image.
-    needs: release-pr
+    needs: [release-pr]
     if: needs.release-pr.outputs.release != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20

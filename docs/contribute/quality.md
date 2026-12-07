@@ -283,8 +283,7 @@ fails on a copy edited by hand, naming the file.
 External links are fetched only by `php tools/documentation-check.php --external`,
 in the `release` lane. A dead link there fails the lane. `tools/quality` runs the
 check whenever `KNOSSOS_EXTERNAL_LINKS` is unset, under `set -e`, so it also fails
-the `quality` check on `main` and a local `tools/quality full`, which is the
-pre-push hook, and blocks the push.
+the nightly `quality` run on `main` and a local `tools/quality full`.
 
 A dead link means a 404, a 410, any other error status, a DNS failure or a TLS
 failure. A rate limit is not a dead link: GitHub answers a shared CI runner with
@@ -495,8 +494,8 @@ Install pinned pre-commit 4.6.0, then run:
 tools/install-hooks
 ```
 
-The commit hook runs the hygiene hooks and `tools/quality fast`. The pre-push hook
-runs `tools/quality full`. Developers without native tools can run the
+The commit hook runs the hygiene hooks and `tools/quality fast static`. The
+pre-push hook runs the hygiene hooks only; the suites run in the pull request's CI. Developers without native tools can run the
 container-backed commands before committing, and CI always uses the quality image.
 
 The script installs the `pre-commit`, `pre-push` and `commit-msg` hooks. The
