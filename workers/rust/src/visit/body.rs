@@ -99,15 +99,21 @@ impl syn::visit::Visit<'_> for Calls<'_, '_> {
         // A macro body is tokens to syn. Most invocations in ordinary code
         // (`format!`, `println!`, `assert_eq!`, `write!`) take comma-separated
         // expressions, so a body that parses as such is walked like any other
-        // arguments. `matches!(value, pattern if guard)` is read as what it
-        // is. Whatever is left (`vec![f(x); n]`, a guard in another macro, a
+        // arguments. `matches!(value, pattern if guard)` and `select!` arms
+        // are read as what they are. Whatever is left (`vec![f(x); n]`, a guard in another macro, a
         // DSL) is searched for paths written as calls, which are `possible`.
-        if node
+        let name = node
             .path
             .segments
             .last()
-            .is_some_and(|segment| segment.ident == "matches")
-            && self.visit_matches(node.tokens.clone())
+            .map(|segment| segment.ident.to_string());
+        if name.as_deref() == Some("matches") && self.visit_matches(node.tokens.clone()) {
+            return;
+        }
+        // `tokio::select!` and `futures::select!` arms: `pattern = future,
+        // if guard => handler`, read as the parts they are.
+        if matches!(name.as_deref(), Some("select" | "select_biased"))
+            && self.visit_select(node.tokens.clone())
         {
             return;
         }

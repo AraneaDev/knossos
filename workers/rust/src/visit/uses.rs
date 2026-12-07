@@ -1,7 +1,7 @@
 //! A file's `use` lines, read before anything else: each name they bind,
 //! where it is placed, and the `imports` edges they leave.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use syn::spanned::Spanned;
 use syn::Item;
@@ -66,12 +66,18 @@ impl Walk<'_> {
         // scope, and a module declared here is one. Left as written, the path
         // read as an external crate's.
         let mut children: BTreeMap<String, Option<String>> = BTreeMap::new();
+        // The child names every `mod` of which is under a `cfg`: only beside
+        // one of those may a gated `use` of the name be another build's module.
+        let mut ungated: BTreeSet<String> = BTreeSet::new();
         for item in items {
             if let Item::Mod(node) = item {
                 let (child, file) =
                     mod_child(&self.relative, &self.module, container, node, self.layout);
                 self.placed.extend(file);
                 let name = ident_name(&node.ident);
+                if cfg_predicate(&node.attrs).is_none() {
+                    ungated.insert(name.clone());
+                }
                 match children.get(&name) {
                     Some(Some(existing)) if *existing != child => {
                         children.insert(name, None);
@@ -88,6 +94,15 @@ impl Walk<'_> {
                 self.renamed_children
                     .insert((container.to_owned(), name.clone()), child.clone());
             }
+        }
+        let gated_children: BTreeSet<String> = children
+            .keys()
+            .filter(|name| !ungated.contains(*name))
+            .cloned()
+            .collect();
+        for name in &gated_children {
+            self.gated_children
+                .insert((container.to_owned(), name.clone()));
         }
         self.module_children
             .insert(container.to_owned(), children.clone());
@@ -154,18 +169,24 @@ impl Walk<'_> {
             .iter()
             .map(|(_, node, _)| cfg_predicate(&node.attrs).is_some())
             .collect();
-        let placed = self.place_scope_leaves(&leaves, &gated, |leaf, unrooted| {
-            let head = leaf.full.split("::").next().unwrap_or(&leaf.full);
-            let own = format!("{container}::{head}");
-            if unrooted
-                && !is_root(head)
-                && !children.contains_key(head)
-                && self.own_declarations.contains(&own)
-            {
-                return self.renamed(format!("{container}::{}", leaf.full));
-            }
-            self.imported_path(container, &children, unrooted, &leaf.full)
-        });
+        let placed = self.place_scope_leaves(
+            &leaves,
+            &gated,
+            &children,
+            &gated_children,
+            |leaf, unrooted| {
+                let head = leaf.full.split("::").next().unwrap_or(&leaf.full);
+                let own = format!("{container}::{head}");
+                if unrooted
+                    && !is_root(head)
+                    && !children.contains_key(head)
+                    && self.own_declarations.contains(&own)
+                {
+                    return self.renamed(format!("{container}::{}", leaf.full));
+                }
+                self.imported_path(container, &children, unrooted, &leaf.full)
+            },
+        );
         let source = reference("module", &self.module);
         for (((leaf, _), node, span), alternatives) in written.into_iter().zip(placed) {
             // A leaf placed through a name `cfg` alternatives bind
@@ -220,6 +241,22 @@ impl Walk<'_> {
         if self.own_declarations.contains(&name) {
             self.exports.insert(name, None);
             return;
+        }
+        // A name `container` declares a `mod` by as well as imports is two
+        // names in two namespaces: the import can only be a function or a
+        // constant (`use proto::catalog;` beside `mod catalog;`). It names
+        // that path alone; a longer one goes through the module.
+        let alternative_module = gated
+            && self
+                .gated_children
+                .contains(&(container.to_owned(), leaf.alias.clone()));
+        if !alternative_module
+            && self
+                .module_children
+                .get(container)
+                .is_some_and(|children| children.contains_key(&leaf.alias))
+        {
+            self.value_exports.insert(name.clone());
         }
         // A private `use` is a path too, from the module's descendants:
         // `use super::platform;` in a child names what the parent's own
@@ -285,10 +322,23 @@ impl Walk<'_> {
     /// Each leaf is placed at no path, at one, or, when the head it starts
     /// from is bound apart only by `use` items `gated` marks as gated by a
     /// `cfg`, at one path per alternative binding.
+    ///
+    /// A head the scope declares a `mod` by (`children`) is that module when
+    /// the path goes on past it and the leaf binding the same name is not
+    /// under a `cfg`: a module and an imported function can share a name,
+    /// being in different namespaces, and `catalog::CatalogScope` beside
+    /// `mod catalog;` and `use proto::catalog;` starts at the module. A gated
+    /// one beside a `mod` that is gated too (`gated_children`) is the module
+    /// other builds compile instead (`#[cfg(windows)] pub use crate::windows
+    /// as platform;` beside `#[cfg(unix)] mod platform;`) and still binds;
+    /// beside an unconditional `mod` it can only be a value. A block passes
+    /// no `children`: its `use` items bind over the enclosing module's names.
     pub(super) fn place_scope_leaves(
         &self,
         leaves: &[(UseLeaf, bool)],
         gated: &[bool],
+        children: &BTreeMap<String, Option<String>>,
+        gated_children: &BTreeSet<String>,
         mut place: impl FnMut(&UseLeaf, bool) -> Option<String>,
     ) -> Vec<Vec<String>> {
         let binders: Vec<Vec<usize>> = leaves
@@ -299,6 +349,8 @@ impl Walk<'_> {
                 if !unrooted || is_root(head) {
                     return Vec::new();
                 }
+                let through_module = leaf.full.contains("::") && children.contains_key(head);
+                let alternative_module = gated_children.contains(head);
                 leaves
                     .iter()
                     .enumerate()
@@ -306,6 +358,7 @@ impl Walk<'_> {
                         *other != index
                             && binder.alias == head
                             && binder.full.split("::").next() != Some(head)
+                            && (!through_module || (gated[*other] && alternative_module))
                     })
                     .map(|(other, _)| other)
                     .collect()

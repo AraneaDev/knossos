@@ -42,6 +42,10 @@ pub(super) struct Walk<'a> {
     /// what a `use` inside a body of that module reaches a child through.
     /// `None` marks a name two declarations send to two modules.
     pub(super) module_children: BTreeMap<String, BTreeMap<String, Option<String>>>,
+    /// The `(module, name)` of each child module every `mod` declaring it is
+    /// under a `cfg`: only such a module may share its name with a gated
+    /// `use` of another build's module.
+    pub(super) gated_children: BTreeSet<(String, String)>,
     /// The generic type parameters in scope (`T` of `impl<T>`, `fn f<T>`,
     /// `struct S<T>`), which shadow any type of that name, each with the
     /// trait bounds it is declared with, inline or in a `where` clause. A
@@ -121,6 +125,9 @@ pub(super) struct Walk<'a> {
     pub(super) private_exports: BTreeSet<String>,
     /// The names of [`Walk::exports`] some visible `use` binds.
     pub(super) public_exports: BTreeSet<String>,
+    /// The names of [`Walk::exports`] a `mod` of the same name shares, which
+    /// only a value can: see [`Declarations::add_value_exports`](super::declarations::Declarations::add_value_exports).
+    pub(super) value_exports: BTreeSet<String>,
     /// Every path this file declares (see
     /// [`declaration_paths`](super::declarations::declaration_paths)), which
     /// confirms a type the file names unqualified in its own module whether
