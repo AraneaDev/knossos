@@ -988,6 +988,7 @@ php	tests/phpunit/Query/CreationBrief/NeighboursTest.php
 php	tests/phpunit/Query/CreationBrief/PathRoleTest.php
 php	tests/phpunit/Query/CreationBrief/SubtreeFactsTest.php
 php	tests/phpunit/Query/CyclesTest.php
+php	tests/phpunit/Query/DashboardMarkedDeadCodeTest.php
 php	tests/phpunit/Query/DashboardOverBudgetTest.php
 php	tests/phpunit/Query/DashboardServiceTest.php
 php	tests/phpunit/Query/DeadCodeCandidatePlanTest.php
@@ -1681,6 +1682,8 @@ js	hooks/lib/churn.spec.ts
 js	hooks/lib/churn.ts
 js	hooks/lib/cycles.spec.ts
 js	hooks/lib/cycles.ts
+js	hooks/lib/dead-marks.spec.ts
+js	hooks/lib/dead-marks.ts
 js	hooks/lib/detail-head.spec.ts
 js	hooks/lib/detail-head.ts
 js	hooks/lib/diagram.spec.ts

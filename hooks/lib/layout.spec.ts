@@ -689,60 +689,6 @@ describe('the issues tab', () => {
     expect(head).toMatch(/Dead code +55 · ● 12 probable · ◐ 9 tests only · first 2 · m method · f function/)
   })
 
-  describe('marked dead code', () => {
-    const marked = (): Dashboard =>
-      full({
-        dead_code_marked: {
-          intentional: 3,
-          false_positive: 1,
-          lost: 1,
-          truncated: false,
-          items: [
-            { name: 'Gone', canonical_name: 'App\\Gone', kind: 'false_positive', value: 'called by reflection', author: 'model', lost: true, path: null, line: null },
-            { name: 'Api::keep', canonical_name: 'App\\Api::keep', kind: 'intentional', value: 'plugin API', author: 'user', lost: false, path: 'src/Api.php', line: 12 },
-            { name: 'Hook::run', canonical_name: 'App\\Hook::run', kind: 'false_positive', value: 'called by the framework', author: 'model', lost: false, path: 'src/Hook.php', line: 3 },
-          ],
-        },
-      })
-
-    it('counts what the marks hid in the Dead code note, apart from the total', () => {
-      const head = (columns: number) => textOf(paneRows(fullInput({ tab: 'issues' }, marked()), columns)).split('\n').find(l => l.includes('Dead code'))
-      expect(head(300)).toMatch(/Dead code +55 · ● 12 probable · ◐ 9 tests only · first 2 · ✓ 3 intentional · ≠ 1 false positive · ▲ 1 lost/)
-      // Too narrow for the marks' counts, the card keeps its own.
-      expect(head(140)).toMatch(/Dead code +55 · ● 12 probable · ◐ 9 tests only · first 2/)
-    })
-
-    it('lists each mark after the candidates, marked by its kind and followed by its note', () => {
-      const rows = paneRows(fullInput({ tab: 'issues' }, marked()), 240, 60)
-      expect(plainText(row(rows, 'dead-2')!)).toMatch(/^ ▲ Gone · called by reflection +component gone$/)
-      expect(plainText(row(rows, 'dead-3')!)).toMatch(/^ ✓ Api::keep · plugin API +src\/Api\.php:12$/)
-      expect(plainText(row(rows, 'dead-4')!)).toMatch(/^ ≠ Hook::run · called by the framework +src\/Hook\.php:3$/)
-      // Narrower, the note gives way before the name and the place.
-      const narrow = plainText(row(paneRows(fullInput({ tab: 'issues' }, marked()), 140, 60), 'dead-4')!)
-      expect(narrow).toMatch(/^ ≠ Hook::run · called by the f… +src\/Hook\.php:3$/)
-    })
-
-    it('walks the marks after the candidates, each opening its component, without counting them as issues', () => {
-      const issues = issuesInput(marked())
-      expect(issuesWalk(issues).dead.length).toBe(5)
-      const names = issuesList(issues).map(i => i.canonical)
-      const at = names.indexOf('Knossos\\Support\\helper')
-      expect(names.slice(at + 1, at + 4)).toEqual(['App\\Gone', 'App\\Api::keep', 'App\\Hook::run'])
-      expect(issuesList(issues).find(i => i.canonical === 'App\\Api::keep')?.loc).toEqual({ path: '/work/Knossos-MCP/src/Api.php', line: 12 })
-      expect(issueCount(issues)).toEqual(issueCount(issuesInput(full())))
-    })
-
-    it('fits every width with marks listed', () => {
-      for (const columns of WIDTHS) widthsFit(paneRows(fullInput({ tab: 'issues' }, marked()), columns), columns)
-    })
-
-    it('says nothing of marks from a knossos that sends none', () => {
-      expect(issuesInput(full()).deadCode.marked).toBeNull()
-      const head = textOf(paneRows(fullInput({ tab: 'issues' }), 200)).split('\n').find(l => l.includes('Dead code'))
-      expect(head).not.toMatch(/intentional|false positive/)
-    })
-  })
-
   it('keeps the marks on dead-code rows whose names are all short', () => {
     const short = (name: string, confidence: string) => ({ name, canonical_name: `App\\${name}`, kind: 'method', boundary: 'core', reachability: 'unreferenced', confidence, path: 'a.php', line: 1 })
     const rows = paneRows(fullInput({ tab: 'issues' }, full({ dead_code: [short('oldOne', 'probable'), short('otherOne', 'possible')] })), 140)

@@ -10,7 +10,7 @@
 import { detailHead } from './detail-head'
 import { diffBlock } from './diff'
 import type { DiffView } from './diff'
-import { NOTE_ROOM, noteOf, windowOf, windowedTable } from './cards'
+import { noteOf, windowOf, windowedTable } from './cards'
 import type { Arrangement, Block, Section } from './cards'
 import type { ComponentDetail, Counterpart, Dashboard, DetailState, Diagnostic, Inspected, NotesFilter, NoteState, PaneTab } from '../../types'
 import { ringsBlock, ringsList } from './rings'
@@ -28,7 +28,9 @@ import { cells, displayName, fit, grouped, placeLeast, placeSegments, shortName,
 import { unreadablePolicies, unreadableText } from './policies'
 import type { Loc, Row, Segment } from './types'
 import type { Tier } from './table'
-import { CERTAINTY, MARKED, REACH, SEVERITY, kindLegend, kindMark, legend, mark } from './marks'
+import { CERTAINTY, REACH, SEVERITY, kindMark, legend, mark } from './marks'
+import { deadNote, markedEntries, markedInput } from './dead-marks'
+import type { Marked } from './dead-marks'
 import { busy } from './motion'
 import { notesBlock } from './notes-card'
 import { testFindingEntries, testFindingRows, testFindingsBlock, testFindingsInput } from './test-findings'
@@ -70,8 +72,6 @@ export type Jump = { tab: PaneTab; degree?: { from: number; to: number | null };
 export type ViolationLine = { source: Openable & { boundary: string | null }; target: string; targetBoundary: string | null; place: string }
 /** `certainty` is the candidate's confidence, `probable` or `possible`: how sure the scan is that nothing reaches it. */
 export type DeadLine = Openable & { boundary: string | null; place: string; testOnly: boolean; certainty: string; kind: string }
-/** A component marked out of the dead-code total: `mark` is the annotation's kind, `note` why, `lost` when its component is gone. */
-export type MarkedLine = Openable & { mark: 'intentional' | 'false_positive'; note: string; place: string; lost: boolean }
 /** A diagnostic as Issues lists it; `path` null for one about no file (the project's own setup). `place` names it in the walk (file and line); `where` is what its row says: the project path, then its source. */
 export type DiagnosticLine = { severity: string; text: string; path: string | null; place: string; where: string; loc: Loc | null }
 
@@ -82,7 +82,7 @@ export type IssuesInput = {
   testFindings: ReturnType<typeof testFindingsInput>
   /** `probable` is how many of `total` are probably dead and `testOnly` how many only tests reach, each null from a knossos that does not say. */
   /** `marked` counts and lists what a mark took out of the total; null from a knossos that does not say. */
-  deadCode: { total: string; probable: number | null; testOnly: number | null; items: DeadLine[]; marked: { intentional: number; falsePositive: number; lost: number; items: MarkedLine[] } | null }
+  deadCode: { total: string; probable: number | null; testOnly: number | null; items: DeadLine[]; marked: Marked | null }
   /** The files a change is riskiest in: lines times dependents, the highest first. */
   hotspots: { path: string; lines: number; dependents: number; score: number; loc: Loc | null }[]
   /** The files over the project's function-length budget; null without a budget, undefined when the knossos that answered does not say. */
@@ -213,23 +213,7 @@ export function issuesInput(d: Dashboard): IssuesInput {
         certainty: c.confidence,
         kind: c.kind,
       })),
-      marked:
-        d.dead_code_marked === undefined
-          ? null
-          : {
-              intentional: d.dead_code_marked.intentional,
-              falsePositive: d.dead_code_marked.false_positive,
-              lost: d.dead_code_marked.lost,
-              items: d.dead_code_marked.items.map(m => ({
-                name: m.name,
-                canonical: m.canonical_name,
-                loc: locIn(root, m.path, m.line),
-                mark: m.kind,
-                note: m.value,
-                place: m.lost ? 'component gone' : placeText(m.path, m.line),
-                lost: m.lost,
-              })),
-            },
+      marked: markedInput(d.dead_code_marked, root),
     },
     hotspots: (d.complexity_hotspots ?? []).map(f => ({ path: f.path, lines: f.lines, dependents: f.dependent_files, score: f.score, loc: locIn(root, f.path) })),
     budget:
@@ -512,28 +496,6 @@ function deadEntries(items: DeadLine[], offset: number, selected: number): Entry
   }))
 }
 
-/**
- * Each mark as an entry after the candidates: in the gutter what kind it is
- * (or that its component is gone), its name, then its note dimmed where the
- * row has room; its place, or that its component is gone.
- */
-function markedEntries(items: MarkedLine[], offset: number, selected: number): Entry[] {
-  return items.map((c, i) => ({
-    selected: offset + i === selected,
-    mark: mark(c.lost ? MARKED.lost : c.mark === 'intentional' ? MARKED.intentional : MARKED.falsePositive),
-    place: c.place,
-    whole: c.lost ? (true as const) : undefined,
-    loc: c.loc ?? null,
-    // The note is part of what the row says, so the column makes room for it; it gives way first.
-    need: cells(c.name) + (c.note === '' ? 0 : 3 + cells(c.note)),
-    main: width => {
-      const name = button(`row:${offset + i}`, fit(c.name, width))
-      const room = width - cells(c.name) - 3
-      return c.note === '' || room < 4 ? [name] : [name, { text: ` · ${fit(c.note, room)}`, dim: true }]
-    },
-  }))
-}
-
 /** The verdict on the policy card's top edge: not reported, unreadable, none declared, clean, or how many. */
 function policyVerdict(policy: IssuesInput['policy']): Segment[] {
   if (policy === null) return [{ text: 'not reported', dim: true }]
@@ -581,20 +543,8 @@ function deadBlock(dead: IssuesInput['deadCode'], entries: Entry[], selected: nu
     key: 'dead',
     grow: { length: entries.length, min: ISSUES_MIN },
     make: (columns, limit, scrolled) => {
-      // The probable and test-only counts beside the total, so the card does not read as that much dead code.
-      const sure =
-        dead.total === '0' ? '' : ((key: string) => (key === '' ? '' : ` · ${key}`))(legend([[CERTAINTY.probable, dead.probable ?? 0], [REACH.testsOnly, dead.testOnly ?? 0]]))
-      const listed = dead.items.length > 0 && dead.total !== String(dead.items.length) ? `${dead.total}${sure} · first ${dead.items.length}` : `${dead.total}${sure}`
-      // What the marks took out of the total, so it does not read as vanished.
-      const marks = dead.marked === null ? '' : legend([[MARKED.intentional, dead.marked.intentional], [MARKED.falsePositive, dead.marked.falsePositive], [MARKED.lost, dead.marked.lost]])
-      const deadNote = marks === '' ? listed : `${listed} · ${marks}`
       const { body, window } = listedEntries('dead', entries, hues, { columns, limit, local: localTo(part, selected), walk: part.offset, scrolled })
-      // The kinds the rows show join the note where the top edge has room; a note too long is dropped whole.
-      const kinds = kindLegend(dead.items.map(c => c.kind))
-      const keyed = kinds === '' ? deadNote : `${deadNote} · ${kinds}`
-      // The kinds go first, then the marks' counts, whose rows still show their marks.
-      const told = [keyed, deadNote, listed].find(note => cells('Dead code') + cells(note) + NOTE_ROOM <= columns) ?? listed
-      return { key: 'dead', title: 'Dead code', note: noteOf(told), body, empty: 'none', ...(window === undefined ? {} : { window }) }
+      return { key: 'dead', title: 'Dead code', note: noteOf(deadNote(dead, columns)), body, empty: 'none', ...(window === undefined ? {} : { window }) }
     },
   }
 }
