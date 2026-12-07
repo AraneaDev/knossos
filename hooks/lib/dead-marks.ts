@@ -16,7 +16,7 @@ import { cells, displayName, fit } from './text'
 /** A component marked out of the dead-code total: `mark` is the annotation's kind, `note` why, `lost` when its component is gone. */
 export type MarkedLine = Openable & { mark: 'intentional' | 'false_positive'; note: string; place: string; lost: boolean }
 /** How many candidates each kind of mark hid, how many marks lost their component, and the marks; `truncated` when there are more than it lists. */
-export type Marked = { intentional: number; falsePositive: number; lost: number; items: MarkedLine[]; truncated: boolean }
+export type Marked = { intentional: number; falsePositive: number; lost: number; total: number; items: MarkedLine[]; truncated: boolean }
 
 /** The dashboard's marks as the card shows them; null from a knossos that sends none. */
 export function markedInput(marked: Dashboard['dead_code_marked'], root: string | null): Marked | null {
@@ -25,6 +25,7 @@ export function markedInput(marked: Dashboard['dead_code_marked'], root: string 
     intentional: marked.intentional,
     falsePositive: marked.false_positive,
     lost: marked.lost,
+    total: marked.total,
     truncated: marked.truncated,
     items: marked.items.map(m => ({
       // A lost one has no node kind: its name says whether it was a member.

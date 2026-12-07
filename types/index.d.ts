@@ -158,10 +158,11 @@ export type Dashboard = {
    * `false_positive`: `intentional` and `false_positive` count the
    * candidates each kind took out of `dead_code_candidates` (a mark on a type
    * hides its members too), `lost` the marks whose component the graph no
-   * longer holds, and `items` the marks, lost ones first. Absent from an
+   * longer holds, `total` how many marks there are, and `items` the marks,
+   * lost ones first, at most 200 (`truncated` past that). Absent from an
    * older knossos.
    */
-  dead_code_marked?: { intentional: number; false_positive: number; lost: number; items: DeadCodeMark[]; truncated: boolean }
+  dead_code_marked?: { intentional: number; false_positive: number; lost: number; total: number; items: DeadCodeMark[]; truncated: boolean }
   cycles: {
     count: number
     truncated: boolean

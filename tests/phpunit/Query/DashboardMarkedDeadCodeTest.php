@@ -50,6 +50,8 @@ final class DashboardMarkedDeadCodeTest extends KnossosTestCase
             assertSame(0, $marked['false_positive']);
             assertSame(1, $marked['lost']);
             assertSame(false, $marked['truncated']);
+            // Every mark, listed or not, so a cut list can say how many it left out.
+            assertSame(2, $marked['total']);
             // The lost one first, so it is seen; a plain note is no mark.
             assertSame(['App\\Gone', $candidate['canonical_name']], array_column($marked['items'], 'canonical_name'));
             [$lost, $kept] = $marked['items'];
@@ -103,7 +105,7 @@ final class DashboardMarkedDeadCodeTest extends KnossosTestCase
         try {
             $d = (new DashboardService($pdo))->dashboard($empty);
             assertSame('unscanned', $d['status']);
-            assertSame(['intentional' => 0, 'false_positive' => 0, 'lost' => 0, 'items' => [], 'truncated' => false], $d['dead_code_marked']);
+            assertSame(['intentional' => 0, 'false_positive' => 0, 'lost' => 0, 'total' => 0, 'items' => [], 'truncated' => false], $d['dead_code_marked']);
         } finally {
             $this->removeTempTree($empty);
         }

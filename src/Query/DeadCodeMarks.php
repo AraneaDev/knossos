@@ -34,7 +34,7 @@ final readonly class DeadCodeMarks
      * a mark on a type hides its members too, so it is not the count of marks.
      *
      * @param array{intentional: int, false_positive: int} $hidden
-     * @return array{intentional: int, false_positive: int, lost: int, items: list<array{name: string, canonical_name: string, kind: string, value: string, author: string, lost: bool, component_kind: string|null, path: string|null, line: int|null}>, truncated: bool}
+     * @return array{intentional: int, false_positive: int, lost: int, total: int, items: list<array{name: string, canonical_name: string, kind: string, value: string, author: string, lost: bool, component_kind: string|null, path: string|null, line: int|null}>, truncated: bool}
      */
     public function of(string $projectId, array $hidden): array
     {
@@ -52,12 +52,14 @@ final readonly class DeadCodeMarks
         $statement->execute(['project' => $projectId, 'node_project' => $projectId]);
         $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
         $lost = count(array_filter($rows, static fn(array $row): bool => (bool) $row['lost']));
+        $total = count($rows);
         [$rows, $truncated] = Page::cut($rows, self::LIMIT);
 
         return [
             'intentional' => $hidden['intentional'],
             'false_positive' => $hidden['false_positive'],
             'lost' => $lost,
+            'total' => $total,
             'items' => array_map(static fn(array $row): array => [
                 'name' => $row['display_name'] !== null ? (string) $row['display_name'] : self::shortName((string) $row['canonical_name']),
                 'canonical_name' => (string) $row['canonical_name'],
@@ -76,7 +78,7 @@ final readonly class DeadCodeMarks
     /** The empty answer, for a project with no active scan. */
     public static function none(): array
     {
-        return ['intentional' => 0, 'false_positive' => 0, 'lost' => 0, 'items' => [], 'truncated' => false];
+        return ['intentional' => 0, 'false_positive' => 0, 'lost' => 0, 'total' => 0, 'items' => [], 'truncated' => false];
     }
 
     /** The last segment of a name the graph no longer holds, as its display name would have been. */

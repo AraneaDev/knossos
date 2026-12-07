@@ -544,7 +544,8 @@ function deadBlock(dead: IssuesInput['deadCode'], entries: Entry[], selected: nu
     grow: { length: entries.length, min: ISSUES_MIN },
     make: (columns, limit, scrolled) => {
       const { body, window } = listedEntries('dead', entries, hues, { columns, limit, local: localTo(part, selected), walk: part.offset, scrolled })
-      return { key: 'dead', title: 'Dead code', note: noteOf(deadNote(dead, columns)), body, empty: 'none', ...(window === undefined ? {} : { window }) }
+      const more = dead.marked === null ? [] : moreListedRow('dead-marks-more', dead.marked.total, dead.marked.items.length, columns, { kind: 'marks' })
+      return { key: 'dead', title: 'Dead code', note: noteOf(deadNote(dead, columns)), body: [...body, ...more], empty: 'none', ...(window === undefined ? {} : { window }) }
     },
   }
 }

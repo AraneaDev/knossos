@@ -16,7 +16,7 @@ const MARKS: DeadCodeMark[] = [
 ]
 
 /** The fields the Issues tab reads, with two candidates and, unless `marked` is null, three marks. */
-const dash = (marked: Dashboard['dead_code_marked'] | null = { intentional: 3, false_positive: 1, lost: 1, items: MARKS, truncated: false }): Dashboard =>
+const dash = (marked: Dashboard['dead_code_marked'] | null = { intentional: 3, false_positive: 1, lost: 1, total: 3, items: MARKS, truncated: false }): Dashboard =>
   ({
     project_root: '/work/app',
     dead_code_candidates: 9,
@@ -64,10 +64,13 @@ describe('marked dead code', () => {
   })
 
   it('says when there are more marks than it lists, however narrow the card', () => {
-    const cut = dash({ intentional: 3, false_positive: 1, lost: 1, items: MARKS, truncated: true })
+    const cut = dash({ intentional: 3, false_positive: 1, lost: 1, total: 250, items: MARKS, truncated: true })
     expect(deadHead(cut, 300)).toMatch(/▲ 1 lost · first 3 marks/)
     expect(deadHead(cut, 100)).toMatch(/first 2 · first 3 marks$/)
     expect(deadHead(dash(), 300)).not.toMatch(/marks/)
+    // The note goes whole where it does not fit; the card's last row still says how many marks it left out.
+    for (const columns of [30, 40, 100, 300]) expect(plainText(findRow(rows(cut, columns), 'dead-marks-more')!), `${columns}`).toMatch(/\+247 more marks/)
+    expect(findRow(rows(dash(), 300), 'dead-marks-more')).toBeUndefined()
   })
 
   it('says nothing of marks from a knossos that sends none', () => {
