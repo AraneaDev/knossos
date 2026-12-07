@@ -176,7 +176,10 @@ printf '%s\n' "$new" | grep -Eq "$semver" || no "version.txt's new line is not a
 
 while IFS= read -r extra; do
     n=$(number_of "$extra")
-    [ -n "$n" ] || continue
+    # Every extra-file carries the version, so a release changes every one; a
+    # file left alone (a marker lost in an earlier change) would tag a
+    # version that disagrees with it, and nothing else runs before the tag.
+    [ -n "$n" ] || no "it does not change $extra"
     [ ! -s "$work/$n.unmarked" ] ||
         no "$extra changes a line outside release-please's version markers: $(head -1 "$work/$n.unmarked")"
     : >>"$work/$n.del"
