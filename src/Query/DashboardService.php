@@ -194,6 +194,8 @@ final readonly class DashboardService
             'dead_code_test_only' => $health['bounds']['candidates_test_only'],
             'dead_code_truncated' => in_array('time_limit', $health['bounds']['candidate_truncation_reasons'], true),
             'dead_code' => self::deadCode($health['dead_code_candidates'], $healthResult->evidence, $labels),
+            // What a mark took out of that total, and the marks themselves, so intentional code reads as such instead of vanishing.
+            'dead_code_marked' => (new DeadCodeMarks($this->pdo))->of($id, ['intentional' => $health['bounds']['annotated_intentional'], 'false_positive' => $health['bounds']['annotated_false_positives']]),
             'cycles' => [
                 'count' => count($cycles),
                 'truncated' => $cycleSearch->truncated,
@@ -551,7 +553,7 @@ final readonly class DashboardService
         return [
             'project_root' => null, 'project_id' => null,
             'snapshot_id' => null, 'freshness' => ['state' => 'unscanned', 'age_seconds' => null, 'drift_files' => 0, 'drifted' => [], 'drifted_truncated' => false],
-            'hubs' => [], 'hubs_truncated' => false, 'hubs_truncation_reasons' => [], 'hotspots' => [], 'dead_code_candidates' => 0, 'dead_code_truncated' => false,
+            'hubs' => [], 'hubs_truncated' => false, 'hubs_truncation_reasons' => [], 'hotspots' => [], 'dead_code_candidates' => 0, 'dead_code_truncated' => false, 'dead_code_marked' => DeadCodeMarks::none(),
             'cycles' => ['count' => 0, 'truncated' => false, 'truncation_reasons' => [], 'within_type' => 0, 'within_type_truncated' => false, 'largest' => []],
             'notes' => ['total' => 0, 'missing' => 0, 'stale' => 0, 'flagged' => 0],
             'trend' => [], 'trend_truncated' => false, 'deltas' => null, 'in_degree' => ['buckets' => [], 'truncated' => false], 'fan_in' => [], 'fan_in_truncated' => false, 'dead_code' => [],

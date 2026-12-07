@@ -115,6 +115,20 @@ export type PolicyViolation = {
   path: string | null
   line: number | null
 }
+/** A dead-code mark: the annotation that keeps a component out of the dead-code total, and why. */
+export type DeadCodeMark = {
+  name: string
+  canonical_name: string
+  kind: 'intentional' | 'false_positive'
+  value: string
+  author: string
+  /** Its component is gone from the graph (renamed or moved): it hides nothing now. */
+  lost: boolean
+  /** Its component's node kind, null when lost: a method is named with its owner, as a candidate is. */
+  component_kind: string | null
+  path: string | null
+  line: number | null
+}
 export type Dashboard = {
   status: 'ok' | 'unscanned' | 'error' | 'no-binary'
   path: string
@@ -139,6 +153,16 @@ export type Dashboard = {
   /** How many of `dead_code_candidates` only tests reach. Absent from an older knossos. */
   dead_code_test_only?: number
   dead_code_truncated: boolean
+  /**
+   * The components a person or the model marked `intentional` or
+   * `false_positive`: `intentional` and `false_positive` count the
+   * candidates each kind took out of `dead_code_candidates` (a mark on a type
+   * hides its members too), `lost` the marks whose component the graph no
+   * longer holds, `total` how many marks there are, and `items` the marks,
+   * lost ones first, at most 200 (`truncated` past that). Absent from an
+   * older knossos.
+   */
+  dead_code_marked?: { intentional: number; false_positive: number; lost: number; total: number; items: DeadCodeMark[]; truncated: boolean }
   cycles: {
     count: number
     truncated: boolean
