@@ -78,6 +78,35 @@ impl Calls<'_, '_> {
         true
     }
 
+    /// Walk a `select!` body, tokio's or futures', as the arms it is made
+    /// of: `pattern = future, if guard => handler`, after an optional
+    /// `biased;`, with `else`, `complete` and `default` arms that have no
+    /// future. The future and the guard are walked as they stand; the
+    /// handler with the pattern's bindings in scope. Returns whether the
+    /// body parsed so.
+    pub(super) fn visit_select(&mut self, tokens: proc_macro2::TokenStream) -> bool {
+        use syn::parse::Parser;
+        let Ok(arms) = select_arms.parse2(tokens) else {
+            return false;
+        };
+        for arm in &arms {
+            if let Some(future) = &arm.future {
+                self.visit_expr(future);
+            }
+            if let Some(guard) = &arm.guard {
+                self.visit_expr(guard);
+            }
+            let saved = self.receivers.clone();
+            if let Some(pattern) = &arm.pattern {
+                self.bind_pattern(pattern);
+                self.visit_pat(pattern);
+            }
+            self.visit_expr(&arm.handler);
+            self.receivers = saved;
+        }
+        true
+    }
+
     /// Record a `possible` call to every path `tokens` write as one: a
     /// path of identifiers followed by a parenthesised group, at any depth,
     /// that is not a declaration (`fn f(`), a method call (`.f(`), a macro
@@ -206,4 +235,80 @@ pub(super) fn macro_piece(
             })
             .collect()
     })
+}
+
+/// One arm of a `select!` body, as [`select_arms`] reads it.
+pub(super) struct SelectArm {
+    /// What the future's output is matched against; `None` for `else`.
+    pub(super) pattern: Option<syn::Pat>,
+    /// The future awaited; `None` for `else`, `complete` and `default`.
+    pub(super) future: Option<syn::Expr>,
+    /// The `, if condition` that enables the arm.
+    pub(super) guard: Option<syn::Expr>,
+    /// What runs when the arm is taken.
+    pub(super) handler: syn::Expr,
+}
+
+/// A `select!` body's arms, after an optional `biased;`. A handler in
+/// braces is read as that block alone, so the next arm's pattern is not
+/// taken for a call on it.
+pub(super) fn select_arms(input: syn::parse::ParseStream<'_>) -> syn::Result<Vec<SelectArm>> {
+    use syn::Token;
+    if input
+        .fork()
+        .parse::<syn::Ident>()
+        .is_ok_and(|word| word == "biased")
+        && input.peek2(Token![;])
+    {
+        input.parse::<syn::Ident>()?;
+        input.parse::<Token![;]>()?;
+    }
+    let mut arms = Vec::new();
+    while !input.is_empty() {
+        // `else`, and futures' bare `default` and `complete`, take no
+        // pattern: they bind nothing, not even their own name.
+        let bare = input
+            .fork()
+            .parse::<syn::Ident>()
+            .is_ok_and(|word| word == "default" || word == "complete")
+            && input.peek2(Token![=>]);
+        let pattern = if input.peek(Token![else]) {
+            input.parse::<Token![else]>()?;
+            None
+        } else if bare {
+            input.parse::<syn::Ident>()?;
+            None
+        } else {
+            Some(syn::Pat::parse_multi_with_leading_vert(input)?)
+        };
+        let future = if pattern.is_some() && input.peek(Token![=]) && !input.peek(Token![=>]) {
+            input.parse::<Token![=]>()?;
+            Some(input.parse::<syn::Expr>()?)
+        } else {
+            None
+        };
+        let guard = if input.peek(Token![,]) && input.peek2(Token![if]) {
+            input.parse::<Token![,]>()?;
+            input.parse::<Token![if]>()?;
+            Some(input.parse::<syn::Expr>()?)
+        } else {
+            None
+        };
+        input.parse::<Token![=>]>()?;
+        let handler = if input.peek(syn::token::Brace) {
+            syn::Expr::Block(input.parse::<syn::ExprBlock>()?)
+        } else {
+            input.parse::<syn::Expr>()?
+        };
+        if input.peek(Token![,]) {
+            input.parse::<Token![,]>()?;
+        }
+        arms.push(SelectArm {
+            pattern,
+            future,
+            guard,
+            handler,
+        });
+    }
+    Ok(arms)
 }

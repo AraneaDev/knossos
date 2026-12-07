@@ -88,7 +88,12 @@ impl Walk<'_> {
             .first()
             .map(|segment| ident_name(&segment.ident))
             .unwrap_or_default();
-        let alternatives = if path.leading_colon.is_none() {
+        // A name that is a value beside a module of the same name (see
+        // `resolve_written`) is no path's head, in any build: a longer path
+        // goes through the module, not the `cfg` alternatives of the value.
+        let through_value =
+            path.segments.len() > 1 && self.value_exports.contains(&format!("{container}::{head}"));
+        let alternatives = if path.leading_colon.is_none() && !through_value {
             self.aliases.alternatives(&head)
         } else {
             Vec::new()
@@ -184,6 +189,24 @@ impl Walk<'_> {
         }
         if let Some(answer) = self.through_child_module(container, &rendered) {
             return answer;
+        }
+        // A path that goes on past a name the module declares a `mod` by
+        // starts at that module when its own ungated `use` binds the same
+        // name: only a function or a constant can share it, in the other
+        // namespace. A block's `use` of the name binds over both.
+        if let Some((head, rest)) = rendered.split_once("::") {
+            let value = self.value_exports.contains(&format!("{container}::{head}"));
+            let module_level = self.aliases.resolve(head)
+                == self
+                    .module_aliases
+                    .get(&(container.to_owned(), head.to_owned()))
+                    .cloned()
+                    .flatten();
+            if value && module_level {
+                return self
+                    .renamed(format!("{container}::{head}::{rest}"))
+                    .map(|target| (target, false));
+            }
         }
         if let Some(expanded) = self.aliases.expand(&rendered) {
             return Some((expanded, false));
