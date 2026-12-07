@@ -89,14 +89,19 @@ impl Walk<'_> {
         let leaves: Vec<(UseLeaf, bool)> =
             written.iter().map(|(leaf, _, _)| leaf.clone()).collect();
         let gated: Vec<bool> = written.iter().map(|(_, _, gated)| *gated).collect();
-        let placed =
-            self.place_scope_leaves(&leaves, &gated, &BTreeMap::new(), |leaf, unrooted| {
+        let placed = self.place_scope_leaves(
+            &leaves,
+            &gated,
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+            |leaf, unrooted| {
                 let head = leaf.full.split("::").next().unwrap_or(&leaf.full);
                 if unrooted && !is_root(head) && local.contains(head) {
                     return None;
                 }
                 self.block_use_path(container, &children, unrooted, &leaf.full)
-            });
+            },
+        );
         let source = reference("module", &self.module);
         // Each name, with the paths it binds and whether every `use`
         // binding it is gated, so `cfg` alternatives keep all of theirs.

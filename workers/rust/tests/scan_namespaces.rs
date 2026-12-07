@@ -89,3 +89,29 @@ fn a_cfg_alternative_module_alias_beside_a_cfg_gated_module_still_reaches_both()
         "{calls:?}"
     );
 }
+
+#[test]
+fn a_cfg_gated_value_import_beside_an_ungated_module_stays_a_value() {
+    // From review: only a `mod` under a `cfg` of its own leaves room for a
+    // `use` of its name to be the module another build compiles. Beside an
+    // unconditional `mod catalog`, `#[cfg(windows)] use crate::proto::catalog;`
+    // can only import the function.
+    let files = [
+        (
+            "src/lib.rs",
+            "pub mod proto;\npub mod catalog;\n#[cfg(windows)]\nuse crate::proto::catalog;\n\npub fn go() {\n    crate::catalog::run();\n    catalog::run();\n}\n",
+        ),
+        ("src/proto.rs", "pub fn catalog() {}\n"),
+        ("src/catalog.rs", "pub fn run() {}\n"),
+    ];
+    let contributions = scan_fixture("gated-value-import", &files);
+    let mut targets: Vec<String> = method_calls(&contributions, "rust:function:crate::go")
+        .into_iter()
+        .map(|(target, _)| target)
+        .collect();
+    targets.dedup();
+    assert_eq!(
+        vec!["rust:function:crate::catalog::run".to_owned()],
+        targets
+    );
+}

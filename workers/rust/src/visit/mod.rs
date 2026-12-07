@@ -252,6 +252,7 @@ impl<'a> Walk<'a> {
             private_globs: BTreeSet::new(),
             module_aliases: BTreeMap::new(),
             module_children: BTreeMap::new(),
+            gated_children: BTreeSet::new(),
             type_params: BTreeMap::new(),
             current_impl_target: None,
             current_impl_self: None,
