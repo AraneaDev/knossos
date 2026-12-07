@@ -44,6 +44,13 @@ export const NOTE = {
   flagged: m('?', 'flagged for the model to check', 'accent', 'flagged'),
 } as const
 
+/** Why a component is kept out of the dead-code total: a person or the model marked it. */
+export const MARKED = {
+  intentional: m('✓', 'kept on purpose', 'ok', 'intentional'),
+  falsePositive: m('≠', 'in use, though the scan sees no caller', 'dim', 'false positive'),
+  lost: m('▲', 'its component is gone from the graph, so it hides nothing', 'warn', 'lost'),
+} as const
+
 /** How a file moved, and a scan on the session's timeline. */
 export const CHANGE = {
   added: m('+', 'added', 'ok'),
