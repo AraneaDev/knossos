@@ -26,7 +26,7 @@ final class ReleaseWorkflowTest extends KnossosTestCase
 
     /**
      * The release gate built both images from nothing, uncached, while the
-     * push to main that cut the release publishes them under the same key.
+     * pull request and nightly runs publish them under the same key.
      * It now reuses them when they are there and builds only when not.
      */
     #[Group('packaging')]
@@ -114,14 +114,14 @@ final class ReleaseWorkflowTest extends KnossosTestCase
         self::assertStringNotContainsString('gh pr', $decide);
         self::assertSame(substr_count($quality, 'git diff '), substr_count($quality, 'git diff --no-ext-diff --no-textconv '), 'No diff driver or textconv filter shapes what is judged.');
 
-        $verdict = "needs.release-pr.outputs.release == 'true'";
         $notRelease = "needs.release-pr.outputs.release != 'true'";
-        self::assertStringContainsString($verdict, self::job($quality, 'lane'));
-        foreach (['lane', 'coverage-shard', 'coverage', 'quality'] as $job) {
+        foreach (['image', 'lane', 'coverage-shard', 'coverage', 'quality'] as $job) {
             self::assertMatchesRegularExpression('/^    needs: \[[^\]]*\brelease-pr\b/m', self::job($quality, $job), $job . ' must read the release-pr verdict.');
         }
-        foreach (['coverage-shard', 'coverage'] as $job) {
-            self::assertStringContainsString('if: github.event_name != \'schedule\' && ' . $notRelease, self::job($quality, $job));
+        // A release pull request runs none of them; the nightly run runs all.
+        foreach (['image', 'lane', 'coverage-shard', 'coverage'] as $job) {
+            self::assertStringContainsString('    if: ' . $notRelease . "\n", self::job($quality, $job));
+            self::assertStringNotContainsString("'schedule'", self::job($quality, $job), $job . ' runs on the nightly run too.');
         }
     }
 
@@ -143,7 +143,7 @@ final class ReleaseWorkflowTest extends KnossosTestCase
         self::assertStringContainsString("[ \"\$LANES \$SHARDS \$MERGE\" = 'success success success' ]\n              exit\n", $job);
 
         // The pre-check that depends on no script: exactly these three shapes.
-        self::assertStringContainsString("case \"\$RELEASE_PR|\$LANES \$SHARDS \$MERGE\" in\n            'true|success skipped skipped' | 'false|success success success' | '|success success success') ;;\n            *)\n", $job);
+        self::assertStringContainsString("case \"\$RELEASE_PR|\$LANES \$SHARDS \$MERGE\" in\n            'true|skipped skipped skipped' | 'false|success success success' | '|success success success') ;;\n            *)\n", $job);
         self::assertLessThan(strpos($job, 'verdict=tools/ci/quality-verdict'), strpos($job, 'case "$RELEASE_PR|'), 'The pre-check runs before any script.');
         self::assertFileExists(self::repositoryRoot() . '/tools/ci/quality-verdict');
         self::assertFileExists(self::repositoryRoot() . '/tools/ci/release-pr');

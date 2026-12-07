@@ -24,17 +24,16 @@ repos:
         exclude: ^tests/shell/fixtures/
   - repo: local
     hooks:
-      - id: knossos-fast-quality
-        name: Knossos fast quality
-        entry: tools/quality fast
+      # Linters and static analysis only, at commit time. The suites, coverage,
+      # the release lane and the gate run once, in the pull request's CI run:
+      # running them again before every commit and push held up every change
+      # for the same verdict CI gives minutes later.
+      - id: knossos-static-quality
+        name: Knossos static quality
+        entry: tools/quality fast static
         language: system
         pass_filenames: false
-      - id: knossos-full-quality
-        name: Knossos full quality
-        entry: tools/quality full
-        language: system
-        pass_filenames: false
-        stages: [pre-push]
+        stages: [pre-commit]
       - id: commit-style
         name: Conventional commit subject
         entry: tools/check-commit-style.sh --file

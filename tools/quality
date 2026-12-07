@@ -4,13 +4,13 @@ set -eu
 profile="${1:-fast}"
 lane="${2:-all}"
 if [ "$profile" != "fast" ] && [ "$profile" != "full" ]; then
-    echo "usage: tools/quality [fast|full] [all|static|tests|rust|release|coverage|gate]" >&2
+    echo "usage: tools/quality [fast|full] [all|static|tests|tests-workers|tests-shell|tests-mod|rust|release|coverage|gate]" >&2
     exit 64
 fi
 case "$lane" in
-    all | static | tests | rust | release | coverage | gate) ;;
+    all | static | tests | tests-workers | tests-shell | tests-mod | rust | release | coverage | gate) ;;
     *)
-        echo "usage: tools/quality [fast|full] [all|static|tests|rust|release|coverage|gate]" >&2
+        echo "usage: tools/quality [fast|full] [all|static|tests|tests-workers|tests-shell|tests-mod|rust|release|coverage|gate]" >&2
         exit 64
         ;;
 esac
@@ -31,8 +31,15 @@ fi
 # Python figures, the latter two from worker subprocesses it drives. Splitting
 # coverage per language would measure three suites that never run the workers
 # and report floors nothing earns.
+#
+# `tests` is three lanes CI runs side by side: `tests-workers` (the worker
+# suites and their protocol conformance), `tests-shell` (the shell suites
+# beside PHPUnit) and `tests-mod` (the Claude Code mod). Asking for `tests`
+# runs all three, as it did before the split.
 in_lane() {
-    [ "$lane" = "all" ] || [ "$lane" = "$1" ]
+    [ "$lane" = "all" ] || [ "$lane" = "$1" ] || {
+        [ "$lane" = "tests" ] && case "$1" in tests-*) true ;; *) false ;; esac
+    }
 }
 
 # The repository root as an absolute path, for the steps that hand it to a
@@ -189,7 +196,7 @@ ruff format --check workers/python/bin workers/python/tests
 mypy workers/python/bin/worker.py workers/python/bin/knossos_python
 fi
 
-if in_lane tests; then
+if in_lane tests-workers; then
 python3 -m pytest workers/python
 fi
 
@@ -228,7 +235,7 @@ else
     quality_not_run 'scanner conformance of the Rust worker' 'workers/rust/bin/knossos-rust-worker is not built'
 fi
 fi
-if in_lane tests; then
+if in_lane tests-workers; then
 # The PHP, Python and TypeScript workers are mandatory, so their protocol
 # conformance is checked unconditionally, not behind an existence probe like
 # the optional Rust one.
@@ -259,9 +266,13 @@ else
 fi
 fi
 
-if in_lane tests; then
+if in_lane tests-workers; then
 npm --prefix workers/typescript run check
+fi
+if in_lane tests-shell; then
 run_test_suite
+fi
+if in_lane tests-mod; then
 npm run test:mod
 run_mod_checks_if_available
 fi

@@ -1,13 +1,20 @@
 name: Quality
 
+# The suite runs once per change: on its pull request. Branch protection
+# requires a branch to be up to date with main before it merges, so the tree a
+# merge lands is the tree its pull request's run tested, and running every
+# lane again on the push to main proved nothing new while holding up a
+# release. What only a release needs runs in the Release Please workflow
+# before anything is tagged.
 on:
   pull_request:
-  push:
-    branches: [main]
   # The dependency images are keyed by date as well as by their inputs, so the
   # first run of each UTC day rebuilds them to pick up Debian's fixes. This
-  # run does that shortly after midnight, so the day's first push finds them
-  # published. It runs the image job only.
+  # run does that shortly after midnight, so the day's first pull request
+  # finds them published. It also runs every lane and the coverage on main
+  # once a day: the safety net for a merge the up-to-date rule did not cover,
+  # the place a new Trivy finding fails rather than being reported, and the
+  # run that publishes the coverage badge.
   schedule:
     - cron: "17 0 * * *"
 
@@ -28,7 +35,7 @@ env:
 # again has already answered the question the running job was asked. The runs
 # long enough to be overtaken are the expensive ones, so this is worth more
 # than the share of runs it cancels suggests. A scheduled run has a group of
-# its own, so it can never replace a pending push run on main.
+# its own, so no pull request can cancel it.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'schedule' || github.head_ref || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' }}
@@ -45,6 +52,9 @@ jobs:
   # the per-commit build-and-push took 247 s on every run, most of it pushing
   # and exporting to the Actions cache layers a source change had invalidated.
   image:
+    # A release-please pull request runs no lane, so it needs no image.
+    needs: [release-pr]
+    if: needs.release-pr.outputs.release != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -156,8 +166,8 @@ jobs:
           if-no-files-found: error
 
   # Whether this run is for release-please's own release pull request, the one
-  # pull request that runs `static` alone and no coverage jobs (see the lane
-  # matrix for why that is safe). tools/ci/release-pr decides it from what the
+  # pull request that runs no lane and no coverage job (see the lane matrix for
+  # why that is safe). tools/ci/release-pr decides it from what the
   # pull request is: from this repository, labelled `autorelease: pending`,
   # changing only the files release-please writes, and only the version lines
   # release-please's markers allow. Its author and its branch name decide
@@ -174,11 +184,10 @@ jobs:
   #
   # Every way this can go wrong runs more, never less: a pull request it
   # cannot read is not a release pull request, and if this job fails the
-  # lanes are skipped and `quality` fails. release-please labels its pull
+  # image and the lanes are skipped and `quality` fails. release-please labels its pull
   # request just after opening it, so the run for `opened` can miss the label
   # and run every lane; the next push to the branch is judged again.
   release-pr:
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -228,7 +237,7 @@ jobs:
 
   lane:
     needs: [image, release-pr]
-    if: github.event_name != 'schedule'
+    if: needs.release-pr.outputs.release != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -238,6 +247,8 @@ jobs:
       fail-fast: false
       matrix:
         # `static` holds the linters and static analysis, `tests` the suites,
+        # `tests-workers`, `tests-shell` and `tests-mod` the three independent
+        # thirds of what was one `tests` lane (see in_lane in tools/quality),
         # `rust` the cargo toolchain because it is slow and self-contained,
         # `release` the supply-chain and packaging checks, `gate` Knossos's
         # own architecture budgets measured against Knossos. The split is by
@@ -246,18 +257,17 @@ jobs:
         # enforce. Coverage is not a lane here: the coverage-shard and
         # coverage jobs below run it split over several runners.
         #
-        # A release-please pull request runs `static` alone, and no coverage
-        # jobs. The release-pr job only says so when its diff is version.txt,
-        # the manifest, a CHANGELOG entry and the version string in the
-        # release-please extra-files (Dockerfile and Runtime/Version.php), so
-        # every other lane would re-verify code byte-identical to the main it
-        # was cut from, which had just gone green. `static` still covers what
-        # such a pull request can break: the version strings agreeing across
-        # the four files, the changelog's markdown, and the one edited PHP
-        # line. The full matrix runs again on the push to main after it
-        # merges, so nothing reaches a tag unchecked.
-        lane: ${{ fromJSON(needs.release-pr.outputs.release == 'true' &&
-          '["static"]' || '["static","tests","rust","release","gate"]') }}
+        # A release-please pull request runs no lane and no coverage job. The
+        # release-pr job only says so when its diff is version.txt, the
+        # manifest, a CHANGELOG entry and the version string in the
+        # release-please extra-files (Dockerfile and Runtime/Version.php),
+        # each inside the markers release-please writes, so every lane would
+        # re-verify code byte-identical to the main it was cut from, which its
+        # own pull request had just taken green. The Release Please workflow
+        # runs the release lane on the release commit before anything is
+        # tagged.
+        lane:
+          [static, tests-workers, tests-shell, tests-mod, rust, release, gate]
     permissions:
       contents: read
       packages: read
@@ -319,7 +329,7 @@ jobs:
           # doubled the slowest work of a run on main for no new verdict.
           PHPUNIT_IN_COVERAGE: "1"
           # New Trivy findings in the quality image are reported on a pull
-          # request and fail a push to main (tools/trivy-allowlist.php).
+          # request and fail the nightly run on main (tools/trivy-allowlist.php).
           QUALITY_IMAGE_FINDINGS: ${{ github.event_name == 'pull_request' && 'report' || 'fail' }}
         run: |
           mkdir -p "$RUNNER_TEMP/trivy-cache"
@@ -341,7 +351,7 @@ jobs:
       # own rather than in the offline lane script, with everything it fetches
       # in a scratch directory inside the throwaway container.
       - name: Compile the synthesize_mock goldens
-        if: matrix.lane == 'tests' || matrix.lane == 'rust'
+        if: matrix.lane == 'tests-workers' || matrix.lane == 'rust'
         env:
           ONLY: ${{ matrix.lane == 'rust' && 'rust' || 'typescript' }}
         run: |
@@ -355,7 +365,9 @@ jobs:
       # measured against the tip it replaced, which is empty on the first push
       # to a branch and all-zeros on a force push; both cases hand the lane an
       # empty value, and it falls back to the merge base with main
-      # (tools/gate-baseline), refusing when there is none.
+      # (tools/gate-baseline), refusing when there is none. The nightly run on
+      # main has no previous tip either; there the merge base is HEAD itself,
+      # so the lane measures main against its parent.
       - name: Work out the baseline commit
         if: matrix.lane == 'gate'
         id: gate-base
@@ -388,14 +400,14 @@ jobs:
   # strategy.job-total, and the merge reads it from the shards' markers.
   coverage-shard:
     needs: [image, release-pr]
-    if: github.event_name != 'schedule' && needs.release-pr.outputs.release != 'true'
+    if: needs.release-pr.outputs.release != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       # Every shard's verdict from one run, as for the lanes.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     permissions:
       contents: read
       packages: read
@@ -437,7 +449,7 @@ jobs:
   # quality job treats a skipped merge as a failure.
   coverage:
     needs: [image, release-pr, coverage-shard]
-    if: github.event_name != 'schedule' && needs.release-pr.outputs.release != 'true'
+    if: needs.release-pr.outputs.release != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -498,7 +510,7 @@ jobs:
   # no script at all.
   quality:
     needs: [release-pr, lane, coverage-shard, coverage]
-    if: always() && github.event_name != 'schedule'
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -527,7 +539,7 @@ jobs:
         # The script then runs from the base commit on a pull request.
         run: |
           case "$RELEASE_PR|$LANES $SHARDS $MERGE" in
-            'true|success skipped skipped' | 'false|success success success' | '|success success success') ;;
+            'true|skipped skipped skipped' | 'false|success success success' | '|success success success') ;;
             *)
               echo "::error::lanes, shards and merge: $LANES $SHARDS $MERGE (release pull request: ${RELEASE_PR:-no})"
               exit 1

@@ -27,10 +27,11 @@ machine.
 
 ## Profiles and lanes
 
-`fast` is what the commit hook runs. `full` is what the push hook and CI run. The
-script is one linear gate, and locally it runs as one. CI runs it as jobs that
-run at the same time, because most of the work does not depend on the rest of
-it: five lanes in a matrix, and the `coverage` lane as several shards and a
+The commit hook runs the `static` lane of `fast`; nothing runs on push, because
+the pull request's CI run is where the rest is checked, once. `full` is what CI
+runs. The script is one linear gate, and locally it runs as one. CI runs it as
+jobs that run at the same time, because most of the work does not depend on the
+rest of it: seven lanes in a matrix, and the `coverage` lane as several shards and a
 merge (see [how CI runs it](#how-ci-runs-it)). Both commands take an optional second argument naming a lane, so a
 lane that failed in CI can be reproduced here:
 
@@ -39,14 +40,17 @@ tools/quality-container full release
 tools/quality full static
 ```
 
-| lane       | profiles | holds                                                                                                                                                                                                                               |
-| ---------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `static`   | both     | Composer and npm validation, linters, PHP-CS-Fixer, PHPStan, ESLint, `typecheck:mod`, Prettier, markdownlint, Ruff, mypy, the documentation and repository checks, pre-commit config, ShellCheck, Hadolint, `docker compose config` |
-| `tests`    | both     | the PHPUnit suite (in CI on pushes to `main` only, see below) and the hook shell tests, the TypeScript worker's checks, pytest, scanner conformance, the mod's vitest suite and plugin checks                                       |
-| `rust`     | both     | `cargo fmt`, `clippy` and `test`, and conformance of the Rust worker, which are slow and self-contained                                                                                                                             |
-| `release`  | `full`   | Composer and npm audits, the external link check, the MCP Inspector smoke, the runtime image build and `doctor`, the release lifecycle, supply chain, the benchmark                                                                 |
-| `coverage` | `full`   | the pcov run and the coverage floors; in CI, split into shards and a merge                                                                                                                                                          |
-| `gate`     | `full`   | Knossos scanned by Knossos, held to the budgets in `knossos.json`                                                                                                                                                                   |
+| lane            | profiles | holds                                                                                                                                                                                                                               |
+| --------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `static`        | both     | Composer and npm validation, linters, PHP-CS-Fixer, PHPStan, ESLint, `typecheck:mod`, Prettier, markdownlint, Ruff, mypy, the documentation and repository checks, pre-commit config, ShellCheck, Hadolint, `docker compose config` |
+| `tests`         | both     | the three lanes below together; CI runs them as separate jobs                                                                                                                                                                       |
+| `tests-workers` | both     | the TypeScript worker's checks, pytest, scanner conformance of the PHP, Python and TypeScript workers                                                                                                                               |
+| `tests-shell`   | both     | the PHPUnit suite (locally; in CI it runs in the coverage shards, see below) and the hook shell tests                                                                                                                               |
+| `tests-mod`     | both     | the mod's vitest suite and plugin checks                                                                                                                                                                                            |
+| `rust`          | both     | `cargo fmt`, `clippy` and `test`, and conformance of the Rust worker, which are slow and self-contained                                                                                                                             |
+| `release`       | `full`   | Composer and npm audits, the external link check, the MCP Inspector smoke, the runtime image build and `doctor`, the release lifecycle, supply chain, the benchmark                                                                 |
+| `coverage`      | `full`   | the pcov run and the coverage floors; in CI, split into shards and a merge                                                                                                                                                          |
+| `gate`          | `full`   | Knossos scanned by Knossos, held to the budgets in `knossos.json`                                                                                                                                                                   |
 
 Omitting the argument runs every lane the profile has, which is the local
 default.
@@ -178,7 +182,7 @@ Debian's fixes reach the image, and when Debian publishes a security release,
 so a fix that lands during the day does not leave the release lane's
 vulnerability scan red until midnight. That run takes several minutes longer. A
 scheduled run shortly after midnight UTC does the daily rebuild, so the day's
-first push usually finds the images published. A pull request from a fork, or
+first pull request run usually finds the images published. A pull request from a fork, or
 from Dependabot, cannot write to the registry and builds the whole image in the
 run instead.
 
@@ -202,16 +206,22 @@ skipped or cancelled when it should have run fails it just as a red one does.
 The rule is `tools/ci/quality-verdict`, tested by `tests/shell/quality-verdict.sh`.
 A second push to a pull request cancels the run in progress.
 
-CI runs PHPUnit once, on pull requests and on pushes to `main` alike. The
-`tests` lane gets `KNOSSOS_PHPUNIT_IN_COVERAGE=1` and runs only the shell tests
+CI runs PHPUnit once per run. The
+`tests-shell` lane gets `KNOSSOS_PHPUNIT_IN_COVERAGE=1` and runs only the shell tests
 from `composer test`, because the suite already runs under pcov in the coverage
 shards. Locally the variable is unset and `tools/quality` runs the whole suite.
 
-A release-please pull request runs `static` alone and skips the coverage jobs.
-Its diff is version files, a manifest and a changelog entry, so every other lane would re-verify code
-identical to the `main` it was cut from, which had just passed. The full matrix
-runs again on the push to `main` after it merges, so nothing reaches a tag
-unchecked.
+Quality runs on pull requests and nightly on `main`, not on the push a merge
+makes. Branch protection requires a branch to be up to date with `main` before
+it merges, so the merged tree is the one its pull request's run tested. The
+nightly run is the safety net, fails on new Trivy findings in the quality
+image, and publishes the coverage badge. What only a release needs runs in the
+Release Please workflow before anything is tagged.
+
+A release-please pull request runs no lane and no coverage job, and builds no
+image. Its diff is version files, a manifest and a changelog entry, so every
+lane would re-verify code identical to the `main` it was cut from, which its
+own pull request had just taken green.
 
 What counts as a release-please pull request is decided by its content, with
 `tools/ci/release-pr`, not by its author or its branch name: release-please
@@ -273,8 +283,7 @@ fails on a copy edited by hand, naming the file.
 External links are fetched only by `php tools/documentation-check.php --external`,
 in the `release` lane. A dead link there fails the lane. `tools/quality` runs the
 check whenever `KNOSSOS_EXTERNAL_LINKS` is unset, under `set -e`, so it also fails
-the `quality` check on `main` and a local `tools/quality full`, which is the
-pre-push hook, and blocks the push.
+the nightly `quality` run on `main` and a local `tools/quality full`.
 
 A dead link means a 404, a 410, any other error status, a DNS failure or a TLS
 failure. A rate limit is not a dead link: GitHub answers a shared CI runner with
@@ -485,8 +494,8 @@ Install pinned pre-commit 4.6.0, then run:
 tools/install-hooks
 ```
 
-The commit hook runs the hygiene hooks and `tools/quality fast`. The pre-push hook
-runs `tools/quality full`. Developers without native tools can run the
+The commit hook runs the hygiene hooks and `tools/quality fast static`. The
+pre-push hook runs the hygiene hooks only; the suites run in the pull request's CI. Developers without native tools can run the
 container-backed commands before committing, and CI always uses the quality image.
 
 The script installs the `pre-commit`, `pre-push` and `commit-msg` hooks. The

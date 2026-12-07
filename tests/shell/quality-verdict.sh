@@ -1,7 +1,7 @@
 #!/bin/sh
 # tools/ci/quality-verdict passes only when every job it stands for ran and
-# passed, or, for a release-please pull request, when exactly the static lane
-# ran and the coverage jobs were skipped.
+# passed, or, for a release-please pull request, when no lane and no coverage
+# job ran.
 set -u
 # shellcheck source=tests/shell/lib/scratch.sh
 . "$(dirname -- "$0")/lib/scratch.sh"
@@ -26,20 +26,21 @@ expect() {
 }
 
 all='expected lanes, shards and merge to be: success success success'
-release='expected lanes, shards and merge to be: success skipped skipped'
+release='expected lanes, shards and merge to be: skipped skipped skipped'
 
 expect 'everything passed' 0 'passed' success success success
-expect 'a release pull request runs static alone' 0 'passed' success skipped skipped --release-pr
+expect 'a release pull request runs no lane' 0 'passed' skipped skipped skipped --release-pr
 expect 'skipped coverage is a failure for any other pull request' 1 "$all" success skipped skipped
+expect 'skipping everything is a failure for any other pull request' 1 "$all" skipped skipped skipped
 expect 'a cancelled shard is a failure' 1 "$all" success cancelled success
 expect 'a failed lane is a failure' 1 "$all" failure success success
 expect 'a skipped merge is a failure' 1 "$all" success success skipped
-expect 'a release pull request whose lane failed is a failure' 1 "$release" failure skipped skipped --release-pr
+expect 'a release pull request whose lanes ran is not what was expected' 1 "$release" success skipped skipped --release-pr
 expect 'a release pull request that ran coverage is not what was expected' 1 "$release" success success success --release-pr
 expect 'an empty lanes result is a failure' 1 "$all" '' success success
 expect 'an empty shards result is a failure' 1 "$all" success '' success
 expect 'an empty merge result is a failure' 1 "$all" success success ''
-expect 'an empty result fails a release pull request too' 1 "$release" success '' skipped --release-pr
+expect 'an empty result fails a release pull request too' 1 "$release" skipped '' skipped --release-pr
 expect 'a stray fourth argument is a usage error' 2 'usage:' success success success --release-bot
 expect 'too few results are a usage error' 2 'usage:' success success
 

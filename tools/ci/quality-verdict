@@ -7,9 +7,9 @@
 # Each result is what GitHub reports for a job: success, failure, cancelled or
 # skipped. Every one must be success, because a job that was skipped or
 # cancelled when it should have run proved nothing. The one expected skip is a
-# release-please pull request (tools/ci/release-pr decides that): it runs the
-# static lane alone and no coverage jobs, so with --release-pr the results
-# must be exactly success, skipped, skipped. Exit 0 passes, 1 fails, 2 means it
+# release-please pull request (tools/ci/release-pr decides that): it runs no
+# lane and no coverage job, so with --release-pr the results must be exactly
+# skipped, skipped, skipped. Exit 0 passes, 1 fails, 2 means it
 # was called wrong.
 set -eu
 
@@ -30,7 +30,7 @@ printf 'lanes: %s\ncoverage shards: %s\ncoverage merge: %s\nrelease-please pull 
     "${lanes:-<none>}" "${shards:-<none>}" "${merge:-<none>}" "$release"
 
 if [ "$release" = true ]; then
-    expected='success skipped skipped'
+    expected='skipped skipped skipped'
 else
     expected='success success success'
 fi
