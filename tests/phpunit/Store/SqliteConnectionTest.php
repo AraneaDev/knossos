@@ -140,4 +140,37 @@ final class SqliteConnectionTest extends \Knossos\Tests\Phpunit\KnossosTestCase
         $this->assertSame(1000, (int) SqliteConnection::open($path, 1000)->query('PRAGMA busy_timeout')->fetchColumn());
         $this->assertSame(5000, (int) SqliteConnection::open($path)->query('PRAGMA busy_timeout')->fetchColumn());
     }
+
+    public function testOpenFileSetsCacheMmapAndTempStore(): void
+    {
+        $pdo = SqliteConnection::open($this->tempSqliteFile());
+
+        assertSame(-65536, $this->pragmaValue($pdo, 'cache_size'));
+        assertSame(268435456, $this->pragmaValue($pdo, 'mmap_size'));
+        assertSame(2, $this->pragmaValue($pdo, 'temp_store'));
+    }
+
+    public function testOpenInMemorySetsCacheAndTempStore(): void
+    {
+        $pdo = SqliteConnection::open(':memory:');
+
+        assertSame(-65536, $this->pragmaValue($pdo, 'cache_size'));
+        assertSame(2, $this->pragmaValue($pdo, 'temp_store'));
+    }
+
+    public function testRefreshPlannerStatisticsAnalysesAQueriedTableWithoutStatistics(): void
+    {
+        $pdo = SqliteConnection::open(':memory:');
+        $pdo->exec('CREATE TABLE t (a INTEGER, b TEXT); CREATE INDEX t_a ON t(a)');
+        $insert = $pdo->prepare("INSERT INTO t VALUES (?, 'x')");
+        foreach (range(1, 200) as $a) {
+            $insert->execute([$a]);
+        }
+        $pdo->query('SELECT b FROM t WHERE a = 5')->fetchAll();
+
+        SqliteConnection::refreshPlannerStatistics($pdo);
+
+        assertSame(1, (int) $pdo->query("SELECT COUNT(*) FROM sqlite_stat1 WHERE idx = 't_a'")->fetchColumn());
+        assertSame(0, $this->pragmaValue($pdo, 'analysis_limit'));
+    }
 }

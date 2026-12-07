@@ -14,6 +14,9 @@ use PDO;
  * does not keep a peak size for good, enforced foreign keys so a partial graph
  * cannot survive, and exceptions rather than silent false returns. Centralised because a connection opened without these behaves subtly
  * differently, and the difference only shows up under concurrency.
+ *
+ * The page cache, memory map and temp store are raised because SQLite's defaults
+ * were a 2 MB cache, no mmap and temp b-trees on disk, which a graph of this size outgrows.
  */
 final class SqliteConnection
 {
@@ -43,7 +46,10 @@ final class SqliteConnection
 
         $pdo->exec('PRAGMA foreign_keys = ON');
         $pdo->exec('PRAGMA busy_timeout = ' . $busyTimeoutMs);
+        $pdo->exec('PRAGMA cache_size = -65536');
+        $pdo->exec('PRAGMA temp_store = MEMORY');
         if ($path !== ':memory:') {
+            $pdo->exec('PRAGMA mmap_size = 268435456');
             $pdo->exec('PRAGMA journal_mode = WAL');
             $pdo->exec('PRAGMA synchronous = NORMAL');
             // A write-ahead log keeps whatever size its busiest transaction
@@ -54,6 +60,25 @@ final class SqliteConnection
         }
 
         return $pdo;
+    }
+
+    /**
+     * Refresh the planner statistics of the tables and indexes whose figures are missing or stale.
+     *
+     * `PRAGMA optimize` analyses only what its own heuristics pick, and the
+     * limit keeps that to a sample of each index, so it stays cheap on a large
+     * graph. The limit is put back afterwards for the rest of the connection.
+     * Throws on failure (for example a locked database); the caller decides
+     * whether that matters.
+     */
+    public static function refreshPlannerStatistics(PDO $pdo): void
+    {
+        $pdo->exec('PRAGMA analysis_limit = 1000');
+        try {
+            $pdo->exec('PRAGMA optimize');
+        } finally {
+            $pdo->exec('PRAGMA analysis_limit = 0');
+        }
     }
 
     /**
