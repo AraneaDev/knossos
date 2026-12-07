@@ -88,7 +88,12 @@ impl Walk<'_> {
             .first()
             .map(|segment| ident_name(&segment.ident))
             .unwrap_or_default();
-        let alternatives = if path.leading_colon.is_none() {
+        // A name that is a value beside a module of the same name (see
+        // `resolve_written`) is no path's head, in any build: a longer path
+        // goes through the module, not the `cfg` alternatives of the value.
+        let through_value =
+            path.segments.len() > 1 && self.value_exports.contains(&format!("{container}::{head}"));
+        let alternatives = if path.leading_colon.is_none() && !through_value {
             self.aliases.alternatives(&head)
         } else {
             Vec::new()

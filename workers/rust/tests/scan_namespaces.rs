@@ -115,3 +115,29 @@ fn a_cfg_gated_value_import_beside_an_ungated_module_stays_a_value() {
         targets
     );
 }
+
+#[test]
+fn two_cfg_gated_value_imports_beside_a_module_leave_its_paths_alone() {
+    // From review: two gated value imports of the module's name are kept
+    // as `cfg` alternatives, which a longer path must not be rewritten
+    // through either.
+    let files = [
+        (
+            "src/lib.rs",
+            "pub mod catalog;\npub mod unix;\npub mod windows;\n#[cfg(unix)]\nuse crate::unix::catalog;\n#[cfg(windows)]\nuse crate::windows::catalog;\n\npub fn go() {\n    crate::catalog::run();\n    catalog::run();\n}\n",
+        ),
+        ("src/catalog.rs", "pub fn run() {}\n"),
+        ("src/unix.rs", "pub fn catalog() {}\n"),
+        ("src/windows.rs", "pub fn catalog() {}\n"),
+    ];
+    let contributions = scan_fixture("gated-value-alternatives", &files);
+    let mut targets: Vec<String> = method_calls(&contributions, "rust:function:crate::go")
+        .into_iter()
+        .map(|(target, _)| target)
+        .collect();
+    targets.dedup();
+    assert_eq!(
+        vec!["rust:function:crate::catalog::run".to_owned()],
+        targets
+    );
+}
