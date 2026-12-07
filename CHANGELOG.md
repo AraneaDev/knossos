@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.62.0](https://github.com/AraneaDev/knossos/compare/v0.61.0...v0.62.0) (2026-12-07)
+
+
+### Features
+
+* show dead code marked intentional or false positive beside the candidates ([#579](https://github.com/AraneaDev/knossos/issues/579)) ([0665056](https://github.com/AraneaDev/knossos/commit/06650564850a1b2b4180a2d156b987f7531dc943))
+
+
+### Fixes
+
+* **deps:** bump serde_json to 1.0.157 in the Rust worker for RUSTSEC-2026-0649 ([#580](https://github.com/AraneaDev/knossos/issues/580)) ([6902d86](https://github.com/AraneaDev/knossos/commit/6902d86e4bdf136ba1abf59a42e810fad09e26d0))
+
 ## [0.61.0](https://github.com/AraneaDev/knossos/compare/v0.60.0...v0.61.0) (2026-12-06)
 
 
