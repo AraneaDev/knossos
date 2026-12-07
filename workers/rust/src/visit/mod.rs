@@ -81,7 +81,8 @@ pub fn walk(
     // A file that IS an out-of-line test module is test code in its entirety,
     // and so is anything nested below it, so the scope opens around the whole
     // walk rather than around a single item.
-    let file_is_test = is_test_module_path(module, test_modules);
+    let file_is_test =
+        is_test_module_path(module, test_modules) || layout.in_test_target(facts.relative());
     if file_is_test {
         facts.enter_test_scope();
     }

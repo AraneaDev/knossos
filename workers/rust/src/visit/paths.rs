@@ -180,7 +180,7 @@ impl Walk<'_> {
             || rendered == "super"
             || rendered.starts_with("super::")
         {
-            return rebase(&self.super_base(container), &rendered)
+            return rebase(&self.relative_base(container, &rendered), &rendered)
                 .and_then(|target| self.renamed(target))
                 .map(|target| (target, single_segment));
         }
@@ -360,6 +360,17 @@ impl Walk<'_> {
                 Some((parent, _)) => prefix = parent,
                 None => return container.to_owned(),
             }
+        }
+    }
+
+    /// The module a `self`- or `super`-rooted `path` written in `container`
+    /// counts from: `super` from where the module is declared (see
+    /// [`Walk::super_base`]), `self` from where the graph places it.
+    pub(super) fn relative_base(&self, container: &str, path: &str) -> String {
+        if path == "super" || path.starts_with("super::") {
+            self.super_base(container)
+        } else {
+            container.to_owned()
         }
     }
 

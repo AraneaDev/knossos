@@ -36,12 +36,43 @@ fn a_use_of_a_trait_references_it() {
             "{module} missing from {references:?}"
         );
     }
-    // A type the same `use` brings in is no trait: it gets no such edge.
+    // A type the same `use` brings in is no trait: no interface reference
+    // to it, the endpoint kind the trait check emits.
     assert!(
         !references.contains(&(
             "rust:module:crate::user".to_owned(),
-            "rust:class:crate::ext::Widgets".to_owned()
+            "rust:interface:crate::ext::Widgets".to_owned()
         )),
         "{references:?}"
     );
+}
+
+#[test]
+fn a_use_of_a_trait_in_a_function_body_references_it() {
+    // From review: a `use` inside a body brings the trait into scope for
+    // that body alone, and is what uses it just the same. Like the body's
+    // import edges, the reference is the module's.
+    let files = [
+        ("src/lib.rs", "pub mod ext;\npub mod user;\npub mod other;\n"),
+        ("src/ext.rs", EXTENSION),
+        (
+            "src/user.rs",
+            "pub fn count(widgets: &crate::ext::Widgets) -> usize {\n    use crate::ext::WidgetsExt as _;\n    widgets.for_role()\n}\n",
+        ),
+        (
+            "src/other.rs",
+            "pub fn named(widgets: &crate::ext::Widgets) -> usize {\n    use crate::ext::WidgetsExt;\n    widgets.for_role()\n}\n",
+        ),
+    ];
+    let contributions = scan_fixture("trait-import-in-body", &files);
+    let references = edges_of(&contributions, "references");
+    for module in ["rust:module:crate::user", "rust:module:crate::other"] {
+        assert!(
+            references.contains(&(
+                module.to_owned(),
+                "rust:interface:crate::ext::WidgetsExt".to_owned()
+            )),
+            "{module} missing from {references:?}"
+        );
+    }
 }

@@ -352,7 +352,8 @@ impl Walk<'_> {
             return self.renamed(through);
         }
 
-        rebase(&self.super_base(container), &self.anchor_crate(&written))
+        let anchored = self.anchor_crate(&written);
+        rebase(&self.relative_base(container, &anchored), &anchored)
             .and_then(|full| self.renamed(full))
     }
 
@@ -391,7 +392,8 @@ impl Walk<'_> {
                     && is_root(glob.split("::").next().unwrap_or(glob))
             })
             .filter_map(|(_, glob, _, _, _)| {
-                rebase(&self.super_base(container), &self.anchor_crate(glob))
+                let anchored = self.anchor_crate(glob);
+                rebase(&self.relative_base(container, &anchored), &anchored)
                     .and_then(|full| self.renamed(full))
             })
             .collect();

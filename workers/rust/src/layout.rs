@@ -53,6 +53,9 @@ pub struct Layout {
     /// a `path` (`[[bin]]`, `[[example]]`, `[[bench]]`, `[[test]]`): a crate
     /// root of its own wherever it sits, entered by Cargo.
     pub targets: BTreeSet<String>,
+    /// The files of [`Layout::targets`] a `[[test]]` table declares: built
+    /// only as tests, wherever they sit. See [`Layout::in_test_target`].
+    pub test_targets: BTreeSet<String>,
     /// Each file a `#[path]` declaration loads, and each file below one,
     /// mapped to the module the declaration names: `src/net.rs`'s
     /// `#[cfg(test)] #[path = "net_tests.rs"] mod tests;` places
@@ -135,6 +138,19 @@ impl Layout {
                 has_library("") && relative == "src/main.rs",
             ),
         }
+    }
+
+    /// Whether `relative` is the file of a `[[test]]` target outside
+    /// `tests/` (`path = "src/special_test.rs"`) or a file below it, which
+    /// its `mod` items load (`src/special_test/support.rs`): code Cargo
+    /// builds only as that test, as it builds a file under `tests/`.
+    pub fn in_test_target(&self, relative: &str) -> bool {
+        self.test_targets.iter().any(|target| {
+            relative == target
+                || target
+                    .strip_suffix(".rs")
+                    .is_some_and(|stem| relative.starts_with(&format!("{stem}/")))
+        })
     }
 
     /// The project-relative file a `mod name;` declaration in `declaring`
@@ -401,12 +417,16 @@ impl Layout {
 
     /// The modules each crate root's bodiless `mod` items load from a file
     /// whose path places them elsewhere, by where they are placed, mapped to
-    /// where they are declared. See [`Layout::declared_at`].
+    /// where they are declared. See [`Layout::declared_at`]. A `mod name;`
+    /// loads `name.rs` or `name/mod.rs`. A module another root declares in
+    /// place too (`mod events;` in both `src/lib.rs` and `src/main.rs`) keeps
+    /// that place: it is the library's module as well.
     fn root_children_declared_apart(
         &self,
         declarations: &BTreeMap<String, Vec<ModDeclaration>>,
     ) -> BTreeMap<String, String> {
         let mut apart = BTreeMap::new();
+        let mut in_place = BTreeSet::new();
         for (file, list) in declarations {
             if !self.is_crate_root(file) {
                 continue;
@@ -421,20 +441,31 @@ impl Layout {
                 ) else {
                     continue;
                 };
-                if !declarations.contains_key(&child) {
+                let directory = child
+                    .strip_suffix(".rs")
+                    .filter(|_| declaration.path.is_none())
+                    .map(|stem| format!("{stem}/mod.rs"));
+                let Some(child) = [Some(child), directory]
+                    .into_iter()
+                    .flatten()
+                    .find(|candidate| declarations.contains_key(candidate))
+                else {
                     continue;
-                }
+                };
                 let mut declared = module.clone();
                 for segment in declaration.inline.iter().chain([&declaration.name]) {
                     declared.push_str("::");
                     declared.push_str(segment);
                 }
                 let placed = self.module_of(&child);
-                if placed != declared {
+                if placed == declared {
+                    in_place.insert(placed);
+                } else {
                     apart.insert(placed, declared);
                 }
             }
         }
+        apart.retain(|placed, _| !in_place.contains(placed));
         apart
     }
 

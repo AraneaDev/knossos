@@ -454,3 +454,39 @@ fn a_file_nothing_loads_reads_the_files_a_path_declaration_beside_it_is_written_
     assert!(loaded.get("src/parse.rs").is_some(), "{loaded}");
     assert!(loaded.get("src/impl_two.rs").is_none(), "{loaded}");
 }
+
+#[test]
+fn a_binary_childs_super_resolves_the_same_when_only_the_binary_is_requested() {
+    // From review: `src/events.rs` is indexed for a request of `src/main.rs`
+    // alone. Its `super` counts from the binary root there as it does when
+    // the file is requested itself.
+    let files = [
+        (
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\n\n[lib]\nname = \"demo\"\n",
+        ),
+        ("src/lib.rs", "pub struct Library;\n"),
+        (
+            "src/main.rs",
+            "mod events;\npub struct Counter;\nimpl Counter {\n    pub fn bump(&self) {}\n}\nfn main() {\n    events::Event::new().counter.bump();\n}\n",
+        ),
+        (
+            "src/events.rs",
+            "use super::Counter;\npub struct Event {\n    pub counter: Counter,\n}\nimpl Event {\n    pub fn new() -> Self {\n        Event { counter: Counter }\n    }\n}\n",
+        ),
+    ];
+    let root = project("binary-child-partial", &files);
+    let params =
+        serde_json::json!({"config_files": ["Cargo.toml"], "source_files": sources(&files)});
+    let alone = scan(&root, &["src/main.rs"], &params);
+    let both = scan(&root, &["src/main.rs", "src/events.rs"], &params);
+    let _ = std::fs::remove_dir_all(&root);
+
+    for answer in [&both, &alone] {
+        assert!(calls(
+            answer,
+            "crate::main::main",
+            "crate::main::Counter::bump"
+        ));
+    }
+}

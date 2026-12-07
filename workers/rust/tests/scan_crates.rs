@@ -287,3 +287,37 @@ fn a_manifest_bin_target_is_an_executable_crate_root_using_the_library() {
         "{executable:?}"
     );
 }
+
+#[test]
+fn a_cargo_test_target_outside_tests_is_test_code_with_what_it_declares() {
+    // From review: `[[test]] path = "src/special_test.rs"` is compiled only
+    // as a test. Its unannotated helpers, and the modules it declares, are
+    // test code as much as those of a file under `tests/`.
+    let contributions = scan_fixture_with(
+        "test-target-outside-tests",
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"demo\"\n\n[[test]]\nname = \"special\"\npath = \"src/special_test.rs\"\n",
+            ),
+            ("src/lib.rs", "pub fn real() {}\n"),
+            ("src/special_test.rs", "mod support;\nfn helper() {}\n#[test]\nfn works() { helper(); }\n"),
+            ("src/special_test/support.rs", "pub fn fixture() {}\n"),
+        ],
+        &serde_json::json!({ "config_files": ["Cargo.toml"] }),
+    );
+    let marked = |file: &str, name: &str| {
+        contributions
+            .iter()
+            .filter(|c| c["owner_key"] == format!("knossos.rust:file:{file}"))
+            .flat_map(|c| c["nodes"].as_array().unwrap().clone())
+            .find(|node| node["canonical_name"].as_str().unwrap().ends_with(name))
+            .map(|node| node["attributes"]["test"] == serde_json::Value::Bool(true))
+    };
+    assert_eq!(Some(true), marked("src/special_test.rs", "::helper"));
+    assert_eq!(
+        Some(true),
+        marked("src/special_test/support.rs", "::fixture")
+    );
+    assert_eq!(Some(false), marked("src/lib.rs", "::real"));
+}
