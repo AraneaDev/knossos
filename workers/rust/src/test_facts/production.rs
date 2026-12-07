@@ -174,9 +174,11 @@ fn declaring_file(input: &TestInput<'_>, canonical: &str) -> Option<String> {
 }
 
 /// Whether a project file sits in a Cargo `tests/` directory, the project
-/// root's or a workspace member's: an integration test, or a helper of one.
+/// root's or a workspace member's, or belongs to a `[[test]]` target outside
+/// one: an integration test, or a helper of one.
 pub(crate) fn under_cargo_tests(relative: &str, layout: &Layout) -> bool {
     relative.starts_with("tests/")
+        || layout.in_test_target(relative)
         || layout
             .packages
             .iter()

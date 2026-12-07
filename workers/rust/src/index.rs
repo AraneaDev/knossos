@@ -309,13 +309,21 @@ pub(crate) fn index_project(
     let mut kept: IndexMemo = HashMap::new();
     for entry in pending {
         heartbeat.beat(emit);
+        let module = placed.module_of(&entry.relative);
+        // A module whose `super` counts from where a crate root declares it
+        // (it or a module above it) resolves apart from the tentative index,
+        // which was built before that was known.
+        let declared_apart = std::iter::successors(Some(module.as_str()), |prefix| {
+            prefix.rsplit_once("::").map(|(parent, _)| parent)
+        })
+        .any(|prefix| placed.declared_at.contains_key(prefix));
         let reached = placed.placements.contains_key(&entry.relative)
+            || declared_apart
             || placed.path_loaded.contains(&entry.relative)
             || entry
                 .mods
                 .iter()
                 .any(|declaration| declaration.path.is_some());
-        let module = placed.module_of(&entry.relative);
         let index = match (entry.requested, entry.memoized, entry.tentative) {
             (Some(position), _, _) => match &prepared[position] {
                 Prepared::Parsed { parsed, .. } => Some(FileIndex::of(

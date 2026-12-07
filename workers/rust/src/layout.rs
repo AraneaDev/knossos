@@ -53,6 +53,9 @@ pub struct Layout {
     /// a `path` (`[[bin]]`, `[[example]]`, `[[bench]]`, `[[test]]`): a crate
     /// root of its own wherever it sits, entered by Cargo.
     pub targets: BTreeSet<String>,
+    /// The files of [`Layout::targets`] a `[[test]]` table declares: built
+    /// only as tests, wherever they sit. See [`Layout::in_test_target`].
+    pub test_targets: BTreeSet<String>,
     /// Each file a `#[path]` declaration loads, and each file below one,
     /// mapped to the module the declaration names: `src/net.rs`'s
     /// `#[cfg(test)] #[path = "net_tests.rs"] mod tests;` places
@@ -68,6 +71,12 @@ pub struct Layout {
     /// `pretty_assertions` under that name: no `package =` rename, and a
     /// workspace's dependency of it, when inherited, none either (G5-07).
     pub pretty_assertions: BTreeSet<String>,
+    /// Each module a crate root's `mod name;` loads from a file whose path
+    /// places it elsewhere, mapped to the path the declaration names it at:
+    /// a binary root's `mod events;` loads `src/events.rs` as
+    /// `crate::events`, declared as `crate::main::events`, which is where a
+    /// `super` in it counts from. Read by [`place_path_modules`].
+    pub declared_at: BTreeMap<String, String>,
 }
 
 /// One bodiless `mod name;` a file declares: what [`place_path_modules`]
@@ -129,6 +138,19 @@ impl Layout {
                 has_library("") && relative == "src/main.rs",
             ),
         }
+    }
+
+    /// Whether `relative` is the file of a `[[test]]` target outside
+    /// `tests/` (`path = "src/special_test.rs"`) or a file below it, which
+    /// its `mod` items load (`src/special_test/support.rs`): code Cargo
+    /// builds only as that test, as it builds a file under `tests/`.
+    pub fn in_test_target(&self, relative: &str) -> bool {
+        self.test_targets.iter().any(|target| {
+            relative == target
+                || target
+                    .strip_suffix(".rs")
+                    .is_some_and(|stem| relative.starts_with(&format!("{stem}/")))
+        })
     }
 
     /// The project-relative file a `mod name;` declaration in `declaring`
@@ -388,8 +410,63 @@ impl Layout {
             }
             placed = round;
         }
+        placed.declared_at = self.root_children_declared_apart(declarations);
 
         placed
+    }
+
+    /// The modules each crate root's bodiless `mod` items load from a file
+    /// whose path places them elsewhere, by where they are placed, mapped to
+    /// where they are declared. See [`Layout::declared_at`]. A `mod name;`
+    /// loads `name.rs` or `name/mod.rs`. A module another root declares in
+    /// place too (`mod events;` in both `src/lib.rs` and `src/main.rs`) keeps
+    /// that place: it is the library's module as well.
+    fn root_children_declared_apart(
+        &self,
+        declarations: &BTreeMap<String, Vec<ModDeclaration>>,
+    ) -> BTreeMap<String, String> {
+        let mut apart = BTreeMap::new();
+        let mut in_place = BTreeSet::new();
+        for (file, list) in declarations {
+            if !self.is_crate_root(file) {
+                continue;
+            }
+            let module = self.module_of(file);
+            for declaration in list {
+                let Some(child) = self.child_file(
+                    file,
+                    &declaration.inline,
+                    &declaration.name,
+                    declaration.path.as_deref(),
+                ) else {
+                    continue;
+                };
+                let directory = child
+                    .strip_suffix(".rs")
+                    .filter(|_| declaration.path.is_none())
+                    .map(|stem| format!("{stem}/mod.rs"));
+                let Some(child) = [Some(child), directory]
+                    .into_iter()
+                    .flatten()
+                    .find(|candidate| declarations.contains_key(candidate))
+                else {
+                    continue;
+                };
+                let mut declared = module.clone();
+                for segment in declaration.inline.iter().chain([&declaration.name]) {
+                    declared.push_str("::");
+                    declared.push_str(segment);
+                }
+                let placed = self.module_of(&child);
+                if placed == declared {
+                    in_place.insert(placed);
+                } else {
+                    apart.insert(placed, declared);
+                }
+            }
+        }
+        apart.retain(|placed, _| !in_place.contains(placed));
+        apart
     }
 
     /// Whether the declaration index holds what `relative` declares: the file
