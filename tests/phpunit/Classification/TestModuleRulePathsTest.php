@@ -145,6 +145,23 @@ final class TestModuleRulePathsTest extends KnossosTestCase
         assertSame(false, self::isTestCode('app/fixtureset.py'));
     }
 
+    /**
+     * A Rust file's name says nothing about tests: they live in `#[cfg(test)]`
+     * items, which the worker marks, and under `tests/`. daedalus-ui's
+     * `src/layout/hit_test.rs` is the pointer's hit testing, and reading it as
+     * a test file made everything only it calls look reached by tests alone.
+     */
+    #[Group('classification')]
+    public function testARustFileNameIsNoTestConvention(): void
+    {
+        foreach (['src/layout/hit_test.rs', 'src/test_runner.rs', 'src/ThingTest.rs', 'src/a.spec.rs'] as $path) {
+            assertSame(false, self::isTestCode($path), $path);
+        }
+        assertSame(true, self::isTestCode('tests/cli.rs'));
+        assertSame(true, self::isTestCode('src/layout/hit_test.rs', ['test' => true]));
+        assertSame(true, self::isTestCode('src/foo_test.py'));
+    }
+
     /** @param array<string, mixed> $attributes */
     private static function isTestCode(string $relativePath, array $attributes = []): bool
     {

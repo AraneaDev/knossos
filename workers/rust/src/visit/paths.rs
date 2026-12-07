@@ -180,7 +180,7 @@ impl Walk<'_> {
             || rendered == "super"
             || rendered.starts_with("super::")
         {
-            return rebase(container, &rendered)
+            return rebase(&self.relative_base(container, &rendered), &rendered)
                 .and_then(|target| self.renamed(target))
                 .map(|target| (target, single_segment));
         }
@@ -342,6 +342,36 @@ impl Walk<'_> {
             self.renamed(format!("{module}::{rest}"))
                 .map(|target| (target, false)),
         )
+    }
+
+    /// `container` as a `super` counts up from it: at the path its module
+    /// is declared at. A module a binary root declares (`mod events;` in
+    /// `src/main.rs`, loaded as `crate::events`) and every module below it
+    /// are declared below the binary root, `crate::main::events`, rather
+    /// than where the graph places them. The nearest ancestor so declared
+    /// decides; with none, the container is itself.
+    pub(super) fn super_base(&self, container: &str) -> String {
+        let mut prefix = container;
+        loop {
+            if let Some(declared) = self.layout.declared_at.get(prefix) {
+                return format!("{declared}{}", &container[prefix.len()..]);
+            }
+            match prefix.rsplit_once("::") {
+                Some((parent, _)) => prefix = parent,
+                None => return container.to_owned(),
+            }
+        }
+    }
+
+    /// The module a `self`- or `super`-rooted `path` written in `container`
+    /// counts from: `super` from where the module is declared (see
+    /// [`Walk::super_base`]), `self` from where the graph places it.
+    pub(super) fn relative_base(&self, container: &str, path: &str) -> String {
+        if path == "super" || path.starts_with("super::") {
+            self.super_base(container)
+        } else {
+            container.to_owned()
+        }
     }
 
     /// The name this file's crate root has in the graph: `crate` for the

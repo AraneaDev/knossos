@@ -106,6 +106,12 @@ final readonly class TestModuleRule implements ClassificationRule
         }
 
         // Filename conventions: foo.test.ts, foo.spec.js, test_foo.py, foo_test.py, FooTest.php.
+        // Rust has none: its tests are `#[cfg(test)]` items, which the worker
+        // marks, and files under `tests/`, which the directories above catch.
+        // A `hit_test.rs` is code like any other.
+        if (str_ends_with($file, '.rs')) {
+            return false;
+        }
         $stem = (string) preg_replace('/\.[^.]+$/', '', $file);
         $lower = strtolower($stem);
 

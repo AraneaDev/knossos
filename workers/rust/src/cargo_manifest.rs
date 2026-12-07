@@ -89,9 +89,13 @@ pub(crate) fn cargo_crates(
             crate_name.clone()
         };
         cargo.libraries.insert(library, root);
-        for path in manifest_target_paths(&contents) {
+        for (path, test) in manifest_target_paths(&contents) {
             let path = path.strip_prefix("./").unwrap_or(&path);
-            cargo.targets.insert(format!("{directory}{path}"));
+            let file = format!("{directory}{path}");
+            if test {
+                cargo.test_targets.insert(file.clone());
+            }
+            cargo.targets.insert(file);
         }
         cargo.packages.push((directory, crate_name));
     }
@@ -115,25 +119,27 @@ fn manifest_crate_name(contents: &str) -> Option<String> {
 }
 
 /// The `path` of every `[[bin]]`, `[[example]]`, `[[bench]]` and `[[test]]`
-/// target a Cargo.toml declares, as written, relative to the manifest. A
-/// target without a `path` sits where Cargo looks by default, which
-/// [`Layout::is_target_root`] already knows.
-fn manifest_target_paths(contents: &str) -> Vec<String> {
+/// target a Cargo.toml declares, as written, relative to the manifest, with
+/// whether it is a `[[test]]` target. A target without a `path` sits where
+/// Cargo looks by default, which [`Layout::is_target_root`] already knows.
+fn manifest_target_paths(contents: &str) -> Vec<(String, bool)> {
     let mut paths = Vec::new();
     let mut in_target = false;
+    let mut in_test = false;
     for line in contents.lines() {
         let trimmed = line.trim();
         if trimmed.starts_with('[') {
             in_target = ["[[bin]]", "[[example]]", "[[bench]]", "[[test]]"]
                 .iter()
                 .any(|table| trimmed.starts_with(table));
+            in_test = trimmed.starts_with("[[test]]");
             continue;
         }
         if !in_target {
             continue;
         }
         if let Some(path) = key_string(trimmed, "path") {
-            paths.push(path);
+            paths.push((path, in_test));
         }
     }
 

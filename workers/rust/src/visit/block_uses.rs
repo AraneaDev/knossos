@@ -121,6 +121,17 @@ impl Walk<'_> {
                     self.exported(full)
                 })
                 .collect();
+            // A trait in scope for this block alone is used by it, `as _`
+            // included, as one a module imports is (see `bind_module_leaf`).
+            if !leaf.names_module {
+                for full in &fulls {
+                    if self.declarations.is_trait(full) {
+                        let endpoint = reference("interface", full);
+                        self.facts
+                            .speculative_edge("references", &source, &endpoint, span);
+                    }
+                }
+            }
             if leaf.alias == "_" {
                 continue;
             }

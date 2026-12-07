@@ -428,3 +428,32 @@ impl Service {
     // An `Option` on one target and a `Vec` on another agree on nothing.
     assert!(method_targets(&contributions, "rust:method:crate::Service::revoke_mixed").is_empty());
 }
+
+#[test]
+fn a_cfg_gated_re_export_beside_a_cfg_gated_declaration_reaches_both() {
+    // daedalusd runtime_monitor/local_ports.rs: the Linux variant of
+    // `discover_local_ports_for_batch` is declared in the module, the
+    // Windows one re-exported from a `#[cfg(windows)] #[path] mod native;`.
+    // The re-export was dropped for the declaration, so the Windows
+    // variant had no caller.
+    let files = [
+        ("src/lib.rs", "pub mod ports;\npub mod user;\n"),
+        (
+            "src/ports.rs",
+            "#[cfg(windows)]\n#[path = \"windows_ports.rs\"]\nmod native;\n#[cfg(windows)]\npub use native::scan;\n\n#[cfg(target_os = \"linux\")]\npub fn scan() {}\n",
+        ),
+        ("src/windows_ports.rs", "pub fn scan() {}\n"),
+        ("src/user.rs", "pub fn go() {\n    crate::ports::scan();\n}\n"),
+    ];
+    let contributions = scan_fixture("re-export-beside-declaration", &files);
+    let calls = method_calls(&contributions, "rust:function:crate::user::go");
+    for target in [
+        "rust:function:crate::ports::scan",
+        "rust:function:crate::ports::native::scan",
+    ] {
+        assert!(
+            calls.iter().any(|(called, _)| called == target),
+            "{target} missing from {calls:?}"
+        );
+    }
+}
