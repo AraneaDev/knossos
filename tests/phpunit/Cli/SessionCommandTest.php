@@ -114,6 +114,11 @@ final class SessionCommandTest extends KnossosTestCase
     }
 
     #[Group('cli')]
+    public function testTheBriefWaitsAtMostOneSecondForALock(): void
+    {
+        $this->assertSame(1000, SessionCommand::BRIEF_BUSY_TIMEOUT_MS);
+    }
+
     public function testUnscannedPathStillExitsZeroWithABrief(): void
     {
         $directory = $this->temporaryDirectory();

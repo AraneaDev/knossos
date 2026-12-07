@@ -18,9 +18,9 @@ use PDO;
 final class SqliteConnection
 {
     private function __construct() {}
-    /** Open SQLite with WAL, enforced foreign keys, and exceptions on error. */
+    /** Open SQLite with WAL, enforced foreign keys, and exceptions on error; waits $busyTimeoutMs ms for a lock. */
 
-    public static function open(string $path): PDO
+    public static function open(string $path, int $busyTimeoutMs = 5000): PDO
     {
         if ($path === '') {
             throw new InvalidArgumentException('SQLite path must not be empty.');
@@ -42,7 +42,7 @@ final class SqliteConnection
         $pdo = self::connected(PDO::class, 'sqlite:' . $path, $options);
 
         $pdo->exec('PRAGMA foreign_keys = ON');
-        $pdo->exec('PRAGMA busy_timeout = 5000');
+        $pdo->exec('PRAGMA busy_timeout = ' . $busyTimeoutMs);
         if ($path !== ':memory:') {
             $pdo->exec('PRAGMA journal_mode = WAL');
             $pdo->exec('PRAGMA synchronous = NORMAL');

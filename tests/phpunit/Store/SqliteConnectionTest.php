@@ -133,4 +133,11 @@ final class SqliteConnectionTest extends \Knossos\Tests\Phpunit\KnossosTestCase
         assertSame(64 * 1024 * 1024, $this->pragmaValue($pdo, 'journal_size_limit'));
     }
 
+    public function testTheBusyTimeoutIsTheOneAskedFor(): void
+    {
+        $path = $this->tempSqliteFile();
+
+        $this->assertSame(1000, (int) SqliteConnection::open($path, 1000)->query('PRAGMA busy_timeout')->fetchColumn());
+        $this->assertSame(5000, (int) SqliteConnection::open($path)->query('PRAGMA busy_timeout')->fetchColumn());
+    }
 }

@@ -41,16 +41,16 @@ BIN="$(find_knossos)" || exit 0
 
 # Bound the worst case so a locked SQLite file cannot stall a session start.
 if TIMEOUT_BIN="$(find_timeout)"; then
-    OUTPUT="$("$TIMEOUT_BIN" 3 "$BIN" session-brief "$PROJECT_DIR" 2>/dev/null)"
+    OUTPUT="$("$TIMEOUT_BIN" 10 "$BIN" session-brief "$PROJECT_DIR" 2>/dev/null)"
     STATUS=$?
     # The one failure that says so: a brief cut off by the bound leaves the
     # session without one, and silence would give no hint why. Still exit 0.
     # GNU and Homebrew's gtimeout exit 124 when the bound fires; BusyBox exits
     # 143, a status a brief could also end with, so that one counts only from BusyBox.
     if [ "$STATUS" -eq 124 ] || { [ "$STATUS" -eq 143 ] && "$TIMEOUT_BIN" --help 2>&1 | grep -q BusyBox; }; then
-        printf "Knossos brief timed out after 3 s; run knossos session-brief '%s' to see why.\n" "$PROJECT_DIR"
+        printf "Knossos brief timed out after 10 s; run knossos session-brief '%s' to see why.\n" "$PROJECT_DIR"
         # Kept for `knossos doctor` too, with who held the graph. In the background with
-        # its own bound, as the container hook does: the brief already used its 3 s.
+        # its own bound, as the container hook does: the brief already used its 10 s.
         (record_scan_failure "$PROJECT_DIR" brief-timeout) </dev/null >/dev/null 2>&1 &
         exit 0
     fi
