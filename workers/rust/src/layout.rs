@@ -68,6 +68,12 @@ pub struct Layout {
     /// `pretty_assertions` under that name: no `package =` rename, and a
     /// workspace's dependency of it, when inherited, none either (G5-07).
     pub pretty_assertions: BTreeSet<String>,
+    /// Each module a crate root's `mod name;` loads from a file whose path
+    /// places it elsewhere, mapped to the path the declaration names it at:
+    /// a binary root's `mod events;` loads `src/events.rs` as
+    /// `crate::events`, declared as `crate::main::events`, which is where a
+    /// `super` in it counts from. Read by [`place_path_modules`].
+    pub declared_at: BTreeMap<String, String>,
 }
 
 /// One bodiless `mod name;` a file declares: what [`place_path_modules`]
@@ -388,8 +394,48 @@ impl Layout {
             }
             placed = round;
         }
+        placed.declared_at = self.root_children_declared_apart(declarations);
 
         placed
+    }
+
+    /// The modules each crate root's bodiless `mod` items load from a file
+    /// whose path places them elsewhere, by where they are placed, mapped to
+    /// where they are declared. See [`Layout::declared_at`].
+    fn root_children_declared_apart(
+        &self,
+        declarations: &BTreeMap<String, Vec<ModDeclaration>>,
+    ) -> BTreeMap<String, String> {
+        let mut apart = BTreeMap::new();
+        for (file, list) in declarations {
+            if !self.is_crate_root(file) {
+                continue;
+            }
+            let module = self.module_of(file);
+            for declaration in list {
+                let Some(child) = self.child_file(
+                    file,
+                    &declaration.inline,
+                    &declaration.name,
+                    declaration.path.as_deref(),
+                ) else {
+                    continue;
+                };
+                if !declarations.contains_key(&child) {
+                    continue;
+                }
+                let mut declared = module.clone();
+                for segment in declaration.inline.iter().chain([&declaration.name]) {
+                    declared.push_str("::");
+                    declared.push_str(segment);
+                }
+                let placed = self.module_of(&child);
+                if placed != declared {
+                    apart.insert(placed, declared);
+                }
+            }
+        }
+        apart
     }
 
     /// Whether the declaration index holds what `relative` declares: the file
