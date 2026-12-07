@@ -160,13 +160,13 @@ final class ReviewDiffBudgetTest extends KnossosTestCase
         [$pdo, $ids, $policies] = $this->gated();
         $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [RecordingStatement::class]);
         $gates = ArchitectureQueryService::forDatabase($pdo)->services()->gateQueries;
-        $reads = static function (string $needle): int {
-            return count(array_filter(RecordingStatement::drain(), static fn(array $run): bool => str_contains($run[0], $needle)));
-        };
         RecordingStatement::drain();
 
         $first = $gates->qualityGate($ids['project'], $ids['scan'], self::BUDGETS, $policies);
-        assertSame(true, $reads('FROM scan_snapshots WHERE scan_id = :scan AND typeof(payload_json)') + $reads('SELECT payload_json FROM scan_snapshots') > 0);
+        // Drained once and searched for both reads: a streamed blob (PHP 8.4) or the fetched string (8.3).
+        $firstRuns = RecordingStatement::drain();
+        $read = static fn(string $needle): int => count(array_filter($firstRuns, static fn(array $run): bool => str_contains($run[0], $needle)));
+        assertSame(true, $read('FROM scan_snapshots WHERE scan_id = :scan AND typeof(payload_json)') + $read('SELECT payload_json FROM scan_snapshots') > 0);
         assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM snapshot_gate_figures')->fetchColumn());
         RecordingStatement::drain();
 
