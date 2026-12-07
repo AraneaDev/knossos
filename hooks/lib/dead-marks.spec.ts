@@ -9,9 +9,10 @@ import { issueCount, issuesInput, issuesList, issuesWalk } from './views'
 const candidate = (name: string, reachability: string) => ({ name, canonical_name: `App\\${name}`, kind: 'method', boundary: null, reachability, confidence: 'probable', path: 'src/Old.php', line: 4 })
 
 const MARKS: DeadCodeMark[] = [
-  { name: 'Gone', canonical_name: 'App\\Gone', kind: 'false_positive', value: 'called by reflection', author: 'model', lost: true, path: null, line: null },
-  { name: 'Api::keep', canonical_name: 'App\\Api::keep', kind: 'intentional', value: 'plugin API', author: 'user', lost: false, path: 'src/Api.php', line: 12 },
-  { name: 'Hook::run', canonical_name: 'App\\Hook::run', kind: 'false_positive', value: 'called by the framework', author: 'model', lost: false, path: 'src/Hook.php', line: 3 },
+  { name: 'Gone', canonical_name: 'App\\Gone', kind: 'false_positive', value: 'called by reflection', author: 'model', lost: true, component_kind: null, path: null, line: null },
+  // A scanner names a method by itself; the row names its owner too, as a candidate's does.
+  { name: 'keep', canonical_name: 'App\\Api::keep', kind: 'intentional', value: 'plugin API', author: 'user', lost: false, component_kind: 'method', path: 'src/Api.php', line: 12 },
+  { name: 'run', canonical_name: 'App\\Hook::run', kind: 'false_positive', value: 'called by the framework', author: 'model', lost: false, component_kind: 'method', path: 'src/Hook.php', line: 3 },
 ]
 
 /** The fields the Issues tab reads, with two candidates and, unless `marked` is null, three marks. */
@@ -60,6 +61,13 @@ describe('marked dead code', () => {
 
   it('fits every width with marks listed', () => {
     for (const columns of [30, 40, 60, 80, 100, 140, 200]) for (const r of rows(dash(), columns)) expect(rowWidth(r), `${columns} ${r.key}: ${plainText(r)}`).toBeLessThanOrEqual(columns)
+  })
+
+  it('says when there are more marks than it lists, however narrow the card', () => {
+    const cut = dash({ intentional: 3, false_positive: 1, lost: 1, items: MARKS, truncated: true })
+    expect(deadHead(cut, 300)).toMatch(/▲ 1 lost · first 3 marks/)
+    expect(deadHead(cut, 100)).toMatch(/first 2 · first 3 marks$/)
+    expect(deadHead(dash(), 300)).not.toMatch(/marks/)
   })
 
   it('says nothing of marks from a knossos that sends none', () => {

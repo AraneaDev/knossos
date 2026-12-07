@@ -11,12 +11,12 @@ import { CERTAINTY, MARKED, REACH, kindLegend, legend, mark } from './marks'
 import { NOTE_ROOM } from './cards'
 import { absolute, placeText } from './paths'
 import { button } from './rows'
-import { cells, fit } from './text'
+import { cells, displayName, fit } from './text'
 
 /** A component marked out of the dead-code total: `mark` is the annotation's kind, `note` why, `lost` when its component is gone. */
 export type MarkedLine = Openable & { mark: 'intentional' | 'false_positive'; note: string; place: string; lost: boolean }
-/** How many candidates each kind of mark hid, how many marks lost their component, and the marks. */
-export type Marked = { intentional: number; falsePositive: number; lost: number; items: MarkedLine[] }
+/** How many candidates each kind of mark hid, how many marks lost their component, and the marks; `truncated` when there are more than it lists. */
+export type Marked = { intentional: number; falsePositive: number; lost: number; items: MarkedLine[]; truncated: boolean }
 
 /** The dashboard's marks as the card shows them; null from a knossos that sends none. */
 export function markedInput(marked: Dashboard['dead_code_marked'], root: string | null): Marked | null {
@@ -25,8 +25,10 @@ export function markedInput(marked: Dashboard['dead_code_marked'], root: string 
     intentional: marked.intentional,
     falsePositive: marked.false_positive,
     lost: marked.lost,
+    truncated: marked.truncated,
     items: marked.items.map(m => ({
-      name: m.name,
+      // A lost one has no node kind: its name says whether it was a member.
+      name: displayName({ name: m.name, canonical_name: m.canonical_name, kind: m.component_kind ?? (m.canonical_name.includes('::') ? 'method' : '') }),
       canonical: m.canonical_name,
       loc: root === null || m.path === null ? null : { path: absolute(root, m.path), line: m.line },
       mark: m.kind,
@@ -73,8 +75,10 @@ export function deadNote(dead: DeadCounts, columns: number): string {
   const sure = dead.total === '0' ? '' : ((key: string) => (key === '' ? '' : ` · ${key}`))(legend([[CERTAINTY.probable, dead.probable ?? 0], [REACH.testsOnly, dead.testOnly ?? 0]]))
   const listed = dead.items.length > 0 && dead.total !== String(dead.items.length) ? `${dead.total}${sure} · first ${dead.items.length}` : `${dead.total}${sure}`
   const marks = dead.marked === null ? '' : legend([[MARKED.intentional, dead.marked.intentional], [MARKED.falsePositive, dead.marked.falsePositive], [MARKED.lost, dead.marked.lost]])
-  const counted = marks === '' ? listed : `${listed} · ${marks}`
+  // A mark list cut short says so in every fallback, since its rows cannot.
+  const cut = dead.marked?.truncated === true ? ` · first ${dead.marked.items.length} marks` : ''
+  const counted = marks === '' ? `${listed}${cut}` : `${listed} · ${marks}${cut}`
   const kinds = kindLegend(dead.items.map(c => c.kind))
   const keyed = kinds === '' ? counted : `${counted} · ${kinds}`
-  return [keyed, counted, listed].find(note => cells('Dead code') + cells(note) + NOTE_ROOM <= columns) ?? listed
+  return [keyed, counted, `${listed}${cut}`].find(note => cells('Dead code') + cells(note) + NOTE_ROOM <= columns) ?? `${listed}${cut}`
 }

@@ -124,6 +124,8 @@ export type DeadCodeMark = {
   author: string
   /** Its component is gone from the graph (renamed or moved): it hides nothing now. */
   lost: boolean
+  /** Its component's node kind, null when lost: a method is named with its owner, as a candidate is. */
+  component_kind: string | null
   path: string | null
   line: number | null
 }

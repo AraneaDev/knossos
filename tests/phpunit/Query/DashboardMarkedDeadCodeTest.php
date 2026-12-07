@@ -53,14 +53,42 @@ final class DashboardMarkedDeadCodeTest extends KnossosTestCase
             // The lost one first, so it is seen; a plain note is no mark.
             assertSame(['App\\Gone', $candidate['canonical_name']], array_column($marked['items'], 'canonical_name'));
             [$lost, $kept] = $marked['items'];
-            assertSame(['name' => 'Gone', 'canonical_name' => 'App\\Gone', 'kind' => 'false_positive', 'value' => 'called by reflection', 'author' => 'model', 'lost' => true, 'path' => null, 'line' => null], $lost);
+            assertSame(['name' => 'Gone', 'canonical_name' => 'App\\Gone', 'kind' => 'false_positive', 'value' => 'called by reflection', 'author' => 'model', 'lost' => true, 'component_kind' => null, 'path' => null, 'line' => null], $lost);
             assertSame('intentional', $kept['kind']);
             assertSame('kept for the plugin API', $kept['value']);
             assertSame('user', $kept['author']);
             assertSame(false, $kept['lost']);
             assertSame($candidate['name'], $kept['name']);
+            // The node's kind, so the pane names a member with its owner as it does a candidate.
+            assertSame($candidate['kind'], $kept['component_kind']);
             assertSame($candidate['path'], $kept['path']);
             assertSame($candidate['line'], $kept['line']);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
+     * Each name shows the mark dead-code analysis applies: a person's
+     * `confirmed_dead` wins over the model's `intentional`, so the component
+     * counts as dead and is listed as no mark.
+     */
+    #[Group('query')]
+    public function testAPersonsConfirmedDeadOutranksTheModelsIntentional(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanTempFixture(self::FIXTURE);
+        try {
+            $before = (new DashboardService($pdo))->dashboard($root);
+            $candidate = $before['dead_code'][0]['canonical_name'];
+            $annotations = ArchitectureQueryService::forDatabase($pdo)->services()->annotationQueries;
+            $annotations->upsertAnnotation($projectId, $candidate, 'intentional', 'the model thinks it is kept', execute: true);
+            $annotations->upsertAnnotation($projectId, $candidate, 'confirmed_dead', 'it is dead', execute: true, author: 'user');
+
+            $d = (new DashboardService($pdo))->dashboard($root);
+
+            assertSame($before['dead_code_candidates'], $d['dead_code_candidates']);
+            assertSame(0, $d['dead_code_marked']['intentional']);
+            assertSame([], $d['dead_code_marked']['items']);
         } finally {
             $this->removeTempTree($root);
         }
