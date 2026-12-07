@@ -1,16 +1,18 @@
 /**
- * The Dead code card's marks: the components a person or the model marked
+ * The marks on the Issues tab: the components a person or the model marked
  * `intentional` or `false_positive`, which the dashboard takes out of the
- * dead-code total. The card counts what they hid in its note and lists each
- * mark after the candidates, so marked code reads as such instead of
- * vanishing.
+ * dead-code total. They have a card of their own beside Dead code, which
+ * counts what they hid in its title and lists each mark, so marked code
+ * reads as such without passing for dead code.
  */
 import type { Dashboard } from '../../types'
 import type { Entry, Openable } from './views'
 import { CERTAINTY, MARKED, REACH, kindLegend, legend, mark } from './marks'
-import { NOTE_ROOM } from './cards'
+import { NOTE_ROOM, noteOf } from './cards'
+import type { Block, Section } from './cards'
 import { absolute, placeText } from './paths'
-import { button } from './rows'
+import { button, moreListedRow } from './rows'
+import type { Row } from './types'
 import { cells, displayName, fit } from './text'
 
 /** A component marked out of the dead-code total: `mark` is the annotation's kind, `note` why, `lost` when its component is gone. */
@@ -63,23 +65,43 @@ export function markedEntries(items: MarkedLine[], offset: number, selected: num
 }
 
 /** What the Dead code card says it holds, as {@link deadNote} reads it. */
-export type DeadCounts = { total: string; probable: number | null; testOnly: number | null; items: { kind: string }[]; marked: Marked | null }
+export type DeadCounts = { total: string; probable: number | null; testOnly: number | null; items: { kind: string }[] }
 
 /**
  * The Dead code card's note in `columns`: the total, how many are probable
- * and how many only tests reach, how many are listed, what the marks hid,
- * then the kinds the rows show. Too long, the kinds go first, then the
- * marks' counts, whose rows still show their marks.
+ * and how many only tests reach, how many are listed, then the kinds the
+ * rows show, which go first when it is too long.
  */
 export function deadNote(dead: DeadCounts, columns: number): string {
   // The probable and test-only counts beside the total, so the card does not read as that much dead code.
   const sure = dead.total === '0' ? '' : ((key: string) => (key === '' ? '' : ` · ${key}`))(legend([[CERTAINTY.probable, dead.probable ?? 0], [REACH.testsOnly, dead.testOnly ?? 0]]))
   const listed = dead.items.length > 0 && dead.total !== String(dead.items.length) ? `${dead.total}${sure} · first ${dead.items.length}` : `${dead.total}${sure}`
-  const marks = dead.marked === null ? '' : legend([[MARKED.intentional, dead.marked.intentional], [MARKED.falsePositive, dead.marked.falsePositive], [MARKED.lost, dead.marked.lost]])
-  // A mark list cut short says so in every fallback, since its rows cannot.
-  const cut = dead.marked?.truncated === true ? ` · first ${dead.marked.items.length} marks` : ''
-  const counted = marks === '' ? `${listed}${cut}` : `${listed} · ${marks}${cut}`
   const kinds = kindLegend(dead.items.map(c => c.kind))
-  const keyed = kinds === '' ? counted : `${counted} · ${kinds}`
-  return [keyed, counted, `${listed}${cut}`].find(note => cells('Dead code') + cells(note) + NOTE_ROOM <= columns) ?? `${listed}${cut}`
+  const keyed = kinds === '' ? listed : `${listed} · ${kinds}`
+  return cells('Dead code') + cells(keyed) + NOTE_ROOM <= columns ? keyed : listed
+}
+
+/** Whether there is anything to show in the marks' card: a knossos that sends none, or no marks at all, gets none. */
+export const hasMarks = (marked: Marked | null): marked is Marked => marked !== null && marked.total + marked.intentional + marked.falsePositive > 0
+
+const MARKED_TITLE = 'Marked, not counted'
+
+/**
+ * The marks' card: in its title what each kind hid from the dead-code total
+ * and how many marks lost their component; its rows the marks, lost ones
+ * first, listed by `list` as the other Issues cards are, and a last row
+ * saying how many it left out when the dashboard sent fewer than there are.
+ */
+export function markedBlock(marked: Marked, entries: Entry[], list: (entries: Entry[], at: { columns: number; limit: number; scrolled?: number }) => { body: Row[]; window: Section['window'] }, min: number): Block {
+  return {
+    key: 'marked',
+    grow: { length: entries.length, min },
+    make: (columns, limit, scrolled) => {
+      const counts = legend([[MARKED.intentional, marked.intentional], [MARKED.falsePositive, marked.falsePositive], [MARKED.lost, marked.lost]])
+      const note = cells(MARKED_TITLE) + cells(counts) + NOTE_ROOM <= columns ? counts : ''
+      const { body, window } = list(entries, { columns, limit, scrolled })
+      const more = moreListedRow('marked-more', marked.total, marked.items.length, columns, { kind: 'marks' })
+      return { key: 'marked', title: MARKED_TITLE, note: noteOf(note), body: [...body, ...more], empty: 'none', ...(window === undefined ? {} : { window }) }
+    },
+  }
 }
