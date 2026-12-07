@@ -486,8 +486,7 @@ impl Declarations {
             prefix.rsplit_once("::").map(|(head, _)| head)
         })
         .find_map(|prefix| {
-            // A value beside a module of its name stands for that path
-            // alone, in every build: see [`Declarations::exported`].
+            // A value beside a module of its name: see `Declarations::exported`.
             if prefix.len() < path.len() && self.value_exports.contains(prefix) {
                 return None;
             }
