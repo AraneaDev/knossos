@@ -173,4 +173,52 @@ final class SqliteConnectionTest extends \Knossos\Tests\Phpunit\KnossosTestCase
         assertSame(1, (int) $pdo->query("SELECT COUNT(*) FROM sqlite_stat1 WHERE idx = 't_a'")->fetchColumn());
         assertSame(0, $this->pragmaValue($pdo, 'analysis_limit'));
     }
+
+    private function statEstimate(PDO $pdo, string $table): int
+    {
+        $stat = $pdo->query("SELECT stat FROM sqlite_stat1 WHERE tbl = '" . $table . "' LIMIT 1")->fetchColumn();
+
+        return (int) explode(' ', (string) $stat)[0];
+    }
+
+    private function tableWithIndexAndRows(PDO $pdo, int $rows): \PDOStatement
+    {
+        $pdo->exec('CREATE TABLE t (a INTEGER, b TEXT); CREATE INDEX t_a ON t(a)');
+        $insert = $pdo->prepare("INSERT INTO t VALUES (?, 'x')");
+        foreach (range(1, $rows) as $a) {
+            $insert->execute([$a]);
+        }
+
+        return $insert;
+    }
+
+    public function testRefreshPlannerStatisticsReanalysesATableWhoseEstimateIsTenfoldOff(): void
+    {
+        $pdo = SqliteConnection::open(':memory:');
+        $insert = $this->tableWithIndexAndRows($pdo, 20);
+        $pdo->exec('ANALYZE');
+        foreach (range(21, 400) as $a) {
+            $insert->execute([$a]);
+        }
+        assertSame(20, $this->statEstimate($pdo, 't'));
+
+        SqliteConnection::refreshPlannerStatistics($pdo);
+
+        assertSame(400, $this->statEstimate($pdo, 't'));
+        assertSame(0, $this->pragmaValue($pdo, 'analysis_limit'));
+    }
+
+    public function testRefreshPlannerStatisticsLeavesAnAccurateEstimateAlone(): void
+    {
+        $pdo = SqliteConnection::open(':memory:');
+        $insert = $this->tableWithIndexAndRows($pdo, 200);
+        $pdo->exec('ANALYZE');
+        foreach (range(201, 220) as $a) {
+            $insert->execute([$a]);
+        }
+
+        SqliteConnection::refreshPlannerStatistics($pdo);
+
+        assertSame(200, $this->statEstimate($pdo, 't'));
+    }
 }
