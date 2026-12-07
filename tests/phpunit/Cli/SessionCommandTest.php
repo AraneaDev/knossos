@@ -119,6 +119,7 @@ final class SessionCommandTest extends KnossosTestCase
         $this->assertSame(1000, SessionCommand::BRIEF_BUSY_TIMEOUT_MS);
     }
 
+    #[Group('cli')]
     public function testUnscannedPathStillExitsZeroWithABrief(): void
     {
         $directory = $this->temporaryDirectory();
