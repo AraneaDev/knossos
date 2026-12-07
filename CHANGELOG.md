@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.62.2](https://github.com/AraneaDev/knossos/compare/v0.62.1...v0.62.2) (2026-12-07)
+
+
+### Performance
+
+* quick wins for the session brief, SQLite and the PHP workers ([#587](https://github.com/AraneaDev/knossos/issues/587)) ([bc56cf1](https://github.com/AraneaDev/knossos/commit/bc56cf18900698449422fb70c5cd159aa89c9aea))
+
 ## [0.62.1](https://github.com/AraneaDev/knossos/compare/v0.62.0...v0.62.1) (2026-12-07)
 
 
