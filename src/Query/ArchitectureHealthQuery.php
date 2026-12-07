@@ -145,7 +145,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
      * can hand back hubs. Measured against this repository's own graph (6,058 components,
      * 35,162 relationships) that is around 0.4s, against roughly 0.05s here.
      * The session brief is billed on every session start, resume and compact,
-     * behind a hook that bounds itself at three seconds, so the whole report is
+     * behind a hook that bounds itself at ten seconds, so the whole report is
      * the wrong thing to buy for one ranked list — and the gap widens with the
      * graph, since the parts not needed here are the ones that scale worst.
      *

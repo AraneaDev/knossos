@@ -63,6 +63,9 @@ final readonly class LanguageDescriptor
     /**
      * The packaged worker descriptors for every supported language.
      *
+     * The PHP worker starts with `xdebug.mode=off`, so a machine that has Xdebug
+     * loaded does not run the scan under its profiler and debugger hooks.
+     *
      * TypeScript overrides the batch defaults the most, and both of its
      * overrides exist for the same reason: it pays for a whole `ts.createProgram` plus
      * `ts.getPreEmitDiagnostics` on EVERY request, a cost set by the program
@@ -105,7 +108,7 @@ final readonly class LanguageDescriptor
     public static function defaults(string $installationRoot): array
     {
         return [
-            new self('php', ['php'], [PHP_BINARY, '-d', 'memory_limit=512M', $installationRoot . '/workers/php/bin/worker'], 'scanner_php', workerMemoryMb: 512, analysisInputs: ['workers/php/src/**', 'workers/php/bin/worker', 'workers/php/composer.lock']),
+            new self('php', ['php'], [PHP_BINARY, '-d', 'memory_limit=512M', '-d', 'xdebug.mode=off', $installationRoot . '/workers/php/bin/worker'], 'scanner_php', workerMemoryMb: 512, analysisInputs: ['workers/php/src/**', 'workers/php/bin/worker', 'workers/php/composer.lock']),
             new self(
                 'typescript',
                 ['typescript', 'javascript'],

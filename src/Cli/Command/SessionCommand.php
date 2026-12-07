@@ -36,6 +36,9 @@ use Throwable;
  */
 final class SessionCommand implements CliCommand
 {
+    /** How long the brief waits for a locked graph; the hook bounds the whole call at 10 s. */
+    public const BRIEF_BUSY_TIMEOUT_MS = 1000;
+
     /** @var resource Where a failure's reason goes; the hook discards it, a person running the command sees it. */
     private $errors;
 
@@ -80,7 +83,7 @@ final class SessionCommand implements CliCommand
             // Neither may happen on a path that runs before a session starts,
             // so an absent database is answered from nothing at all.
             $brief = is_file($databasePath)
-                ? QueryServices::wire(SqliteConnection::open($databasePath))->sessionBrief($databasePath)->brief($path)
+                ? QueryServices::wire(SqliteConnection::open($databasePath, self::BRIEF_BUSY_TIMEOUT_MS))->sessionBrief($databasePath)->brief($path)
                 : (new SessionBriefRenderer())->render(SessionBriefService::unscanned($path, $databasePath));
             $brief = self::withUpdateNotice($brief, $context);
             $context->output(['brief' => $brief], $context->options->flag($options, 'json'), $brief);

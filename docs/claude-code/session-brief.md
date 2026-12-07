@@ -230,7 +230,7 @@ non-zero exit, empty output, a timeout: each exits 0 and prints nothing.
 `session-brief` itself never throws, unlike every other query command.
 
 The hook finds the binary as the [plugin page](plugin.md#the-hooks-need-a-knossos-binary)
-describes, and bounds the call at three seconds with `timeout`, else
+describes, and bounds the call at ten seconds with `timeout`, else
 `gtimeout` (Homebrew's name for the GNU tool on macOS). Without either, Claude
 Code's own limit on the hook, 15 seconds in `hooks/hooks.json`, is the bound.
 

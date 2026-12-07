@@ -1250,6 +1250,7 @@ php	tests/phpunit/Scan/OrphanedProjectHintTest.php
 php	tests/phpunit/Scan/OversizedBatchTest.php
 php	tests/phpunit/Scan/ParsedContentVerificationTest.php
 php	tests/phpunit/Scan/PhpWorkerMemoryLimitTest.php
+php	tests/phpunit/Scan/PlannerStatisticsScanTest.php
 php	tests/phpunit/Scan/ProgramEnvironmentsTest.php
 php	tests/phpunit/Scan/ProjectScanServiceContractTest.php
 php	tests/phpunit/Scan/ProjectUnitVerificationTest.php
