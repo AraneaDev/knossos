@@ -121,6 +121,9 @@ pub(super) struct Walk<'a> {
     pub(super) private_exports: BTreeSet<String>,
     /// The names of [`Walk::exports`] some visible `use` binds.
     pub(super) public_exports: BTreeSet<String>,
+    /// The names of [`Walk::exports`] a `mod` of the same name shares, which
+    /// only a value can: see [`Declarations::add_value_exports`](super::declarations::Declarations::add_value_exports).
+    pub(super) value_exports: BTreeSet<String>,
     /// Every path this file declares (see
     /// [`declaration_paths`](super::declarations::declaration_paths)), which
     /// confirms a type the file names unqualified in its own module whether

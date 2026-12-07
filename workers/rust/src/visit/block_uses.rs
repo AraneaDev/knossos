@@ -89,7 +89,7 @@ impl Walk<'_> {
         let leaves: Vec<(UseLeaf, bool)> =
             written.iter().map(|(leaf, _, _)| leaf.clone()).collect();
         let gated: Vec<bool> = written.iter().map(|(_, _, gated)| *gated).collect();
-        let placed = self.place_scope_leaves(&leaves, &gated, |leaf, unrooted| {
+        let placed = self.place_scope_leaves(&leaves, &gated, &children, |leaf, unrooted| {
             let head = leaf.full.split("::").next().unwrap_or(&leaf.full);
             if unrooted && !is_root(head) && local.contains(head) {
                 return None;

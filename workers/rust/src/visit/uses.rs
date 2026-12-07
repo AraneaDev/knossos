@@ -154,7 +154,7 @@ impl Walk<'_> {
             .iter()
             .map(|(_, node, _)| cfg_predicate(&node.attrs).is_some())
             .collect();
-        let placed = self.place_scope_leaves(&leaves, &gated, |leaf, unrooted| {
+        let placed = self.place_scope_leaves(&leaves, &gated, &children, |leaf, unrooted| {
             let head = leaf.full.split("::").next().unwrap_or(&leaf.full);
             let own = format!("{container}::{head}");
             if unrooted
@@ -221,6 +221,17 @@ impl Walk<'_> {
             self.exports.insert(name, None);
             return;
         }
+        // A name `container` declares a `mod` by as well as imports is two
+        // names in two namespaces: the import can only be a function or a
+        // constant (`use proto::catalog;` beside `mod catalog;`). It names
+        // that path alone; a longer one goes through the module.
+        if self
+            .module_children
+            .get(container)
+            .is_some_and(|children| children.contains_key(&leaf.alias))
+        {
+            self.value_exports.insert(name.clone());
+        }
         // A private `use` is a path too, from the module's descendants:
         // `use super::platform;` in a child names what the parent's own
         // `use unix as platform;` imports. Compiling code only goes through
@@ -285,10 +296,16 @@ impl Walk<'_> {
     /// Each leaf is placed at no path, at one, or, when the head it starts
     /// from is bound apart only by `use` items `gated` marks as gated by a
     /// `cfg`, at one path per alternative binding.
+    ///
+    /// A head the scope declares a `mod` by (`children`) is that module when
+    /// the path goes on past it: a module and an imported function can share
+    /// a name, being in different namespaces, and `catalog::CatalogScope`
+    /// beside `mod catalog;` and `use proto::catalog;` starts at the module.
     pub(super) fn place_scope_leaves(
         &self,
         leaves: &[(UseLeaf, bool)],
         gated: &[bool],
+        children: &BTreeMap<String, Option<String>>,
         mut place: impl FnMut(&UseLeaf, bool) -> Option<String>,
     ) -> Vec<Vec<String>> {
         let binders: Vec<Vec<usize>> = leaves
@@ -296,7 +313,10 @@ impl Walk<'_> {
             .enumerate()
             .map(|(index, (leaf, unrooted))| {
                 let head = leaf.full.split("::").next().unwrap_or(&leaf.full);
-                if !unrooted || is_root(head) {
+                if !unrooted
+                    || is_root(head)
+                    || (leaf.full.contains("::") && children.contains_key(head))
+                {
                     return Vec::new();
                 }
                 leaves

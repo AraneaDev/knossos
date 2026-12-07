@@ -314,10 +314,11 @@ impl Calls<'_, '_> {
         }
     }
 
-    /// A speculative `references` edge to the function a path names.
+    /// A speculative `references` edge to the function a path names, or to
+    /// the method when it hangs off a type (`TerminalModes::is_default`).
     pub(super) fn function_reference(&mut self, path: &syn::Path, span: proc_macro2::Span) {
         for (target, _) in self.walk.resolve_paths(&self.container, path) {
-            let endpoint = reference("function", &target);
+            let endpoint = reference(call_kind(&target), &target);
             self.walk
                 .facts
                 .speculative_edge("references", &self.enclosing, &endpoint, span);

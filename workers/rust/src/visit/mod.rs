@@ -174,6 +174,7 @@ pub fn index_facts(relative: &str, module: &str, items: &[Item], layout: &Layout
         impl_methods,
         gated_impl_methods,
         private_exports,
+        value_exports: std::mem::take(&mut walker.value_exports),
         exports: std::mem::take(&mut walker.exports),
         fields: std::mem::take(&mut walker.struct_fields),
         returns: std::mem::take(&mut walker.function_returns),
@@ -206,6 +207,9 @@ pub struct IndexFacts {
     /// The names of `exports` only a private `use` binds, which a glob
     /// brings in only below the module (see `Walk::through_globs`).
     pub private_exports: BTreeSet<String>,
+    /// The names of `exports` that name a value beside a module of the same
+    /// name, re-exported as that path alone.
+    pub value_exports: BTreeSet<String>,
     /// See [`StructFields`].
     pub fields: StructFields,
     /// See [`FunctionReturns`].
@@ -269,6 +273,7 @@ impl<'a> Walk<'a> {
             export_alternatives: BTreeMap::new(),
             private_exports: BTreeSet::new(),
             public_exports: BTreeSet::new(),
+            value_exports: BTreeSet::new(),
             own_declarations: BTreeSet::new(),
             implemented_types: BTreeSet::new(),
             trait_impls: Vec::new(),

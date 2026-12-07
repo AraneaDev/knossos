@@ -185,6 +185,20 @@ impl Walk<'_> {
         if let Some(answer) = self.through_child_module(container, &rendered) {
             return answer;
         }
+        // A path that goes on past a name the module declares a `mod` by
+        // starts at that module, whatever a `use` binds the same name to:
+        // only a function or a constant can share it, in the other namespace.
+        if let Some((head, rest)) = rendered.split_once("::") {
+            let declares = self
+                .module_children
+                .get(container)
+                .is_some_and(|children| children.contains_key(head));
+            if declares && self.aliases.resolve(head).is_some() {
+                return self
+                    .renamed(format!("{container}::{head}::{rest}"))
+                    .map(|target| (target, false));
+            }
+        }
         if let Some(expanded) = self.aliases.expand(&rendered) {
             return Some((expanded, false));
         }

@@ -86,6 +86,9 @@ pub struct Declarations {
     globs: BTreeMap<String, Vec<(String, bool)>>,
     /// The names of `exports` only a private `use` binds.
     private_exports: BTreeSet<String>,
+    /// The names of `exports` a `mod` of the same name shares, see
+    /// [`Declarations::add_value_exports`].
+    value_exports: BTreeSet<String>,
     /// What may shadow a standard macro in each package, by its key (see
     /// [`Declarations::add_macro_shadows`]); see
     /// [`Declarations::may_shadow_macro`].
@@ -403,6 +406,12 @@ impl Declarations {
         })
         .find_map(|prefix| {
             let target = self.exports.get(prefix)?;
+            // A value beside a module of its name (`use proto::catalog;` and
+            // `mod catalog;`) is re-exported as that path alone: a longer
+            // one goes through the module.
+            if prefix.len() < path.len() && self.value_exports.contains(prefix) {
+                return None;
+            }
             let through_module = prefix.len() < path.len()
                 && target
                     .as_deref()
@@ -426,6 +435,13 @@ impl Declarations {
     #[must_use]
     pub fn is_private_export(&self, name: &str) -> bool {
         self.private_exports.contains(name)
+    }
+
+    /// Record the names a file's `use` items bind beside a `mod` of that
+    /// name: only a function or a constant can share a module's name, so
+    /// each re-exports its exact path and is no prefix of others.
+    pub fn add_value_exports(&mut self, names: &BTreeSet<String>) {
+        self.value_exports.extend(names.iter().cloned());
     }
 
     /// Record one file's glob imports, see [`GlobImports`].

@@ -62,6 +62,8 @@ struct FileIndex {
     globs: crate::visit::GlobImports,
     /// The names only a private `use` of the file binds.
     private_exports: BTreeSet<String>,
+    /// The names a `use` of the file binds beside a `mod` of that name.
+    value_exports: BTreeSet<String>,
     /// What the file may shadow a standard macro with, indexed or not.
     macro_shadows: MacroShadows,
     /// The mocks the file generates, see [`crate::visit::GeneratedMock`].
@@ -86,6 +88,7 @@ impl FileIndex {
             impl_methods,
             gated_impl_methods,
             private_exports,
+            value_exports,
             exports,
             fields,
             returns,
@@ -123,6 +126,7 @@ impl FileIndex {
             export_alternatives,
             globs,
             private_exports,
+            value_exports,
             macro_shadows: MacroShadows::of(items),
             generated_mocks,
             traits: (traits, opaque_modules),
@@ -476,6 +480,7 @@ impl Declarations {
         self.add_export_alternatives(&index.export_alternatives);
         self.add_globs(&index.globs);
         self.add_private_exports(&index.private_exports);
+        self.add_value_exports(&index.value_exports);
         self.add_generated_mocks(&index.generated_mocks);
         self.add_traits(&index.traits.0, &index.traits.1);
     }
