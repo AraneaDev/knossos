@@ -11,10 +11,10 @@ description matches the question in front of it, so what arms it is the pointer
 line the brief always emits:
 
 ```text
-Ask before grepping for structure: the `knossos:graph` skill.
+Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.
 ```
 
-The brief always prints that line, past its character budget if it must (see
+The brief always prints that line, outside its character budget (see
 [budgets](session-brief.md#budgets)): a brief that dropped it to fit would leave
 the skill unarmed for the whole session.
 

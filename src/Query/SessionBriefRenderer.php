@@ -41,7 +41,13 @@ final readonly class SessionBriefRenderer
         'unscanned' => 210,
     ];
 
-    private const POINTER = 'Ask before grepping for structure: the `knossos:graph` skill.';
+    /**
+     * The line that sends a session to the graph, written as a standing
+     * instruction and naming the tools, since a ToolSearch needs a name. It
+     * sits straight after the verdict and identity: said last, under the hubs,
+     * agents read past it and grepped.
+     */
+    public const POINTER = 'Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.';
 
     /**
      * The note rule, said where a session takes its instructions. Said only in
@@ -51,14 +57,17 @@ final readonly class SessionBriefRenderer
      */
     private const NOTE_RULE = 'Record what a Knossos answer missed: when you find it by digging, write it with annotate_component before you answer, so a fresh session starts from your note. A standing instruction, not a side effect.';
 
-    /** The brief as injected text: optional sections kept within budget, verdict, identity and pointer always present. */
+    /** The brief as injected text: verdict, identity and pointer first and always present, then the optional sections kept within budget. */
     public function render(SessionBrief $brief): string
     {
         $budget = self::BUDGETS[$brief->state] ?? self::BUDGETS['unscanned'];
         $verdict = $this->verdict($brief);
         $gates = SessionGatesRenderer::lines($brief->gates);
         if ($brief->state === 'unscanned') {
-            return $this->fit([$verdict, ...$gates], [], $budget);
+            // The gates follow the pointer here too, kept whatever the budget, as in a scanned brief.
+            $block = implode("\n", $gates);
+
+            return $gates === [] ? $this->fit([$verdict], [], $budget) : $this->fit([$verdict], [$block], $budget, null, $block);
         }
 
         $sections = [
@@ -328,17 +337,20 @@ final readonly class SessionBriefRenderer
      * also why every section carries its own label rather than relying on
      * position.
      *
+     * The pointer follows the floor and, like the rule, is outside the budget:
+     * a longer pointer must not push sections out.
+     *
      * @param list<string> $floor lines always kept, in order
      * @param array<int, string> $sections optional sections in order, kept while they fit
-     * @param string|null $rule a line always kept just before the pointer, outside the budget
+     * @param string|null $rule a line always kept at the end, outside the budget
      * @param string|null $always a section kept whatever the budget, in its place among the others, and not counted against it
      */
     private function fit(array $floor, array $sections, int $budget, ?string $rule = null, ?string $always = null): string
     {
-        $tail = "\n" . self::POINTER;
         $out = implode("\n", $floor);
-        // What counts against the budget: the exempt section is added to the output but not to this.
-        $counted = strlen($out) + strlen($tail);
+        // What counts against the budget: the pointer and the exempt section are added to the output but not to this.
+        $counted = strlen($out);
+        $out .= "\n" . self::POINTER;
         foreach ($sections as $line) {
             if ($line === $always) {
                 $out .= "\n" . $line;
@@ -347,6 +359,6 @@ final readonly class SessionBriefRenderer
                 $counted += 1 + strlen($line);
             }
         }
-        return $out . ($rule === null ? '' : "\n" . $rule) . $tail;
+        return $out . ($rule === null ? '' : "\n" . $rule);
     }
 }
