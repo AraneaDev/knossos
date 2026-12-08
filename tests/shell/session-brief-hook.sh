@@ -53,7 +53,7 @@ chmod +x "$tmp/knossos"
 output="$(env KNOSSOS_BIN="$tmp/knossos" CLAUDE_PROJECT_DIR=/tmp sh "$HOOK" 2>/dev/null)"
 status=$?
 case $output in
-    "Knossos brief timed out after 3 s; run knossos session-brief '/tmp' to see why.")
+    "Knossos brief timed out after 10 s; run knossos session-brief '/tmp' to see why.")
         if [ "$status" -eq 0 ]; then
             printf 'ok   hanging binary says it timed out\n'
         else
@@ -86,7 +86,7 @@ chmod +x "$tmp/busybox/timeout" "$tmp/gnu/timeout" "$tmp/knossos"
 TIMED_PROJ="$(mktemp -d)"
 TIMED_REAL="$(CDPATH='' cd -P -- "$TIMED_PROJ" && pwd -P)"
 busybox_output="$(env KNOSSOS_BIN="$tmp/knossos" PATH="$tmp/busybox:$PATH" CLAUDE_PROJECT_DIR="$TIMED_PROJ" sh "$HOOK" 2>/dev/null)"
-if [ "$busybox_output" = "Knossos brief timed out after 3 s; run knossos session-brief '$TIMED_REAL' to see why." ]; then
+if [ "$busybox_output" = "Knossos brief timed out after 10 s; run knossos session-brief '$TIMED_REAL' to see why." ]; then
     printf 'ok   %s\n' 'a BusyBox timeout says it timed out'
 else
     printf 'FAIL %s: output=%s\n' 'a BusyBox timeout says it timed out' "$busybox_output"

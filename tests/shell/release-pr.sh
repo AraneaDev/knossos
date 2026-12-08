@@ -122,7 +122,7 @@ expect 'a version bump outside the markers is refused' 1 \
 # ten lines of context the workflows ask for, passes. The same change with
 # git's default three lines hides the marker, and is refused.
 synthetic() { # context-lines
-    printf 'Dockerfile\nversion.txt\n' >"$work/files"
+    printf 'Dockerfile\nsrc/Runtime/Version.php\nversion.txt\n' >"$work/files"
     printf 'autorelease: pending\n' >"$work/labels"
     {
         printf '%s\n' 'diff --git a/Dockerfile b/Dockerfile' 'index 1111111..2222222 100644' \
@@ -136,6 +136,10 @@ synthetic() { # context-lines
             '-      org.opencontainers.image.version="0.32.1"' \
             '+      org.opencontainers.image.version="0.33.0"' \
             ' # x-release-please-end' ' COPY x y' \
+            'diff --git a/src/Runtime/Version.php b/src/Runtime/Version.php' 'index 5555555..6666666 100644' \
+            '--- a/src/Runtime/Version.php' '+++ b/src/Runtime/Version.php' '@@ -16 +16 @@' \
+            "-    public const CURRENT = '0.32.1'; // x-release-please-version" \
+            "+    public const CURRENT = '0.33.0'; // x-release-please-version" \
             'diff --git a/version.txt b/version.txt' 'index 3333333..4444444 100644' \
             '--- a/version.txt' '+++ b/version.txt' '@@ -1 +1 @@' '-0.32.1' '+0.33.0'
     } >"$work/diff"
@@ -146,6 +150,14 @@ expect 'a version line six lines below its start marker passes with ten lines of
 synthetic 3
 expect 'the same change with three lines of context hides the marker' 1 \
     "Dockerfile changes a line outside release-please's version markers" --head-repo "$REPO"
+
+# An extra-file the release leaves alone would tag a version it disagrees with.
+synthetic 10
+printf 'Dockerfile\nversion.txt\n' >"$work/files"
+awk '/^diff --git a\/src\/Runtime\/Version.php/ { skip = 1; next } /^diff --git/ { skip = 0 } !skip' "$work/diff" >"$work/diff.new"
+mv "$work/diff.new" "$work/diff"
+expect 'a release that leaves an extra-file unchanged is refused' 1 \
+    'it does not change src/Runtime/Version.php' --head-repo "$REPO"
 
 # The same file twice in one diff would leave the second copy unchecked.
 real

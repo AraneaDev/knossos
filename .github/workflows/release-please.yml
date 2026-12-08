@@ -94,12 +94,12 @@ jobs:
           ref: ${{ steps.release.outputs.sha }}
           persist-credentials: false
 
-      # The push to main that cut this release publishes the dependency images
+      # The pull request runs and the nightly run publish the dependency images
       # under the same key (tools/quality-deps-key leaves out the version
       # lines a release changes), so the gate reuses them and adds only this
-      # commit's source, as every lane does. When they are not there yet (that
-      # run's image job is still going, or failed) the gate builds both from
-      # nothing, as it always did.
+      # commit's source, as every lane does. When they are not there (the
+      # inputs changed since, or a new UTC day began) the gate builds both
+      # from nothing, as it always did.
       - name: Key the dependency images
         if: ${{ steps.release.outputs.release_created }}
         id: key

@@ -4941,7 +4941,7 @@ describe('the session brief the SessionStart command hook prints', () => {
   // engine's half: what that hook printed reaches the session's context through the mod's hooks untouched.
   test('reaches the session context through the mod as printed, the brief and the timeout line alike', async ($, on) => {
     const printed = 'Knossos architecture brief for /repo\n- 41 files depend on src/Router.php'
-    const timedOut = "Knossos brief timed out after 3 s; run knossos session-brief '/repo' to see why."
+    const timedOut = "Knossos brief timed out after 10 s; run knossos session-brief '/repo' to see why."
     const w = world(on)
     on('classic.SessionStart', () => ({ additionalContext: [printed, timedOut] }))
     await $.session.start(START)
