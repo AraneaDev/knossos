@@ -22,7 +22,6 @@ mod cfg;
 mod closures;
 mod declaration_paths;
 mod declarations;
-mod entry;
 mod field_facts;
 mod fields;
 mod generated;
@@ -411,8 +410,15 @@ impl Walk<'_> {
         }
         let canonical = self.declare(container, container_kind, &name, "function", span);
         self.record_signature(&canonical, &node.sig, Some(&node.vis));
+        // A crate-root `fn main` is what the runtime invokes — nothing
+        // calls or imports it, so without the executable mark the
+        // whole entry point reads as dead code.
         if container == self.module && name == "main" {
-            self.root_main(container, container_kind, &canonical, span);
+            self.facts.mark_executable();
+            // Only this one is what a Cargo example, test or bench runs: a
+            // `main` in an inline `mod` is an ordinary function.
+            self.facts
+                .node_attribute(&canonical, "root_main", serde_json::Value::Bool(true));
         }
         // Exported to a foreign caller: the host embedding the library
         // calls it by its symbol, and nothing in Rust ever does.
