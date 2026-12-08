@@ -921,6 +921,7 @@ php	tests/phpunit/Mcp/RefreshIfStaleTest.php
 php	tests/phpunit/Mcp/ResourcesPromptsTest.php
 php	tests/phpunit/Mcp/ResultEnricherBudgetTest.php
 php	tests/phpunit/Mcp/ServerEnvironmentToolsTest.php
+php	tests/phpunit/Mcp/ServerInstructionsTest.php
 php	tests/phpunit/Mcp/StdioFrames.php
 php	tests/phpunit/Mcp/SynthesizeMockToolTest.php
 php	tests/phpunit/Mcp/ToolArgumentProbes.php
