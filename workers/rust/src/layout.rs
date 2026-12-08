@@ -224,6 +224,14 @@ impl Layout {
         )
     }
 
+    /// Whether `relative` is the root of a crate Cargo builds into something
+    /// it runs: every crate root but the package's library, whose `main` is
+    /// an ordinary function.
+    #[must_use]
+    pub fn is_executable_root(&self, relative: &str) -> bool {
+        self.is_crate_root(relative) && self.package_inner(relative).as_slice() != ["src", "lib.rs"]
+    }
+
     /// Whether `relative` is the root of a crate other than the package's
     /// library or main binary: `build.rs`, a binary in `src/bin/`, a target
     /// under `tests/`, `examples/` or `benches/`, or one a manifest declares

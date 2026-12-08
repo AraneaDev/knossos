@@ -42,6 +42,44 @@ fn only_the_crate_root_main_carries_root_main() {
 }
 
 #[test]
+fn a_binary_root_runs_its_main() {
+    // daedalus-ctl: an integration test launches the binary through
+    // env!("CARGO_BIN_EXE_daedalus-ctl"), an edge to the root module. The
+    // module only contains `main`, so nothing the binary runs was reached
+    // from the test and the whole crate read as untested.
+    let contributions = scan_fixture_with(
+        "binary-root-runs-main",
+        &[
+            ("Cargo.toml", "[package]\nname = \"demo\"\n"),
+            (
+                "src/main.rs",
+                "fn main() {}\nmod m {\n    pub fn main() {}\n}\n",
+            ),
+            ("src/bin/tool.rs", "fn main() {}\n"),
+            ("src/lib.rs", "pub fn main() {}\n"),
+        ],
+        &serde_json::json!({ "config_files": ["Cargo.toml"] }),
+    );
+    let runs: Vec<(String, String)> = edges_of(&contributions, "calls")
+        .into_iter()
+        .filter(|(source, _)| source.starts_with("rust:module:"))
+        .collect();
+    assert_eq!(
+        vec![
+            (
+                "rust:module:crate::bin::tool".to_owned(),
+                "rust:function:crate::bin::tool::main".to_owned()
+            ),
+            (
+                "rust:module:crate::main".to_owned(),
+                "rust:function:crate::main::main".to_owned()
+            ),
+        ],
+        runs
+    );
+}
+
+#[test]
 fn a_library_file_without_main_is_not_executable() {
     let contributions = scan_fixture("not-executable", &[("src/lib.rs", "pub fn go() {}\n")]);
     let module = contributions[0]["nodes"].as_array().unwrap()[0].clone();

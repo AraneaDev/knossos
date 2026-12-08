@@ -810,4 +810,7 @@ benchmark to the path of the package's binary `tool`, launches that binary: a
 speculative `launches` edge to each file that could be its root in the test's
 package (`src/bin/tool.rs`, `src/bin/tool/main.rs`, `src/main.rs`), kept for
 the ones that exist. A binary whose path a test reads from another environment
-variable is not followed.
+variable is not followed. The root module of every crate Cargo builds into a
+program (any crate root but the library's `src/lib.rs`) gets a `calls` edge to
+its own `fn main`, so a test that launches the binary reaches what `main`
+calls.
