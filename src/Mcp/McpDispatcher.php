@@ -46,7 +46,7 @@ final class McpDispatcher
         - tracing how a request or command reaches some code, or where a bug enters: explain_flow, find_component
         - reviewing a diff or before pushing: review_diff, or changed_files_impact
         - finding which tests cover a change: test_impact
-        Get the project_id from list_projects, or scan_project when the project is not scanned yet; a session brief may already show it. If your client defers these tools, load them first (in Claude Code: ToolSearch "select:mcp__knossos__list_usages"). When you dispatch a subagent to search code, give it the project_id and tell it to ask Knossos first. Grep stays the right tool for plain text: strings, config values, log messages.
+        Get the project_id from list_projects, or scan_project when the project is not scanned yet; a session brief may already show it. If your client defers these tools, load them first (in Claude Code: ToolSearch with the tool's name, such as "list_usages"). When you dispatch a subagent to search code, give it the project_id and tell it to ask Knossos first. Grep stays the right tool for plain text: strings, config values, log messages.
         TEXT;
     /** Ceiling on pending cancellations, so cancels for requests that never arrive cannot grow memory without bound. */
     private const MAX_PENDING_CANCELLATIONS = 1024;

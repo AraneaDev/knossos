@@ -47,7 +47,7 @@ final readonly class SessionBriefRenderer
      * sits straight after the verdict and identity: said last, under the hubs,
      * agents read past it and grepped.
      */
-    public const POINTER = 'Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each with ToolSearch select:mcp__knossos__<name>. More in the `knossos:graph` skill.';
+    public const POINTER = 'Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.';
 
     /**
      * The note rule, said where a session takes its instructions. Said only in
@@ -64,7 +64,10 @@ final readonly class SessionBriefRenderer
         $verdict = $this->verdict($brief);
         $gates = SessionGatesRenderer::lines($brief->gates);
         if ($brief->state === 'unscanned') {
-            return $this->fit([$verdict, ...$gates], [], $budget);
+            // The gates follow the pointer here too, kept whatever the budget, as in a scanned brief.
+            $block = implode("\n", $gates);
+
+            return $gates === [] ? $this->fit([$verdict], [], $budget) : $this->fit([$verdict], [$block], $budget, null, $block);
         }
 
         $sections = [

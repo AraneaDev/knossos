@@ -10,7 +10,7 @@ files changed since its scan:
 ```text
 STALE (2 files, 1m). Run scan_project path=/home/me/shop first.
 Knossos project_b003edea9a1368da547daaad922429bad1e5828ffb41edda0e3e1fb8e4131283 (shop)
-Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each with ToolSearch select:mcp__knossos__<name>. More in the `knossos:graph` skill.
+Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.
 Rules:
   app -x-> cli, tests
   cli --> only app
@@ -25,7 +25,7 @@ shows:
 ```text
 FRESH (scanned 3m ago).
 Knossos project_4e273d56974562dde33b88495d8118a6604b19633c9dacd56efa42ec8c0eee3f (shop)
-Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each with ToolSearch select:mcp__knossos__<name>. More in the `knossos:graph` skill.
+Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.
 Hubs:
   run (method, degree 2)
   B (class, degree 2)
@@ -115,7 +115,7 @@ references and test code left out.
 **The pointer**, always the line after the verdict and identity:
 
 ```text
-Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each with ToolSearch select:mcp__knossos__<name>. More in the `knossos:graph` skill.
+Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.
 ```
 
 It is what arms the [routing skill](skill.md) for the rest of the session. It names
@@ -173,15 +173,14 @@ state:
 | `stale`, `unverified`, `missing` | 500 characters  |
 | `fresh`                          | 1200 characters |
 
-A section is kept only while the running total still fits. The pointer and the
-note rule do not count against it, so neither pushes a section out. One that
-does not fit is dropped whole, since a cut list reads as a complete one.
+A section is kept only while the running total still fits. One that does not
+fit is dropped whole, since a cut list reads as a complete one.
 
-The verdict, the identity line, the note rule, the check request and the
-pointer are always printed, even past the budget. The note rule and the check
-request do not count toward it, so they never push out a section. A long path can push the brief over its budget. That
-is the price of never printing a broken command or a brief that does not say
-which project it describes.
+The verdict, the identity line, the pointer, the note rule and the check request
+are always printed. The pointer, the note rule and the check request do not
+count toward the budget, so they never push out a section. A long path can push
+the brief over its budget. That is the price of never printing a broken command
+or a brief that does not say which project it describes.
 
 ## Which database it reads
 

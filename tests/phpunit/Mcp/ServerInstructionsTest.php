@@ -68,6 +68,16 @@ final class ServerInstructionsTest extends KnossosTestCase
         }
     }
 
+    /** A client may register the server under any name, so the text never spells out the prefixed tool name. */
+    #[Group('mcp')]
+    public function testSteeringTextDoesNotAssumeTheServerName(): void
+    {
+        $init = (new McpDispatcher($this->tools()))->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'initialize', 'params' => ['protocolVersion' => McpDispatcher::PROTOCOL_VERSION]]);
+
+        assertSame(false, str_contains($init['result']['instructions'], 'mcp__knossos__'));
+        assertSame(false, str_contains(SessionBriefRenderer::POINTER, 'mcp__knossos__'));
+    }
+
     #[Group('mcp')]
     public function testDiscoverCarriesTheSameInstructionsAsInitialize(): void
     {

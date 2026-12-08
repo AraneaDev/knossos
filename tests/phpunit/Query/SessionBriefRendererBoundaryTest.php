@@ -23,7 +23,7 @@ use ReflectionClassConstant;
  */
 final class SessionBriefRendererBoundaryTest extends KnossosTestCase
 {
-    private const POINTER = 'Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each with ToolSearch select:mcp__knossos__<name>. More in the `knossos:graph` skill.';
+    private const POINTER = 'Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.';
 
     /** @return iterable<string, array{int|null, string}> */
     public static function ages(): iterable
@@ -56,6 +56,26 @@ final class SessionBriefRendererBoundaryTest extends KnossosTestCase
         $text = (new SessionBriefRenderer())->render(self::brief('unscanned', rules: ['core -x-> tests']));
 
         assertSame("NOT SCANNED. Run scan_project path=/work/shop to map this repository.\n" . self::POINTER, $text);
+    }
+
+    /** An unscanned path with declared gates still puts the pointer straight after the verdict. */
+    #[Group('query')]
+    public function testAnUnscannedBriefWithGatesLeadsWithThePointer(): void
+    {
+        $brief = new SessionBrief(
+            state: 'unscanned',
+            projectId: null,
+            projectName: null,
+            path: '/work/shop',
+            ageSeconds: null,
+            changedFiles: 0,
+            trackedFiles: 0,
+            gates: ['declared' => [['name' => 'cs', 'command' => 'vendor/bin/php-cs-fixer fix']], 'found' => []],
+        );
+        $lines = explode("\n", (new SessionBriefRenderer())->render($brief));
+
+        assertSame(self::POINTER, $lines[1], implode("\n", $lines));
+        assertSame(true, str_contains(implode("\n", array_slice($lines, 2)), 'cs'), implode("\n", $lines));
     }
 
     /**
