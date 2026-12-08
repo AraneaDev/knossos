@@ -111,7 +111,11 @@ final readonly class BlastRadiusService
         [$beyond, $beyondCut] = $this->testsBeyond($id, $hop, $tests, $covered);
         $covered += array_fill_keys(array_keys($beyond), true);
         // A test calls what a module holds, never the module itself.
-        $covered += $this->modulesHoldingTested($id, $ids, $covered);
+        [$held, $unheld] = $this->modulesHoldingTested($id, $ids, $covered);
+        // What such a module holds outside the walk is searched for tests of its own, as a member is.
+        [$inside, $insideCut] = $this->testsInside($id, $unheld);
+        $beyond += $inside;
+        $covered += array_fill_keys(array_keys($held), true) + array_fill_keys(array_keys($inside), true);
         [$far, $farCut] = $this->testsPastTheWalk($id, $hop, $tests, $out);
         $labels = BoundaryLabels::load($this->pdo, $id)->forNodes([(string) $target['id'], ...$ids]);
         $places = $this->places([...$ids, ...array_keys(array_replace([], ...array_values($beyond))), ...array_keys($far)]);
@@ -141,6 +145,21 @@ final readonly class BlastRadiusService
                     $files[$file] = min($files[$file] ?? PHP_INT_MAX, $hop[$member] + $distance);
                 }
             }
+            // A module tested through what it holds is tested by what tests that.
+            foreach (array_intersect_key($held, $memberSet) as $holds) {
+                foreach ($holds as $node) {
+                    foreach (array_keys($tests) as $test) {
+                        if (isset($reached[$test][$node])) {
+                            $file = $places[$test]['path'] ?? $places[$test]['canonical_name'];
+                            $files[$file] = min($files[$file] ?? PHP_INT_MAX, $hop[$test]);
+                        }
+                    }
+                    foreach ($beyond[$node] ?? [] as $test => $distance) {
+                        $file = $places[$test]['path'] ?? $places[$test]['canonical_name'];
+                        $files[$file] = min($files[$file] ?? PHP_INT_MAX, $hop[$node] + $distance);
+                    }
+                }
+            }
             foreach ($far as $test => $past) {
                 if (isset($past['rings'][$ring])) {
                     $file = $places[$test]['path'] ?? $places[$test]['canonical_name'];
@@ -165,7 +184,7 @@ final readonly class BlastRadiusService
             'rings' => $rings,
             'truncated' => $impact->truncated,
             'truncation_reasons' => $reason === null ? [] : [(string) $reason],
-            'tests_partial' => $beyondCut || $farCut,
+            'tests_partial' => $beyondCut || $farCut || $insideCut,
         ] + $envelope;
     }
 
@@ -276,42 +295,96 @@ final readonly class BlastRadiusService
 
     /**
      * The modules among `$ids` no test reaches that hold, at any depth,
-     * something one does: a test calls a module's functions and classes,
-     * never the module, so the module is tested through them.
+     * something one does, each with what it holds that is tested: a test
+     * calls a module's functions and classes, never the module, so the
+     * module is tested through them, and a module through a module it holds.
      *
      * @param list<string> $ids
      * @param array<string, true> $covered what the tests reach
-     * @return array<string, true>
+     * @return array{0: array<string, list<string>>, 1: array<string, list<string>>} module id => the tested
+     *         nodes it holds, and for each other module what it holds
      */
     private function modulesHoldingTested(string $projectId, array $ids, array $covered): array
     {
-        $frontier = [];
+        $modules = [];
         foreach (ChunkedInQuery::rows($this->pdo, "SELECT id FROM nodes WHERE kind = 'module' AND id IN (%s)", $ids, mode: PDO::FETCH_COLUMN) as $module) {
             if (!isset($covered[(string) $module])) {
-                $frontier[(string) $module] = (string) $module;
+                $modules[] = (string) $module;
             }
         }
-        $tested = [];
-        $seen = $frontier;
+        // What each module holds, read once for every module below them, then walked from each.
+        $children = [];
+        $frontier = $modules;
+        $read = array_flip($modules);
         $sql = "SELECT source_id, target_id FROM edges INDEXED BY edges_project_source_idx WHERE project_id = ? AND kind = 'contains' AND source_id IN (%s)";
         while ($frontier !== []) {
             $next = [];
-            foreach (ChunkedInQuery::rows($this->pdo, $sql, array_keys($frontier), [$projectId], mode: PDO::FETCH_NUM) as [$source, $target]) {
-                $module = $frontier[(string) $source];
-                if (isset($tested[$module]) || isset($seen[(string) $target])) {
-                    continue;
+            foreach (ChunkedInQuery::rows($this->pdo, $sql, $frontier, [$projectId], mode: PDO::FETCH_NUM) as [$source, $target]) {
+                $children[(string) $source][] = (string) $target;
+                // What a test reaches is tested, whatever it holds.
+                if (!isset($covered[(string) $target]) && !isset($read[(string) $target])) {
+                    $read[(string) $target] = true;
+                    $next[] = (string) $target;
                 }
-                if (isset($covered[(string) $target])) {
-                    $tested[$module] = true;
-                    continue;
-                }
-                $seen[(string) $target] = true;
-                $next[(string) $target] = $module;
             }
-            $frontier = array_filter($next, static fn(string $module): bool => !isset($tested[$module]));
+            $frontier = $next;
+        }
+        $held = [];
+        $unheld = [];
+        foreach ($modules as $module) {
+            $holds = [];
+            $seen = [$module => true];
+            $stack = $children[$module] ?? [];
+            while ($stack !== []) {
+                $node = array_pop($stack);
+                if (isset($seen[$node])) {
+                    continue;
+                }
+                $seen[$node] = true;
+                if (isset($covered[$node])) {
+                    $holds[] = $node;
+                } else {
+                    array_push($stack, ...($children[$node] ?? []));
+                }
+            }
+            if ($holds !== []) {
+                $held[$module] = $holds;
+            } else {
+                $unheld[$module] = array_keys(array_diff_key($seen, [$module => true]));
+            }
         }
 
-        return $tested;
+        return [$held, $unheld];
+    }
+
+    /**
+     * The tests that reach what each module holds, for the modules whose
+     * tested contents the walk did not read: from all of it at once,
+     * {@see self::TEST_REACH} hops out, stopped at the first level a test
+     * stands at. Searched no further, so it costs a fraction of the rings.
+     *
+     * @param array<string, list<string>> $unheld module id => what it holds
+     * @return array{0: array<string, array<string, int>>, 1: bool} module id => test id => hops from the module,
+     *         and whether the time ran out before every module was searched
+     */
+    private function testsInside(string $projectId, array $unheld): array
+    {
+        $deadline = hrtime(true) + $this->testSearchMs * 1_000_000;
+        $search = new TestReachSearch($this->pdo);
+        $found = [];
+        foreach (array_filter($unheld) as $module => $inside) {
+            if (hrtime(true) > $deadline) {
+                return [$found, true];
+            }
+            $searched = $search->search($projectId, $inside, self::TEST_REACH, AbstractArchitectureQueryService::IMPACT_EDGE_KINDS, 1, $deadline, first: true);
+            if ($searched['tests'] !== []) {
+                $found[$module] = $searched['tests'];
+            } elseif ($searched['truncation_reasons'] !== []) {
+                return [$found, true];
+            }
+        }
+
+        return [$found, false];
     }
 
     /**

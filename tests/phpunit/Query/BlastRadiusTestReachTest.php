@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Tests\Phpunit\Query;
 
 use Knossos\Query\BlastRadiusService;
+use Knossos\Store\SqliteGraphRepository;
 use Knossos\Store\StableId;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 
@@ -243,5 +244,111 @@ final class BlastRadiusTestReachTest extends KnossosTestCase
         [$one] = $rings['rings'];
         assertSame([3, 2], [$one['count'], $one['tested']]);
         assertSame(['App\\Idle' => false, 'App\\Orders' => true, 'App\\Orders\\Place' => true], array_column($one['items'], 'tested', 'canonical_name'));
+    }
+
+    /**
+     * A module is tested through a module it contains: `App\Shop` holds
+     * `App\Shop\Orders`, which holds the tested `App\Shop\Orders\Place`, and
+     * both modules import `App\Checkout`, so both stand in ring one.
+     */
+    #[Group('query')]
+    public function testAModuleIsTestedThroughAModuleItContains(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        [$node, $edge] = $this->builders($repository, $ids);
+        $shop = $node('App\\Shop', 'src/Shop.php', 'module');
+        $orders = $node('App\\Shop\\Orders', 'src/Shop/Orders.php', 'module');
+        $place = $node('App\\Shop\\Orders\\Place', 'src/Shop/Orders.php');
+        $edge('contains', $shop, $orders, 'src/Shop.php:3');
+        $edge('contains', $orders, $place, 'src/Shop/Orders.php:5');
+        $edge('imports', $shop, $ids['checkout'], 'src/Shop.php:2');
+        $edge('imports', $orders, $ids['checkout'], 'src/Shop/Orders.php:2');
+        $edge('calls', $place, $ids['checkout'], 'src/Shop/Orders.php:7');
+        $edge('calls', $node('Tests\\PlaceTest', 'tests/PlaceTest.php', 'class', true), $place, 'tests/PlaceTest.php:5');
+        $repository->completeScan($ids['project'], $ids['scan']);
+
+        [$one] = (new BlastRadiusService($pdo))->rings('/workspace/fixture-shop', 'App\\Checkout')['rings'];
+
+        assertSame([3, 3], [$one['count'], $one['tested']]);
+    }
+
+    /**
+     * A ring that holds a module tested through what it contains names the
+     * test that makes it so. `App\Orders` imports `App\Rates`, which calls
+     * `App\Checkout`, so it stands two hops out; it contains
+     * `App\Orders\Place`, one hop out, which a test calls.
+     */
+    #[Group('query')]
+    public function testARingNamesTheTestOfWhatItsModuleContains(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        [$node, $edge] = $this->builders($repository, $ids);
+        $rates = $node('App\\Rates', 'src/Rates.php');
+        $edge('calls', $rates, $ids['checkout'], 'src/Rates.php:5');
+        $orders = $node('App\\Orders', 'src/Orders.php', 'module');
+        $edge('imports', $orders, $rates, 'src/Orders.php:3');
+        $place = $node('App\\Orders\\Place', 'src/Orders.php');
+        $edge('contains', $orders, $place, 'src/Orders.php:5');
+        $edge('calls', $place, $ids['checkout'], 'src/Orders.php:7');
+        $edge('calls', $node('Tests\\PlaceTest', 'tests/PlaceTest.php', 'class', true), $place, 'tests/PlaceTest.php:5');
+        $repository->completeScan($ids['project'], $ids['scan']);
+
+        [, $two] = (new BlastRadiusService($pdo))->rings('/workspace/fixture-shop', 'App\\Checkout')['rings'];
+
+        assertSame(['App\\Orders'], array_column($two['items'], 'canonical_name'));
+        assertSame(1, $two['tested']);
+        assertSame([['path' => 'tests/PlaceTest.php', 'hop' => 2]], $two['tests']['items']);
+    }
+
+    /**
+     * A module tested through what it holds outside the walk: `App\Orders`
+     * imports `App\Checkout`, and holds `App\Orders\Refund`, which does not
+     * depend on it and which a test calls. The ring names that test.
+     */
+    #[Group('query')]
+    public function testAModuleIsTestedThroughWhatItHoldsOutsideTheWalk(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        [$node, $edge] = $this->builders($repository, $ids);
+        $orders = $node('App\\Orders', 'src/Orders.php', 'module');
+        $edge('imports', $orders, $ids['checkout'], 'src/Orders.php:3');
+        $refund = $node('App\\Orders\\Refund', 'src/Orders.php');
+        $edge('contains', $orders, $refund, 'src/Orders.php:5');
+        $edge('calls', $node('Tests\\RefundTest', 'tests/RefundTest.php', 'class', true), $refund, 'tests/RefundTest.php:5');
+        $repository->completeScan($ids['project'], $ids['scan']);
+
+        $rings = (new BlastRadiusService($pdo))->rings('/workspace/fixture-shop', 'App\\Checkout');
+
+        [$one] = $rings['rings'];
+        assertSame([1, 1], [$one['count'], $one['tested']]);
+        assertSame([['path' => 'tests/RefundTest.php', 'hop' => 2]], $one['tests']['items']);
+        assertSame(false, $rings['tests_partial']);
+    }
+
+    /**
+     * The node and edge builders the module cases share: a node of a kind in
+     * its own file, a test when asked, and an edge of a kind between two.
+     *
+     * @param array<string, string> $ids
+     * @return array{0: \Closure(string, string, string=, bool=): string, 1: \Closure(string, string, string, string): void}
+     */
+    private function builders(SqliteGraphRepository $repository, array $ids): array
+    {
+        $owner = 'php:file:src/Checkout.php';
+        $node = function (string $name, string $path, string $kind = 'class', bool $test = false) use ($repository, $ids, $owner): string {
+            $file = StableId::file($ids['project'], $path);
+            $repository->saveFile($file, $ids['project'], $path, hash('sha256', $path), 20, 1, 'php', '0.1.0', $ids['scan']);
+            $id = StableId::symbol($ids['project'], 'php', $kind, $name);
+            $repository->saveNode($id, $ids['project'], 'php', $kind, $name, substr((string) strrchr('\\' . $name, '\\'), 1), null, $file, 1, 10, 'ast', 'certain', [], $owner, $ids['scan']);
+            if ($test) {
+                $repository->saveClassification(StableId::classification($ids['project'], $id, 'quality.test_module', 'core.test.modules.v1'), $ids['project'], $id, 'quality.test_module', 'derived', 'probable', 'core.test.modules.v1', $file, 1, 10, [], $ids['scan']);
+            }
+            return $id;
+        };
+        $edge = function (string $kind, string $from, string $to, string $at) use ($repository, $ids, $owner): void {
+            $repository->saveEdge(StableId::edge($ids['project'], $kind, $from, $to, $at), $ids['project'], $kind, $from, $to, null, 1, 1, 'ast', 'certain', [], $owner, $ids['scan']);
+        };
+
+        return [$node, $edge];
     }
 }
