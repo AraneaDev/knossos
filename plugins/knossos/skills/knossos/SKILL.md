@@ -1,6 +1,6 @@
 ---
 name: knossos
-description: Use when you need to know what depends on something, what a change would break, where a new file belongs, how a request reaches a given component, or who calls a function, in a repository that Knossos has scanned. Answers come from a static graph with file and line evidence instead of from reading the source tree. Also covers recording durable architectural facts for later sessions.
+description: Use before changing, renaming, moving or deleting a class, function or method; before creating a file; when tracing how a request or command reaches some code or where a bug comes from; and before reviewing or pushing a diff, in a repository Knossos has scanned. One graph call answers what several greps and file reads would: callers, dependents, impact, where a file belongs, which tests cover it, each with file and line evidence. Also covers recording durable architectural facts for later sessions.
 ---
 
 <!-- Generated from skills/graph/SKILL.md by tools/skill-copies.php; edit that file, not this one. -->
