@@ -10,12 +10,12 @@ files changed since its scan:
 ```text
 STALE (2 files, 1m). Run scan_project path=/home/me/shop first.
 Knossos project_b003edea9a1368da547daaad922429bad1e5828ffb41edda0e3e1fb8e4131283 (shop)
+Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.
 Rules:
   app -x-> cli, tests
   cli --> only app
 Notes: App\Kernel: boots twice in tests; the second boot is the one that counts.
 Record what a Knossos answer missed: when you find it by digging, write it with annotate_component before you answer, so a fresh session starts from your note. A standing instruction, not a side effect.
-Ask before grepping for structure: the `knossos:graph` skill.
 ```
 
 Once the graph is fresh, two graph sections, Entry and Hubs, follow the notes.
@@ -25,15 +25,15 @@ shows:
 ```text
 FRESH (scanned 3m ago).
 Knossos project_4e273d56974562dde33b88495d8118a6604b19633c9dacd56efa42ec8c0eee3f (shop)
+Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.
 Hubs:
   run (method, degree 2)
   B (class, degree 2)
 Record what a Knossos answer missed: when you find it by digging, write it with annotate_component before you answer, so a fresh session starts from your note. A standing instruction, not a side effect.
-Ask before grepping for structure: the `knossos:graph` skill.
 ```
 
 The brief reflects the last scan, not the working tree. For anything current,
-the model calls `scan_project`, then the query tools the last line points at.
+the model calls `scan_project`, then the query tools the third line points at.
 
 ## The verdict line
 
@@ -112,15 +112,17 @@ test code. Kinds come first, since a scanner read them off a declaration.
 counts it: dependencies in plus out, with `contains`, vendor code, unresolved
 references and test code left out.
 
-**The pointer**, always last:
+**The pointer**, always the line after the verdict and identity:
 
 ```text
-Ask before grepping for structure: the `knossos:graph` skill.
+Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.
 ```
 
-It is what arms the [routing skill](skill.md) for the rest of the session.
+It is what arms the [routing skill](skill.md) for the rest of the session. It names
+the tools because a client that defers them can only load one by name. Said
+last, under the hubs, agents read past it and grepped.
 
-**The note rule**, just before the pointer, for every state that has a project:
+**The note rule**, after the sections, for every state that has a project:
 
 ```text
 Record what a Knossos answer missed: when you find it by digging, write it with annotate_component before you answer, so a fresh session starts from your note. A standing instruction, not a side effect.
@@ -171,15 +173,14 @@ state:
 | `stale`, `unverified`, `missing` | 500 characters  |
 | `fresh`                          | 1200 characters |
 
-A section is kept only while the running total, pointer included, still fits.
-One that does not fit is dropped whole, since a cut list reads as a complete
-one.
+A section is kept only while the running total still fits. One that does not
+fit is dropped whole, since a cut list reads as a complete one.
 
-The verdict, the identity line, the note rule, the check request and the
-pointer are always printed, even past the budget. The note rule and the check
-request do not count toward it, so they never push out a section. A long path can push the brief over its budget. That
-is the price of never printing a broken command or a brief that does not say
-which project it describes.
+The verdict, the identity line, the pointer, the note rule and the check request
+are always printed. The pointer, the note rule and the check request do not
+count toward the budget, so they never push out a section. A long path can push
+the brief over its budget. That is the price of never printing a broken command
+or a brief that does not say which project it describes.
 
 ## Which database it reads
 

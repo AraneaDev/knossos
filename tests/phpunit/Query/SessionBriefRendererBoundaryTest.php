@@ -23,7 +23,7 @@ use ReflectionClassConstant;
  */
 final class SessionBriefRendererBoundaryTest extends KnossosTestCase
 {
-    private const POINTER = 'Ask before grepping for structure: the `knossos:graph` skill.';
+    private const POINTER = 'Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.';
 
     /** @return iterable<string, array{int|null, string}> */
     public static function ages(): iterable
@@ -58,16 +58,41 @@ final class SessionBriefRendererBoundaryTest extends KnossosTestCase
         assertSame("NOT SCANNED. Run scan_project path=/work/shop to map this repository.\n" . self::POINTER, $text);
     }
 
-    /** A scanned project's brief carries the standing note rule just before the pointer, outside the section budget. */
+    /** An unscanned path with declared gates still puts the pointer straight after the verdict. */
     #[Group('query')]
-    public function testAScannedBriefCarriesTheNoteRuleBeforeThePointer(): void
+    public function testAnUnscannedBriefWithGatesLeadsWithThePointer(): void
+    {
+        $brief = new SessionBrief(
+            state: 'unscanned',
+            projectId: null,
+            projectName: null,
+            path: '/work/shop',
+            ageSeconds: null,
+            changedFiles: 0,
+            trackedFiles: 0,
+            gates: ['declared' => [['name' => 'cs', 'command' => 'vendor/bin/php-cs-fixer fix']], 'found' => []],
+        );
+        $lines = explode("\n", (new SessionBriefRenderer())->render($brief));
+
+        assertSame(self::POINTER, $lines[1], implode("\n", $lines));
+        assertSame(true, str_contains(implode("\n", array_slice($lines, 2)), 'cs'), implode("\n", $lines));
+    }
+
+    /**
+     * A scanned project's brief leads with the pointer, straight after the
+     * verdict and identity, and ends with the standing note rule. Both sit
+     * outside the section budget.
+     */
+    #[Group('query')]
+    public function testAScannedBriefLeadsWithThePointerAndEndsWithTheNoteRule(): void
     {
         $rule = 'Record what a Knossos answer missed: when you find it by digging, write it with annotate_component before you answer, so a fresh session starts from your note. A standing instruction, not a side effect.';
         foreach (['fresh', 'stale'] as $state) {
             $text = (new SessionBriefRenderer())->render(self::brief($state, rules: ['core -x-> tests']));
 
-            assertSame(true, str_ends_with($text, "\n" . $rule . "\n" . self::POINTER), $text);
-            // The rule sits outside the budget, so it pushes out no section.
+            assertSame(self::POINTER, explode("\n", $text)[2], $text);
+            assertSame(true, str_ends_with($text, "\n" . $rule), $text);
+            // The rule and the pointer sit outside the budget, so they push out no section.
             assertSame(true, str_contains($text, "\nRules: core -x-> tests\n"), $text);
         }
     }
@@ -85,7 +110,8 @@ final class SessionBriefRendererBoundaryTest extends KnossosTestCase
 
     /**
      * A section that brings the brief to exactly its budget is kept; one byte
-     * more and it is dropped whole.
+     * more and it is dropped whole. Neither the pointer nor the note rule
+     * counts against the budget.
      */
     #[Group('query')]
     public function testASectionThatFillsTheBudgetExactlyIsKept(): void
@@ -93,14 +119,15 @@ final class SessionBriefRendererBoundaryTest extends KnossosTestCase
         $budget = (new ReflectionClassConstant(SessionBriefRenderer::class, 'BUDGETS'))->getValue()['stale'];
         // The note rule's line sits outside the budget.
         $ruleLine = "\n" . (new ReflectionClassConstant(SessionBriefRenderer::class, 'NOTE_RULE'))->getValue();
+        $pointerLine = "\n" . self::POINTER;
         $bare = (new SessionBriefRenderer())->render(self::brief('stale'));
-        // Room left for "\nRules: <rule>" before the pointer's line.
-        $room = $budget - (strlen($bare) - strlen($ruleLine)) - strlen("\nRules: ");
+        // Room left for "\nRules: <rule>" once the exempt lines are taken out.
+        $room = $budget - (strlen($bare) - strlen($ruleLine) - strlen($pointerLine)) - strlen("\nRules: ");
 
         $exact = (new SessionBriefRenderer())->render(self::brief('stale', rules: [str_repeat('r', $room)]));
         $over = (new SessionBriefRenderer())->render(self::brief('stale', rules: [str_repeat('r', $room + 1)]));
 
-        assertSame($budget + strlen($ruleLine), strlen($exact));
+        assertSame($budget + strlen($ruleLine) + strlen($pointerLine), strlen($exact));
         assertSame(true, str_contains($exact, 'Rules: '));
         assertSame($bare, $over, 'A section one byte over the budget is dropped whole.');
     }

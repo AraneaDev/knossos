@@ -60,7 +60,7 @@ final class SessionBriefRendererTest extends TestCase
         assertSame(true, str_contains($text, 'StdioServer'));
         assertSame(true, str_contains($text, 'ScannerClient'));
         assertSame(true, str_contains($text, '`knossos:graph` skill'));
-        assertSame(true, strlen($text) <= SessionBriefRenderer::BUDGETS['fresh']);
+        assertSame(true, strlen($text) - strlen("\n" . SessionBriefRenderer::POINTER) <= SessionBriefRenderer::BUDGETS['fresh']);
     }
 
     #[Group('query')]
@@ -77,7 +77,7 @@ final class SessionBriefRendererTest extends TestCase
         assertSame(true, str_contains($text, 'ToolCatalog'));
         assertSame(false, str_contains($text, 'StdioServer'));
         assertSame(false, str_contains($text, 'ScannerClient'));
-        assertSame(true, strlen($text) <= SessionBriefRenderer::BUDGETS['stale']);
+        assertSame(true, strlen($text) - strlen("\n" . SessionBriefRenderer::POINTER) <= SessionBriefRenderer::BUDGETS['stale']);
     }
 
     #[Group('query')]
@@ -91,7 +91,7 @@ final class SessionBriefRendererTest extends TestCase
         assertSame(true, str_starts_with($text, 'UNVERIFIED (1240 files, over probe limit; scanned 4d ago).'));
         assertSame(true, str_contains($text, 'Rescan if exactness matters.'));
         assertSame(false, str_contains($text, 'StdioServer'));
-        assertSame(true, strlen($text) <= SessionBriefRenderer::BUDGETS['unverified']);
+        assertSame(true, strlen($text) - strlen("\n" . SessionBriefRenderer::POINTER) <= SessionBriefRenderer::BUDGETS['unverified']);
     }
 
     #[Group('query')]
@@ -126,7 +126,7 @@ final class SessionBriefRendererTest extends TestCase
             ),
         );
         assertSame(false, str_contains($text, 'scan_project'));
-        assertSame(true, strlen($text) <= SessionBriefRenderer::BUDGETS['stale']);
+        assertSame(true, strlen($text) - strlen("\n" . SessionBriefRenderer::POINTER) <= SessionBriefRenderer::BUDGETS['stale']);
     }
 
     #[Group('query')]
@@ -198,7 +198,7 @@ final class SessionBriefRendererTest extends TestCase
             ),
         );
         assertSame(false, str_contains($text, 'Rescan if exactness matters.'));
-        assertSame(true, strlen($text) <= SessionBriefRenderer::BUDGETS['unverified']);
+        assertSame(true, strlen($text) - strlen("\n" . SessionBriefRenderer::POINTER) <= SessionBriefRenderer::BUDGETS['unverified']);
     }
 
     #[Group('query')]
@@ -235,11 +235,11 @@ final class SessionBriefRendererTest extends TestCase
         );
         assertSame(true, str_starts_with($unscanned, 'NOT SCANNED.'));
         assertSame(true, str_contains($unscanned, 'scan_project path=/root/Elsewhere'));
-        assertSame(true, strlen($unscanned) <= SessionBriefRenderer::BUDGETS['unscanned']);
+        assertSame(true, strlen($unscanned) - strlen("\n" . SessionBriefRenderer::POINTER) <= SessionBriefRenderer::BUDGETS['unscanned']);
 
         $missing = (new SessionBriefRenderer())->render($this->brief('missing', null));
         assertSame(true, str_starts_with($missing, 'NO GRAPH.'));
-        assertSame(true, strlen($missing) <= SessionBriefRenderer::BUDGETS['missing']);
+        assertSame(true, strlen($missing) - strlen("\n" . SessionBriefRenderer::POINTER) <= SessionBriefRenderer::BUDGETS['missing']);
     }
 
     #[Group('query')]
@@ -320,7 +320,7 @@ final class SessionBriefRendererTest extends TestCase
         );
         $text = (new SessionBriefRenderer())->render($brief);
 
-        assertSame(true, strlen($text) <= SessionBriefRenderer::BUDGETS['unscanned']);
+        assertSame(true, strlen($text) - strlen("\n" . SessionBriefRenderer::POINTER) <= SessionBriefRenderer::BUDGETS['unscanned']);
     }
 
     #[Group('query')]
@@ -439,7 +439,7 @@ final class SessionBriefRendererTest extends TestCase
                 str_contains($text, "\nKnossos project_1b4f41 (Knossos-MCP), rooted at " . $root . '. ' . $claim . "\n"),
                 $text,
             );
-            assertSame(true, str_ends_with($text, "\nAsk before grepping for structure: the `knossos:graph` skill."), $text);
+            assertSame(true, str_starts_with(explode("\n", $text)[2], 'Ask the graph before grepping, a standing instruction'), $text);
             assertSame(false, str_contains($text, 'A long rule that cannot fit.'), $text);
         }
     }
@@ -613,7 +613,7 @@ final class SessionBriefRendererTest extends TestCase
         );
         $text = (new SessionBriefRenderer())->render($brief);
 
-        assertSame(true, strlen($text) <= SessionBriefRenderer::BUDGETS['fresh']);
+        assertSame(true, strlen($text) - strlen("\n" . SessionBriefRenderer::POINTER) <= SessionBriefRenderer::BUDGETS['fresh']);
         assertSame(true, str_contains($text, '`knossos:graph` skill'));  // never dropped
         assertSame(false, str_contains($text, 'Hub1xxxx'));        // dropped whole, not truncated
     }

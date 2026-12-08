@@ -94,7 +94,8 @@ final class SessionBriefGatesRenderTest extends KnossosTestCase
 
             $text = (new SessionBriefRenderer())->render(SessionBriefService::unscanned($root));
 
-            assertSame(true, str_contains($text, "Gates this project declares (run before pushing):\n- cs: fix\n"));
+            // The gates follow the pointer, as in a scanned brief.
+            assertSame(true, str_contains($text, "\n" . SessionBriefRenderer::POINTER . "\nGates this project declares (run before pushing):\n- cs: fix"), $text);
         } finally {
             $this->removeTempTree($root);
         }
