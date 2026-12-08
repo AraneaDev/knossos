@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.62.3](https://github.com/AraneaDev/knossos/compare/v0.62.2...v0.62.3) (2026-12-08)
+
+
+### Fixes
+
+* let a test that launches a Rust binary reach what its main calls ([#590](https://github.com/AraneaDev/knossos/issues/590)) ([30f61bc](https://github.com/AraneaDev/knossos/commit/30f61bc4f7340df9c228909eec0f585fdcee7561))
+
 ## [0.62.2](https://github.com/AraneaDev/knossos/compare/v0.62.1...v0.62.2) (2026-12-07)
 
 
