@@ -110,6 +110,12 @@ final readonly class BlastRadiusService
         // out as the tests' reach.
         [$beyond, $beyondCut] = $this->testsBeyond($id, $hop, $tests, $covered);
         $covered += array_fill_keys(array_keys($beyond), true);
+        // A test calls what a module holds, never the module itself.
+        [$held, $unheld] = $this->modulesHoldingTested($id, $ids, $covered);
+        // What such a module holds outside the walk is searched for tests of its own, as a member is.
+        [$inside, $insideCut] = $this->testsInside($id, $unheld);
+        $beyond += $inside;
+        $covered += array_fill_keys(array_keys($held), true) + array_fill_keys(array_keys($inside), true);
         [$far, $farCut] = $this->testsPastTheWalk($id, $hop, $tests, $out);
         $labels = BoundaryLabels::load($this->pdo, $id)->forNodes([(string) $target['id'], ...$ids]);
         $places = $this->places([...$ids, ...array_keys(array_replace([], ...array_values($beyond))), ...array_keys($far)]);
@@ -123,27 +129,14 @@ final readonly class BlastRadiusService
             $members = array_values(array_filter($ids, static fn(string $node): bool => $in($node) && !isset($tests[$node])));
             // Built once per ring, not once per test it is checked against.
             $memberSet = array_flip($members);
-            $covering = array_values(array_filter(array_keys($tests), static fn(string $test): bool => array_intersect_key($reached[$test], $memberSet) !== []));
             $testedSet = array_intersect_key($covered, $memberSet);
             // The untested first: they are what a change there would break unseen.
             usort($members, static fn(string $a, string $b): int => [isset($testedSet[$a]) ? 1 : 0, $places[$a]['canonical_name']] <=> [isset($testedSet[$b]) ? 1 : 0, $places[$b]['canonical_name']]);
             // A test is its file: the nearest of its components says how far out it stands.
             $files = [];
-            foreach ($covering as $test) {
+            foreach (self::ringTests($ring, $memberSet, $tests, $reached, $beyond, $held, $far, $hop) as $test => $at) {
                 $file = $places[$test]['path'] ?? $places[$test]['canonical_name'];
-                $files[$file] = min($files[$file] ?? PHP_INT_MAX, $hop[$test]);
-            }
-            foreach (array_intersect_key($beyond, $memberSet) as $member => $found) {
-                foreach ($found as $test => $distance) {
-                    $file = $places[$test]['path'] ?? $places[$test]['canonical_name'];
-                    $files[$file] = min($files[$file] ?? PHP_INT_MAX, $hop[$member] + $distance);
-                }
-            }
-            foreach ($far as $test => $past) {
-                if (isset($past['rings'][$ring])) {
-                    $file = $places[$test]['path'] ?? $places[$test]['canonical_name'];
-                    $files[$file] = min($files[$file] ?? PHP_INT_MAX, $past['hop']);
-                }
+                $files[$file] = min($files[$file] ?? PHP_INT_MAX, $at);
             }
             uksort($files, static fn(string $a, string $b): int => [$files[$a], $a] <=> [$files[$b], $b]);
             $rings[] = [
@@ -163,7 +156,7 @@ final readonly class BlastRadiusService
             'rings' => $rings,
             'truncated' => $impact->truncated,
             'truncation_reasons' => $reason === null ? [] : [(string) $reason],
-            'tests_partial' => $beyondCut || $farCut,
+            'tests_partial' => $beyondCut || $farCut || $insideCut,
         ] + $envelope;
     }
 
@@ -270,6 +263,142 @@ final readonly class BlastRadiusService
         }
 
         return [$beyond, false];
+    }
+
+    /**
+     * The modules among `$ids` no test reaches that hold, at any depth,
+     * something one does, each with what it holds that is tested: a test
+     * calls a module's functions and classes, never the module, so the
+     * module is tested through them, and a module through a module it holds.
+     *
+     * @param list<string> $ids
+     * @param array<string, true> $covered what the tests reach
+     * @return array{0: array<string, list<string>>, 1: array<string, list<string>>} module id => the tested
+     *         nodes it holds, and for each other module what it holds
+     */
+    private function modulesHoldingTested(string $projectId, array $ids, array $covered): array
+    {
+        $modules = [];
+        foreach (ChunkedInQuery::rows($this->pdo, "SELECT id FROM nodes WHERE kind = 'module' AND id IN (%s)", $ids, mode: PDO::FETCH_COLUMN) as $module) {
+            if (!isset($covered[(string) $module])) {
+                $modules[] = (string) $module;
+            }
+        }
+        // What each module holds, read once for every module below them, then walked from each.
+        $children = [];
+        $frontier = $modules;
+        $read = array_flip($modules);
+        $sql = "SELECT source_id, target_id FROM edges INDEXED BY edges_project_source_idx WHERE project_id = ? AND kind = 'contains' AND source_id IN (%s)";
+        while ($frontier !== []) {
+            $next = [];
+            foreach (ChunkedInQuery::rows($this->pdo, $sql, $frontier, [$projectId], mode: PDO::FETCH_NUM) as [$source, $target]) {
+                $children[(string) $source][] = (string) $target;
+                // What a test reaches is tested, whatever it holds.
+                if (!isset($covered[(string) $target]) && !isset($read[(string) $target])) {
+                    $read[(string) $target] = true;
+                    $next[] = (string) $target;
+                }
+            }
+            $frontier = $next;
+        }
+        $held = [];
+        $unheld = [];
+        foreach ($modules as $module) {
+            $holds = [];
+            $seen = [$module => true];
+            $stack = $children[$module] ?? [];
+            while ($stack !== []) {
+                $node = array_pop($stack);
+                if (isset($seen[$node])) {
+                    continue;
+                }
+                $seen[$node] = true;
+                if (isset($covered[$node])) {
+                    $holds[] = $node;
+                } else {
+                    array_push($stack, ...($children[$node] ?? []));
+                }
+            }
+            if ($holds !== []) {
+                $held[$module] = $holds;
+            } else {
+                $unheld[$module] = array_keys(array_diff_key($seen, [$module => true]));
+            }
+        }
+
+        return [$held, $unheld];
+    }
+
+    /**
+     * The tests that reach what each module holds, for the modules whose
+     * tested contents the walk did not read: from all of it at once,
+     * {@see self::TEST_REACH} hops out, stopped at the first level a test
+     * stands at. Searched no further, so it costs a fraction of the rings.
+     *
+     * @param array<string, list<string>> $unheld module id => what it holds
+     * @return array{0: array<string, array<string, int>>, 1: bool} module id => test id => hops from the module,
+     *         and whether the time ran out before every module was searched
+     */
+    private function testsInside(string $projectId, array $unheld): array
+    {
+        $deadline = hrtime(true) + $this->testSearchMs * 1_000_000;
+        $search = new TestReachSearch($this->pdo);
+        $found = [];
+        foreach (array_filter($unheld) as $module => $inside) {
+            if (hrtime(true) > $deadline) {
+                return [$found, true];
+            }
+            $searched = $search->search($projectId, $inside, self::TEST_REACH, AbstractArchitectureQueryService::IMPACT_EDGE_KINDS, 1, $deadline, first: true);
+            if ($searched['tests'] !== []) {
+                $found[$module] = $searched['tests'];
+            } elseif ($searched['truncation_reasons'] !== []) {
+                return [$found, true];
+            }
+        }
+
+        return [$found, false];
+    }
+
+    /**
+     * The tests that reach a ring's members, each at the hop it stands at:
+     * a test the walk read, one a member's own search found, one that tests
+     * what a member module holds, and one past the walk that reaches the ring.
+     *
+     * @param array<string, int> $memberSet the ring's members, by id
+     * @param array<string, int> $tests the tests the walk read
+     * @param array<string, array<string, true>> $reached what each of those tests reaches
+     * @param array<string, array<string, int>> $beyond member id => test id => hops from the member
+     * @param array<string, list<string>> $held module id => the tested nodes it holds
+     * @param array<string, array{hop: int, rings: array<int, true>}> $far the tests past the walk
+     * @param array<string, int> $hop each found component's hop
+     * @return array<string, int> test id => the nearest hop it stands at
+     */
+    private static function ringTests(int $ring, array $memberSet, array $tests, array $reached, array $beyond, array $held, array $far, array $hop): array
+    {
+        $at = [];
+        $stand = static function (string $test, int $hops) use (&$at): void {
+            $at[$test] = min($at[$test] ?? PHP_INT_MAX, $hops);
+        };
+        // A module tested through what it holds is tested by what tests that.
+        $through = array_merge([], ...array_values(array_intersect_key($held, $memberSet)));
+        $reachedSet = $memberSet + array_flip($through);
+        foreach (array_keys($tests) as $test) {
+            if (array_intersect_key($reached[$test], $reachedSet) !== []) {
+                $stand((string) $test, $hop[$test]);
+            }
+        }
+        foreach ([...array_keys($memberSet), ...$through] as $node) {
+            foreach ($beyond[$node] ?? [] as $test => $distance) {
+                $stand((string) $test, $hop[$node] + $distance);
+            }
+        }
+        foreach ($far as $test => $past) {
+            if (isset($past['rings'][$ring])) {
+                $stand((string) $test, $past['hop']);
+            }
+        }
+
+        return $at;
     }
 
     /**

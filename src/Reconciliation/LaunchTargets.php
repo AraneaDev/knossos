@@ -67,6 +67,7 @@ final class LaunchTargets
 
     /**
      * Each scanned file's module reference, by the file's project-relative path; null for one with no module.
+     * A file with a root `main` (a Rust crate root's) maps to that `main` instead.
      *
      * @param list<ScanContribution> $contributions
      * @return array<string, ?string>
@@ -74,14 +75,20 @@ final class LaunchTargets
     private static function modulesByPath(array $contributions): array
     {
         $modules = [];
+        $mains = [];
         foreach ($contributions as $contribution) {
             foreach ($contribution->nodes as $node) {
                 // A file no worker scans has a `file` component when something names it (NamedFiles).
                 $modules[$node->evidence->relativePath] ??= $node->kind === 'module' || $node->kind === 'file' ? $node->localId : null;
+                // Running a compiled program runs its root `main`, not the module that holds it: only a launch
+                // reaches it, never an import of the module.
+                if (($node->attributes['root_main'] ?? false) === true) {
+                    $mains[$node->evidence->relativePath] ??= $node->localId;
+                }
             }
         }
 
-        return $modules;
+        return array_replace($modules, array_intersect_key($mains, $modules));
     }
 
     /**

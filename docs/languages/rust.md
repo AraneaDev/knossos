@@ -810,4 +810,6 @@ benchmark to the path of the package's binary `tool`, launches that binary: a
 speculative `launches` edge to each file that could be its root in the test's
 package (`src/bin/tool.rs`, `src/bin/tool/main.rs`, `src/main.rs`), kept for
 the ones that exist. A binary whose path a test reads from another environment
-variable is not followed.
+variable is not followed. The edge lands on that root's `fn main`, not its module:
+running the binary runs `main`, so the test reaches what `main` calls, while a
+submodule that imports the root module reaches no `main`.

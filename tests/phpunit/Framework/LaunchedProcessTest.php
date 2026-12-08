@@ -345,6 +345,34 @@ final class LaunchedProcessTest extends KnossosTestCase
     }
 
     /**
+     * Running a binary runs its `main`, which is what its root module holds
+     * rather than what it does: a test that launches the binary through
+     * `env!("CARGO_BIN_EXE_<name>")` launches that `main`, and so reaches what
+     * it calls. Importing the root module, as its own submodules do, reaches
+     * no `main`.
+     */
+    #[Group('scan')]
+    public function testATestThatLaunchesARustBinaryLaunchesItsMain(): void
+    {
+        if (!is_file(self::rustWorkerBinary())) {
+            self::markTestSkipped('The Rust worker binary is not built.');
+        }
+        [$pdo, , $root] = $this->scannedTree('knossos-stale-launches-rust-main', [
+            'Cargo.toml' => "[package]\nname = \"tool\"\nversion = \"0.1.0\"\n",
+            'src/main.rs' => "mod commands;\n\npub struct Cli;\n\nfn main() {\n    commands::run();\n}\n",
+            'src/commands.rs' => "use crate::Cli;\n\npub fn run() {\n    let _ = Cli;\n}\n",
+            'tests/cli.rs' => "use std::process::Command;\n\n#[test]\nfn runs() {\n    Command::new(env!(\"CARGO_BIN_EXE_tool\")).status().unwrap();\n}\n",
+        ]);
+        try {
+            $launched = $pdo->query("SELECT t.kind, t.canonical_name FROM edges e JOIN nodes t ON t.id = e.target_id WHERE e.kind = 'launches'")->fetchAll(PDO::FETCH_NUM);
+            assertSame([['function', 'crate::main']], $launched);
+        } finally {
+            unset($pdo);
+            $this->removeTempTree($root);
+        }
+    }
+
+    /**
      * Every argv form the TypeScript worker reads, driven through the worker so its
      * coverage counts: interpreter calls, fork, argv arrays, and the path forms.
      */
