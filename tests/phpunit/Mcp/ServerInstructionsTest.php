@@ -10,6 +10,7 @@ use Knossos\Mcp\NextStepPlanner;
 use Knossos\Mcp\ResultEnricher;
 use Knossos\Mcp\ToolService;
 use Knossos\Query\ArchitectureQueryService;
+use Knossos\Query\SessionBriefRenderer;
 use Knossos\Query\StalenessProbe;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Tests\Phpunit\KnossosTestCase;
@@ -42,6 +43,29 @@ final class ServerInstructionsTest extends KnossosTestCase
             assertSame(true, in_array($tool, $listed, true), "instructions name {$tool}, which tools/list does not have");
         }
         assertSame(true, str_contains($instructions, 'subagent'), $instructions);
+    }
+
+    /**
+     * Every tool-shaped name in the instructions and in the brief's pointer is
+     * one the server lists, so a rename cannot leave either sending agents to
+     * a tool that is gone, even one ROUTED_TOOLS forgot.
+     */
+    #[Group('mcp')]
+    public function testEveryToolNameInTheSteeringTextIsListed(): void
+    {
+        $server = new McpDispatcher($this->tools());
+        $init = $server->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'initialize', 'params' => ['protocolVersion' => McpDispatcher::PROTOCOL_VERSION]]);
+        $server->handle(['jsonrpc' => '2.0', 'method' => 'notifications/initialized']);
+        $listed = array_column($server->handle(['jsonrpc' => '2.0', 'id' => 2, 'method' => 'tools/list', 'params' => []])['result']['tools'], 'name');
+
+        foreach (['instructions' => $init['result']['instructions'], 'pointer' => SessionBriefRenderer::POINTER] as $where => $text) {
+            preg_match_all('/(?<![\w])[a-z]+(?:_[a-z]+)+(?![\w])/', $text, $names);
+            $names = array_diff($names[0], ['project_id']);
+            assertSame(true, $names !== [], "no tool names found in the {$where}");
+            foreach ($names as $name) {
+                assertSame(true, in_array($name, $listed, true), "the {$where} names {$name}, which tools/list does not have");
+            }
+        }
     }
 
     #[Group('mcp')]
