@@ -129,42 +129,14 @@ final readonly class BlastRadiusService
             $members = array_values(array_filter($ids, static fn(string $node): bool => $in($node) && !isset($tests[$node])));
             // Built once per ring, not once per test it is checked against.
             $memberSet = array_flip($members);
-            $covering = array_values(array_filter(array_keys($tests), static fn(string $test): bool => array_intersect_key($reached[$test], $memberSet) !== []));
             $testedSet = array_intersect_key($covered, $memberSet);
             // The untested first: they are what a change there would break unseen.
             usort($members, static fn(string $a, string $b): int => [isset($testedSet[$a]) ? 1 : 0, $places[$a]['canonical_name']] <=> [isset($testedSet[$b]) ? 1 : 0, $places[$b]['canonical_name']]);
             // A test is its file: the nearest of its components says how far out it stands.
             $files = [];
-            foreach ($covering as $test) {
+            foreach (self::ringTests($ring, $memberSet, $tests, $reached, $beyond, $held, $far, $hop) as $test => $at) {
                 $file = $places[$test]['path'] ?? $places[$test]['canonical_name'];
-                $files[$file] = min($files[$file] ?? PHP_INT_MAX, $hop[$test]);
-            }
-            foreach (array_intersect_key($beyond, $memberSet) as $member => $found) {
-                foreach ($found as $test => $distance) {
-                    $file = $places[$test]['path'] ?? $places[$test]['canonical_name'];
-                    $files[$file] = min($files[$file] ?? PHP_INT_MAX, $hop[$member] + $distance);
-                }
-            }
-            // A module tested through what it holds is tested by what tests that.
-            foreach (array_intersect_key($held, $memberSet) as $holds) {
-                foreach ($holds as $node) {
-                    foreach (array_keys($tests) as $test) {
-                        if (isset($reached[$test][$node])) {
-                            $file = $places[$test]['path'] ?? $places[$test]['canonical_name'];
-                            $files[$file] = min($files[$file] ?? PHP_INT_MAX, $hop[$test]);
-                        }
-                    }
-                    foreach ($beyond[$node] ?? [] as $test => $distance) {
-                        $file = $places[$test]['path'] ?? $places[$test]['canonical_name'];
-                        $files[$file] = min($files[$file] ?? PHP_INT_MAX, $hop[$node] + $distance);
-                    }
-                }
-            }
-            foreach ($far as $test => $past) {
-                if (isset($past['rings'][$ring])) {
-                    $file = $places[$test]['path'] ?? $places[$test]['canonical_name'];
-                    $files[$file] = min($files[$file] ?? PHP_INT_MAX, $past['hop']);
-                }
+                $files[$file] = min($files[$file] ?? PHP_INT_MAX, $at);
             }
             uksort($files, static fn(string $a, string $b): int => [$files[$a], $a] <=> [$files[$b], $b]);
             $rings[] = [
@@ -385,6 +357,48 @@ final readonly class BlastRadiusService
         }
 
         return [$found, false];
+    }
+
+    /**
+     * The tests that reach a ring's members, each at the hop it stands at:
+     * a test the walk read, one a member's own search found, one that tests
+     * what a member module holds, and one past the walk that reaches the ring.
+     *
+     * @param array<string, int> $memberSet the ring's members, by id
+     * @param array<string, int> $tests the tests the walk read
+     * @param array<string, array<string, true>> $reached what each of those tests reaches
+     * @param array<string, array<string, int>> $beyond member id => test id => hops from the member
+     * @param array<string, list<string>> $held module id => the tested nodes it holds
+     * @param array<string, array{hop: int, rings: array<int, true>}> $far the tests past the walk
+     * @param array<string, int> $hop each found component's hop
+     * @return array<string, int> test id => the nearest hop it stands at
+     */
+    private static function ringTests(int $ring, array $memberSet, array $tests, array $reached, array $beyond, array $held, array $far, array $hop): array
+    {
+        $at = [];
+        $stand = static function (string $test, int $hops) use (&$at): void {
+            $at[$test] = min($at[$test] ?? PHP_INT_MAX, $hops);
+        };
+        // A module tested through what it holds is tested by what tests that.
+        $through = array_merge([], ...array_values(array_intersect_key($held, $memberSet)));
+        $reachedSet = $memberSet + array_flip($through);
+        foreach (array_keys($tests) as $test) {
+            if (array_intersect_key($reached[$test], $reachedSet) !== []) {
+                $stand((string) $test, $hop[$test]);
+            }
+        }
+        foreach ([...array_keys($memberSet), ...$through] as $node) {
+            foreach ($beyond[$node] ?? [] as $test => $distance) {
+                $stand((string) $test, $hop[$node] + $distance);
+            }
+        }
+        foreach ($far as $test => $past) {
+            if (isset($past['rings'][$ring])) {
+                $stand((string) $test, $past['hop']);
+            }
+        }
+
+        return $at;
     }
 
     /**
