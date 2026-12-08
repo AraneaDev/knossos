@@ -203,4 +203,45 @@ final class BlastRadiusTestReachTest extends KnossosTestCase
         assertSame([0, 0, 0], array_column($hurried['rings'], 'tested'));
         assertSame([false, [1, 1, 4]], [$patient['tests_partial'], array_column($patient['rings'], 'tested')]);
     }
+
+    /**
+     * A test calls what a module holds, never the module: a module is
+     * tested when something it contains is. `App\Orders` (a module) imports
+     * `App\Checkout` and contains `App\Orders\Place`, which calls it and
+     * which a test calls; `App\Idle`, a module that imports it too, holds
+     * nothing a test reaches.
+     */
+    #[Group('query')]
+    public function testAModuleIsTestedWhenSomethingItContainsIs(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $owner = 'php:file:src/Checkout.php';
+        $node = function (string $name, string $path, string $kind = 'class', bool $test = false) use ($repository, $ids, $owner): string {
+            $file = StableId::file($ids['project'], $path);
+            $repository->saveFile($file, $ids['project'], $path, hash('sha256', $path), 20, 1, 'php', '0.1.0', $ids['scan']);
+            $id = StableId::symbol($ids['project'], 'php', $kind, $name);
+            $repository->saveNode($id, $ids['project'], 'php', $kind, $name, substr((string) strrchr('\\' . $name, '\\'), 1), null, $file, 1, 10, 'ast', 'certain', [], $owner, $ids['scan']);
+            if ($test) {
+                $repository->saveClassification(StableId::classification($ids['project'], $id, 'quality.test_module', 'core.test.modules.v1'), $ids['project'], $id, 'quality.test_module', 'derived', 'probable', 'core.test.modules.v1', $file, 1, 10, [], $ids['scan']);
+            }
+            return $id;
+        };
+        $edge = function (string $kind, string $from, string $to, string $at) use ($repository, $ids, $owner): void {
+            $repository->saveEdge(StableId::edge($ids['project'], $kind, $from, $to, $at), $ids['project'], $kind, $from, $to, null, 1, 1, 'ast', 'certain', [], $owner, $ids['scan']);
+        };
+        $orders = $node('App\\Orders', 'src/Orders.php', 'module');
+        $edge('imports', $orders, $ids['checkout'], 'src/Orders.php:3');
+        $place = $node('App\\Orders\\Place', 'src/Orders.php');
+        $edge('contains', $orders, $place, 'src/Orders.php:5');
+        $edge('calls', $place, $ids['checkout'], 'src/Orders.php:7');
+        $edge('calls', $node('Tests\\PlaceTest', 'tests/PlaceTest.php', test: true), $place, 'tests/PlaceTest.php:5');
+        $edge('imports', $node('App\\Idle', 'src/Idle.php', 'module'), $ids['checkout'], 'src/Idle.php:3');
+        $repository->completeScan($ids['project'], $ids['scan']);
+
+        $rings = (new BlastRadiusService($pdo))->rings('/workspace/fixture-shop', 'App\\Checkout');
+
+        [$one] = $rings['rings'];
+        assertSame([3, 2], [$one['count'], $one['tested']]);
+        assertSame(['App\\Idle' => false, 'App\\Orders' => true, 'App\\Orders\\Place' => true], array_column($one['items'], 'tested', 'canonical_name'));
+    }
 }

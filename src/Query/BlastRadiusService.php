@@ -110,6 +110,8 @@ final readonly class BlastRadiusService
         // out as the tests' reach.
         [$beyond, $beyondCut] = $this->testsBeyond($id, $hop, $tests, $covered);
         $covered += array_fill_keys(array_keys($beyond), true);
+        // A test calls what a module holds, never the module itself.
+        $covered += $this->modulesHoldingTested($id, $ids, $covered);
         [$far, $farCut] = $this->testsPastTheWalk($id, $hop, $tests, $out);
         $labels = BoundaryLabels::load($this->pdo, $id)->forNodes([(string) $target['id'], ...$ids]);
         $places = $this->places([...$ids, ...array_keys(array_replace([], ...array_values($beyond))), ...array_keys($far)]);
@@ -270,6 +272,46 @@ final readonly class BlastRadiusService
         }
 
         return [$beyond, false];
+    }
+
+    /**
+     * The modules among `$ids` no test reaches that hold, at any depth,
+     * something one does: a test calls a module's functions and classes,
+     * never the module, so the module is tested through them.
+     *
+     * @param list<string> $ids
+     * @param array<string, true> $covered what the tests reach
+     * @return array<string, true>
+     */
+    private function modulesHoldingTested(string $projectId, array $ids, array $covered): array
+    {
+        $frontier = [];
+        foreach (ChunkedInQuery::rows($this->pdo, "SELECT id FROM nodes WHERE kind = 'module' AND id IN (%s)", $ids, mode: PDO::FETCH_COLUMN) as $module) {
+            if (!isset($covered[(string) $module])) {
+                $frontier[(string) $module] = (string) $module;
+            }
+        }
+        $tested = [];
+        $seen = $frontier;
+        $sql = "SELECT source_id, target_id FROM edges INDEXED BY edges_project_source_idx WHERE project_id = ? AND kind = 'contains' AND source_id IN (%s)";
+        while ($frontier !== []) {
+            $next = [];
+            foreach (ChunkedInQuery::rows($this->pdo, $sql, array_keys($frontier), [$projectId], mode: PDO::FETCH_NUM) as [$source, $target]) {
+                $module = $frontier[(string) $source];
+                if (isset($tested[$module]) || isset($seen[(string) $target])) {
+                    continue;
+                }
+                if (isset($covered[(string) $target])) {
+                    $tested[$module] = true;
+                    continue;
+                }
+                $seen[(string) $target] = true;
+                $next[(string) $target] = $module;
+            }
+            $frontier = array_filter($next, static fn(string $module): bool => !isset($tested[$module]));
+        }
+
+        return $tested;
     }
 
     /**

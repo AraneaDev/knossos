@@ -123,6 +123,8 @@ it, directly or through others the walk found. The tests are looked for four
 hops past the last ring, so a component near the edge counts as tested when its
 test stands a little further out, and each component no such test reaches gets
 a search of its own.
+A module counts as tested when something it contains does: a test calls a
+module's functions and classes, never the module itself.
 
 A call through an interface or a parent class counts for every implementation
 of it, an implementation a class takes from a trait included, constructing a class counts for its constructor, and using a class counts
