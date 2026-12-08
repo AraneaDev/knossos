@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.63.0](https://github.com/AraneaDev/knossos/compare/v0.62.3...v0.63.0) (2026-12-08)
+
+
+### Features
+
+* steer agents to Knossos at the moment they decide how to look ([#592](https://github.com/AraneaDev/knossos/issues/592)) ([abebe68](https://github.com/AraneaDev/knossos/commit/abebe6802aaa401896ae58bb9bf3b6e78211e3d7))
+
 ## [0.62.3](https://github.com/AraneaDev/knossos/compare/v0.62.2...v0.62.3) (2026-12-08)
 
 
