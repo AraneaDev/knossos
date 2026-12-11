@@ -17,10 +17,15 @@ const { allow } = mod
 /** The wrapper bounds allow-root at 15 s. */
 const ALLOW_TIMEOUT_MS = 20_000
 
-/** `a`: asks the person to confirm allowing the refused root. Runs nothing. */
+/**
+ * `a`: asks the person to confirm allowing the refused root, and runs nothing.
+ * On a root that is allowed but whose first scan did not land, it scans it
+ * again at once: the person already said yes to it.
+ */
 export async function offerAllow(io: Port): Promise<void> {
   const refused = refusedRoot(await io.state.brief.read(), await io.state.rescan.read())
   const current = await io.state.allow.read()
+  if (current.phase === 'scan-failed' && current.root !== null) return retryFirstScan(io, current.root)
   const root = refused?.root ?? (current.phase === 'failed' ? current.root : null)
   if (root === null || current.phase === 'running') return
   await io.state.allow.update((): AllowState => ({ phase: 'confirming', root, reason: null }))
@@ -68,14 +73,42 @@ async function runAllow(io: Port, root: string): Promise<void> {
   await afterGrant(io, root)
 }
 
+/** `a` on a first scan that did not land: the same first scan again, once the press has resolved; a second press adds nothing. */
+function retryFirstScan(io: Port, root: string): void {
+  if (allow.inFlight) return
+  allow.inFlight = true
+  io.clock.after(0, () => {
+    void afterGrant(io, root)
+      .catch(() => undefined)
+      .finally(() => {
+        allow.inFlight = false
+      })
+  })
+}
+
 /**
  * What follows a root that is allowed, whoever allowed it (the person in the
  * pane, or starting Knossos in its folder): the first scan, which creates the
  * project, and the turn's brief after it. `live` says whether it should go
  * on: it is asked before each step that starts work.
+ *
+ * `done` ("scanning it now") is shown only while the first scan runs: however
+ * this ends, by a scan that did not land, a stop, or a throw, the pane is left
+ * saying what happened, never that a scan is under way when none is.
  */
 export async function afterGrant(io: Port, root: string, live: () => boolean = () => true): Promise<void> {
   await io.state.allow.update((): AllowState => ({ phase: 'done', root, reason: null }))
+  try {
+    await firstScan(io, root, live)
+  } finally {
+    await io.state.allow
+      .update((a): AllowState => (a.phase === 'done' && a.root === root ? { phase: 'idle', root: null, reason: null } : a))
+      .catch(() => undefined)
+  }
+}
+
+/** {@link afterGrant}'s work once `done` is shown: the scan, then the brief, each only while `live`. */
+async function firstScan(io: Port, root: string, live: () => boolean): Promise<void> {
   if (!live()) return
   await io.state.rescan.update((r): RescanState => ({ ...r, refusedRoot: null }))
   // A watcher refused for this root may watch it now, once the scan below lands a dashboard.
@@ -83,16 +116,16 @@ export async function afterGrant(io: Port, root: string, live: () => boolean = (
   // The turn brief would answer `unscanned` for a project nobody has scanned, so the pane's own rescan runs first:
   // it creates the project at exactly this root, shows scanning, done or failed, and reloads the dashboard.
   await rescanRoot(io, root)
-  // Ended while the first scan ran (its server stopped): nothing more is started for it.
-  if (!live()) return
   const scanned = await io.state.rescan.read()
   if (scanned.phase !== 'idle' && !mod.session.disabled) {
-    // A failure to retry with `a`; the next turn's brief still reports the edits that were refused.
-    await io.state.allow.update((): AllowState => ({ phase: 'failed', root, reason: 'the first scan did not finish' }))
+    // Said even when the server stopped meanwhile: the scan ran and did not land. `a` tries it again;
+    // the next turn's brief still reports the edits that were refused.
+    const reason = scanned.phase === 'failed' ? scanned.reason : null
+    await io.state.allow.update((): AllowState => ({ phase: 'scan-failed', root, reason }))
     return
   }
+  // Ended while the first scan ran (its server stopped): nothing more is started for it.
+  if (!live()) return
   // The project exists now: the turn brief reports the edits that were refused before the allow.
   if (!mod.session.disabled) await (mod.scans.flight ??= new SingleFlight(() => scanSafely(io))).request()
-  // The "scanning it now" line has done its job once the scans are over.
-  await io.state.allow.update((): AllowState => ({ phase: 'idle', root: null, reason: null }))
 }
