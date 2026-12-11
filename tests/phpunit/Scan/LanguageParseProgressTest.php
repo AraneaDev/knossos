@@ -6,6 +6,7 @@ namespace Knossos\Tests\Phpunit\Scan;
 
 use Knossos\Cancellation\CancellationToken;
 use Knossos\Configuration\ProjectConfiguration;
+use Knossos\Discovery\DiscoveredFile;
 use Knossos\Discovery\DiscoveryResult;
 use Knossos\Scan\ContributionCacheService;
 use Knossos\Scan\LanguageDescriptor;
@@ -120,14 +121,14 @@ final class LanguageParseProgressTest extends KnossosTestCase
      */
     private function plan(array $paths): ScanPlan
     {
-        $files = array_map(static function (string $path): \stdClass {
-            $file = new \stdClass();
-            $file->language = 'typescript';
-            $file->relativePath = $path;
-            $file->contentHash = 'hash-' . $path;
-
-            return $file;
-        }, $paths);
+        $files = array_map(static fn(string $path): DiscoveredFile => new DiscoveredFile(
+            relativePath: $path,
+            absolutePath: '/tmp/foo/' . $path,
+            language: 'typescript',
+            size: 0,
+            mtime: 0,
+            contentHash: 'hash-' . $path,
+        ), $paths);
 
         return new ScanPlan(
             preparation: new ScanPreparation(

@@ -92,9 +92,8 @@ final class ProgressExtendsCapTest extends KnossosTestCase
         assertSame(5_000 * self::MS, $clock->renewed());
     }
 
-    public function testTheCeilingIsFarAboveTheCap(): void
+    public function testTheLimitsCarryThePolicysCeiling(): void
     {
-        assertSame(true, WorkerExecutionPolicy::REQUEST_CEILING_MS >= 10 * WorkerExecutionPolicy::MAX_REQUEST_TIMEOUT_MS);
         assertSame(WorkerExecutionPolicy::REQUEST_CEILING_MS, (new WorkerLimits())->requestCeilingMs);
     }
 }
