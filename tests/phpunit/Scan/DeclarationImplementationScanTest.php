@@ -45,7 +45,7 @@ final class DeclarationImplementationScanTest extends KnossosTestCase
      * The worker's facts for every file, read through the coverage-aware
      * client so the worker's own coverage sees this scan.
      *
-     * @return list<\Knossos\Scanner\Protocol\FileContribution>
+     * @return list<\Knossos\Scanner\Protocol\ScanContribution>
      */
     private function contributions(): array
     {
