@@ -288,6 +288,26 @@ final class RescanServiceTest extends KnossosTestCase
     }
 
     #[Group('query')]
+    public function testAFirstScanWhoseWorkerFailedWithoutASignalIsOkButSaysWhy(): void
+    {
+        [$pdo, $root] = $this->unscannedFixture();
+        $installation = self::scratchPath('knossos-stale');
+        mkdir($installation . '/workers/php/bin', 0o777, true);
+        // Exits on its own before it answers: no signal, and still a language the graph lacks.
+        file_put_contents($installation . '/workers/php/bin/worker', "<?php\nexit(3);\n");
+        try {
+            putenv('KNOSSOS_ALLOWED_ROOTS=' . (string) realpath($root) . '/');
+            $result = (new RescanService($pdo, ':memory:', $installation))->rescan($root);
+            assertSame('ok', $result['status']);
+            assertSame(null, $result['signal']);
+            assertSame(true, is_string($result['degraded_reason']) && str_starts_with($result['degraded_reason'], 'php scanner failed: '));
+        } finally {
+            $this->removeTempTree($root);
+            $this->removeTempTree($installation);
+        }
+    }
+
+    #[Group('query')]
     public function testAScanThatFailsOtherwiseIsClassedOther(): void
     {
         [$pdo, , $root] = $this->scanTempFixture(self::FIXTURE);

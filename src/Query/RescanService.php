@@ -47,8 +47,10 @@ final readonly class RescanService
      *
      * Statuses: `ok`, `not-allowed` (with `roots_file` and `refused_root`),
      * `missing`, `unscanned` and `scan-failed` (with `reason`, the wording for the
-     * `failure_class` the scan failed with). An `ok` scan whose worker was killed
-     * carries a `degraded_reason`.
+     * `failure_class` the scan failed with). An `ok` scan that dropped a
+     * language carries a `degraded_reason`: the signal's wording when a signal
+     * killed its worker (with `signal`), else the plain reason the language
+     * failed ({@see \Knossos\Scan\DegradedReason}).
      *
      * @param ?ScanProgress $progress where the scan says how far it got (`--progress`); null says nothing
      * @return array<string, mixed>
@@ -83,6 +85,7 @@ final readonly class RescanService
         $disarm();
         $signals = array_values($scan->data['worker_signals'] ?? []);
         $degradedBy = $signals === [] ? null : (int) $signals[0];
+        $reasons = array_values($scan->data['degraded_reasons'] ?? []);
 
         return [
             'status' => 'ok',
@@ -91,8 +94,13 @@ final readonly class RescanService
             'snapshot_id' => $scan->snapshotId,
             'scanned_at' => time(),
             'scan_ms' => intdiv(hrtime(true) - $started, 1_000_000),
-            // A first scan lands with a language missing when its worker was killed; saying so lets the pane try again.
-            'degraded_reason' => $degradedBy === null ? null : ScanFailureClass::wording(ScanFailureClass::KILLED, '', $degradedBy),
+            // A scan lands with a language missing when its worker was killed, timed out, exited or never started; saying so
+            // shows the pane a failure, and a kill, by its signal, lets it try again.
+            'degraded_reason' => match (true) {
+                $degradedBy !== null => ScanFailureClass::wording(ScanFailureClass::KILLED, '', $degradedBy),
+                $reasons !== [] => (string) $reasons[0],
+                default => null,
+            },
             'signal' => $degradedBy,
         ] + $envelope;
     }

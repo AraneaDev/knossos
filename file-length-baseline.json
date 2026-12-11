@@ -12,7 +12,7 @@
     "src/Query/ComponentQueryService.php": 619,
     "src/Query/FlowQuery.php": 628,
     "src/Scan/LanguageScanRunner.php": 609,
-    "src/Scanner/Worker/NdjsonRpcChannel.php": 636,
+    "src/Scanner/Worker/NdjsonRpcChannel.php": 627,
     "tests/phpunit/Boundary/BoundaryInferenceTest.php": 837,
     "tests/phpunit/Bundle/GraphBundleDecoderTest.php": 676,
     "tests/phpunit/Bundle/GraphBundleServiceTest.php": 1140,

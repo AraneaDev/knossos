@@ -112,6 +112,12 @@ yet, such as while building a large program, sends `scan/heartbeat`
 notifications (method `scan/heartbeat`, no params) to say so. A worker that
 sends only heartbeats is still ended at the cap.
 
+The cap counts from the worker's last step forward, not from the start of the
+request: a `scan/contribution`, or a `scan/progress` whose `checked` or
+`collected` rose since the last one, restarts it. A heartbeat, or a progress
+report with the same counts, does not. However far a request gets, it ends 30
+minutes after it began.
+
 A worker may also say how far a request got before its answers, with
 `scan/progress` notifications whose params are `checked` and `collected`: how
 many of the requested files it has type-checked and collected the facts of so

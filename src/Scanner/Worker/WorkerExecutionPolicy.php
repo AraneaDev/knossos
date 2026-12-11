@@ -14,6 +14,20 @@ final readonly class WorkerExecutionPolicy
     public const MAX_REQUEST_TIMEOUT_MS = 120_000;
 
     /**
+     * Longest one scan request may run, however far it gets.
+     *
+     * The {@see MAX_REQUEST_TIMEOUT_MS} cap counts from the worker's last step
+     * forward, not from the start of the request: type-checking one large
+     * TypeScript program took over six minutes on a loaded host, file after
+     * file, and a fixed two minutes cut it off every time and left the
+     * language out of the graph. A worker that keeps reporting progress and
+     * never finishes still has to end, so this is that end: thirty minutes,
+     * far past any request seen to finish, and short enough that a stuck scan
+     * does not hold the project's write lease for an afternoon.
+     */
+    public const REQUEST_CEILING_MS = 1_800_000;
+
+    /**
      * Most files sent in one scan request.
      *
      * Every request gets its own byte budget and deadline, so a batch is what

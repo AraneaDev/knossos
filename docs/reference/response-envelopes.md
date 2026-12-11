@@ -36,6 +36,16 @@ memory guard such as earlyoom sends, so those two usually mean low memory;
 any other number is somebody else's decision or a crash. Knossos never sends
 these signals to a worker during a scan.
 
+### `scan_project` data: `degraded_reasons`
+
+A scan that succeeds with a language missing, for any reason, carries
+`data.degraded_reasons`: an object from the scanner that failed to one plain
+sentence, such as `typescript scanner failed: the worker request timed out`.
+The key is absent when no language was dropped. The worker's full message, its
+stderr included, stays in `warnings` and in the scan's diagnostics. `knossos
+rescan` returns the first of them as `degraded_reason` when no signal explains
+the gap, so the pane shows the scan as failed with that reason.
+
 ## Verbosity
 
 Every tool that returns query results accepts `verbosity`, which is `compact` by
