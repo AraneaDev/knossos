@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.66.0](https://github.com/AraneaDev/knossos/compare/v0.65.1...v0.66.0) (2026-12-11)
+
+
+### Features
+
+* page dependency_cycles, say when a graph walk is incomplete, and fix eight false findings ([#603](https://github.com/AraneaDev/knossos/issues/603)) ([c2b9c68](https://github.com/AraneaDev/knossos/commit/c2b9c6833a090cedbabb4cd2146489de00fbde7d))
+
 ## [0.65.1](https://github.com/AraneaDev/knossos/compare/v0.65.0...v0.65.1) (2026-12-11)
 
 
