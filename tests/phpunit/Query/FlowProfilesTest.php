@@ -46,8 +46,8 @@ final class FlowProfilesTest extends KnossosTestCase
     use EnricherFlowScans;
 
     private const COMPONENT = 'frontend/src/components/OrderList.vue';
-    private const VIEW = 'backend.app.urls.search';
-    private const HELPER = 'backend.app.search.search_orders';
+    private const VIEW = 'app.urls.search';
+    private const HELPER = 'app.search.search_orders';
     private const EXPORT = 'export orders';
     private const GOLDEN = '/tests/Fixtures/flow-profiles/unprofiled-flows.json';
 
@@ -71,17 +71,17 @@ final class FlowProfilesTest extends KnossosTestCase
         $this->scanWith('ok-profiles');
 
         assertSame([
-            ['calls', '/b/task/search/', 'backend.app.search.search_orders', 'brand_b'],
-            ['calls', 'backend.app.search.search_orders', 'export orders', 'brand_a'],
-            ['calls', 'backend.app.urls.search', 'GET /b/task/search/ from OrderList.vue', 'brand_b'],
+            ['calls', '/b/task/search/', 'app.search.search_orders', 'brand_b'],
+            ['calls', 'app.search.search_orders', 'export orders', 'brand_a'],
+            ['calls', 'app.urls.search', 'GET /b/task/search/ from OrderList.vue', 'brand_b'],
             ['calls_endpoint', 'GET /b/task/search/ from OrderList.vue', '/b/task/search/', 'brand_b'],
             ['calls_endpoint', 'GET /task/search/ from OrderList.vue', '/task/search/', 'brand_a'],
             ['calls_endpoint', 'frontend/src/components/OrderList.vue', 'GET /b/task/search/ from OrderList.vue', 'brand_b'],
             ['calls_endpoint', 'frontend/src/components/OrderList.vue', 'GET /task/search/ from OrderList.vue', 'brand_a'],
-            ['dispatches', 'backend.app.search.search_orders', 'export orders', 'brand_b'],
-            ['dispatches', 'backend.app.urls.search', 'export orders', ['brand_a', 'brand_b']],
-            ['represents', '/b/task/search/', 'backend.app.urls.search', null],
-            ['represents', '/task/search/', 'backend.app.urls.search', null],
+            ['dispatches', 'app.search.search_orders', 'export orders', 'brand_b'],
+            ['dispatches', 'app.urls.search', 'export orders', ['brand_a', 'brand_b']],
+            ['represents', '/b/task/search/', 'app.urls.search', null],
+            ['represents', '/task/search/', 'app.urls.search', null],
         ], $this->enrichedEdges());
         assertSame([], array_values(array_filter($this->codes(), static fn(string $code): bool => str_starts_with($code, 'ENRICHER_'))));
     }

@@ -138,7 +138,7 @@ while (($line = fgets(STDIN)) !== false) {
 function chain(array $native, string $mode): array
 {
     $component = nativeNode($native, 'module', 'frontend/src/components/OrderList.vue')['id'] ?? null;
-    $view = nativeNode($native, 'function', 'backend.app.urls.search');
+    $view = nativeNode($native, 'function', 'app.urls.search');
     $vue = 'frontend/src/components/OrderList.vue';
     $urls = 'backend/app/urls.py';
     $nodes = [node('call-search', 'ext:rest_call', 'GET /task/search/ from OrderList.vue', $vue, 9)];
@@ -160,8 +160,8 @@ function chain(array $native, string $mode): array
         }
     }
 
-    $orphan = nativeNode($native, 'class', 'backend.app.handlers.Orphan');
-    $base = nativeNode($native, 'class', 'backend.app.handlers.Base');
+    $orphan = nativeNode($native, 'class', 'app.handlers.Orphan');
+    $base = nativeNode($native, 'class', 'app.handlers.Base');
     if ($mode === 'ok-extends' && $orphan !== null && $base !== null) {
         // Native to native: an enricher's claim that Orphan inherits Base's handle().
         $edges[] = edge('extends', (string) $orphan['id'], (string) $base['id'], (string) $orphan['file'], (int) $orphan['line']);
@@ -195,8 +195,8 @@ function profiles(array $native): array
         }
     }
     $component = nativeNode($native, 'module', 'frontend/src/components/OrderList.vue');
-    $view = nativeNode($native, 'function', 'backend.app.urls.search');
-    $helper = nativeNode($native, 'function', 'backend.app.search.search_orders');
+    $view = nativeNode($native, 'function', 'app.urls.search');
+    $helper = nativeNode($native, 'function', 'app.search.search_orders');
     if ($component === null || $view === null || $helper === null) {
         return $facts;
     }
