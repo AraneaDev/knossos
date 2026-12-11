@@ -1,4 +1,4 @@
-import type { AllowRoot, Annotate, Claim, BlastRadius, NoteWrite, Notes, NotesExport, NotesImport, BoundaryCouplings, BoundaryRef, BranchDiff, BranchItem, Churn, ComponentDetail, Dashboard, FanIn, FileDetail, GitHead, GraphSearch, Listed, PathBetween, Related, Rescan, SessionDiff, SessionLedger, SessionRev, TurnBrief, Violation } from '../../types'
+import type { AllowRoot, Annotate, Claim, BlastRadius, NoteWrite, Notes, NotesExport, NotesImport, BoundaryCouplings, BoundaryRef, BranchDiff, BranchItem, Churn, ComponentDetail, Dashboard, FanIn, FileDetail, GitHead, GraphSearch, Listed, PathBetween, Related, Rescan, ScanProgress, SessionDiff, SessionLedger, SessionRev, TurnBrief, Violation } from '../../types'
 import { printableDeep } from './printable'
 
 // The envelope shapes are written once, in the plugin's contract, and re-exported
@@ -164,6 +164,26 @@ export function fileDetailLines(detail: FileDetail, path: string): string[] {
 /** A rescan's answer from the wrapper's stdout; null for silence or anything unexpected. */
 export function parseRescan(stdout: string): Rescan | null {
   return parse(stdout, RESCAN, [], []) as Rescan | null
+}
+
+const STAGES = new Set(['discover', 'plan', 'parse', 'reconcile', 'commit', 'heartbeat', 'done'])
+const count = (v: unknown): boolean => v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 0)
+
+/**
+ * One line of a streamed scan (`scan --stream`) read as its progress; null
+ * for anything else: the envelope that ends the stream, another line, or a
+ * progress object whose fields are not what the binary writes.
+ */
+export function parseProgress(line: string): ScanProgress | null {
+  try {
+    const v = printableDeep(JSON.parse(line)) as Record<string, unknown> | null
+    if (!isObject(v) || v!.event !== 'progress' || typeof v!.stage !== 'string' || !STAGES.has(v!.stage)) return null
+    const { stage, language, done, total, elapsed_ms } = v!
+    if (!(language === null || typeof language === 'string') || !count(done) || !count(total) || typeof elapsed_ms !== 'number' || !(elapsed_ms >= 0)) return null
+    return { stage, language, done, total, elapsed_ms } as ScanProgress
+  } catch {
+    return null
+  }
 }
 
 const DIFF = new Set(['ok', 'no-git', 'unknown-rev', 'error', 'no-binary'])

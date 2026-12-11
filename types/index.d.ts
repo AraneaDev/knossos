@@ -842,10 +842,25 @@ export type Rescan = {
 }
 
 /**
+ * One progress line of a scan the wrapper streams (`scan --stream`, the
+ * binary's `--progress`): the stage it is in, the language a `parse` is at,
+ * and that language's files done and in all, when known. A `heartbeat`
+ * repeats the last stage's figures; the pane keeps the stage it repeats.
+ */
+export type ScanProgress = {
+  stage: 'discover' | 'plan' | 'parse' | 'reconcile' | 'commit' | 'heartbeat' | 'done'
+  language: string | null
+  done: number | null
+  total: number | null
+  elapsed_ms: number
+}
+
+/**
  * The pane's rescan: running, or failed with why (null when knossos said
  * nothing). `refusedRoot` is the root a `not-allowed` answer named.
+ * `progress` is the last progress a streamed scan reported while it runs.
  */
-export type RescanState = { phase: 'idle' | 'scanning' | 'failed'; reason: string | null; refusedRoot?: string | null }
+export type RescanState = { phase: 'idle' | 'scanning' | 'failed'; reason: string | null; refusedRoot?: string | null; progress?: ScanProgress }
 
 /**
  * The live watcher (`knossos watch --shared`) as the pane and band show it:

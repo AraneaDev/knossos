@@ -1770,6 +1770,8 @@ js	hooks/lib/route.spec.ts
 js	hooks/lib/route.ts
 js	hooks/lib/rows.spec.ts
 js	hooks/lib/rows.ts
+js	hooks/lib/scan-progress.spec.ts
+js	hooks/lib/scan-progress.ts
 js	hooks/lib/scheduler.spec.ts
 js	hooks/lib/scheduler.ts
 js	hooks/lib/session-changes.ts
@@ -1836,6 +1838,7 @@ js	hooks/mod/render.pane.spec.ts
 js	hooks/mod/render.segments.spec.ts
 js	hooks/mod/render.tsx
 js	hooks/mod/rings.pane.spec.ts
+js	hooks/mod/scan-stream.ts
 js	hooks/mod/session-baseline.ts
 js	hooks/mod/session.command.spec.ts
 js	hooks/mod/session.end-session.spec.ts
@@ -1855,6 +1858,7 @@ js	hooks/mod/watcher.rescan.spec.ts
 js	hooks/mod/watcher.restart.spec.ts
 js	hooks/mod/watcher.scan.spec.ts
 js	hooks/mod/watcher.spec.ts
+js	hooks/mod/watcher.stream.spec.ts
 js	hooks/mod/watcher.ts
 js	hooks/mod/wrapper.contract.spec.ts
 js	hooks/register.freshness.test.ts
