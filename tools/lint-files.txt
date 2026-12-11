@@ -2056,6 +2056,7 @@ js	workers/typescript/src/__tests__/test-facts-failure.test.js
 js	workers/typescript/src/__tests__/test-module-paths.test.js
 js	workers/typescript/src/__tests__/typescript-fact-utils.test.js
 js	workers/typescript/src/__tests__/untyped-member-calls.test.js
+js	workers/typescript/src/__tests__/vue-style-bindings.test.js
 js	workers/typescript/src/__tests__/worker-startup.test.js
 js	workers/typescript/src/__tests__/wrapped-function-properties.test.js
 js	workers/typescript/src/build-output-sources.js
@@ -2082,6 +2083,7 @@ js	workers/typescript/src/language-fact-collector.js
 js	workers/typescript/src/launch-facts.js
 js	workers/typescript/src/literal-contracts.js
 js	workers/typescript/src/location-keys.js
+js	workers/typescript/src/missing-dependencies.js
 js	workers/typescript/src/module-entry.js
 js	workers/typescript/src/module-targets.js
 js	workers/typescript/src/nestjs-fact-enricher.js
@@ -2100,6 +2102,7 @@ js	workers/typescript/src/scanner.js
 js	workers/typescript/src/signatures.js
 js	workers/typescript/src/source-caches.js
 js	workers/typescript/src/source-reading.js
+js	workers/typescript/src/sveltekit-route-props.js
 js	workers/typescript/src/syntax-predicates.js
 js	workers/typescript/src/table-dispatch.js
 js	workers/typescript/src/test-call-argument-types.js
@@ -2118,4 +2121,5 @@ js	workers/typescript/src/test-doubles.js
 js	workers/typescript/src/test-module-paths.js
 js	workers/typescript/src/typescript-application-enricher.js
 js	workers/typescript/src/typescript-fact-utils.js
+js	workers/typescript/src/vue-style-bindings.js
 js	workers/typescript/vitest.config.js
