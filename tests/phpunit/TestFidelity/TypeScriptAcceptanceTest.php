@@ -236,6 +236,23 @@ final class TypeScriptAcceptanceTest extends KnossosTestCase
     }
 
     /**
+     * A module mock names its module as an import does, through the program's
+     * `paths` (`@/*` to `./src/*`), and the specs a project's `tsconfig.json`
+     * excludes still resolve through the `tsconfig.vitest.json` that covers
+     * them. The healthy aliased and relative mocks are silent; a module no
+     * source holds and a factory key the module lost are the ghosts.
+     */
+    public function testAnAliasedModuleMockResolvesThroughThePathsOfItsProgram(): void
+    {
+        [$pdo] = $this->scanned(['aliased-mocks' => '']);
+
+        assertSame(self::sorted([
+            'GHOST_MEMBER/missing_export/definite@frontend/src/composables/__tests__/usePaging.spec.ts:3',
+            'GHOST_MEMBER/missing_module/definite@frontend/src/views/__tests__/MonitorView.spec.ts:3',
+        ]), self::findings($pdo));
+    }
+
+    /**
      * GS-15 (3): Nemesis's `experiments/typescript/module-mock`, copied as it
      * is, checks a module-mocked import only for existence, and the
      * side-by-side probe `ts-exist` an object-literal fake and a
