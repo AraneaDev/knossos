@@ -99,8 +99,8 @@ reuse every cached file.
 Some settings are frozen at scan time: `ignores`, `snapshot_retention`,
 `dead_code_suppressions` and `diagnostic_suppressions` take effect when the next scan runs, and until then
 the graph answers as the last scan left it. Others are read on every call:
-`policies`, `quality_budgets`, `test_finding_suppressions`, `limits.refresh_budget_ms` and
-`limits.watch_scan_timeout_ms` apply to the next query without a scan.
+`policies`, `quality_budgets`, `test_finding_suppressions`, `limits.refresh_budget_ms`,
+`limits.walk_timeout_ms` and `limits.watch_scan_timeout_ms` apply to the next query without a scan.
 Editing `knossos.json` in any way makes the graph stale, so a query that
 refreshes picks up the frozen settings too.
 
@@ -116,6 +116,7 @@ refreshes picks up the frozen settings too.
 | `watch_scan_timeout_ms` | 10,000 to 3,600,000 (300,000) | How long one scan of the shared watcher may run.         |
 | `refresh_budget_ms`     | 0 to 600,000 (5,000)          | How long `refresh_if_stale` may rescan inside one query. |
 | `warm_metrics`          | true or false (true)          | Whether a scan starts the metrics warmer when it ends.   |
+| `walk_timeout_ms`       | 1,000 to 60,000 (scaled)      | Time budget of a graph walk called without `timeout_ms`. |
 
 Every file a worker reports and every heartbeat restarts the `worker_timeout_ms`
 wait, and no request runs longer than 120,000 milliseconds. The PHP, Python and
@@ -148,6 +149,17 @@ the query answers from the last graph with a warning naming the estimate. Raise
 the budget when your client waits longer than 5 seconds for a tool call, or set
 it to 0 to keep every rescan out of queries. Queries read the value when they
 run.
+
+`walk_timeout_ms` is the time budget of the graph walk tools
+(`dependency_cycles`, `check_architecture`, `impact_analysis`,
+`architecture_health` and the other tools whose `timeout_ms` scales with the
+graph) when a call leaves `timeout_ms` out. Without it the budget is 1,000
+milliseconds plus 1 per 50 edges, at most 5,000, and for `dependency_cycles`
+and `check_architecture`, which read the whole graph, 1 per 25 edges, at most
+20,000. A walk that runs out of time
+says so first in its summary (`Incomplete: checked 62,104 of 216,000 edges
+before time_limit`), so raise this on a graph that large. A call that passes
+`timeout_ms` (up to 60,000) still wins. Queries read the value when they run.
 
 `warm_metrics` controls the warmer that every scan which publishes a new
 snapshot starts in the background. The warmer computes what the pane's next

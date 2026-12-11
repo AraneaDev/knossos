@@ -34,6 +34,16 @@ use Knossos\TestFidelity\{FindingCategory, FindingConfidence, TestFidelityGraph,
  * project or an open list (a metaclass `__getattr__`) may answer the name, so
  * then it is a warning. The mangled spelling `_C__x` names no member node, so
  * it is never reported.
+ *
+ * A double the warning would name is no stub where the worker reports its
+ * replacement's shape: one that only raises (`side_effect=AssertionError(...)`)
+ * is a tripwire proving the member is never called, and one that calls the
+ * original (`wraps=`, `mocker.spy`) is a spy that still runs it. Neither is
+ * reported. A definite finding stands whatever replaces the member. Where the
+ * test also calls another private member on the receiver it patches (the
+ * worker's `seam`), the patch may be a seam of the unit under test: the
+ * warning says so and carries the name in `seam`, since a warning is already
+ * the lowest confidence there is.
  */
 final readonly class VisibilityBreachRule extends DriftRule
 {
@@ -58,14 +68,30 @@ final readonly class VisibilityBreachRule extends DriftRule
             return null;
         }
 
-        return $pair->finding(
-            FindingCategory::VisibilityBreach,
-            $php ? FindingConfidence::Definite : FindingConfidence::Warning,
-            self::ID,
-            'visibility',
-            sprintf('%s is %s; the double bypasses the public interface', $name, $visibility),
-            ['visibility' => $visibility],
-        );
+        return $php
+            ? $pair->finding(FindingCategory::VisibilityBreach, FindingConfidence::Definite, self::ID, 'visibility', sprintf('%s is %s; the double bypasses the public interface', $name, $visibility), ['visibility' => $visibility])
+            : self::bypass($pair, $visibility);
+    }
+
+    /**
+     * The warning that a double reaches past the public interface: none for a tripwire or a spy, and a note where the patch may be a seam.
+     */
+    private static function bypass(DriftPair $pair, string $visibility): ?TestFinding
+    {
+        $stub = $pair->stub;
+        if ($stub->replacement !== null) {
+            return null;
+        }
+        $name = DriftText::clean($stub->name);
+        $message = sprintf('%s is %s; the double bypasses the public interface', $name, $visibility);
+        $attributes = ['visibility' => $visibility];
+        if ($stub->seam !== null) {
+            $seam = DriftText::clean($stub->seam);
+            $message = sprintf('%s is %s; the test also calls %s directly, so the double may be a seam of the unit under test', $name, $visibility, $seam);
+            $attributes['seam'] = $seam;
+        }
+
+        return $pair->finding(FindingCategory::VisibilityBreach, FindingConfidence::Warning, self::ID, 'visibility', $message, $attributes);
     }
 
     /** The finding on a Python `_x` (a warning) or `__x` (definite where nothing unseen may answer the name). */
@@ -73,7 +99,7 @@ final readonly class VisibilityBreachRule extends DriftRule
     {
         $name = DriftText::clean($pair->stub->name);
         if ($visibility === 'protected') {
-            return $pair->finding(FindingCategory::VisibilityBreach, FindingConfidence::Warning, self::ID, 'visibility', sprintf('%s is protected; the double bypasses the public interface', $name), ['visibility' => $visibility]);
+            return self::bypass($pair, $visibility);
         }
 
         return $pair->finding(

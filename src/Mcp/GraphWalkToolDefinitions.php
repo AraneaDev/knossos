@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Mcp;
 
 use Knossos\Enrichment\Profiles;
+use Knossos\Query\GraphSizedBudget;
 use Knossos\Query\QueryBounds;
 use Knossos\Scanner\Protocol\ConfidenceRank;
 
@@ -76,7 +77,7 @@ final readonly class GraphWalkToolDefinitions
             [
                 'name' => 'dependency_cycles',
                 'title' => 'Dependency cycles',
-                'description' => 'Find circular dependencies. Use before a refactor to see which modules are tangled, instead of tracing imports by hand.',
+                'description' => 'Find circular dependencies. Use before a refactor to see which modules are tangled, instead of tracing imports by hand. Lists the largest cycles first, a page at a time: pass pagination.next_offset as offset for the next. Compact names every member of each cycle; verbosity full adds the relationships that close it.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -85,12 +86,14 @@ final readonly class GraphWalkToolDefinitions
                         'edge_kinds' => ToolCatalog::edgeKindsSchema(),
                         'min_confidence' => ['type' => 'string', 'enum' => ConfidenceRank::enum(), 'default' => 'possible'],
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 20],
+                        'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 100000, 'default' => 0, 'description' => 'Skip this many cycles, largest first; bounds.cycles_total counts them all.'],
                         'max_nodes' => ['type' => 'integer', 'minimum' => 1, 'maximum' => QueryBounds::MAX_NODES, 'default' => QueryBounds::MAX_NODES],
                         'max_edges' => ['type' => 'integer', 'minimum' => 1, 'maximum' => QueryBounds::MAX_EDGES, 'default' => QueryBounds::MAX_EDGES],
-                        'timeout_ms' => ToolCatalog::scaledTimeout(),
+                        'timeout_ms' => ToolCatalog::scaledTimeout(GraphSizedBudget::MAX_MS),
                         'include_self_loops' => ['type' => 'boolean', 'default' => false, 'description' => 'Include single-symbol self-recursion; excluded by default because recursion is not an architectural cycle.'],
                         'within_type' => ['type' => 'boolean', 'default' => false, 'description' => 'Also list cycles whose members all sit in one class, interface, trait or enum, after the others, each marked within_type with its type; single-symbol recursion stays out.'],
                         'include_facades' => ['type' => 'boolean', 'default' => false, 'description' => 'Keep the edges a re-export facade adds: re_exports edges and imports between a module and its own ancestor (a parent re-exporting its children while they import shared items back through it). Left out by default, so a real cycle between siblings stands out.'],
+                        'include_deferred_imports' => ['type' => 'boolean', 'default' => false, 'description' => 'Keep imports that run only when the code around them is called, such as a Python import inside a function body. Left out by default: they close no cycle when the modules load.'],
                     ],
                     'required' => ['project_id'],
                     'additionalProperties' => false,

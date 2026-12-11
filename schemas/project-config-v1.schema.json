@@ -49,7 +49,12 @@
           "minimum": 0,
           "maximum": 600000
         },
-        "warm_metrics": { "type": "boolean" }
+        "warm_metrics": { "type": "boolean" },
+        "walk_timeout_ms": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 60000
+        }
       }
     },
     "boundaries": {
@@ -230,7 +235,7 @@
           }
         }
       },
-      "description": "Test-fidelity findings never to report: audit_tests leaves them out and its counts exclude them. Read on every call, so an edit applies without a scan."
+      "description": "Test-fidelity findings never to report, which is how a project marks a finding as intended: audit_tests leaves them out and its counts exclude them, and reports a malformed list in suppressions_invalid. Read on every call, so an edit applies without a scan. Example: {\"rule\": \"VISIBILITY_BREACH/visibility\", \"path\": \"tests/unit/core/test_webhook_manager.py\", \"reason\": \"_deliver is a seam of the consume loop\"}."
     },
     "enrichers": {
       "type": "array",

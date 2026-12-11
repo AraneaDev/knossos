@@ -198,6 +198,15 @@ A re-export facade is left out too, unless you pass `--include-facades`
   module nested in another module, so a Python package's `__init__.py` is
   not treated as a facade.
 
+An import that runs only when the code around it is called is left out as
+well, unless you pass `--include-deferred-imports` (`include_deferred_imports`
+over MCP). In Python that is an `import` inside a function or method body: it
+runs when the function is called, not when the module loads, so it closes no
+cycle at load time, and moving an import into a function is the usual way to
+break one. `bounds.deferred_imports_ignored` counts the imports left out, and
+the quality gate leaves them out the same way. An import under
+`if TYPE_CHECKING:` never runs at all and counts as a type-only import.
+
 A parent that re-exports its children while they import what they share
 back through it is the ordinary layout. With those edges, every such parent
 and child read as one cycle, and a real cycle between siblings is hidden

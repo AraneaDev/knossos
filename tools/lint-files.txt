@@ -346,6 +346,7 @@ php	src/Query/GraphSearchService.php
 php	src/Query/GraphSizedBudget.php
 php	src/Query/GraphSummaryQuery.php
 php	src/Query/ImpactAnalysisQuery.php
+php	src/Query/IncompleteWalk.php
 php	src/Query/InheritanceGraph.php
 php	src/Query/JsTestRunner.php
 php	src/Query/LedgeredScanner.php
@@ -533,6 +534,7 @@ php	src/Scan/UndiscoveredInputs.php
 php	src/Scanner/PackagedLanguages.php
 php	src/Scanner/Protocol/Confidence.php
 php	src/Scanner/Protocol/ConfidenceRank.php
+php	src/Scanner/Protocol/DeferredImportEdge.php
 php	src/Scanner/Protocol/Diagnostic.php
 php	src/Scanner/Protocol/EdgeFact.php
 php	src/Scanner/Protocol/ErasedTypeEdge.php
@@ -903,6 +905,7 @@ php	tests/phpunit/Mcp/AuditTestsToolTest.php
 php	tests/phpunit/Mcp/BoundaryLegendTest.php
 php	tests/phpunit/Mcp/CancellationBookkeepingTest.php
 php	tests/phpunit/Mcp/CheckFixturesToolTest.php
+php	tests/phpunit/Mcp/CompactCyclesTest.php
 php	tests/phpunit/Mcp/ComponentLegendShapeTest.php
 php	tests/phpunit/Mcp/ComponentLegendTest.php
 php	tests/phpunit/Mcp/ConcurrencyTest.php
@@ -998,6 +1001,7 @@ php	tests/phpunit/Query/CreationBrief/NeighbourCandidatesTest.php
 php	tests/phpunit/Query/CreationBrief/NeighboursTest.php
 php	tests/phpunit/Query/CreationBrief/PathRoleTest.php
 php	tests/phpunit/Query/CreationBrief/SubtreeFactsTest.php
+php	tests/phpunit/Query/CyclePagingTest.php
 php	tests/phpunit/Query/CyclesTest.php
 php	tests/phpunit/Query/DashboardMarkedDeadCodeTest.php
 php	tests/phpunit/Query/DashboardOverBudgetTest.php
@@ -1057,6 +1061,7 @@ php	tests/phpunit/Query/ImpactAnalysisOptionsTest.php
 php	tests/phpunit/Query/ImpactConfidencePropagationTest.php
 php	tests/phpunit/Query/ImpactEntryPointsTest.php
 php	tests/phpunit/Query/ImpactTest.php
+php	tests/phpunit/Query/IncompleteWalkSummaryTest.php
 php	tests/phpunit/Query/IncrementalComponentScanTest.php
 php	tests/phpunit/Query/JsTestRunnerTest.php
 php	tests/phpunit/Query/LaravelFeatureTestReachTest.php
@@ -1236,6 +1241,7 @@ php	tests/phpunit/Scan/Conventions/FolderFactsScanTest.php
 php	tests/phpunit/Scan/Conventions/FolderFactsUnchangedScanTest.php
 php	tests/phpunit/Scan/Conventions/NameWordsTest.php
 php	tests/phpunit/Scan/Conventions/TestPathPatternTest.php
+php	tests/phpunit/Scan/DeclarationImplementationScanTest.php
 php	tests/phpunit/Scan/DegradedReasonTest.php
 php	tests/phpunit/Scan/DependencyStateCacheKeyTest.php
 php	tests/phpunit/Scan/DiscoveryDiagnosticPathTest.php
@@ -1794,6 +1800,7 @@ js	hooks/lib/sparkline.spec.ts
 js	hooks/lib/sparkline.ts
 js	hooks/lib/table.ts
 js	hooks/lib/tabs-spacing.spec.ts
+js	hooks/lib/test-commands.pythons.spec.ts
 js	hooks/lib/test-commands.ts
 js	hooks/lib/test-findings.ts
 js	hooks/lib/text.ts
@@ -1842,6 +1849,7 @@ js	hooks/mod/motion.ts
 js	hooks/mod/navigate-actions.ts
 js	hooks/mod/notes-actions.ts
 js	hooks/mod/port-type.ts
+js	hooks/mod/port.pythons.spec.ts
 js	hooks/mod/port.ts
 js	hooks/mod/render.band.spec.ts
 js	hooks/mod/render.pane.spec.ts
@@ -2014,9 +2022,11 @@ js	workers/typescript/src/__tests__/build-output-sources.test.js
 js	workers/typescript/src/__tests__/bundler-module-roots.test.js
 js	workers/typescript/src/__tests__/call-argument-sites.test.js
 js	workers/typescript/src/__tests__/call-matchers.test.js
+js	workers/typescript/src/__tests__/component-default-export.test.js
 js	workers/typescript/src/__tests__/component-source.test.js
 js	workers/typescript/src/__tests__/components.test.js
 js	workers/typescript/src/__tests__/config-ownership.test.js
+js	workers/typescript/src/__tests__/declaration-implementations.test.js
 js	workers/typescript/src/__tests__/declaration-names.test.js
 js	workers/typescript/src/__tests__/declaration-over-cap.test.js
 js	workers/typescript/src/__tests__/exclusions.test.js
@@ -2044,6 +2054,7 @@ js	workers/typescript/src/__tests__/module-mock-specifiers.test.js
 js	workers/typescript/src/__tests__/nestjs-handlers.test.js
 js	workers/typescript/src/__tests__/nestjs-routes.test.js
 js	workers/typescript/src/__tests__/object-literal-contracts.test.js
+js	workers/typescript/src/__tests__/object-literal-members.test.js
 js	workers/typescript/src/__tests__/overloads.test.js
 js	workers/typescript/src/__tests__/path-literals.test.js
 js	workers/typescript/src/__tests__/program-checked-once.test.js
@@ -2074,6 +2085,7 @@ js	workers/typescript/src/__tests__/template-dynamic-imports.test.js
 js	workers/typescript/src/__tests__/test-case-production.test.js
 js	workers/typescript/src/__tests__/test-case-twins.test.js
 js	workers/typescript/src/__tests__/test-cases.test.js
+js	workers/typescript/src/__tests__/test-double-replacements.test.js
 js	workers/typescript/src/__tests__/test-doubles.test.js
 js	workers/typescript/src/__tests__/test-facts-failure.test.js
 js	workers/typescript/src/__tests__/test-module-paths.test.js
@@ -2092,6 +2104,7 @@ js	workers/typescript/src/component-framework-enricher.js
 js	workers/typescript/src/component-resolution.js
 js	workers/typescript/src/component-source.js
 js	workers/typescript/src/declaration-facts.js
+js	workers/typescript/src/declaration-implementations.js
 js	workers/typescript/src/declaration-kinds.js
 js	workers/typescript/src/declaration-tracker.js
 js	workers/typescript/src/dynamic-import-collector.js

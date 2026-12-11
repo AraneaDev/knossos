@@ -54,6 +54,11 @@ final class GraphSizedBudgetTest extends KnossosTestCase
             [1000, 1000, 1001, 2000, 4121, 5000, 5000],
             array_map(GraphSizedBudget::forEdges(...), [0, 49, 50, 50_000, 156_067, 200_000, 3_000_000]),
         );
+        // A walk over the whole graph: a 216k-edge graph gets 9.6 s, enough to read its edges off a cold disk.
+        self::assertSame(
+            [1000, 1001, 3000, 9633, 20000, 20000],
+            array_map(static fn(int $edges): int => GraphSizedBudget::forEdges($edges, true), [0, 25, 50_000, 215_838, 475_000, 3_000_000]),
+        );
     }
 
     public function testExactlyTheWalkToolsLeaveTheirTimeoutToTheGraph(): void
@@ -63,7 +68,9 @@ final class GraphSizedBudgetTest extends KnossosTestCase
             $spec = ((array) ($definition['inputSchema']['properties'] ?? []))['timeout_ms'] ?? null;
             if (is_array($spec) && !array_key_exists('default', $spec)) {
                 $scaled[] = $definition['name'];
-                self::assertSame([1, 5000], [$spec['minimum'], $spec['maximum']], $definition['name']);
+                // A whole-graph walk may be asked to wait up to a minute; the others 5 s.
+                $maximum = in_array($definition['name'], ['dependency_cycles', 'check_architecture'], true) ? 60000 : 5000;
+                self::assertSame([1, $maximum], [$spec['minimum'], $spec['maximum']], $definition['name']);
                 self::assertStringContainsString('scales with the graph', (string) ($spec['description'] ?? ''), $definition['name']);
             }
         }
@@ -74,9 +81,9 @@ final class GraphSizedBudgetTest extends KnossosTestCase
     public function testAnOmittedTimeoutScalesOnABigGraphAndAnExplicitOneIsHonoured(): void
     {
         [$pdo, $project] = $this->bigGraph();
-        $expected = 1000 + intdiv((int) $pdo->query('SELECT COUNT(*) FROM edges')->fetchColumn(), 50);
+        $edges = (int) $pdo->query('SELECT COUNT(*) FROM edges')->fetchColumn();
         $tools = $this->toolService($pdo);
-        self::assertGreaterThan(1900, $expected);
+        self::assertGreaterThan(1900, 1000 + intdiv($edges, 50));
 
         foreach (ToolCatalog::definitions() as $definition) {
             if (!in_array($definition['name'], self::SCALED, true)) {
@@ -88,6 +95,7 @@ final class GraphSizedBudgetTest extends KnossosTestCase
                 'changed_files_impact', 'test_impact' => ['files' => ['src/Unscanned.php']],
                 default => [],
             })];
+            $expected = 1000 + intdiv($edges, in_array($definition['name'], ['dependency_cycles', 'check_architecture'], true) ? 25 : 50);
             // change_impact reports the impact walk it ran under static_impact, or under impact when the target did not resolve.
             $echoed = static function (array $extra) use ($tools, $definition, $arguments): mixed {
                 $data = $tools->call($definition['name'], [...$arguments, ...$extra, 'refresh_if_stale' => false])->data;
@@ -115,6 +123,35 @@ final class GraphSizedBudgetTest extends KnossosTestCase
         self::assertSame(1000, $bounds['timeout_ms'] ?? null);
     }
 
+    /**
+     * A project's `limits.walk_timeout_ms` replaces the scaled default of an
+     * omitted timeout_ms, read from its knossos.json at call time; an explicit
+     * timeout_ms still wins.
+     */
+    public function testAProjectsWalkTimeoutReplacesTheScaledDefault(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        self::core($repository, $ids);
+        $repository->completeScan($ids['project'], $ids['scan']);
+        $root = self::scratchPath('knossos-stale-walk-budget');
+        mkdir($root, 0o700);
+        try {
+            file_put_contents($root . '/knossos.json', '{"version":1,"limits":{"walk_timeout_ms":42000}}');
+            $pdo->prepare('UPDATE projects SET root_realpath = ? WHERE id = ?')->execute([realpath($root), $ids['project']]);
+            $tools = $this->toolService($pdo);
+            $bounds = static fn(string $tool, array $extra): mixed => $tools->call($tool, ['project_id' => $ids['project'], 'refresh_if_stale' => false, ...$extra])->data['bounds']['timeout_ms'] ?? null;
+
+            self::assertSame(42000, $bounds('dependency_cycles', []));
+            self::assertSame(42000, $bounds('check_architecture', ['policies' => self::POLICIES]));
+            self::assertSame(1500, $bounds('dependency_cycles', ['timeout_ms' => 1500]));
+            self::assertSame(60000, $bounds('dependency_cycles', ['timeout_ms' => 60000]));
+            // A tool that accepts at most 5 s runs with that, not with the project's 42.
+            self::assertSame(5000, $bounds('impact_analysis', ['symbol' => 'App\\Checkout']));
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
     public function testAnUnknownProjectStillFailsAsUnknown(): void
     {
         [$pdo] = $this->storeFixture();
@@ -129,7 +166,7 @@ final class GraphSizedBudgetTest extends KnossosTestCase
     {
         $database = self::scratchPath('knossos-stale-scaled') . '.sqlite';
         [$pdo, $project] = $this->bigGraph((new RuntimeFactory(self::repositoryRoot()))->database($database));
-        $expected = 1000 + intdiv((int) $pdo->query('SELECT COUNT(*) FROM edges')->fetchColumn(), 50);
+        $expected = 1000 + intdiv((int) $pdo->query('SELECT COUNT(*) FROM edges')->fetchColumn(), 25);
         $run = static function (array $options) use ($database, $project): mixed {
             $context = new CliCommandContext(new CliOptionParser(), new CliInputLoader(), new RuntimeFactory(self::repositoryRoot()), $database);
             ob_start();

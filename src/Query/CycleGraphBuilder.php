@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use Knossos\Scanner\Protocol\ConfidenceRank;
+use Knossos\Scanner\Protocol\DeferredImportEdge;
 use Knossos\Scanner\Protocol\ErasedTypeEdge;
 use Knossos\Store\EdgeQueries;
 use Knossos\Store\EnrichedFacts;
@@ -21,7 +22,9 @@ use PDOStatement;
  * always read them, and what the graph keeps of them is decided here alone:
  * an import that carries only types is erased and never joins two nodes, and
  * an edge a re-export facade adds ({@see ReExportFacades}) is left out and
- * counted when the facades are given.
+ * counted when the facades are given. An import that runs only when the
+ * code around it is called ({@see DeferredImportEdge}) is left out and counted
+ * too, unless asked to be kept.
  *
  * Each node is numbered in the order the rows first meet it, and the search
  * runs over those numbers rather than over the ids. An edge keeps its id and
@@ -30,7 +33,7 @@ use PDOStatement;
  * growing at the first edge whose new node would exceed `max_nodes`; that
  * edge's source still counts when it was new, as it always has.
  *
- * @phpstan-type CycleGraph array{node_ids: list<string>, node_index: array<string, int>, adjacency: list<list<int>>, reverse: list<list<int>>, self_loops: array<int, true>, edge_ids: list<string>, edge_sources: list<int>, edge_targets: list<int>, truncation_reasons: list<string>, facade_edges: int, read: array{kinds: list<string>, rank: int, max_nodes: int, max_edges: int, facades_left_out: bool}, scan?: array{components: list<list<int>>, timed_out: bool}}
+ * @phpstan-type CycleGraph array{node_ids: list<string>, node_index: array<string, int>, adjacency: list<list<int>>, reverse: list<list<int>>, self_loops: array<int, true>, edge_ids: list<string>, edge_sources: list<int>, edge_targets: list<int>, truncation_reasons: list<string>, facade_edges: int, deferred_edges: int, read: array{kinds: list<string>, rank: int, max_nodes: int, max_edges: int, facades_left_out: bool, deferred_left_out: bool}, scan?: array{components: list<list<int>>, timed_out: bool}}
  */
 final class CycleGraphBuilder
 {
@@ -51,11 +54,13 @@ final class CycleGraphBuilder
     /** @var list<int> */
     private array $edgeTargets = [];
     private int $facadeEdges = 0;
+    private int $deferredEdges = 0;
     private bool $nodeLimitHit = false;
 
     /**
      * @param list<string> $edgeKinds the kinds the rows were selected by
      * @param ?ReExportFacades $facades the project's facades, when they are left out
+     * @param bool $includeDeferred keep the imports that run only when the code around them is called
      */
     public function __construct(
         private readonly array $edgeKinds,
@@ -63,6 +68,7 @@ final class CycleGraphBuilder
         private readonly int $maxNodes,
         private readonly int $maxEdges,
         private readonly ?ReExportFacades $facades = null,
+        private readonly bool $includeDeferred = false,
     ) {}
 
     /**
@@ -72,10 +78,8 @@ final class CycleGraphBuilder
      * `max_edges` is asked for, so a reader can tell a cap that was reached
      * from one that was met exactly.
      *
-     * The index is named ({@see EdgeQueries::sourceOrderHint()}): in this order
-     * the source index leaves each source's few edges to sort, where the kind
-     * index sorts every selected edge before the first arrives, and which one
-     * SQLite picks differs between releases.
+     * Read through the kind index, which SQLite then sorts
+     * ({@see EdgeQueries::WHOLE_GRAPH_HINT}).
      *
      * @param list<string> $edgeKinds
      */
@@ -84,7 +88,7 @@ final class CycleGraphBuilder
         $placeholders = implode(',', array_fill(0, count($edgeKinds), '?'));
         $statement = $pdo->prepare(
             "SELECT e.id, e.kind, e.source_id, e.target_id, CASE WHEN e.kind IN ('imports', 're_exports') THEN e.attributes_json END AS attributes_json " .
-            'FROM edges e ' . EdgeQueries::sourceOrderHint($pdo, $projectId, $edgeKinds) . ' WHERE e.project_id = ? AND ' . EnrichedFacts::excludeSql('e') . ' ' .
+            'FROM edges e ' . EdgeQueries::WHOLE_GRAPH_HINT . ' WHERE e.project_id = ? AND ' . EnrichedFacts::excludeSql('e') . ' ' .
             sprintf('AND e.kind IN (%s) ', $placeholders) .
             'AND ' . ConfidenceRank::atLeast('e.confidence') . ' ' .
             'ORDER BY e.source_id, e.target_id, e.kind, e.id LIMIT ?',
@@ -115,6 +119,11 @@ final class CycleGraphBuilder
         // it would have introduced. Only imports carry attributes here, so any
         // other edge is kept unread.
         if ($row['attributes_json'] !== null && ErasedTypeEdge::matches($row)) {
+            return true;
+        }
+        if (!$this->includeDeferred && $row['attributes_json'] !== null && DeferredImportEdge::matches($row)) {
+            ++$this->deferredEdges;
+
             return true;
         }
         $sourceId = (string) $row['source_id'];
@@ -162,8 +171,9 @@ final class CycleGraphBuilder
             'self_loops' => $this->selfLoops, 'edge_ids' => $this->edgeIds, 'edge_sources' => $this->edgeSources, 'edge_targets' => $this->edgeTargets,
             'truncation_reasons' => $this->nodeLimitHit ? ['node_limit'] : $readReasons,
             'facade_edges' => $this->facadeEdges,
+            'deferred_edges' => $this->deferredEdges,
             // What was read, so a second search can tell whether this graph is the one it would read.
-            'read' => ['kinds' => $kinds, 'rank' => $this->minimumRank, 'max_nodes' => $this->maxNodes, 'max_edges' => $this->maxEdges, 'facades_left_out' => $this->facades !== null],
+            'read' => ['kinds' => $kinds, 'rank' => $this->minimumRank, 'max_nodes' => $this->maxNodes, 'max_edges' => $this->maxEdges, 'facades_left_out' => $this->facades !== null, 'deferred_left_out' => !$this->includeDeferred],
         ];
     }
 

@@ -114,6 +114,42 @@ final class GateCycleAgreementTest extends KnossosTestCase
         }
     }
 
+    /**
+     * Two Python modules that import each other, one of them only inside a
+     * function: that import runs when the function is called, not when the
+     * module loads, so there is no load-time cycle. Neither tool counts one;
+     * asked to keep deferred imports, dependency_cycles lists it.
+     */
+    #[Group('query')]
+    public function testAPythonCycleClosedOnlyByAFunctionScopedImportIsNoCycleInEither(): void
+    {
+        $root = self::scratchPath('knossos-stale-gate-cycle-deferred');
+        mkdir($root . '/app', 0o700, true);
+        file_put_contents($root . '/app/__init__.py', '');
+        file_put_contents($root . '/app/a.py', "def run():\n    return 1\n");
+        file_put_contents($root . '/app/b.py', "from app import a\n\n\ndef go():\n    return a.run()\n");
+        $pdo = $this->freshTestDatabase();
+        try {
+            $scans = new ProjectScanService($pdo, self::repositoryRoot(), [$root]);
+            $baseline = $scans->scan($root, new ScanOptions(mode: 'full'));
+            file_put_contents($root . '/app/a.py', "def run():\n    from app import b\n\n    return b\n");
+            $scans->scan($root, new ScanOptions(mode: 'full'));
+            $services = ArchitectureQueryService::forDatabase($pdo)->services();
+
+            $gate = $services->gateQueries->qualityGate($baseline->projectId, $baseline->snapshotId, ['new_cycles' => 0])->data;
+            $default = $services->cycleQueries->dependencyCycles($baseline->projectId, edgeKinds: ['imports'])->data;
+
+            self::assertSame([0, []], [$gate['metrics']['new_cycles'], $gate['new_cycle_members']]);
+            self::assertSame([[], 1], [$default['cycles'], $default['bounds']['deferred_imports_ignored']]);
+            $kept = $services->cycleQueries->dependencyCycles($baseline->projectId, edgeKinds: ['imports'], includeDeferredImports: true)->data;
+            self::assertSame([['app.a', 'app.b']], self::cycleNames($kept['cycles']));
+            self::assertSame(0, $kept['bounds']['deferred_imports_ignored']);
+        } finally {
+            unset($pdo, $scans);
+            $this->removeTempTree($root);
+        }
+    }
+
     /** A cycle the baseline already had is not new, and the gate names no member. */
     #[Group('query')]
     public function testACycleTheBaselineHadIsNotNew(): void

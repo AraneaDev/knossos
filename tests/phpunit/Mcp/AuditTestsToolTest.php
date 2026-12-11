@@ -44,7 +44,7 @@ final class AuditTestsToolTest extends KnossosTestCase
             assertArrayHasKey('audit_tests', $definitions);
             $tool = $definitions['audit_tests'];
             assertSame('Audit tests', $tool['title']);
-            assertSame('List test doubles that no longer match the code they replace and assertions that cannot fail. Use before trusting a green suite, or after changing a signature.', $tool['description']);
+            assertSame('List test doubles that no longer match the code they replace and assertions that cannot fail. Use before trusting a green suite, or after changing a signature. Mark a finding as intended with a test_finding_suppressions entry in knossos.json ({rule, path, reason}).', $tool['description']);
             assertSame(['project_id'], $tool['inputSchema']['required']);
             assertFalse($tool['inputSchema']['additionalProperties']);
             $properties = $tool['inputSchema']['properties'];

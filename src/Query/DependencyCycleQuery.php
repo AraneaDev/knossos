@@ -65,13 +65,26 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      * child read as one cycle, and a real one between siblings could not be
      * told apart. `bounds.facade_edges_ignored` counts them.
      *
+     * offset pages through the cycles, largest first: it skips that many
+     * between types, and as many inside one type when withinType lists those.
+     * `bounds.cycles_total` counts every cycle found and
+     * `pagination.next_offset` is where the next page starts, null on the last.
+     * includeDeferredImports keeps the imports that run only when the code
+     * around them is called ({@see \Knossos\Scanner\Protocol\DeferredImportEdge}),
+     * which are left out by default: a Python `import` inside a function body
+     * closes no cycle when the modules load, and is how a project breaks one
+     * on purpose. `bounds.deferred_imports_ignored` counts them.
+     *
      * @param list<string> $edgeKinds
      * @param list<string> $touchingIds
      */
-    public function dependencyCycles(string $projectId, array $edgeKinds = [], string $minConfidence = 'possible', int $limit = 20, int $maxNodes = QueryBounds::MAX_NODES, int $maxEdges = QueryBounds::MAX_EDGES, int $timeoutMs = 1000, bool $includeSelfLoops = false, array $touchingIds = [], bool $withinType = false, bool $includeFacades = false): ResultEnvelope
+    public function dependencyCycles(string $projectId, array $edgeKinds = [], string $minConfidence = 'possible', int $limit = 20, int $maxNodes = QueryBounds::MAX_NODES, int $maxEdges = QueryBounds::MAX_EDGES, int $timeoutMs = 1000, bool $includeSelfLoops = false, array $touchingIds = [], bool $withinType = false, bool $includeFacades = false, int $offset = 0, bool $includeDeferredImports = false): ResultEnvelope
     {
         $project = $this->project($projectId);
         [$confidenceRank, $edgeKinds] = $this->cycleArguments($edgeKinds, $minConfidence, $limit, $maxNodes, $maxEdges, $timeoutMs);
+        if ($offset < 0) {
+            throw new InvalidArgumentException('offset must be at least 0.');
+        }
 
         $deadline = $this->now() + ($timeoutMs * 1_000_000);
         // One read transaction over both phases, so the details are loaded
@@ -79,21 +92,21 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
         // between cannot take away a row the search counted on.
         $own = !$this->pdo->inTransaction() && $this->pdo->beginTransaction();
         try {
-            $builder = $this->graphBuilder($projectId, $edgeKinds, $confidenceRank[$minConfidence], $maxNodes, $maxEdges, $includeFacades);
+            $builder = $this->graphBuilder($projectId, $edgeKinds, $confidenceRank[$minConfidence], $maxNodes, $maxEdges, $includeFacades, $includeDeferredImports);
             $reasons = $this->streamBounded(
                 CycleGraphBuilder::read($this->pdo, $projectId, $edgeKinds, $confidenceRank[$minConfidence], $maxEdges),
                 $maxEdges,
                 $deadline,
                 $builder->add(...),
             );
-            $search = $this->cycleSearch($builder->graph($reasons), $confidenceRank, $limit, $deadline, $includeSelfLoops, $touchingIds, $withinType);
+            $search = $this->cycleSearch($builder->graph($reasons), $confidenceRank, $limit, $deadline, $includeSelfLoops, $touchingIds, $withinType, $offset);
         } finally {
             if ($own) {
                 $this->pdo->commit();
             }
         }
 
-        return $this->cyclesEnvelope($project, $search, ['limit' => $limit, 'max_nodes' => $maxNodes, 'max_edges' => $maxEdges, 'timeout_ms' => $timeoutMs], $withinType, $includeFacades);
+        return $this->cyclesEnvelope($project, $search, ['limit' => $limit, 'max_nodes' => $maxNodes, 'max_edges' => $maxEdges, 'timeout_ms' => $timeoutMs], $withinType, $includeFacades, [$edgeKinds, $confidenceRank[$minConfidence], $offset]);
     }
 
     /**
@@ -123,29 +136,30 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
         [$confidenceRank, $edgeKinds] = $this->cycleArguments($listing->edgeKinds, $listing->minConfidence, $listing->limit, $listing->maxNodes, $listing->maxEdges, $listing->timeoutMs);
         $kinds = $edgeKinds;
         sort($kinds);
-        $wanted = ['kinds' => $kinds, 'rank' => $confidenceRank[$listing->minConfidence], 'max_nodes' => $listing->maxNodes, 'max_edges' => $listing->maxEdges, 'facades_left_out' => !$listing->includeFacades];
+        $wanted = ['kinds' => $kinds, 'rank' => $confidenceRank[$listing->minConfidence], 'max_nodes' => $listing->maxNodes, 'max_edges' => $listing->maxEdges, 'facades_left_out' => !$listing->includeFacades, 'deferred_left_out' => !$listing->includeDeferredImports];
         if ($graph === null || $graph['read'] !== $wanted) {
-            return $this->dependencyCycles($projectId, $listing->edgeKinds, $listing->minConfidence, $listing->limit, $listing->maxNodes, $listing->maxEdges, $listing->timeoutMs, withinType: $listing->withinType, includeFacades: $listing->includeFacades);
+            return $this->dependencyCycles($projectId, $listing->edgeKinds, $listing->minConfidence, $listing->limit, $listing->maxNodes, $listing->maxEdges, $listing->timeoutMs, withinType: $listing->withinType, includeFacades: $listing->includeFacades, includeDeferredImports: $listing->includeDeferredImports);
         }
         $project = $this->project($projectId);
         $search = $this->cycleSearch($graph, $confidenceRank, $listing->limit, $this->now() + ($listing->timeoutMs * 1_000_000), false, [], $listing->withinType);
 
         $timeoutMs = isset($graph['scan']) && $windowMs !== null ? $windowMs : $listing->timeoutMs;
 
-        return $this->cyclesEnvelope($project, $search, ['limit' => $listing->limit, 'max_nodes' => $listing->maxNodes, 'max_edges' => $listing->maxEdges, 'timeout_ms' => $timeoutMs], $listing->withinType, $listing->includeFacades);
+        return $this->cyclesEnvelope($project, $search, ['limit' => $listing->limit, 'max_nodes' => $listing->maxNodes, 'max_edges' => $listing->maxEdges, 'timeout_ms' => $timeoutMs], $listing->withinType, $listing->includeFacades, [$edgeKinds, $confidenceRank[$listing->minConfidence], 0]);
     }
 
     /**
      * An empty graph for the project's edges of `$edgeKinds`, at least
      * `$minimumRank` sure, to be fed the rows of {@see CycleGraphBuilder::read()}.
      * Unless `$includeFacades`, it leaves out the edges a re-export facade
-     * adds, read here from the project's `contains` edges.
+     * adds, read here from the project's `contains` edges, and unless
+     * `$includeDeferredImports`, the imports that run only when called.
      *
      * @param list<string> $edgeKinds
      */
-    public function graphBuilder(string $projectId, array $edgeKinds, int $minimumRank, int $maxNodes, int $maxEdges, bool $includeFacades = false): CycleGraphBuilder
+    public function graphBuilder(string $projectId, array $edgeKinds, int $minimumRank, int $maxNodes, int $maxEdges, bool $includeFacades = false, bool $includeDeferredImports = false): CycleGraphBuilder
     {
-        return new CycleGraphBuilder($edgeKinds, $minimumRank, $maxNodes, $maxEdges, $includeFacades ? null : $this->facades($projectId));
+        return new CycleGraphBuilder($edgeKinds, $minimumRank, $maxNodes, $maxEdges, $includeFacades ? null : $this->facades($projectId), $includeDeferredImports);
     }
 
     /**
@@ -177,7 +191,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
         if ($maxNodes < 1 || $maxNodes > QueryBounds::MAX_NODES) {
             throw new InvalidArgumentException(sprintf('max_nodes must be between 1 and %d.', QueryBounds::MAX_NODES));
         }
-        $confidenceRank = $this->confidenceQueryBounds($maxEdges, $timeoutMs, $minConfidence);
+        $confidenceRank = $this->confidenceQueryBounds($maxEdges, $timeoutMs, $minConfidence, GraphSizedBudget::MAX_MS);
 
         return [$confidenceRank, self::selectedEdgeKinds($edgeKinds, self::IMPACT_EDGE_KINDS, 'dependency')];
     }
@@ -187,33 +201,31 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      * summary when it was cut.
      *
      * @param array<string, mixed> $project
-     * @param array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_truncated: bool, facade_edges_ignored: int, touching_total: int|null} $search
+     * @param array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_truncated: bool, facade_edges_ignored: int, include_deferred_imports: bool, deferred_imports_ignored: int, touching_total: int|null, total: int, next_offset: int|null} $search
      * @param array{limit: int, max_nodes: int, max_edges: int, timeout_ms: int} $bounds the caller's bounds, reported first and in this order
+     * @param array{0: list<string>, 1: int, 2: int} $read the edge kinds and confidence rank the search read, and the page's offset
      */
-    private function cyclesEnvelope(array $project, array $search, array $bounds, bool $withinType, bool $includeFacades): ResultEnvelope
+    private function cyclesEnvelope(array $project, array $search, array $bounds, bool $withinType, bool $includeFacades, array $read): ResultEnvelope
     {
         $truncationReasons = $search['truncation_reasons'];
-        // A bounded search must not read as an exhaustive one: "Found 0
-        // dependency cycle components" is the same sentence a genuinely acyclic
-        // project gets, and a cycle living beyond the edge cap is invisible in
-        // it. Naming the bound in the summary is what lets a caller tell the two
-        // apart without reading bounds.truncation_reasons.
         $cycles = $search['cycles'];
-        $summary = sprintf('Found %d dependency cycle component%s.', count($cycles), count($cycles) === 1 ? '' : 's');
-        if ($truncationReasons !== []) {
-            $summary .= sprintf(' The search was truncated (%s), so cycles beyond that bound are not reported.', implode(', ', $truncationReasons));
-        }
+        $offset = $read[2];
 
         return new ResultEnvelope(
             $project['id'],
             $project['active_scan_id'],
-            $summary,
+            $this->cyclesSummary($project['id'], $search, $read),
             [
                 'cycles' => $cycles,
+                // The cycles are the paged list: a page trimmed to fit a
+                // character budget resumes at the first one it left out.
+                'pagination' => ['list' => 'cycles', 'offset' => $offset, 'next_offset' => $search['next_offset']],
                 'bounds' => $bounds + [
+                    'offset' => $offset, 'cycles_total' => $search['total'],
                     'nodes_examined' => $search['nodes_examined'],
                     'edges_examined' => $search['edges_examined'], 'truncation_reasons' => $truncationReasons,
                     'include_facades' => $includeFacades, 'facade_edges_ignored' => $search['facade_edges_ignored'],
+                    'include_deferred_imports' => $search['include_deferred_imports'], 'deferred_imports_ignored' => $search['deferred_imports_ignored'],
                 ] + ($withinType ? ['within_type_truncated' => $search['within_type_truncated']] : [])
                     + ($search['touching_total'] === null ? [] : ['touching_total' => $search['touching_total']]),
             ],
@@ -221,10 +233,45 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             [
                 'Cycles are derived from the selected static dependency relationships and confidence threshold.',
                 'Imports and re-exports that carry only types are erased at compile time and are not treated as dependencies, so a loop closed by nothing but `import type` is not reported.',
+                ...($search['include_deferred_imports'] ? [] : ['Imports that run only when the code around them is called (a Python import inside a function body) close no cycle when the modules load and are left out. Pass include_deferred_imports to keep them.']),
                 ...($includeFacades ? [] : ['Re-export facades are left out: `re_exports` edges and imports between a module and its own ancestor (a parent re-exporting its children while they import shared items back through it). Pass include_facades to keep them.']),
             ],
             $truncationReasons !== [],
         );
+    }
+
+    /**
+     * The summary of a cycle search. A search that stopped before it read every
+     * edge leads with that ({@see IncompleteWalk}): "Found 0 dependency cycle
+     * components" is the same sentence a genuinely acyclic project gets. A
+     * complete one counts every cycle found, then the page listed when that is
+     * not all of them, then any other bound that cut the detail.
+     *
+     * @param array{edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, total: int, next_offset: int|null} $search
+     * @param array{0: list<string>, 1: int, 2: int} $read
+     */
+    private function cyclesSummary(string $projectId, array $search, array $read): string
+    {
+        [$kinds, $rank, $offset] = $read;
+        $total = $search['total'];
+        $listed = count($search['cycles']);
+        $components = sprintf('%d dependency cycle component%s', $total, $total === 1 ? '' : 's');
+        $page = $listed < $total || $offset > 0 ? sprintf('listing %d from offset %d', $listed, $offset) : null;
+        $next = $search['next_offset'] === null ? '' : sprintf(' Pass offset %d for the next page.', $search['next_offset']);
+        $stopped = IncompleteWalk::stoppedBy($search['truncation_reasons']);
+        if ($stopped !== []) {
+            $found = $total === 0 ? 'no dependency cycle found' : 'found ' . $components;
+
+            return IncompleteWalk::summary($stopped, $search['edges_examined'], IncompleteWalk::edgeTotal($this->pdo, $projectId, $kinds, $rank), $found)
+                . ($page === null ? '' : ' ' . ucfirst($page) . '.') . $next;
+        }
+        $summary = 'Found ' . $components . ($page === null ? '' : '; ' . $page) . '.' . $next;
+        $cut = array_values(array_diff($search['truncation_reasons'], ['result_limit']));
+        if ($cut !== []) {
+            $summary .= sprintf(' The search was truncated (%s), so cycles beyond that bound are not reported.', implode(', ', $cut));
+        }
+
+        return $summary;
     }
 
     /**
@@ -236,9 +283,9 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      * @phpstan-param CycleGraph $graph
      * @param array<string, int> $confidenceRank
      * @param list<string> $touchingIds
-     * @return array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_truncated: bool, facade_edges_ignored: int, touching_total: int|null}
+     * @return array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_truncated: bool, facade_edges_ignored: int, include_deferred_imports: bool, deferred_imports_ignored: int, touching_total: int|null, total: int, next_offset: int|null}
      */
-    private function cycleSearch(array $graph, array $confidenceRank, int $limit, int $deadline, bool $includeSelfLoops, array $touchingIds, bool $withinType = false): array
+    private function cycleSearch(array $graph, array $confidenceRank, int $limit, int $deadline, bool $includeSelfLoops, array $touchingIds, bool $withinType = false, int $offset = 0): array
     {
         $truncation = new Truncation();
         $truncation->add(...$graph['truncation_reasons']);
@@ -299,12 +346,13 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             usort($inside, $largestFirst);
         }
         usort($components, $largestFirst);
-        $touchingTotal = $touchingIds === [] ? null : count($components) + count($inside);
-        [$components, $cut] = Page::cut($components, $limit);
+        $total = count($components) + count($inside);
+        $touchingTotal = $touchingIds === [] ? null : $total;
+        [$components, $cut] = Page::cut(array_slice($components, $offset), $limit);
         if ($cut) {
             $truncation->add('result_limit');
         }
-        [$inside, $insideCut] = Page::cut($inside, $limit);
+        [$inside, $insideCut] = Page::cut(array_slice($inside, $offset), $limit);
         $listed = [...$components, ...$inside];
 
         $detail = $this->cycleDetails($listed, $graph, $confidenceRank, $includeSelfLoops);
@@ -318,19 +366,29 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             'truncation_reasons' => $truncation->reasons(),
             'cycles' => $detail['cycles'], 'evidence' => $detail['evidence'],
             'within_type_truncated' => $insideCut, 'facade_edges_ignored' => $graph['facade_edges'],
+            'include_deferred_imports' => !$graph['read']['deferred_left_out'], 'deferred_imports_ignored' => $graph['deferred_edges'],
             'touching_total' => $touchingTotal,
+            'total' => $total, 'next_offset' => $cut || $insideCut ? $offset + $limit : null,
         ];
     }
 
     /**
      * The project's re-export facades ({@see ReExportFacades}), from the
      * `contains` edges between two modules.
+     *
+     * Read from the modules, through the index on each edge's target: a module
+     * is contained by one or two edges, where a project's `contains` edges are
+     * mostly a file holding its symbols. Read from the `contains` edges, each
+     * one cost two lookups of a node at random, and on a cold cache a project
+     * of 74,000 such edges spent 4.8 s of the search's 5 s before reading its
+     * first edge; from the 3,200 modules it took 1.6 s.
      */
     private function facades(string $projectId): ReExportFacades
     {
         $statement = $this->pdo->prepare(
-            'SELECT e.source_id, e.target_id FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id '
-            . "WHERE e.project_id = ? AND e.kind = 'contains' AND s.kind = 'module' AND t.kind = 'module' AND " . EnrichedFacts::excludeSql('e'),
+            'SELECT e.source_id, e.target_id FROM nodes t INDEXED BY nodes_project_kind_idx '
+            . "JOIN edges e INDEXED BY edges_project_target_idx ON e.project_id = t.project_id AND e.target_id = t.id AND e.kind = 'contains' AND " . EnrichedFacts::excludeSql('e') . ' '
+            . "JOIN nodes s ON s.id = e.source_id WHERE t.project_id = ? AND t.kind = 'module' AND s.kind = 'module'",
         );
         $statement->execute([$projectId]);
 

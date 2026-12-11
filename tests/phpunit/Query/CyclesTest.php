@@ -123,6 +123,31 @@ final class CyclesTest extends KnossosTestCase
     }
 
     /**
+     * An import a worker marks deferred (Python's inside a function body) runs
+     * when that function is called, not when the module loads. A loop closed
+     * only by one is how a project breaks an import cycle on purpose, so it is
+     * left out by default and kept on request.
+     */
+    #[Group('cycles')]
+    public function testDeferredImportsAreLeftOutUnlessAskedFor(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $import = function (string $source, string $target, array $attributes) use ($repository, $ids): void {
+            $repository->saveEdge(StableId::edge($ids['project'], 'imports', $source, $target, 'x'), $ids['project'], 'imports', $source, $target, $ids['file'], 1, 1, 'ast', 'certain', $attributes, 'php:file:src/Checkout.php', $ids['scan']);
+        };
+        $import($ids['checkout'], $ids['invoice'], []);
+        $import($ids['invoice'], $ids['checkout'], ['deferred' => true]);
+        $repository->completeScan($ids['project'], $ids['scan']);
+        $cycles = ArchitectureQueryService::forDatabase($pdo)->services()->cycleQueries;
+
+        $default = $cycles->dependencyCycles($ids['project'])->data;
+        assertSame([[], 1, false], [$default['cycles'], $default['bounds']['deferred_imports_ignored'], $default['bounds']['include_deferred_imports']]);
+
+        $all = $cycles->dependencyCycles($ids['project'], includeDeferredImports: true)->data;
+        assertSame([1, 0], [count($all['cycles']), $all['bounds']['deferred_imports_ignored']]);
+    }
+
+    /**
      * One value import among several statements between the same two modules is
      * enough to make the dependency real.
      *
@@ -301,7 +326,8 @@ final class CyclesTest extends KnossosTestCase
 
         $bounded = $query->services()->cycleQueries->dependencyCycles($ids['project'], maxEdges: 1);
         assertSame([], $bounded->data['cycles']);
-        assertSame(true, str_contains($bounded->summary, 'search was truncated'));
+        // It leads with being incomplete, so a reader of the first words alone is not told the graph is acyclic.
+        assertSame(true, str_starts_with($bounded->summary, 'Incomplete: checked 1 of '));
         assertSame(true, str_contains($bounded->summary, 'edge_limit'));
 
         // An exhaustive search keeps the plain sentence.

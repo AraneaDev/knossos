@@ -25,7 +25,11 @@ source, never from stale bytecode.
 - ordinary and relative imports, with their aliases. An import under
   `if TYPE_CHECKING:` is type-only: it runs for the type checker only, so a
   cycle closed by nothing but such imports is not reported, unless the same
-  module is also imported at runtime
+  module is also imported at runtime. A type checker's search path is often set
+  where Knossos cannot read it (`MYPYPATH` in a wrapper script, an editor's
+  `extraPaths`), so a type-only import that nothing else resolves names the one
+  project module of that name in a directory that is no package, with a
+  possible `imports` edge; with two such modules it names neither
 - the source roots your packages live in: `src/` when it holds no
   `__init__.py`, and the directories `pyproject.toml` declares through
   setuptools (`packages.find.where`, the `""` entry of `package-dir`), Poetry
@@ -382,6 +386,15 @@ Three of these follow decisions taken for Python:
 - A `side_effect` lambda or function of the wrong arity is a warning: it
   raises only when something calls it.
 
+A double of `_x` is no `VISIBILITY_BREACH` when what replaces the member only
+raises (a tripwire: `side_effect=AssertionError(...)`, or a function whose
+body is only `raise` or `pytest.fail(...)`) or calls the original (a spy:
+`wraps=`, `mocker.spy`, or a function that calls a name bound to
+`owner._x` before the patch). When the test also calls another private member
+on the receiver it patches (`patch.object(manager, "_deliver")` around
+`manager._consume()`), the warning says the double may be a seam of the unit
+under test. A double of `__x` stays definite whatever replaces it.
+
 A test that checks only doubles includes one that only checks a double exists:
 `assert client is not None` (or `assertIsNot(client, None)`), beside
 `assert client` and `assertIsNotNone(client)`, on a `Mock`, `MagicMock`,
@@ -566,3 +579,12 @@ it is joined from (`/`, `+`, an f-string, `os.path.join`); a name with no
 directory counts only with a script's extension. The core resolves the path to
 the module of the project file at that path, or of the one file whose path ends
 with it, and drops the edge when there is none.
+
+Running a file's code in the same process reaches it the same way: the path
+that `importlib.util.spec_from_file_location(name, path)`,
+`importlib.machinery.SourceFileLoader(name, path)` or `runpy.run_path(path)`
+loads gets the same probable `launches` edge, from the function that loads it.
+That is how a test loading an extensionless script by path reaches the script.
+Here and in an argv, a path may also be a module-level name assigned a path
+built on `__file__` (`_SCRIPT = Path(__file__).parents[2] / "scripts" /
+"check"`), which names the file at that exact place.

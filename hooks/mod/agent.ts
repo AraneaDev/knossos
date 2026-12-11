@@ -80,10 +80,11 @@ export async function commitNoteFor(io: Port, loop: string): Promise<string | nu
 /**
  * The one note the model reads after a scanned turn: the violations it
  * introduced that were not reported before (when policies are enforced), and
- * the tests that reach its changes that it did not run and no note named.
+ * the tests that reach its changes that it did not run and no note named,
+ * with pytest run by the interpreter of `pythons` nearest them (`testsNote`).
  * Null when there is nothing new, or notes are off.
  */
-export function turnEndNote(parsed: TurnBrief, cd: string | null, debug: (line: string) => void = () => undefined): string | null {
+export function turnEndNote(parsed: TurnBrief, cd: string | null, debug: (line: string) => void = () => undefined, pythons: ReadonlySet<string> = new Set()): string | null {
   if (!mod.agent.notesOn) return null
   const parts: string[] = []
   if (mod.session.enforce) {
@@ -96,7 +97,7 @@ export function turnEndNote(parsed: TurnBrief, cd: string | null, debug: (line: 
   }
   const findings = testFindingsNote(parsed, debug)
   if (findings !== null) parts.push(findings)
-  const tests = testsNote(parsed.tests, mod.turn.ran, mod.agent.testsNamed, cd)
+  const tests = testsNote(parsed.tests, mod.turn.ran, mod.agent.testsNamed, cd, pythons)
   if (tests !== null) {
     parts.push(tests.text)
     for (const t of tests.tests) mod.agent.testsNamed.add(t)
