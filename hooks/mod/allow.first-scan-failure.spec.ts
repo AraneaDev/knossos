@@ -50,6 +50,7 @@ function port(scan: string, during: (sub: string) => void = () => undefined, onA
     }
     const subs: string[] = []
     const bounds: Record<string, number> = {}
+    const notes: string[] = []
     const state = new Proxy(
         {},
         {
@@ -73,7 +74,14 @@ function port(scan: string, during: (sub: string) => void = () => undefined, onA
             every: () => ({ cancel: () => undefined }),
         },
         ui: { log: () => undefined, invalidate: () => undefined, toast: () => undefined },
-        session: { root: async () => ROOT, id: async () => null, append: async () => ({}) },
+        session: {
+            root: async () => ROOT,
+            id: async () => null,
+            append: async (row: { message: { content: { text: string }[] } }) => {
+                notes.push(row.message.content.map(c => c.text).join(''))
+                return {}
+            },
+        },
         plugin: { root: '/plugin' },
         process: {
             run: async (argv: string[], opts?: { timeoutMs?: number }) => {
@@ -100,7 +108,7 @@ function port(scan: string, during: (sub: string) => void = () => undefined, onA
             .join(' ')
             .replace(/\s+/g, ' ')
     }
-    return { io, values, subs, bounds, settle, allow, shown }
+    return { io, values, subs, bounds, notes, settle, allow, shown }
 }
 
 const press = (io: Port, id: string) => PRESSES.get(id)!(io, '', undefined, id)
@@ -207,5 +215,49 @@ describe('a first scan that does not land, started deliberately in a folder', ()
         await p.settle()
         expect(p.allow().phase).toBe('idle')
         expect(p.shown()).toBe('')
+    })
+})
+
+/**
+ * The session-start brief is read once, before anything was allowed: a root
+ * allowed later leaves the model told it is not. The mod corrects that the
+ * moment the first scan ends.
+ */
+describe('the model hears that a root it was told is not allowed now is', () => {
+    it('allowed from the pane and scanned: the start brief is out of date, the graph answers', async () => {
+        const p = port(JSON.stringify({ status: 'ok', snapshot_id: 's1' }))
+        await p.values.set('allow', { phase: 'confirming', root: ROOT, reason: null })
+        await press(p.io, 'allow-yes')
+        await p.settle()
+        expect(p.notes).toHaveLength(1)
+        expect(p.notes[0]).toContain(`${ROOT} is now an allowed root`)
+        expect(p.notes[0]).toContain('out of date')
+    })
+
+    it('claimed by a deliberate start whose first scan did not land: allowed, and how to scan it', async () => {
+        const p = port(JSON.stringify({ status: 'timed-out', limit_s: 540 }))
+        await startDeliberately(p.io)
+        await p.settle()
+        expect(p.notes).toHaveLength(1)
+        expect(p.notes[0]).toContain(`${ROOT} is now an allowed root`)
+        expect(p.notes[0]).toContain('Took longer than 9 minutes')
+        expect(p.notes[0]).toContain(`scan_project path=${ROOT}`)
+    })
+
+    it('says nothing with agent notes off', async () => {
+        reset({ ...options, agentNotes: false })
+        const p = port(JSON.stringify({ status: 'ok', snapshot_id: 's1' }))
+        await startDeliberately(p.io)
+        await p.settle()
+        expect(p.notes).toEqual([])
+    })
+
+    it('says nothing for a server that stopped while the scan ran', async () => {
+        const p = port(JSON.stringify({ status: 'ok', snapshot_id: 's1' }), sub => {
+            if (sub === 'scan') endDeliberately()
+        })
+        await startDeliberately(p.io)
+        await p.settle()
+        expect(p.notes).toEqual([])
     })
 })

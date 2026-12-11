@@ -170,3 +170,15 @@ export function commitNote(violations: string[], untested: string[], cycles: { c
   if (parts.length === 0) return why === null ? null : bounded(`knossos: this session's changes were not checked against the boundary policies ${why}.`)
   return bounded(`knossos: this session's changes carry ${parts.join('; ')}. Check them before you push.${why === null ? '' : ` They were not checked against the boundary policies ${why}.`}`)
 }
+
+/**
+ * What the model is told once a root it may have heard is not allowed has been
+ * allowed and its first scan has ended: the session-start brief is read once,
+ * before anything was allowed, and is out of date from here on. `failure` is
+ * why the first scan did not land, null when it did.
+ */
+export function allowedNote(root: string, failure: string | null): string {
+  const was = 'Any earlier Knossos line that called it NOT SCANNED or not an allowed root is out of date'
+  if (failure === null) return bounded(`knossos: ${root} is now an allowed root and its first scan landed. ${was}: ask the graph about it.`)
+  return bounded(`knossos: ${root} is now an allowed root, but its first scan did not finish (${failure}). ${was}. Run scan_project path=${root} to map it.`)
+}

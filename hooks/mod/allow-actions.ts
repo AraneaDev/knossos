@@ -3,9 +3,11 @@
  * `knossos allow-root` through the wrapper, the root's first scan once it is, and the turn's brief after it.
  */
 import type { AllowState, RescanState } from '../../types'
+import { allowedNote } from '../lib/agent'
 import { parseAllowRoot } from '../lib/envelopes'
 import { refusedRoot } from '../lib/empty-state'
 import { SingleFlight } from '../lib/scheduler'
+import { deliverNote } from './agent'
 import { disable, wrapperAnswer } from './port'
 import type { Port } from './port'
 import { mod } from './state'
@@ -107,6 +109,14 @@ export async function afterGrant(io: Port, root: string, live: () => boolean = (
   }
 }
 
+/**
+ * Tells the model the root is allowed now, unless notes are off or the mod
+ * is: the session-start brief it read may say otherwise, and is not read again.
+ */
+async function tellModel(io: Port, root: string, failure: string | null): Promise<void> {
+  if (mod.agent.notesOn && !mod.session.disabled) await deliverNote(io, allowedNote(root, failure))
+}
+
 /** {@link afterGrant}'s work once `done` is shown: the scan, then the brief, each only while `live`. */
 async function firstScan(io: Port, root: string, live: () => boolean): Promise<void> {
   if (!live()) return
@@ -122,10 +132,12 @@ async function firstScan(io: Port, root: string, live: () => boolean): Promise<v
     // the next turn's brief still reports the edits that were refused.
     const reason = scanned.phase === 'failed' ? scanned.reason : null
     await io.state.allow.update((): AllowState => ({ phase: 'scan-failed', root, reason }))
+    if (live()) await tellModel(io, root, reason ?? 'knossos said nothing')
     return
   }
   // Ended while the first scan ran (its server stopped): nothing more is started for it.
   if (!live()) return
+  await tellModel(io, root, null)
   // The project exists now: the turn brief reports the edits that were refused before the allow.
   if (!mod.session.disabled) await (mod.scans.flight ??= new SingleFlight(() => scanSafely(io))).request()
 }
