@@ -9,6 +9,7 @@ use Knossos\Tests\Phpunit\KnossosTestCase;
 use PDO;
 
 use function PHPUnit\Framework\assertCount;
+use function PHPUnit\Framework\assertSame;
 use function PHPUnit\Framework\assertStringContainsString;
 
 use PHPUnit\Framework\Attributes\Group;
@@ -26,6 +27,9 @@ final class DiscoveryDiagnosticPathTest extends KnossosTestCase
         $root = self::scratchPath('knossos-stale-symlink-path');
         mkdir($root . '/src', 0o700, true);
         file_put_contents($root . '/src/real.ts', "export const real = 1;\n");
+        file_put_contents($root . '/package.json', "{\"name\": \"app\", \"private\": true}\n");
+        mkdir($root . '/dist', 0o700, true);
+        file_put_contents($root . '/dist/real.js', "export const real = 1;\n");
         symlink($root . '/src/real.ts', $root . '/src/linked.ts');
         $pdo = $this->freshTestDatabase();
         try {
@@ -35,6 +39,11 @@ final class DiscoveryDiagnosticPathTest extends KnossosTestCase
                 ->fetchAll(PDO::FETCH_ASSOC);
             assertCount(1, $rows);
             assertStringContainsString('src/linked.ts', (string) $rows[0]['message']);
+
+            // A message that already names its path is not given it twice.
+            $skipped = $pdo->query("SELECT message FROM diagnostics WHERE code = 'DISCOVERY_BUILD_OUTPUT_SKIPPED'")
+                ->fetchAll(PDO::FETCH_COLUMN);
+            assertSame(['Skipped build output directory dist/; add "!/dist" to ignores to scan it.'], $skipped);
         } finally {
             unset($pdo);
             $this->removeTempTree($root);

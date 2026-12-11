@@ -63,8 +63,9 @@ final readonly class ReconciliationDiagnostics
                 $diagnostic->code,
                 // A row names its path through its file. A skipped symlink, an
                 // oversized or unreadable file is no discovered file, so the
-                // path would be lost: the message carries it instead.
-                $evidence !== null && $fileId === null
+                // path would be lost: the message carries it instead, unless
+                // it already names it.
+                $evidence !== null && $fileId === null && !str_contains($diagnostic->message, $evidence['path'])
                     ? $diagnostic->message . ' (' . $evidence['path'] . ')'
                     : $diagnostic->message,
                 null,
