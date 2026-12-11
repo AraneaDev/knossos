@@ -108,3 +108,118 @@ describe("a file is checked under the config that includes it", () => {
         );
     });
 });
+
+describe("a file several configs include", () => {
+    // proxypilot's frontend: tsconfig.json excludes src/test/guards, whose
+    // files import `./selfWalker.ts`; tsconfig.vitest.json includes them with
+    // `allowImportingTsExtensions`, and the `typecheck:specs` script checks
+    // them there. An eslint-only src/tsconfig.json, which no typecheck reads,
+    // extends the root, includes everything below src and sorts first, so it
+    // owned the guards, and its program reported TS5097 on every `.ts` import
+    // the project's own typecheck accepts. A config a package script
+    // typechecks with describes the files it includes before one none does.
+    it("is checked under the config a package script typechecks with", () => {
+        const root = fixture({
+            "frontend/package.json": JSON.stringify({
+                name: "app",
+                private: true,
+                scripts: {
+                    lint: "eslint src",
+                    "typecheck:specs":
+                        "vue-tsc --noEmit -p tsconfig.vitest.json",
+                },
+            }),
+            "frontend/tsconfig.json": JSON.stringify({
+                compilerOptions: {
+                    strict: true,
+                    noEmit: true,
+                    module: "ESNext",
+                    moduleResolution: "bundler",
+                },
+                include: ["src/**/*.ts"],
+                exclude: ["src/**/__tests__", "src/test/guards"],
+            }),
+            "frontend/src/tsconfig.json": JSON.stringify({
+                extends: "../tsconfig.json",
+                include: ["**/*.ts"],
+                exclude: [],
+            }),
+            "frontend/tsconfig.vitest.json": JSON.stringify({
+                extends: "./tsconfig.json",
+                compilerOptions: { allowImportingTsExtensions: true },
+                include: ["src/**/*.ts"],
+                exclude: ["node_modules"],
+            }),
+            "frontend/src/main.ts": "export const main = 1;\n",
+            "frontend/src/test/guards/budget.ts":
+                "import { walker } from './walker.ts';\nexport const budget = walker;\n",
+            "frontend/src/test/guards/walker.ts": "export const walker = 2;\n",
+            "frontend/src/lib/strict.ts":
+                "import { main } from '../main.ts';\nexport const strict = main;\n",
+        });
+        const contributions = [];
+        new TypeScriptScanner().scan(
+            {
+                limits: SCAN_LIMITS,
+                root,
+                files: [
+                    "frontend/src/main.ts",
+                    "frontend/src/test/guards/budget.ts",
+                    "frontend/src/test/guards/walker.ts",
+                    "frontend/src/lib/strict.ts",
+                ],
+                config_files: [
+                    "frontend/src/tsconfig.json",
+                    "frontend/tsconfig.json",
+                    "frontend/tsconfig.vitest.json",
+                ],
+                package_directories: ["frontend"],
+            },
+            (c) => contributions.push(c),
+        );
+
+        const codes = Object.fromEntries(
+            contributions.map((c) => [
+                c.owner_key.replace("knossos.typescript:file:", ""),
+                c.diagnostics.map((d) => d.code),
+            ]),
+        );
+        expect(codes["frontend/src/test/guards/budget.ts"]).toEqual([]);
+        // The script's config includes it too, and allows the import.
+        expect(codes["frontend/src/lib/strict.ts"]).toEqual([]);
+    });
+
+    it("keeps the first including config when no script names one", () => {
+        const root = fixture({
+            "tsconfig.json": JSON.stringify({
+                compilerOptions: {
+                    noEmit: true,
+                    module: "ESNext",
+                    moduleResolution: "bundler",
+                },
+                include: ["src"],
+            }),
+            "tsconfig.lint.json": JSON.stringify({
+                extends: "./tsconfig.json",
+                include: ["src"],
+            }),
+            "src/a.ts": "import { b } from './b.ts';\nexport const a = b;\n",
+            "src/b.ts": "export const b = 1;\n",
+        });
+        const contributions = [];
+        new TypeScriptScanner().scan(
+            {
+                limits: SCAN_LIMITS,
+                root,
+                files: ["src/a.ts", "src/b.ts"],
+                config_files: ["tsconfig.json", "tsconfig.lint.json"],
+            },
+            (c) => contributions.push(c),
+        );
+
+        const a = contributions.find(
+            (c) => c.owner_key === "knossos.typescript:file:src/a.ts",
+        );
+        expect(a.diagnostics.map((d) => d.code)).toEqual(["TS5097"]);
+    });
+});
