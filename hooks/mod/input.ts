@@ -14,7 +14,7 @@ import { paneInput } from '../lib/pane-input'
 import type { Openable } from '../lib/views'
 import type { PaneInput } from '../lib/pane-types'
 import { huesOf } from '../lib/palette'
-import { shownChanges } from './port'
+import { presentPythons, shownChanges } from './port'
 import type { Port } from './port'
 import { mod } from './state'
 
@@ -62,7 +62,9 @@ export async function currentInput(io: Port, terminal: boolean): Promise<PaneInp
   const peeked = mod.pane.wide ? await io.state.peek.read() : null
   const side = peeked === null ? null : peeked.shown.file === true ? fileDetailInput(peeked.shown, peeked.detail, d.project_root, huesOf(d)) : detailInput(peeked.shown, peeked.detail, d.project_root)
   if (side !== null && peeked !== null) side.diff = diffView(peeked.shown, await io.state.fileDiff.read(), await io.state.sessionRev.read(), null, host)
-  return paneInput({ dashboard: d, brief: await io.state.brief.read(), refresh: await io.state.refresh.read(), rescan: await io.state.rescan.read(), view: v, now: await io.clock.now(), terminal, detail: shown, allow: await io.state.allow.read(), session: await shownChanges(io, d.project_root), sessionRoot: await io.state.sessionRoot.read(), live: await io.state.live.read(), extras, peek: side })
+  const session = await shownChanges(io, d.project_root)
+  const pythons = await presentPythons(io, d.project_root, Object.keys(session.tests))
+  return paneInput({ dashboard: d, brief: await io.state.brief.read(), refresh: await io.state.refresh.read(), rescan: await io.state.rescan.read(), view: v, now: await io.clock.now(), terminal, detail: shown, allow: await io.state.allow.read(), session, sessionRoot: await io.state.sessionRoot.read(), pythons, live: await io.state.live.read(), extras, peek: side })
 }
 
 /** The rows the selection walks on what the pane shows, from state. */

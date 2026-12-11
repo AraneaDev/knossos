@@ -38,6 +38,8 @@ class ModuleImports:
         self.path_directories = sys_path_directories(collector.tree, collector.relative)
         # The modules the conftest fixtures over a test module load by path, read when a test function first asks.
         self.fixture_modules: dict[str, str] | None = None
+        # The spellings a type-only import found by its name alone (see script_import), so only `possible`.
+        self.guessed: set[str] = set()
 
     def script_import(self, module: str) -> str:
         """An absolute import, resolved in the importer's own directory when no source root has it.
@@ -59,6 +61,11 @@ class ModuleImports:
         # Then what the conftests over a test module put on the path, which
         # pytest imports before it.
         found = self.index.conftests.module(self.relative, module)
+        if found is None and self.collector.type_checking_depth:
+            # Only a type checker runs this import, on a search path set where it cannot be read.
+            found = self.index.layout.type_only_module(module)
+            if found is not None:
+                self.guessed.add(found)
         return module if found is None else found
 
     def runs_from_own_directory(self) -> bool:
@@ -91,6 +98,10 @@ class ModuleImports:
         """Whether ``module`` is this file's own package or one above it, loaded before this file is."""
         return module == self.module if self.is_package else self.module.startswith(f"{module}.")
 
+    def confidence(self, spelled: str) -> str:
+        """``possible`` for an import found by its module's name alone (:meth:`script_import`), else ``certain``."""
+        return "possible" if spelled in self.guessed else "certain"
+
     def record_import(self, node: ast.Import) -> None:
         """``import a.b`` and ``import a.b as m``: an edge to each module, and the name each binds."""
         for alias in node.names:
@@ -106,7 +117,12 @@ class ModuleImports:
             )
             self.aliases[alias.asname or alias.name.split(".")[0]] = bound
             self.facts.add_edge(
-                "imports", self.module_id, target, node, self.import_attributes({"alias": alias.asname})
+                "imports",
+                self.module_id,
+                target,
+                node,
+                self.import_attributes({"alias": alias.asname}),
+                confidence=self.confidence(spelled),
             )
 
     def record_import_from(self, node: ast.ImportFrom) -> None:
@@ -146,7 +162,9 @@ class ModuleImports:
         # through the package. From outside the package, or for a name the
         # package declares, the package's `__init__` is what runs.
         if len(submodules) != len(node.names) or not self.is_own_package(spelled):
-            self.facts.add_edge("imports", self.module_id, ref("module", module), node, attributes)
+            self.facts.add_edge(
+                "imports", self.module_id, ref("module", module), node, attributes, confidence=self.confidence(spelled)
+            )
         for target in submodules:
             self.facts.add_edge("imports", self.module_id, target, node, attributes)
 

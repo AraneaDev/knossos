@@ -33,16 +33,7 @@ def path_loading_fixtures(tree: ast.Module, conftest: PurePosixPath) -> dict[str
     names. A path that cannot be worked out statically, or that climbs out of
     the project, loads nothing this can name.
     """
-    paths: dict[str, PurePosixPath] = {}
-    for statement in tree.body:
-        if (
-            isinstance(statement, ast.Assign)
-            and len(statement.targets) == 1
-            and isinstance(statement.targets[0], ast.Name)
-        ):
-            path = _path_of(statement.value, conftest, paths)
-            if path is not None:
-                paths[statement.targets[0].id] = path
+    paths = module_paths(tree, conftest)
     functions = [statement for statement in tree.body if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef))]
     loaders = {
         function.name: path for function in functions if (path := _loaded_path(function, conftest, paths)) is not None
@@ -56,6 +47,24 @@ def path_loading_fixtures(tree: ast.Module, conftest: PurePosixPath) -> dict[str
         if path is not None:
             fixtures[name] = path
     return fixtures
+
+
+def module_paths(tree: ast.Module, file: PurePosixPath) -> dict[str, PurePosixPath]:
+    """The project paths ``tree``'s module-level names are assigned, built on ``__file__`` (:func:`path_of`).
+
+    ``file`` is the module's project-relative path, which ``__file__`` names.
+    """
+    paths: dict[str, PurePosixPath] = {}
+    for statement in tree.body:
+        if (
+            isinstance(statement, ast.Assign)
+            and len(statement.targets) == 1
+            and isinstance(statement.targets[0], ast.Name)
+        ):
+            path = path_of(statement.value, file, paths)
+            if path is not None:
+                paths[statement.targets[0].id] = path
+    return paths
 
 
 def fixture_name(function: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:
@@ -90,7 +99,7 @@ def _loaded_path(
                 else next((k.value for k in node.keywords if k.arg == "location"), None)
             )
             if location is not None:
-                return _path_of(location, conftest, paths)
+                return path_of(location, conftest, paths)
     return None
 
 
@@ -105,7 +114,7 @@ def _returned_loader(
     return None
 
 
-def _path_of(node: ast.expr, conftest: PurePosixPath, paths: dict[str, PurePosixPath]) -> PurePosixPath | None:
+def path_of(node: ast.expr, conftest: PurePosixPath, paths: dict[str, PurePosixPath]) -> PurePosixPath | None:
     """The project-relative path an expression built on ``__file__`` names, or ``None`` when it cannot be told.
 
     ``Path(__file__)`` is the conftest; ``.resolve()`` and ``.absolute()``
@@ -119,10 +128,10 @@ def _path_of(node: ast.expr, conftest: PurePosixPath, paths: dict[str, PurePosix
             argument = node.args[0]
             return conftest if isinstance(argument, ast.Name) and argument.id == "__file__" else None
         if isinstance(node.func, ast.Attribute) and node.func.attr in {"resolve", "absolute"} and not node.args:
-            return _path_of(node.func.value, conftest, paths)
+            return path_of(node.func.value, conftest, paths)
         return None
     if isinstance(node, ast.Attribute) and node.attr == "parent":
-        inner = _path_of(node.value, conftest, paths)
+        inner = path_of(node.value, conftest, paths)
         return _climb(inner, 1)
     if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) and node.value.attr == "parents":
         index = node.slice
@@ -132,10 +141,10 @@ def _path_of(node: ast.expr, conftest: PurePosixPath, paths: dict[str, PurePosix
             and not isinstance(index.value, bool)
             and index.value >= 0
         ):
-            return _climb(_path_of(node.value.value, conftest, paths), index.value + 1)
+            return _climb(path_of(node.value.value, conftest, paths), index.value + 1)
         return None
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-        inner = _path_of(node.left, conftest, paths)
+        inner = path_of(node.left, conftest, paths)
         if inner is None or not isinstance(node.right, ast.Constant) or not isinstance(node.right.value, str):
             return None
         joined = inner / node.right.value
