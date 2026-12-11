@@ -490,6 +490,7 @@ php	src/Scan/LanguageScanRunner.php
 php	src/Scan/LanguageWorkerPool.php
 php	src/Scan/LeftOutFiles.php
 php	src/Scan/MetricsWarmSpawner.php
+php	src/Scan/NodeDependencyState.php
 php	src/Scan/OrphanedProjectHint.php
 php	src/Scan/OversizedBatch.php
 php	src/Scan/PartitionContext.php
@@ -587,6 +588,7 @@ php	src/Store/SqliteTransactions.php
 php	src/Store/SqliteValues.php
 php	src/Store/StableId.php
 php	src/Store/Upsert.php
+php	src/Store/WalCheckpoint.php
 php	src/TestFidelity/ActiveTestFindings.php
 php	src/TestFidelity/DashboardTestFindings.php
 php	src/TestFidelity/Facts/Assertion.php
@@ -1082,6 +1084,7 @@ php	tests/phpunit/Query/ProjectFileTest.php
 php	tests/phpunit/Query/ProjectRelativePathTest.php
 php	tests/phpunit/Query/PropertyReachTest.php
 php	tests/phpunit/Query/PropertyUsagesTest.php
+php	tests/phpunit/Query/PythonNestedSourceRootTest.php
 php	tests/phpunit/Query/QualityGateBoundaryScanTest.php
 php	tests/phpunit/Query/QualityGateCyclesTest.php
 php	tests/phpunit/Query/QualityGateMemoryTest.php
@@ -1224,6 +1227,8 @@ php	tests/phpunit/Scan/Conventions/FolderFactsScanTest.php
 php	tests/phpunit/Scan/Conventions/FolderFactsUnchangedScanTest.php
 php	tests/phpunit/Scan/Conventions/NameWordsTest.php
 php	tests/phpunit/Scan/Conventions/TestPathPatternTest.php
+php	tests/phpunit/Scan/DependencyStateCacheKeyTest.php
+php	tests/phpunit/Scan/DiscoveryDiagnosticPathTest.php
 php	tests/phpunit/Scan/EndpointRouteFlowTest.php
 php	tests/phpunit/Scan/EndpointRouteScanTest.php
 php	tests/phpunit/Scan/EnrichmentScanTest.php
@@ -1427,6 +1432,7 @@ php	tests/phpunit/Store/SqliteValuesTest.php
 php	tests/phpunit/Store/StableIdTest.php
 php	tests/phpunit/Store/StoreDefaultsAgreementTest.php
 php	tests/phpunit/Store/StoreTest.php
+php	tests/phpunit/Store/WalCheckpointTest.php
 php	tests/phpunit/SupplyChainReportTest.php
 php	tests/phpunit/Support/AmbientRoots.php
 php	tests/phpunit/Support/Assertions.php
@@ -1797,6 +1803,7 @@ js	hooks/mod/agent.note-read.spec.ts
 js	hooks/mod/agent.test-findings.spec.ts
 js	hooks/mod/agent.ts
 js	hooks/mod/allow-actions.ts
+js	hooks/mod/allow.first-scan-failure.spec.ts
 js	hooks/mod/annotate-actions.ts
 js	hooks/mod/cells.spec.ts
 js	hooks/mod/cells.ts
@@ -2009,6 +2016,7 @@ js	workers/typescript/src/__tests__/launches.test.js
 js	workers/typescript/src/__tests__/location-keys.test.js
 js	workers/typescript/src/__tests__/manual-mocks.test.js
 js	workers/typescript/src/__tests__/member-visibility.test.js
+js	workers/typescript/src/__tests__/missing-dependencies.test.js
 js	workers/typescript/src/__tests__/mock-facts.test.js
 js	workers/typescript/src/__tests__/module-mock-options.test.js
 js	workers/typescript/src/__tests__/module-mock-specifiers.test.js
@@ -2031,6 +2039,7 @@ js	workers/typescript/src/__tests__/scanner.test.js
 js	workers/typescript/src/__tests__/shape-pins.test.js
 js	workers/typescript/src/__tests__/shebang-and-rejection.test.js
 js	workers/typescript/src/__tests__/signatures.test.js
+js	workers/typescript/src/__tests__/style-side-effect-imports.test.js
 js	workers/typescript/src/__tests__/supertype-members.test.js
 js	workers/typescript/src/__tests__/support/absent-alias-configs.mjs
 js	workers/typescript/src/__tests__/support/record-typescript-load.mjs
