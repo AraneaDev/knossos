@@ -81,7 +81,9 @@ final class TypescriptDeepImportChainTest extends KnossosTestCase
         file_put_contents($this->root . '/other/ok.ts', "export class Ok {}\n");
 
         $client = $this->typescriptWorkerClient([self::STACK_MB => '0.5']);
-        $contributions = iterator_to_array($client->scan($this->chainRequest(['src/m0.ts', 'other/ok.ts'])));
+        // Named as a scan's files, so the failed program also drops what
+        // its check would have kept for a later batch.
+        $contributions = iterator_to_array($client->scan(['scan_files' => ['other/ok.ts', 'src/m0.ts']] + $this->chainRequest(['src/m0.ts', 'other/ok.ts'])));
         $result = $client->lastScanResult();
         $client->shutdown();
 

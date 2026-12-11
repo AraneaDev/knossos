@@ -113,6 +113,30 @@ def test_module_declarations_are_parsed_and_memoized(worker: ModuleType, project
     assert index.module_declarations("shop.service") is declarations
 
 
+def test_a_module_re_exporting_nothing_is_not_searched_for_rebindings(worker: ModuleType, project, monkeypatch) -> None:
+    # Finding the names a module binds again walks its whole tree, and only a
+    # name it imports from a project module can be bound again, so a module
+    # whose imports bring no project declaration is not walked.
+    root = project(
+        {
+            "shop/__init__.py": "",
+            "shop/plain.py": "from os import path\nimport json\n\nclass Cart:\n    pass\n",
+            "shop/service.py": "from shop.plain import Cart\n\nCart = None\n",
+        }
+    )
+    index = worker.ProjectModuleIndex(root, 2_000_000)
+    module_index = sys.modules["knossos_python.module_index"]
+    real = module_index.rebinding_names
+    walked: list[ast.Module] = []
+    monkeypatch.setattr(module_index, "rebinding_names", lambda tree: walked.append(tree) or real(tree))
+
+    assert index.module_declarations("shop.plain") == {"Cart": "py:class:shop.plain.Cart"}
+    assert walked == []
+    # A name imported from a project module and bound again is still not the import's.
+    assert "Cart" not in index.module_declarations("shop.service")
+    assert len(walked) == 1
+
+
 def test_a_failed_declaration_is_not_memoised_as_empty(worker: ModuleType, project, monkeypatch) -> None:
     # The first importer's declaration step raises. Memoising the empty
     # placeholder left behind would answer the second importer with no

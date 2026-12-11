@@ -264,15 +264,10 @@ final class NdjsonRpcChannel implements RpcChannelInterface
      */
     private function select(?array &$read, ?array &$write, int $remaining, ?callable $cancelled, string $failure): int
     {
-        $except = null;
         $wait = $cancelled === null ? $remaining : min($remaining, 100_000_000);
-        $selected = @stream_select(
-            $read,
-            $write,
-            $except,
-            intdiv($wait, 1_000_000_000),
-            intdiv($wait % 1_000_000_000, 1_000),
-        );
+        // Through WorkerFibers: when several languages' workers are driven at
+        // once, a wait here lets the others' conversations carry on.
+        $selected = WorkerFibers::select($read, $write, $wait);
         if ($selected === false) {
             throw new WorkerException(WorkerErrorCode::IoFailed->value, $this->withStderr($failure));
         }

@@ -80,6 +80,17 @@ class LanguageWorkerPool
         return $this->client($descriptor, $policy);
     }
 
+    /**
+     * Stop one language's worker after it failed, leaving the others running.
+     *
+     * Languages scanned at once share this pool, so a language that degrades
+     * must not take down the worker another language is still talking to.
+     */
+    public function discard(LanguageDescriptor $descriptor): void
+    {
+        $this->stop($descriptor->key);
+    }
+
     /** Stop one language's worker, if it runs; the next client() starts a fresh one. */
     private function stop(string $key): void
     {

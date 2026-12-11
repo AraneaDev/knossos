@@ -314,6 +314,16 @@ while (($line = fgets(STDIN)) !== false) {
         if (str_starts_with($mode, 'per_file')) {
             $requested = $request['params']['files'] ?? [];
             $batch = recordBatch($pidFile, count($requested));
+            // A worker that takes its time over every request, the threshold
+            // saying how many milliseconds (500 when none is given).
+            // `_then_crash` then dies of a SIGSEGV instead of answering.
+            if ($mode === 'per_file_slow' || $mode === 'per_file_slow_then_crash') {
+                usleep(($threshold > 0 ? $threshold : 500) * 1_000);
+            }
+            if ($mode === 'per_file_slow_then_crash') {
+                posix_kill(getmypid(), SIGSEGV);
+                sleep(5);
+            }
             // Everything the request carried besides the file list, one JSON
             // line per request, so a test can see what the host told the
             // worker about limits, frameworks and config files.

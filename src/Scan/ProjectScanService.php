@@ -137,6 +137,7 @@ final class ProjectScanService implements ProjectScanner
             $options->snapshotRetention,
             $options->workerTimeoutMs,
             $options->workerMemoryMb,
+            $options->languageConcurrency,
         );
         $clock = new StageClock();
         $clock->record('configuration', $preparation->configurationMilliseconds);
@@ -162,7 +163,8 @@ final class ProjectScanService implements ProjectScanner
                 $this->workerPool->prepare($preparation->executionPolicy);
                 $clock->record('planning', $preparation->planningMilliseconds + Milliseconds::since($planningStarted));
 
-                $language = $this->languageRunner->run($plan, $cancellation, $options->progress);
+                // The stage's wall time: the languages' own timings overlap when they run at once.
+                $language = $clock->time('languages', fn(): LanguageScanResult => $this->languageRunner->run($plan, $cancellation, $options->progress));
                 $options->progress?->stage('reconcile');
                 $clock->recordAll($language->stageMilliseconds);
                 // Cancellation wins over fidelity reporting: an abandoned scan

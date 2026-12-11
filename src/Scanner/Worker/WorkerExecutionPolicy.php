@@ -88,9 +88,23 @@ final readonly class WorkerExecutionPolicy
      */
     public const MAX_SCAN_BATCH_HALVINGS = 4;
 
+    /**
+     * How many languages' workers a scan runs at once.
+     *
+     * Two, not one per core: the workers are each other's competition for
+     * memory rather than for CPU. The TypeScript worker is allowed a 2 GB heap
+     * and a large Python program holds as much again, so two of them at once
+     * is already the peak a laptop with a host memory guard can carry, and on
+     * the projects where the wait matters (a TypeScript front end beside a
+     * Python back end) two is the whole stage. One runs them one after another.
+     */
+    public const DEFAULT_LANGUAGE_CONCURRENCY = 2;
+    public const MAX_LANGUAGE_CONCURRENCY = 8;
+
     public function __construct(
         public int $requestTimeoutMs = self::DEFAULT_REQUEST_TIMEOUT_MS,
         public ?int $workerMemoryMb = null,
+        public int $languageConcurrency = self::DEFAULT_LANGUAGE_CONCURRENCY,
     ) {
         if ($requestTimeoutMs < self::MIN_REQUEST_TIMEOUT_MS || $requestTimeoutMs > self::MAX_REQUEST_TIMEOUT_MS) {
             throw new InvalidArgumentException(sprintf(
@@ -101,6 +115,9 @@ final readonly class WorkerExecutionPolicy
         }
         if ($workerMemoryMb !== null && $workerMemoryMb < 64) {
             throw new InvalidArgumentException('worker_memory_mb must be at least 64.');
+        }
+        if ($languageConcurrency < 1 || $languageConcurrency > self::MAX_LANGUAGE_CONCURRENCY) {
+            throw new InvalidArgumentException(sprintf('language_concurrency must be between 1 and %d.', self::MAX_LANGUAGE_CONCURRENCY));
         }
     }
     /** The resource caps applied to a worker process. */

@@ -97,6 +97,8 @@ class ModuleLayout:
         self._spellings: dict[str, str] = {}
         # What each module_file probe found, with the keys its probes read (see module_file).
         self._found: dict[tuple[str, bool], tuple[Path | None, frozenset[str]]] = {}
+        # The location and id of the file each import found (see canonical_module).
+        self._named: dict[str, tuple[str, str]] = {}
 
     @property
     def prefixes(self) -> list[tuple[str, ...]]:
@@ -426,11 +428,23 @@ class ModuleLayout:
         ``import src.shop.cart`` finds ``src/shop/cart.py``, whose id is
         ``shop.cart`` when ``src/`` is a source root, so the import names
         ``shop.cart``, as that file's own scan does.
+
+        Every import of a module asks this, so the file's identity, which
+        resolves two paths through the filesystem, is worked out once per
+        request; a repeat names the same probes as read (:meth:`module_file`).
         """
         path = self.module_file(module)
         if path is None:
             return module
-        name = self.file_identity(path.relative_to(self.root).as_posix(), path, module)[1]
+        named = self._named.get(module)
+        if named is not None:
+            # Answered before: name the location's probes again, as file_identity did.
+            location, name = named
+            if location != module:
+                self.module_file(location)
+            return name
+        location, name, _ = self.file_identity(path.relative_to(self.root).as_posix(), path, module)
+        self._named[module] = (location, name)
         if QUALIFIED in name:
             # Only an import spells a path-qualified module, so its declarations are found through that spelling.
             self._spellings.setdefault(name, module)

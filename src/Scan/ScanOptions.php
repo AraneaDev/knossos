@@ -29,6 +29,7 @@ final readonly class ScanOptions
      * @param ProjectWriterLease|null $lease the project's write lease when the caller already holds it
      * @param string $startedBy what asked for the scan (`pane`, `mcp`, `refresh`, `turn`, `watch` or `cli`), kept with a failure so its reason says where it came from
      * @param ScanProgress|null $progress where the scan says how far it got (`--progress`); null says nothing
+     * @param int|null $languageConcurrency how many languages' workers run at once; null for the configured count
      */
     public function __construct(
         public ?string $name = null,
@@ -44,6 +45,7 @@ final readonly class ScanOptions
         public ?ProjectWriterLease $lease = null,
         public string $startedBy = 'cli',
         public ?ScanProgress $progress = null,
+        public ?int $languageConcurrency = null,
     ) {}
 
     /** The same options, scanning under `$lease`. */
@@ -63,6 +65,7 @@ final readonly class ScanOptions
             $lease,
             $this->startedBy,
             $this->progress,
+            $this->languageConcurrency,
         );
     }
 }

@@ -257,6 +257,38 @@ def test_a_router_built_inside_a_function_is_no_module_level_node(worker: Module
     assert "py:route:GET /a/x => fac.make_a.<locals>.x" in _ids(facts)
 
 
+def test_an_import_is_named_once_and_each_asker_records_what_named_it(worker: ModuleType, project: Any) -> None:
+    """A repeat ``canonical_module`` gives the first id without working out the file's identity again.
+
+    It still names the same reads, the probes of the import and of the
+    location that decided the id, so every importer records what its target
+    came from. Every import of a module asks this, and each identity resolves
+    two paths through the filesystem.
+    """
+    root = project({"utils.py": "", "src/utils.py": "", "pkg/__init__.py": "", "pkg/b.py": ""})
+    index = worker.ProjectModuleIndex(root, 2_000_000)
+    layout = index.layout
+    identities: list[str] = []
+    identity = layout.file_identity
+    layout.file_identity = lambda relative, absolute, found_as=None: (
+        identities.append(relative) or identity(relative, absolute, found_as)
+    )
+
+    named = []
+    for module in ("src.utils", "src.utils", "pkg.b", "pkg.b", "missing.mod", "missing.mod"):
+        index.open_scope()
+        name = layout.canonical_module(module)
+        named.append((name, index.close_scope()))
+
+    assert named[0] == named[1]
+    assert named[0][0] == "utils.<src/utils.py>"
+    # The location's probes decided the path-qualified id, so a repeat names them too.
+    assert {"src/utils.py", "utils.py"} <= named[1][1]
+    assert named[2] == named[3] and named[2][0] == "pkg.b"
+    assert named[4] == named[5] and named[4][0] == "missing.mod"
+    assert identities == ["src/utils.py", "pkg/b.py"]
+
+
 def test_a_module_is_probed_once_and_each_asker_records_the_probes(worker: ModuleType, project: Any) -> None:
     """A repeat ``module_file`` gives the first answer without probing again, and names the same reads."""
     root = project({"pkg/__init__.py": "", "pkg/b.py": "x = 1\n"})

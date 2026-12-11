@@ -164,9 +164,34 @@ final class TypescriptWorkerEdgeCasesTest extends KnossosTestCase
      */
     public function testADuplicatePackageCopyWithAgreeingBytesStillGetsVerifiedFacts(): void
     {
+        $duplicate = $this->duplicatePackageCopy("export const dupValue = 1;\n");
+
+        assertSame([], $duplicate->diagnostics, 'Identical bytes must not raise TS_REDIRECTED_SOURCE_UNVERIFIED.');
+        assertSame(true, $duplicate->contentHash !== null, 'A verified redirect must still carry a content hash.');
+        assertSame(true, count($duplicate->nodes) > 0);
+    }
+
+    /**
+     * A duplicate whose bytes differ from the copy it redirects to would be
+     * described by the other copy's facts, so it gets none, and no hash.
+     */
+    public function testADuplicatePackageCopyWithDifferingBytesGetsNoFacts(): void
+    {
+        $duplicate = $this->duplicatePackageCopy("export const dupValue = 2;\n");
+
+        assertSame(['TS_REDIRECTED_SOURCE_UNVERIFIED'], array_map(static fn($diagnostic): string => $diagnostic->code, $duplicate->diagnostics));
+        assertSame(null, $duplicate->contentHash);
+        assertSame([[], []], [$duplicate->nodes, $duplicate->edges]);
+    }
+
+    /**
+     * The contribution for the second of two copies of one package, the one
+     * the compiler redirects to the first.
+     */
+    private function duplicatePackageCopy(string $secondSource): ScanContribution
+    {
         $packageJson = json_encode(['name' => 'duppkg', 'version' => '1.0.0', 'main' => 'index.ts']);
-        $indexSource = "export const dupValue = 1;\n";
-        foreach (['first', 'second'] as $copy) {
+        foreach (['first' => "export const dupValue = 1;\n", 'second' => $secondSource] as $copy => $indexSource) {
             mkdir($this->root . '/copies/' . $copy, 0o755, true);
             file_put_contents($this->root . '/copies/' . $copy . '/package.json', $packageJson);
             file_put_contents($this->root . '/copies/' . $copy . '/index.ts', $indexSource);
@@ -199,10 +224,7 @@ final class TypescriptWorkerEdgeCasesTest extends KnossosTestCase
         ]));
         $client->shutdown();
 
-        $duplicate = $this->contributionFor($contributions, 'copies/second/index.ts');
-        assertSame([], $duplicate->diagnostics, 'Identical bytes must not raise TS_REDIRECTED_SOURCE_UNVERIFIED.');
-        assertSame(true, $duplicate->contentHash !== null, 'A verified redirect must still carry a content hash.');
-        assertSame(true, count($duplicate->nodes) > 0);
+        return $this->contributionFor($contributions, 'copies/second/index.ts');
     }
 
     /**

@@ -10,6 +10,7 @@ use Knossos\Cli\CliCommandContext;
 use Knossos\Query\ScannerFactory;
 use Knossos\Scan\ScanOptions;
 use Knossos\Scan\ScanProgress;
+use Knossos\Scanner\Worker\WorkerExecutionPolicy;
 
 /**
  * `scan`: build or refresh a project's graph, honouring interrupt signals.
@@ -31,7 +32,7 @@ final class ScanCommand implements CliCommand
     /** {@inheritDoc} */
     public function allowedOptions(string $command): array
     {
-        return ['db', 'json', 'name', 'max-files', 'max-file-bytes', 'boundary', 'mode', 'snapshot-retention', 'worker-timeout-ms', 'worker-memory-mb', 'no-enrichers', 'progress'];
+        return ['db', 'json', 'name', 'max-files', 'max-file-bytes', 'boundary', 'mode', 'snapshot-retention', 'worker-timeout-ms', 'worker-memory-mb', 'language-concurrency', 'no-enrichers', 'progress'];
     }
 
     /** {@inheritDoc} */
@@ -54,6 +55,9 @@ final class ScanCommand implements CliCommand
                 // A plain `knossos scan` is explicit and runs the project's enrichers; the shared watcher's scans opt out.
                 !$context->options->flag($options, 'no-enrichers'),
                 progress: $progress,
+                languageConcurrency: isset($options['language-concurrency'])
+                    ? $context->options->integer($options, 'language-concurrency', WorkerExecutionPolicy::DEFAULT_LANGUAGE_CONCURRENCY, 1, WorkerExecutionPolicy::MAX_LANGUAGE_CONCURRENCY)
+                    : null,
             ),
         );
         $context->output($result->jsonSerialize(), $context->options->flag($options, 'json'), $result->summary . "\nProject: " . $result->projectId . "\nSnapshot: " . $result->snapshotId);

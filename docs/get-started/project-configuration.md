@@ -112,6 +112,7 @@ refreshes picks up the frozen settings too.
 | `max_file_bytes`        | 1 to 100,000,000              | Size of the largest file a worker reads.                 |
 | `worker_timeout_ms`     | 1,000 to 120,000 (30,000)     | How long a worker may stay silent during one request.    |
 | `worker_memory_mb`      | 64 to 65,536                  | Heap cap for a language worker.                          |
+| `language_concurrency`  | 1 to 8 (2)                    | How many languages' workers a scan runs at once.         |
 | `watch_scan_timeout_ms` | 10,000 to 3,600,000 (300,000) | How long one scan of the shared watcher may run.         |
 | `refresh_budget_ms`     | 0 to 600,000 (5,000)          | How long `refresh_if_stale` may rescan inside one query. |
 | `warm_metrics`          | true or false (true)          | Whether a scan starts the metrics warmer when it ends.   |
@@ -125,6 +126,12 @@ the whole request, because it builds a program before it reports any file, so
 for it only the 120,000 millisecond cap applies.
 When a worker hits its heap cap, the scan error names `limits.worker_memory_mb`
 as the fix.
+
+`language_concurrency` lets a project in several languages parse them side by
+side: by default two workers run at once, so a TypeScript front end and a
+Python back end take as long as the slower of the two rather than both. Each
+worker running at once holds its own heap, so on a machine short of memory set
+it to 1 (or pass `--language-concurrency=1`) to run them one after another.
 
 `watch_scan_timeout_ms` bounds each scan of the [shared
 watcher](../operate/watch-mode.md#shared-mode) the Claude Code mod starts. It

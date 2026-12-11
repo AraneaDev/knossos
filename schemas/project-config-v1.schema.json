@@ -34,6 +34,11 @@
           "minimum": 64,
           "maximum": 65536
         },
+        "language_concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
         "watch_scan_timeout_ms": {
           "type": "integer",
           "minimum": 10000,

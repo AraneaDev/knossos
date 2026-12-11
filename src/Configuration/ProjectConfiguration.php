@@ -22,6 +22,7 @@ final readonly class ProjectConfiguration
      * @param list<string> $enrichers names of installation-defined enrichers the project asks for
      * @param list<ProjectGate> $gates commands the project runs before a commit, in the order it declared them
      * @param bool|null $warmMetrics false keeps a scan from starting the metrics warmer; null for its default, on
+     * @param int|null $languageConcurrency how many languages' workers a scan runs at once; null for its default
      */
     public function __construct(
         public ?string $path = null,
@@ -44,5 +45,6 @@ final readonly class ProjectConfiguration
         public array $gates = [],
         public array $testFindingSuppressions = [],
         public ?bool $warmMetrics = null,
+        public ?int $languageConcurrency = null,
     ) {}
 }
