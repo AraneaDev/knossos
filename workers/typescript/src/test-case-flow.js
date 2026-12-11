@@ -12,6 +12,7 @@
  */
 
 import ts from "typescript";
+import { reference } from "./typescript-fact-utils.js";
 import {
     dottedName,
     factoryObject,
@@ -60,6 +61,14 @@ export class TestScope {
 
     localFunction(identifier) {
         return this.file.localFunction(identifier);
+    }
+
+    /** Whether the file replaces a project module, by its relative path, wholesale with a hoisted `vi.mock` or `jest.mock`. */
+    mocksModule(relative) {
+        const id = reference("module", relative);
+        return this.file.doubles.some(
+            (double) => double.edge === id && isHoistedMock(double),
+        );
     }
 
     /** What a variable of the test or its setup was last bound to: `{expression, mutable}`. */

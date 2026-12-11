@@ -15,6 +15,7 @@
  * or another test module.
  */
 
+import path from "node:path";
 import ts from "typescript";
 import { belowNodeModules, relativeInside } from "./project-paths.js";
 import { isTestModule } from "./test-module-paths.js";
@@ -66,6 +67,14 @@ export class ProductionRoots {
             if (specifier !== undefined) return { symbol, specifier };
         }
         return null;
+    }
+
+    /** Whether a name is bound by `await import('x')` rather than an import declaration. */
+    isDynamicImport(identifier) {
+        const symbol = this.checker.getSymbolAtLocation(identifier);
+        return (symbol?.declarations ?? []).some(
+            (declaration) => dynamicImportSpecifier(declaration) !== undefined,
+        );
     }
 
     isProductionRoot(identifier) {
@@ -192,6 +201,17 @@ export function productionCalls(body, scope, roots) {
     const land = (subject) => {
         if (subject !== null) subjects.add(subject);
     };
+    // `await import()` of a module the file mocks wholesale hands back the
+    // double: the test fetches it to configure or check it, and what it
+    // exercises is elsewhere, unless the file is named for that module.
+    const landUnlessDouble = (subject) => {
+        if (
+            subject === null ||
+            !scope.mocksModule(subject) ||
+            namedFor(scope.sourceFile.fileName, subject)
+        )
+            land(subject);
+    };
     const constructed = (expression) => {
         const root = rootIdentifier(expression.expression);
         return root === undefined ? null : roots.subjectOf(root);
@@ -203,7 +223,7 @@ export function productionCalls(body, scope, roots) {
         if (ts.isCallExpression(node)) {
             if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
                 count++;
-                land(roots.importedModule(node));
+                landUnlessDouble(roots.importedModule(node));
                 return;
             }
             if (makesOrConfiguresDouble(node)) return;
@@ -216,7 +236,9 @@ export function productionCalls(body, scope, roots) {
                     land(constructed(value));
                 } else if (roots.isProductionRoot(root)) {
                     count++;
-                    land(roots.subjectOf(root));
+                    if (roots.isDynamicImport(root))
+                        landUnlessDouble(roots.subjectOf(root));
+                    else land(roots.subjectOf(root));
                 } else {
                     // What a production call handed back runs production
                     // too, whatever the type it is declared by.
@@ -244,6 +266,20 @@ export function productionCalls(body, scope, roots) {
     };
     visit(body);
     return { count, subjects: [...subjects].sort() };
+}
+
+/**
+ * Whether a test file is named for a module, as the core's MocksSubjectRule
+ * reads it: `ws.spec.ts` for `src/services/ws.ts`.
+ */
+function namedFor(testFile, module) {
+    const match = /^(.+?)\.(?:test|spec)\.[cm]?[jt]sx?$/.exec(
+        path.basename(testFile),
+    );
+    return (
+        match !== null &&
+        match[1] === path.basename(module).replace(/\.[cm]?[jt]sx?$/, "")
+    );
 }
 
 /** Whether a call makes a double, or pins what one does. */

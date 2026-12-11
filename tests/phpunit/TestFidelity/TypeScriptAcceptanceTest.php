@@ -268,6 +268,20 @@ final class TypeScriptAcceptanceTest extends KnossosTestCase
     }
 
     /**
+     * The subject of a spec is what it mounts and tests, not a collaborator it
+     * replaces and then fetches with `await import()` to configure: that
+     * import hands back the double, so `ExecPanel.spec.ts` mocking
+     * `services/ws` is silent. A spec named for the module it mocks and
+     * fetches (`ws.spec.ts`) still replaces its own subject.
+     */
+    public function testAModuleFetchedThroughImportOfItsMockIsNoSubject(): void
+    {
+        [$pdo] = $this->scanned(['probes/mounted-subject' => '']);
+
+        assertSame(['MOCKS_SUBJECT/mock_of_self/warning@src/services/__tests__/ws.spec.ts:3'], self::findings($pdo));
+    }
+
+    /**
      * GS-15 (3): Nemesis's `experiments/typescript/module-mock`, copied as it
      * is, checks a module-mocked import only for existence, and the
      * side-by-side probe `ts-exist` an object-literal fake and a
