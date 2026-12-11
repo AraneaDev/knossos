@@ -534,6 +534,7 @@ php	src/Scan/UndiscoveredInputs.php
 php	src/Scanner/PackagedLanguages.php
 php	src/Scanner/Protocol/Confidence.php
 php	src/Scanner/Protocol/ConfidenceRank.php
+php	src/Scanner/Protocol/DeferredImportEdge.php
 php	src/Scanner/Protocol/Diagnostic.php
 php	src/Scanner/Protocol/EdgeFact.php
 php	src/Scanner/Protocol/ErasedTypeEdge.php

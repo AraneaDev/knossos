@@ -435,6 +435,7 @@ Find circular dependencies. Use before a refactor to see which modules are tangl
 | `include_self_loops` | boolean | no | default=false | Include single-symbol self-recursion; excluded by default because recursion is not an architectural cycle. |
 | `within_type` | boolean | no | default=false | Also list cycles whose members all sit in one class, interface, trait or enum, after the others, each marked within_type with its type; single-symbol recursion stays out. |
 | `include_facades` | boolean | no | default=false | Keep the edges a re-export facade adds: re_exports edges and imports between a module and its own ancestor (a parent re-exporting its children while they import shared items back through it). Left out by default, so a real cycle between siblings stands out. |
+| `include_deferred_imports` | boolean | no | default=false | Keep imports that run only when the code around them is called, such as a Python import inside a function body. Left out by default: they close no cycle when the modules load. |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 

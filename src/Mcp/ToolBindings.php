@@ -484,11 +484,11 @@ final class ToolBindings
             'dependency_cycles' => [
                 // within_type and what follows it are passed by name: the method
                 // takes a parameter no tool argument sets between them and the others.
-                'call' => static fn(ArchitectureQueryService $q, array $v, array $a): ResultEnvelope => $q->services()->cycleQueries->dependencyCycles(...[...array_slice($v, 0, -3), 'withinType' => $a['within_type'], 'includeFacades' => $a['include_facades'], 'offset' => $a['offset']]),
+                'call' => static fn(ArchitectureQueryService $q, array $v, array $a): ResultEnvelope => $q->services()->cycleQueries->dependencyCycles(...[...array_slice($v, 0, -4), 'withinType' => $a['within_type'], 'includeFacades' => $a['include_facades'], 'offset' => $a['offset'], 'includeDeferredImports' => $a['include_deferred_imports']]),
                 'arguments' => [
                     'project_id' => self::at('Usage: knossos dependency-cycles <path|project-id> [options]'),
                     'edge_kinds' => self::as('edge-kind'), 'min_confidence' => [], 'limit' => [], 'max_nodes' => [], 'max_edges' => [],
-                    'timeout_ms' => [], 'include_self_loops' => [], 'within_type' => [], 'include_facades' => [], 'offset' => [],
+                    'timeout_ms' => [], 'include_self_loops' => [], 'within_type' => [], 'include_facades' => [], 'offset' => [], 'include_deferred_imports' => [],
                 ],
             ],
             'architecture_health' => [

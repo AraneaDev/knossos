@@ -808,10 +808,10 @@ def test_top_level_relative_import_emits_no_empty_module_edge(worker: ModuleType
 
 
 def test_package_relative_import_still_emits_its_module_edge(worker: ModuleType, project, scan_collect) -> None:
-    # The guard must not swallow a relative import that does resolve.
+    # The guard must not swallow a relative import that does resolve, here to the sibling it names.
     root = project({"pkg/__init__.py": "", "pkg/a.py": "from . import b\n", "pkg/b.py": "VALUE = 1\n"})
     [contribution] = scan_collect(root, ["pkg/a.py"])
-    assert ("imports", "py:module:pkg.a", "py:module:pkg") in _edges(contribution)
+    assert ("imports", "py:module:pkg.a", "py:module:pkg.b") in _edges(contribution)
     assert "PY_UNRESOLVED_RELATIVE_IMPORT" not in _diag_codes(contribution)
 
 

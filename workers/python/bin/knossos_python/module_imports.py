@@ -75,8 +75,21 @@ class ModuleImports:
         return bool(directory.parts) and not self.index.layout.is_package_directory(directory)
 
     def import_attributes(self, attributes: dict[str, Any]) -> dict[str, Any]:
-        """An import's attributes, marked type-only when only a type checker runs it."""
-        return {**attributes, "type_only": True} if self.collector.type_checking_depth else attributes
+        """An import's attributes, marked type-only when only a type checker runs it.
+
+        And marked deferred when it sits in a function or method body: it runs
+        when that is called, not when the module loads, so it closes no
+        import-time cycle. A project breaks a cycle that way on purpose.
+        """
+        if self.collector.type_checking_depth:
+            attributes = {**attributes, "type_only": True}
+        if self.collector.local_function_scopes:
+            attributes = {**attributes, "deferred": True}
+        return attributes
+
+    def is_own_package(self, module: str) -> bool:
+        """Whether ``module`` is this file's own package or one above it, loaded before this file is."""
+        return module == self.module if self.is_package else self.module.startswith(f"{module}.")
 
     def record_import(self, node: ast.Import) -> None:
         """``import a.b`` and ``import a.b as m``: an edge to each module, and the name each binds."""
@@ -115,13 +128,8 @@ class ModuleImports:
             return
         # Named by the file the import finds, the id that file's own scan declares.
         module = self.index.layout.canonical_module(spelled)
-        self.facts.add_edge(
-            "imports",
-            self.module_id,
-            ref("module", module),
-            node,
-            self.import_attributes({"relative_level": node.level}),
-        )
+        attributes = self.import_attributes({"relative_level": node.level})
+        submodules: list[str] = []
         for alias in node.names:
             if alias.name == "*":
                 continue
@@ -130,10 +138,17 @@ class ModuleImports:
                 # `from .tools import cors` names the submodule `tools/cors.py`
                 # when the package declares no `cors` of its own.
                 target = ref("module", self.index.layout.canonical_module(f"{spelled}.{alias.name}"))
-                self.facts.add_edge(
-                    "imports", self.module_id, target, node, self.import_attributes({"relative_level": node.level})
-                )
+                submodules.append(target)
             self.aliases[alias.asname or alias.name] = target or ref("external_symbol", f"{module}.{alias.name}")
+        # `from . import sibling` in a submodule loads the sibling alone: the
+        # package is the importer's own, its `__init__` already loaded, so an
+        # edge to it would be no dependency, and would join every such pair
+        # through the package. From outside the package, or for a name the
+        # package declares, the package's `__init__` is what runs.
+        if len(submodules) != len(node.names) or not self.is_own_package(spelled):
+            self.facts.add_edge("imports", self.module_id, ref("module", module), node, attributes)
+        for target in submodules:
+            self.facts.add_edge("imports", self.module_id, target, node, attributes)
 
     def bind_fixture_modules(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         """Bind each parameter of a test function that takes a path-loading fixture to the module it loads.

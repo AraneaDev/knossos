@@ -69,11 +69,16 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      * between types, and as many inside one type when withinType lists those.
      * `bounds.cycles_total` counts every cycle found and
      * `pagination.next_offset` is where the next page starts, null on the last.
+     * includeDeferredImports keeps the imports that run only when the code
+     * around them is called ({@see \Knossos\Scanner\Protocol\DeferredImportEdge}),
+     * which are left out by default: a Python `import` inside a function body
+     * closes no cycle when the modules load, and is how a project breaks one
+     * on purpose. `bounds.deferred_imports_ignored` counts them.
      *
      * @param list<string> $edgeKinds
      * @param list<string> $touchingIds
      */
-    public function dependencyCycles(string $projectId, array $edgeKinds = [], string $minConfidence = 'possible', int $limit = 20, int $maxNodes = QueryBounds::MAX_NODES, int $maxEdges = QueryBounds::MAX_EDGES, int $timeoutMs = 1000, bool $includeSelfLoops = false, array $touchingIds = [], bool $withinType = false, bool $includeFacades = false, int $offset = 0): ResultEnvelope
+    public function dependencyCycles(string $projectId, array $edgeKinds = [], string $minConfidence = 'possible', int $limit = 20, int $maxNodes = QueryBounds::MAX_NODES, int $maxEdges = QueryBounds::MAX_EDGES, int $timeoutMs = 1000, bool $includeSelfLoops = false, array $touchingIds = [], bool $withinType = false, bool $includeFacades = false, int $offset = 0, bool $includeDeferredImports = false): ResultEnvelope
     {
         $project = $this->project($projectId);
         [$confidenceRank, $edgeKinds] = $this->cycleArguments($edgeKinds, $minConfidence, $limit, $maxNodes, $maxEdges, $timeoutMs);
@@ -87,7 +92,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
         // between cannot take away a row the search counted on.
         $own = !$this->pdo->inTransaction() && $this->pdo->beginTransaction();
         try {
-            $builder = $this->graphBuilder($projectId, $edgeKinds, $confidenceRank[$minConfidence], $maxNodes, $maxEdges, $includeFacades);
+            $builder = $this->graphBuilder($projectId, $edgeKinds, $confidenceRank[$minConfidence], $maxNodes, $maxEdges, $includeFacades, $includeDeferredImports);
             $reasons = $this->streamBounded(
                 CycleGraphBuilder::read($this->pdo, $projectId, $edgeKinds, $confidenceRank[$minConfidence], $maxEdges),
                 $maxEdges,
@@ -131,9 +136,9 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
         [$confidenceRank, $edgeKinds] = $this->cycleArguments($listing->edgeKinds, $listing->minConfidence, $listing->limit, $listing->maxNodes, $listing->maxEdges, $listing->timeoutMs);
         $kinds = $edgeKinds;
         sort($kinds);
-        $wanted = ['kinds' => $kinds, 'rank' => $confidenceRank[$listing->minConfidence], 'max_nodes' => $listing->maxNodes, 'max_edges' => $listing->maxEdges, 'facades_left_out' => !$listing->includeFacades];
+        $wanted = ['kinds' => $kinds, 'rank' => $confidenceRank[$listing->minConfidence], 'max_nodes' => $listing->maxNodes, 'max_edges' => $listing->maxEdges, 'facades_left_out' => !$listing->includeFacades, 'deferred_left_out' => !$listing->includeDeferredImports];
         if ($graph === null || $graph['read'] !== $wanted) {
-            return $this->dependencyCycles($projectId, $listing->edgeKinds, $listing->minConfidence, $listing->limit, $listing->maxNodes, $listing->maxEdges, $listing->timeoutMs, withinType: $listing->withinType, includeFacades: $listing->includeFacades);
+            return $this->dependencyCycles($projectId, $listing->edgeKinds, $listing->minConfidence, $listing->limit, $listing->maxNodes, $listing->maxEdges, $listing->timeoutMs, withinType: $listing->withinType, includeFacades: $listing->includeFacades, includeDeferredImports: $listing->includeDeferredImports);
         }
         $project = $this->project($projectId);
         $search = $this->cycleSearch($graph, $confidenceRank, $listing->limit, $this->now() + ($listing->timeoutMs * 1_000_000), false, [], $listing->withinType);
@@ -147,13 +152,14 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      * An empty graph for the project's edges of `$edgeKinds`, at least
      * `$minimumRank` sure, to be fed the rows of {@see CycleGraphBuilder::read()}.
      * Unless `$includeFacades`, it leaves out the edges a re-export facade
-     * adds, read here from the project's `contains` edges.
+     * adds, read here from the project's `contains` edges, and unless
+     * `$includeDeferredImports`, the imports that run only when called.
      *
      * @param list<string> $edgeKinds
      */
-    public function graphBuilder(string $projectId, array $edgeKinds, int $minimumRank, int $maxNodes, int $maxEdges, bool $includeFacades = false): CycleGraphBuilder
+    public function graphBuilder(string $projectId, array $edgeKinds, int $minimumRank, int $maxNodes, int $maxEdges, bool $includeFacades = false, bool $includeDeferredImports = false): CycleGraphBuilder
     {
-        return new CycleGraphBuilder($edgeKinds, $minimumRank, $maxNodes, $maxEdges, $includeFacades ? null : $this->facades($projectId));
+        return new CycleGraphBuilder($edgeKinds, $minimumRank, $maxNodes, $maxEdges, $includeFacades ? null : $this->facades($projectId), $includeDeferredImports);
     }
 
     /**
@@ -195,7 +201,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      * summary when it was cut.
      *
      * @param array<string, mixed> $project
-     * @param array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_truncated: bool, facade_edges_ignored: int, touching_total: int|null, total: int, next_offset: int|null} $search
+     * @param array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_truncated: bool, facade_edges_ignored: int, include_deferred_imports: bool, deferred_imports_ignored: int, touching_total: int|null, total: int, next_offset: int|null} $search
      * @param array{limit: int, max_nodes: int, max_edges: int, timeout_ms: int} $bounds the caller's bounds, reported first and in this order
      * @param array{0: list<string>, 1: int, 2: int} $read the edge kinds and confidence rank the search read, and the page's offset
      */
@@ -219,6 +225,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
                     'nodes_examined' => $search['nodes_examined'],
                     'edges_examined' => $search['edges_examined'], 'truncation_reasons' => $truncationReasons,
                     'include_facades' => $includeFacades, 'facade_edges_ignored' => $search['facade_edges_ignored'],
+                    'include_deferred_imports' => $search['include_deferred_imports'], 'deferred_imports_ignored' => $search['deferred_imports_ignored'],
                 ] + ($withinType ? ['within_type_truncated' => $search['within_type_truncated']] : [])
                     + ($search['touching_total'] === null ? [] : ['touching_total' => $search['touching_total']]),
             ],
@@ -226,6 +233,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             [
                 'Cycles are derived from the selected static dependency relationships and confidence threshold.',
                 'Imports and re-exports that carry only types are erased at compile time and are not treated as dependencies, so a loop closed by nothing but `import type` is not reported.',
+                ...($search['include_deferred_imports'] ? [] : ['Imports that run only when the code around them is called (a Python import inside a function body) close no cycle when the modules load and are left out. Pass include_deferred_imports to keep them.']),
                 ...($includeFacades ? [] : ['Re-export facades are left out: `re_exports` edges and imports between a module and its own ancestor (a parent re-exporting its children while they import shared items back through it). Pass include_facades to keep them.']),
             ],
             $truncationReasons !== [],
@@ -275,7 +283,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      * @phpstan-param CycleGraph $graph
      * @param array<string, int> $confidenceRank
      * @param list<string> $touchingIds
-     * @return array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_truncated: bool, facade_edges_ignored: int, touching_total: int|null, total: int, next_offset: int|null}
+     * @return array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_truncated: bool, facade_edges_ignored: int, include_deferred_imports: bool, deferred_imports_ignored: int, touching_total: int|null, total: int, next_offset: int|null}
      */
     private function cycleSearch(array $graph, array $confidenceRank, int $limit, int $deadline, bool $includeSelfLoops, array $touchingIds, bool $withinType = false, int $offset = 0): array
     {
@@ -358,6 +366,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             'truncation_reasons' => $truncation->reasons(),
             'cycles' => $detail['cycles'], 'evidence' => $detail['evidence'],
             'within_type_truncated' => $insideCut, 'facade_edges_ignored' => $graph['facade_edges'],
+            'include_deferred_imports' => !$graph['read']['deferred_left_out'], 'deferred_imports_ignored' => $graph['deferred_edges'],
             'touching_total' => $touchingTotal,
             'total' => $total, 'next_offset' => $cut || $insideCut ? $offset + $limit : null,
         ];

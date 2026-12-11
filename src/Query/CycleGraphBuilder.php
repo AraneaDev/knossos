@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use Knossos\Scanner\Protocol\ConfidenceRank;
+use Knossos\Scanner\Protocol\DeferredImportEdge;
 use Knossos\Scanner\Protocol\ErasedTypeEdge;
 use Knossos\Store\EdgeQueries;
 use Knossos\Store\EnrichedFacts;
@@ -21,7 +22,9 @@ use PDOStatement;
  * always read them, and what the graph keeps of them is decided here alone:
  * an import that carries only types is erased and never joins two nodes, and
  * an edge a re-export facade adds ({@see ReExportFacades}) is left out and
- * counted when the facades are given.
+ * counted when the facades are given. An import that runs only when the
+ * code around it is called ({@see DeferredImportEdge}) is left out and counted
+ * too, unless asked to be kept.
  *
  * Each node is numbered in the order the rows first meet it, and the search
  * runs over those numbers rather than over the ids. An edge keeps its id and
@@ -30,7 +33,7 @@ use PDOStatement;
  * growing at the first edge whose new node would exceed `max_nodes`; that
  * edge's source still counts when it was new, as it always has.
  *
- * @phpstan-type CycleGraph array{node_ids: list<string>, node_index: array<string, int>, adjacency: list<list<int>>, reverse: list<list<int>>, self_loops: array<int, true>, edge_ids: list<string>, edge_sources: list<int>, edge_targets: list<int>, truncation_reasons: list<string>, facade_edges: int, read: array{kinds: list<string>, rank: int, max_nodes: int, max_edges: int, facades_left_out: bool}, scan?: array{components: list<list<int>>, timed_out: bool}}
+ * @phpstan-type CycleGraph array{node_ids: list<string>, node_index: array<string, int>, adjacency: list<list<int>>, reverse: list<list<int>>, self_loops: array<int, true>, edge_ids: list<string>, edge_sources: list<int>, edge_targets: list<int>, truncation_reasons: list<string>, facade_edges: int, deferred_edges: int, read: array{kinds: list<string>, rank: int, max_nodes: int, max_edges: int, facades_left_out: bool, deferred_left_out: bool}, scan?: array{components: list<list<int>>, timed_out: bool}}
  */
 final class CycleGraphBuilder
 {
@@ -51,11 +54,13 @@ final class CycleGraphBuilder
     /** @var list<int> */
     private array $edgeTargets = [];
     private int $facadeEdges = 0;
+    private int $deferredEdges = 0;
     private bool $nodeLimitHit = false;
 
     /**
      * @param list<string> $edgeKinds the kinds the rows were selected by
      * @param ?ReExportFacades $facades the project's facades, when they are left out
+     * @param bool $includeDeferred keep the imports that run only when the code around them is called
      */
     public function __construct(
         private readonly array $edgeKinds,
@@ -63,6 +68,7 @@ final class CycleGraphBuilder
         private readonly int $maxNodes,
         private readonly int $maxEdges,
         private readonly ?ReExportFacades $facades = null,
+        private readonly bool $includeDeferred = false,
     ) {}
 
     /**
@@ -117,6 +123,11 @@ final class CycleGraphBuilder
         if ($row['attributes_json'] !== null && ErasedTypeEdge::matches($row)) {
             return true;
         }
+        if (!$this->includeDeferred && $row['attributes_json'] !== null && DeferredImportEdge::matches($row)) {
+            ++$this->deferredEdges;
+
+            return true;
+        }
         $sourceId = (string) $row['source_id'];
         $targetId = (string) $row['target_id'];
         if ($this->facades !== null && $this->facades->isFacadeEdge((string) $row['kind'], $sourceId, $targetId)) {
@@ -162,8 +173,9 @@ final class CycleGraphBuilder
             'self_loops' => $this->selfLoops, 'edge_ids' => $this->edgeIds, 'edge_sources' => $this->edgeSources, 'edge_targets' => $this->edgeTargets,
             'truncation_reasons' => $this->nodeLimitHit ? ['node_limit'] : $readReasons,
             'facade_edges' => $this->facadeEdges,
+            'deferred_edges' => $this->deferredEdges,
             // What was read, so a second search can tell whether this graph is the one it would read.
-            'read' => ['kinds' => $kinds, 'rank' => $this->minimumRank, 'max_nodes' => $this->maxNodes, 'max_edges' => $this->maxEdges, 'facades_left_out' => $this->facades !== null],
+            'read' => ['kinds' => $kinds, 'rank' => $this->minimumRank, 'max_nodes' => $this->maxNodes, 'max_edges' => $this->maxEdges, 'facades_left_out' => $this->facades !== null, 'deferred_left_out' => !$this->includeDeferred],
         ];
     }
 
