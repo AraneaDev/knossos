@@ -41,6 +41,7 @@
     "test:shell": [
       "sh tests/shell/run.sh tests/shell/session-brief-hook.sh",
       "sh tests/shell/run.sh tests/shell/knossos-run-hook.sh",
+      "sh tests/shell/run.sh tests/shell/knossos-run-stream.sh",
       "sh tests/shell/run.sh tests/shell/install-hooks.sh",
       "sh tests/shell/run.sh tests/shell/check-commit-style.sh",
       "sh tests/shell/run.sh tests/shell/release-pr.sh",

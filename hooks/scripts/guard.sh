@@ -145,6 +145,68 @@ knossos_say_failure() {
     return 0
 }
 
+# Runs a `scan --stream`: the command's progress lines, which it writes on
+# stderr, go to stdout one by one as they come, and what it prints on stdout is
+# kept. Sets KNOSSOS_STREAM_STATUS to how it ended and KNOSSOS_STREAM_OUTPUT to
+# its stdout, for the caller to print or classify as a scan that runs whole.
+#
+#   knossos_stream <command> [<argument>...]
+#
+# Never `$(...)` around the stderr, which would hold every line to the end: the
+# command runs in the background with its stderr into a FIFO a reader passes
+# on. A line of stderr that is not a progress object (a PHP warning) is dropped.
+# The session stopping the wrapper (TERM, HUP, INT) stops the command with it
+# and calls knossos_stream_stopped, which a wrapper redefines to clean up after
+# it. Where no FIFO can be made the command runs as a plain scan does, its
+# progress dropped: the envelope still comes.
+# shellcheck disable=SC2034 # the two values it sets are read by the wrapper that calls it
+knossos_stream() {
+    KNOSSOS_STREAM_DIR=$(mktemp -d 2>/dev/null) || KNOSSOS_STREAM_DIR=
+    if [ -z "$KNOSSOS_STREAM_DIR" ] || ! mkfifo "$KNOSSOS_STREAM_DIR/progress" 2>/dev/null; then
+        [ -z "$KNOSSOS_STREAM_DIR" ] || rm -rf "$KNOSSOS_STREAM_DIR"
+        KNOSSOS_STREAM_OUTPUT=$("$@" 2>/dev/null)
+        KNOSSOS_STREAM_STATUS=$?
+        return 0
+    fi
+    knossos_pass_progress < "$KNOSSOS_STREAM_DIR/progress" &
+    KNOSSOS_STREAM_READER=$!
+    "$@" 2> "$KNOSSOS_STREAM_DIR/progress" > "$KNOSSOS_STREAM_DIR/out" &
+    KNOSSOS_STREAM_CHILD=$!
+    trap 'knossos_stream_stop' HUP INT TERM
+    wait "$KNOSSOS_STREAM_CHILD" 2>/dev/null
+    KNOSSOS_STREAM_STATUS=$?
+    trap - HUP INT TERM
+    wait "$KNOSSOS_STREAM_READER"
+    KNOSSOS_STREAM_OUTPUT=$(cat "$KNOSSOS_STREAM_DIR/out" 2>/dev/null)
+    rm -rf "$KNOSSOS_STREAM_DIR"
+    return 0
+}
+
+# Each line on stdin that is a progress object, out on stdout at once.
+knossos_pass_progress() {
+    while IFS= read -r KNOSSOS_STREAM_LINE || [ -n "$KNOSSOS_STREAM_LINE" ]; do
+        case $KNOSSOS_STREAM_LINE in
+            '{'*'"event":"progress"'*'}') printf '%s\n' "$KNOSSOS_STREAM_LINE" ;;
+        esac
+    done
+}
+
+# The wrapper was stopped while a stream scan ran: the scan stops with it, and
+# so does the wrapper, still with status 0.
+knossos_stream_stop() {
+    trap - HUP INT TERM
+    kill -TERM "$KNOSSOS_STREAM_CHILD" 2>/dev/null
+    knossos_stream_stopped
+    kill -TERM "$KNOSSOS_STREAM_READER" 2>/dev/null
+    rm -rf "$KNOSSOS_STREAM_DIR"
+    exit 0
+}
+
+# What a wrapper does after its stream scan was stopped from outside; nothing by default.
+knossos_stream_stopped() {
+    return 0
+}
+
 # Keeps a failure in the log beside the database, from a container wrapper:
 #
 #   knossos_record_in_container <project dir> <class> [<signal> [<started by>]]

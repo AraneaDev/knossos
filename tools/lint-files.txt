@@ -16,6 +16,7 @@ shell	tests/shell/install-container.sh
 shell	tests/shell/install-hooks.sh
 shell	tests/shell/install-native.sh
 shell	tests/shell/knossos-run-hook.sh
+shell	tests/shell/knossos-run-stream.sh
 shell	tests/shell/launcher-container.sh
 shell	tests/shell/launcher-native.sh
 shell	tests/shell/lib/scratch.sh
