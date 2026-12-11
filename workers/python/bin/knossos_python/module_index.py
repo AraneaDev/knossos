@@ -245,8 +245,12 @@ class ProjectModuleIndex(ReadRecorder):
         binds again (``kw = partial(kw, 1)``, a ``global kw``) is not the import's. The
         declarations are cached before this runs, so modules importing each
         other resolve without recursing.
+
+        Finding the names bound again walks the whole tree, so it waits for an
+        import that brings a project declaration: most modules' imports name
+        none.
         """
-        rebound = rebinding_names(tree)
+        rebound: frozenset[str] | None = None
         for child in module_statements(tree):
             source = (
                 absolute_import(module, child.level, child.module, is_package)
@@ -254,7 +258,12 @@ class ProjectModuleIndex(ReadRecorder):
                 else None
             )
             if isinstance(child, ast.ImportFrom) and source:
-                for name, target in reexports(child, self.module_declarations(source), rebound):
+                exported = self.module_declarations(source)
+                if not exported:
+                    continue
+                if rebound is None:
+                    rebound = rebinding_names(tree)
+                for name, target in reexports(child, exported, rebound):
                     declarations.setdefault(name, target)
 
     def _add_returns(self, tree: ast.Module, name: str, declarations: dict[str, str], imported: dict[str, str]) -> None:
