@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.65.0](https://github.com/AraneaDev/knossos/compare/v0.64.0...v0.65.0) (2026-12-11)
+
+
+### Features
+
+* stream the pane's scan with progress, and never report a dropped language as ok ([#599](https://github.com/AraneaDev/knossos/issues/599)) ([2d21276](https://github.com/AraneaDev/knossos/commit/2d212766248cebd7a6cb5926979c8657cbcc711b))
+
 ## [0.64.0](https://github.com/AraneaDev/knossos/compare/v0.63.1...v0.64.0) (2026-12-11)
 
 
