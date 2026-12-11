@@ -70,6 +70,7 @@ export function toVirtualSource(text, dialect, fileName = "") {
         if (dialect === "vue") vueMarkup(writer, from, to);
         else braceMarkup(writer, from, to, dialect);
     }
+    for (const [from, to] of blocks.styles) vueStyleBindings(writer, from, to);
     return {
         text:
             out.join("") +
@@ -78,7 +79,10 @@ export function toVirtualSource(text, dialect, fileName = "") {
             typeParameters(blocks.generics),
         sourceLength: text.length,
         scriptRanges: blocks.scripts,
-        templateRanges: blocks.markup,
+        // A style's `v-bind()` expressions are read like the template's.
+        templateRanges: [...blocks.markup, ...blocks.styles].sort(
+            (a, b) => a[0] - b[0],
+        ),
         typed: blocks.typed,
     };
 }
@@ -219,6 +223,7 @@ function write(out, offset, value) {
 function scanBlocks(text, dialect) {
     const scripts = [];
     const markup = [];
+    const styles = [];
     const generics = [];
     let typed = dialect === "astro";
     let position = 0;
@@ -297,11 +302,13 @@ function scanBlocks(text, dialect) {
             generics.push(...scriptGenerics(attributes, dialect));
         } else if (block === "template") {
             markup.push([contentStart, closeTag]);
+        } else if (name === "style" && dialect === "vue") {
+            styles.push([contentStart, closeTag]);
         }
         position = markupStart = afterTag(text, closeTag);
     }
     flush(text.length);
-    return { scripts, markup, typed, generics };
+    return { scripts, markup, styles, typed, generics };
 }
 
 /**
@@ -513,6 +520,32 @@ function writeTagReference(writer, lt, name) {
         !/[\r\n{]/.test(writer.text[after] ?? "\n")
     )
         writer.out[after] = ";";
+}
+
+/**
+ * A Vue `<style>` block's `v-bind()` calls, each written back as
+ * `;(expression)`: Vue compiles `height: v-bind(svgHeightPx)` into a CSS
+ * variable the component sets from `svgHeightPx`, so the name is read there.
+ * A quoted argument (`v-bind('theme.color')`) is the expression without its
+ * quotes. The frame is `;(` over `d(` and `)` over the closing quote or
+ * parenthesis.
+ */
+function vueStyleBindings(writer, start, end) {
+    const { text } = writer;
+    const call = /\bv-bind\(\s*(?:(["'])([^"'\r\n]*)\1|([^)"'\r\n]*))\s*\)/g;
+    call.lastIndex = start;
+    let match;
+    while ((match = call.exec(text)) !== null && match.index < end) {
+        const callEnd = match.index + match[0].length;
+        if (callEnd > end) break;
+        const paren = match.index + "v-bind".length;
+        const quoted = match[1] !== undefined;
+        const expression = quoted ? match[2] : match[3];
+        const exprStart = text.indexOf(expression, paren + 1);
+        const exprEnd = exprStart + expression.length;
+        const closeAt = quoted ? text.indexOf(match[1], exprEnd) : callEnd - 1;
+        placeFramed(writer, exprStart, exprEnd, paren - 1, ";(", closeAt, ")");
+    }
 }
 
 /** Vue template markup: interpolations, directive values and component tags. */
