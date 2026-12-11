@@ -65,6 +65,6 @@
     "workers/typescript/src/__tests__/scanner.test.js": 2137,
     "workers/typescript/src/component-source.js": 802,
     "workers/typescript/src/input-reads.js": 775,
-    "workers/typescript/src/scanner.js": 752
+    "workers/typescript/src/scanner.js": 649
   }
 }

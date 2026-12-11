@@ -340,7 +340,7 @@ final readonly class LanguageScanRunner
         );
         $partition = $this->partitionFor($descriptor, $files, $plan, $manifest, $analysisHash, $leftOutHash, $cancellation);
         $parsing->begin(count($files) - count($partition->filesToScan));
-        $request = ScanRequestBuilder::build($descriptor, $plan, $files);
+        $request = ScanRequestBuilder::build($descriptor, $plan, $files, $partition->filesToScan);
         // One request per batch: ScannerProtocolSession::scan() calls
         // beginRequest() per invocation, which resets both the cumulative
         // output-byte counter and the deadline. Sending the whole project in

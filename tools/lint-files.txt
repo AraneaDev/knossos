@@ -2045,6 +2045,7 @@ js	workers/typescript/src/__tests__/nestjs-routes.test.js
 js	workers/typescript/src/__tests__/object-literal-contracts.test.js
 js	workers/typescript/src/__tests__/overloads.test.js
 js	workers/typescript/src/__tests__/path-literals.test.js
+js	workers/typescript/src/__tests__/program-checked-once.test.js
 js	workers/typescript/src/__tests__/program-environment.test.js
 js	workers/typescript/src/__tests__/program-too-deep.test.js
 js	workers/typescript/src/__tests__/program-wide-diagnostics.test.js
@@ -2085,6 +2086,7 @@ js	workers/typescript/src/bundler-aliases.js
 js	workers/typescript/src/byte-caps.js
 js	workers/typescript/src/call-argument-sites.js
 js	workers/typescript/src/call-references.js
+js	workers/typescript/src/checked-ahead.js
 js	workers/typescript/src/component-framework-enricher.js
 js	workers/typescript/src/component-resolution.js
 js	workers/typescript/src/component-source.js
@@ -2112,6 +2114,7 @@ js	workers/typescript/src/nestjs-fact-enricher.js
 js	workers/typescript/src/node-builtins.js
 js	workers/typescript/src/program-cache.js
 js	workers/typescript/src/program-diagnostics.js
+js	workers/typescript/src/program-emission.js
 js	workers/typescript/src/program-host.js
 js	workers/typescript/src/project-paths.js
 js	workers/typescript/src/public-names.js

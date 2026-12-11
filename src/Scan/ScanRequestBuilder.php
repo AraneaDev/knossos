@@ -23,10 +23,11 @@ final class ScanRequestBuilder
      * Everything a scan request carries except `files`, which each batch
      * supplies for itself.
      *
-     * @param list<object> $files
+     * @param list<object> $files every discovered file of the language
+     * @param list<object> $scanning the files this scan sends, in whichever batch
      * @return array<string, mixed>
      */
-    public static function build(LanguageDescriptor $descriptor, ScanPlan $plan, array $files): array
+    public static function build(LanguageDescriptor $descriptor, ScanPlan $plan, array $files, array $scanning = []): array
     {
         $request = [
             'root' => $plan->preparation->discovery->rootRealpath,
@@ -59,6 +60,10 @@ final class ScanRequestBuilder
                 $request['package_directories'] = $packages;
             }
             $request['source_files'] = self::sourceFiles($files);
+            // Which files a later batch names, so the worker type-checks each
+            // program once per scan and keeps those files' facts from that
+            // check instead of checking the program again for every batch.
+            $request['scan_files'] = self::sourceFiles($scanning);
         } elseif ($descriptor->key === 'python') {
             // Which modules have contributions of their own, which name what
             // those modules re-export, so an importer need not.

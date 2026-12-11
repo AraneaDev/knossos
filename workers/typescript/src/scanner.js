@@ -4,11 +4,14 @@
  * requested file, and attributes every read to the files it was made for.
  * What a file's facts are is the fact collector's concern
  * (language-fact-collector.js, run per file by file-facts.js); which programs
- * stay built between requests is program-cache.js's; how the scan reads the
- * tree is the project-paths, source-reading and input-reads modules'.
+ * stay built between requests is program-cache.js's; what a program's check
+ * keeps for a later request of the same scan is checked-ahead.js's, and how
+ * a built program's files are emitted program-emission.js's; how the scan
+ * reads the tree is the project-paths, source-reading and input-reads
+ * modules'.
  */
 import path from "node:path";
-import { callArgumentPairs } from "./call-argument-sites.js";
+import { CheckedAhead } from "./checked-ahead.js";
 import { isStackOverflow } from "./errors.js";
 import { BUILT_IN_EXCLUSIONS, Exclusions } from "./exclusions.js";
 import {
@@ -19,20 +22,15 @@ import {
     fallbackMembers,
     fallbackProgramKey,
 } from "./fallback-groups.js";
-import { collectFile, OWNER_KEY_PREFIX } from "./file-facts.js";
+import { OWNER_KEY_PREFIX } from "./file-facts.js";
 import {
     InputReadRecorder,
     ReadAttribution,
     recordUnreadSourceFiles,
 } from "./input-reads.js";
-import {
-    anchoredAt,
-    programDiagnostics,
-    programWideCarrier,
-} from "./program-diagnostics.js";
+import { emitProgramFiles, factFreeContribution } from "./program-emission.js";
 import { ProgramCache } from "./program-cache.js";
 import { RequestProgress } from "./request-progress.js";
-import { declarationTracker } from "./declaration-tracker.js";
 import {
     createRestrictedProgram,
     outputSources,
@@ -51,7 +49,6 @@ import {
     readableAsItself,
     validateRequestedFiles,
 } from "./request-validation.js";
-import { parsedContentHashes } from "./source-caches.js";
 
 /**
  * Whether a config's program must be built for this request.
@@ -297,6 +294,7 @@ export class TypeScriptScanner {
             collectGarbage ?? (() => globalThis.gc?.()),
         );
         this.observeHostPath = observeHostPath;
+        this.checkedAhead = new CheckedAhead();
     }
 
     /**
@@ -314,13 +312,17 @@ export class TypeScriptScanner {
      * owned by no contribution; `environments` maps every program the request
      * built to the digest of its global declarations.
      *
-     * @param {{root: unknown, files: unknown, config_files?: unknown, limits?: unknown, typescript_versions?: unknown, source_files?: unknown, exclusions?: unknown}} params
+     * `scan_files` lists every file the scan sends, in whichever request: a
+     * config's program is checked once for them all (see checked-ahead.js).
+     *
+     * @param {{root: unknown, files: unknown, config_files?: unknown, limits?: unknown, typescript_versions?: unknown, source_files?: unknown, scan_files?: unknown, exclusions?: unknown}} params
      * @param {(contribution: object) => void} emit
      * @param {(counts: {checked: number, collected: number}) => void} [report] told how far the request got, before any answer
      * @returns {{files_scanned: number, programs: number, programs_reused: number, input_hashes: Record<string, string|null>, reads: Record<string, string|null>, unattributed_reads: Record<string, string|null>, environments: Record<string, string>}}
      */
     scan(params, emit, report) {
         this.#progress = new RequestProgress(params.files, report);
+        this.checkedAhead.beginRequest(params);
         // Held until the request has finished reading: a later program can
         // read a path again and disagree, which turns its value null, and a
         // contribution's `reads` must carry the value `input_hashes` ends with.
@@ -555,25 +557,18 @@ export class TypeScriptScanner {
             );
             this.programCache.store(key, program);
             recordUnreadSourceFiles(root, program, reads, maxFileBytes);
-            this.#emitProgram(
-                program,
-                request,
-                key.endsWith(FALLBACK_KEY),
-                parsed.bundlerDiagnostics ?? [],
-            );
+            const fallback = key.endsWith(FALLBACK_KEY);
+            const callArguments = this.#emitProgram(program, request, {
+                key,
+                fallback,
+                configDiagnostics: parsed.bundlerDiagnostics ?? [],
+            });
             request.attribution.program(program, request.program, (relative) =>
                 request.ownedByProgram(relative, request.program),
             );
-            request.attribution.callArguments(
-                request.program,
-                callArgumentPairs(
-                    program,
-                    root,
-                    exclusions,
-                    programMembers(request, key.endsWith(FALLBACK_KEY)),
-                ),
-            );
+            request.attribution.callArguments(request.program, callArguments);
         } catch (error) {
+            this.checkedAhead.forget(key);
             const overflowed = isStackOverflow(error);
             const covered = [
                 ...parsed.fileNames,
@@ -613,140 +608,42 @@ export class TypeScriptScanner {
         return { reused: oldProgram !== undefined };
     }
 
-    /** @param {ScanRequest} request */
-    #emitProgram(program, request, fallback, configDiagnostics) {
-        const { root, emitted, emit, maxFileBytes, owner } = request;
+    /**
+     * Emit the requested files a built program covers (see emitProgramFiles)
+     * and return its call argument pairs. Only a config's program is checked
+     * once per scan: a fallback program's files follow the request's groups.
+     *
+     * @param {ScanRequest} request
+     */
+    #emitProgram(program, request, { key, fallback, configDiagnostics }) {
         // The fallback program emits whatever no config's program did, a
         // file some config lists included, so it is given no owners to defer
         // to; what it leaves to another program is a file of another group.
         // The request's own map is left as the configs filled it.
         const owners = fallback ? new Map() : request.owners;
-        const tracker = declarationTracker(program.getTypeChecker());
-        const skipped = emissionSkipped(request, owners, fallback);
-        const belongs = programMembers(request, fallback);
-        const { byFile: diagnosticsByFile, programLevel: compilerLevel } =
-            programDiagnostics(
-                program,
-                root,
-                maxFileBytes,
-                fallback,
-                fallback && request.fallbackOrphaned === true,
-                request.programConfigs ?? new Set(),
-                (relative) => this.#progress.checked(relative),
-            );
-        // A bundler config the program's options were read from counts as
-        // its configuration: what could not be read of it applies to all.
-        const programLevel = [...compilerLevel, ...configDiagnostics];
-
-        // A diagnostic that names no file describes the whole program, so it
-        // is reported once, on one fixed file of the program. The carrier is
-        // chosen from the program itself, never from the request: a project is
-        // sent in batches and an incremental scan sends only changed files, so
-        // a carrier taken from each request repeats the diagnostic once per
-        // batch and keeps every copy in the graph. Only a request that names
-        // the carrier reports it.
-        const carrier = programWideCarrier(program, root, owner, owners);
-        const programWide = (relative) =>
-            relative === carrier ? anchoredAt(programLevel, relative) : [];
-        for (const sourceFile of program.getSourceFiles()) {
-            const relative = relativeInside(root, sourceFile.fileName);
-            if (skipped(relative)) continue;
-
-            const redirect = sourceFile.redirectInfo;
-            if (redirect !== undefined && !redirectReadsAgree(redirect)) {
-                emit(
-                    factFreeContribution(
-                        relative,
-                        "TS_REDIRECTED_SOURCE_UNVERIFIED",
-                        "TypeScript resolved this file as a duplicate of another copy of the same package whose bytes differ, so its facts would describe the other copy.",
-                    ),
-                );
-                emitted.add(relative);
-                continue;
-            }
-
-            const probes = [];
-            tracker.files = new Set();
-            const contribution = collectFile(
-                request,
-                program,
-                sourceFile,
-                { tracker, probes, belongs },
-                {
-                    own: diagnosticsByFile.get(relative) ?? [],
-                    programWide: programWide(relative),
-                },
-            );
-            // Every SourceFile the restricted host creates has an entry. One
-            // without would reach the core with facts but no hash, which it
-            // refuses as a contract violation instead of trusting the read.
-            // A redirect is a view of its target; with the reads agreeing, its
-            // own bytes are what the facts describe.
-            const contentHash = parsedContentHashes.get(
-                redirect?.unredirected ?? sourceFile,
-            );
-            if (contentHash !== undefined) {
-                contribution.content_hash = contentHash;
-            }
-            contribution.program = request.program;
-            // A file no config lists is emitted by whichever program reaches
-            // it first, so its facts follow other files' imports, which no
-            // read of its own records; the core rebuilds it whenever a
-            // program a config describes was rebuilt.
-            if (!owners.has(relative)) contribution.listed = false;
-            request.attribution.requested(
-                program,
-                sourceFile,
-                relative,
-                tracker.files,
-                probes,
-                request.program,
-            );
-            emit(contribution);
-            emitted.add(relative);
-        }
+        return emitProgramFiles(program, request, {
+            fallback,
+            configDiagnostics,
+            owners,
+            skipped: emissionSkipped(request, owners, fallback),
+            belongs: programMembers(request, fallback),
+            onChecked: (relative) => this.#progress.checked(relative),
+            ahead: fallback
+                ? undefined
+                : this.checkedAhead.forProgram(
+                      key,
+                      program,
+                      request,
+                      configDiagnostics,
+                  ),
+        });
     }
 }
 
 /** How a fallback program's cache key ends: no tsconfig includes its files. */
 const FALLBACK_KEY = "\0<fallback>";
 
-/**
- * Whether a redirect SourceFile's facts provably come from its own path's bytes.
- *
- * TypeScript loads one copy of a package name@version and makes every further
- * copy a redirect to it, so a duplicate path's facts are computed from the
- * first copy. That is only a fact about the duplicate when the host read both
- * and the two reads hashed the same. Attaching the target's hash instead would
- * fail verification on every scan of a project whose copies differ.
- */
-function redirectReadsAgree(redirect) {
-    const own =
-        redirect.unredirected === undefined
-            ? undefined
-            : parsedContentHashes.get(redirect.unredirected);
-    const target = parsedContentHashes.get(redirect.redirectTarget);
-    return own !== undefined && own === target;
-}
-
 // A contribution that carries nothing but the reason one file was skipped.
 function unscannableContribution(relative, message) {
     return factFreeContribution(relative, "TS_UNSCANNABLE_FILE", message);
-}
-
-// A contribution with no facts, only a diagnostic saying why.
-function factFreeContribution(relative, code, message) {
-    return {
-        owner_key: `${OWNER_KEY_PREFIX}${relative}`,
-        nodes: [],
-        edges: [],
-        diagnostics: [
-            {
-                severity: "error",
-                code,
-                message,
-                evidence: { path: relative, start_line: 1, end_line: 1 },
-            },
-        ],
-    };
 }
