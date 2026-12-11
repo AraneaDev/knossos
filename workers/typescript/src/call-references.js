@@ -346,7 +346,8 @@ export class CallReferences {
                 signature?.declaration?.symbol,
                 callableKind(signature?.declaration),
                 true,
-            )
+            ) ??
+            this.context.implementationReference(node.expression, "function")
         );
     }
 
