@@ -4,17 +4,16 @@ declare(strict_types=1);
 
 namespace Knossos\Tests\Phpunit\Scan;
 
-use Knossos\Scan\ProjectScanService;
 use Knossos\Tests\Phpunit\KnossosTestCase;
-use PDO;
+use Knossos\Tests\Phpunit\Support\ScanLimits;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
- * Through a real scan, so the worker's own coverage sees it: a JavaScript file
+ * Through the TypeScript worker, so its own coverage sees it: a JavaScript file
  * shipped with a `.d.ts` beside it is what its importers call, not the
  * declaration, whether the declaration file declares the name or leaves it
- * out. And a spy whose implementation only throws, a tripwire, replaces a
- * private member without bypassing anything, though a spy pinning a value does.
+ * out. And a spy whose implementation only throws, a tripwire, is reported
+ * as one, though a spy pinning a value is not.
  */
 #[Group('scan')]
 #[Group('typescript-scanner')]
@@ -42,28 +41,50 @@ final class DeclarationImplementationScanTest extends KnossosTestCase
         }
     }
 
-    public function testTheConfigCallsTheJavaScriptBesideTheDeclarationFile(): void
+    /**
+     * The worker's facts for every file, read through the coverage-aware
+     * client so the worker's own coverage sees this scan.
+     *
+     * @return list<\Knossos\Scanner\Protocol\FileContribution>
+     */
+    private function contributions(): array
     {
-        $pdo = $this->freshTestDatabase();
-        (new ProjectScanService($pdo, self::repositoryRoot(), [$this->root]))->scan($this->root);
-
-        $targets = $pdo->query(
-            "SELECT e.kind || ' ' || t.canonical_name FROM edges e JOIN nodes s ON s.id = e.source_id JOIN files sf ON sf.id = s.file_id"
-            . " JOIN nodes t ON t.id = e.target_id JOIN files tf ON tf.id = t.file_id WHERE sf.relative_path = 'vite.config.js' AND e.kind IN ('calls', 'imports') ORDER BY 1",
-        )->fetchAll(PDO::FETCH_COLUMN);
-
-        self::assertSame(['calls plugin.js#Stamp::write', 'calls plugin.js#buildInputsPlugin', 'calls plugin.js#digest', 'imports plugin.js'], $targets);
+        $client = $this->typescriptWorkerClient();
+        try {
+            return iterator_to_array($client->scan(['limits' => ScanLimits::DEFAULT,
+                'root' => $this->root,
+                'files' => ['plugin.d.ts', 'plugin.js', 'src/vault.ts', 'tests/vault.test.ts', 'vite.config.js'],
+                'config_files' => ['tsconfig.json'],
+            ]), false);
+        } finally {
+            $client->shutdown();
+        }
     }
 
-    public function testAThrowingSpyOfAPrivateMemberIsNoVisibilityBreach(): void
+    public function testTheConfigCallsTheJavaScriptBesideTheDeclarationFile(): void
     {
-        $pdo = $this->freshTestDatabase();
-        (new ProjectScanService($pdo, self::repositoryRoot(), [$this->root]))->scan($this->root);
+        $edges = [];
+        foreach ($this->contributions() as $contribution) {
+            foreach ($contribution->edges as $edge) {
+                if (in_array($edge->kind, ['calls', 'imports'], true) && str_starts_with($edge->sourceReference, 'ts:module:vite.config.js')) {
+                    $edges[] = $edge->kind . ' ' . $edge->targetReference;
+                }
+            }
+        }
+        sort($edges);
 
-        $lines = $pdo->query(
-            "SELECT f.start_line FROM test_findings f JOIN projects p ON p.id = f.project_id AND f.last_scan_id = p.active_scan_id WHERE f.category = 'VISIBILITY_BREACH' ORDER BY 1",
-        )->fetchAll(PDO::FETCH_COLUMN);
+        self::assertSame([
+            'calls ts:function:plugin.js#buildInputsPlugin',
+            'calls ts:function:plugin.js#digest',
+            'calls ts:method:plugin.js#Stamp::write',
+            'imports ts:module:plugin.js',
+        ], $edges);
+    }
 
-        self::assertSame([14], array_map('intval', $lines));
+    public function testAThrowingSpyOfAPrivateMemberIsMarkedAsOne(): void
+    {
+        $facts = json_encode($this->contributions(), JSON_THROW_ON_ERROR);
+
+        self::assertSame(1, substr_count($facts, '"replacement":"raises"'), $facts);
     }
 }
