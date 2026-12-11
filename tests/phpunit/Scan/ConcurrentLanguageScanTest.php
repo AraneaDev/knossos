@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use Knossos\Cancellation\CancellationToken;
 use Knossos\Cancellation\ScanCancelledException;
 use Knossos\Configuration\ProjectConfiguration;
+use Knossos\Discovery\DiscoveredFile;
 use Knossos\Discovery\DiscoveryResult;
 use Knossos\Scan\ContributionCacheService;
 use Knossos\Scan\LanguageDescriptor;
@@ -220,11 +221,15 @@ final class ConcurrentLanguageScanTest extends KnossosTestCase
         $files = [];
         $hashes = [];
         foreach ($keys as $key) {
-            $file = new \stdClass();
-            $file->language = $key;
-            $file->relativePath = 'src/a.' . ['php' => 'php', 'typescript' => 'ts', 'python' => 'py'][$key];
-            $file->contentHash = 'hash-' . $key;
-            $files[] = $file;
+            $path = 'src/a.' . ['php' => 'php', 'typescript' => 'ts', 'python' => 'py'][$key];
+            $files[] = new DiscoveredFile(
+                relativePath: $path,
+                absolutePath: '/tmp/foo/' . $path,
+                language: $key,
+                size: 0,
+                mtime: 0,
+                contentHash: 'hash-' . $key,
+            );
             $hashes[$key] = 'cfg-' . $key;
         }
 
