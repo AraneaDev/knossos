@@ -40,7 +40,7 @@
     "tests/phpunit/Query/TurnBriefServiceTest.php": 742,
     "tests/phpunit/Reconciliation/GraphReconcilerTest.php": 2982,
     "tests/phpunit/Runtime/DoctorServiceTest.php": 656,
-    "tests/phpunit/Scan/LanguageScanRunnerTest.php": 2016,
+    "tests/phpunit/Scan/LanguageScanRunnerTest.php": 2018,
     "tests/phpunit/Scanner/PhpScannerReceiverFactsTest.php": 602,
     "tests/phpunit/Scanner/PhpScannerTest.php": 1926,
     "tests/phpunit/Scanner/PythonReadAttributionTest.php": 605,
