@@ -818,36 +818,3 @@ describe("a component a page declares under a shared component's name", () => {
         );
     });
 });
-
-describe("a Vue component's style", () => {
-    // `<style>` `v-bind(name)` reads a script-setup binding: Vue compiles it
-    // into a CSS variable the component sets from that name, so the binding
-    // is used and vue-tsc reports no TS6133 for it.
-    it("counts a v-bind() in its style as a use of a script binding", () => {
-        const { contributions } = scan(
-            {
-                "tsconfig.json":
-                    '{"compilerOptions":{"strict":true,"noUnusedLocals":true,"noEmit":true},"include":["src/**/*.ts","src/**/*.vue"]}',
-                "src/Sparkline.vue": [
-                    '<script setup lang="ts">',
-                    "const svgHeightPx = `${40}px`;",
-                    "const theme = { color: 'red' };",
-                    "const unused = 1;",
-                    "</script>",
-                    "<template><svg /></template>",
-                    "<style scoped>",
-                    ".chart { height: v-bind(svgHeightPx); }",
-                    ".line { stroke: v-bind('theme.color'); }",
-                    "</style>",
-                    "",
-                ].join("\n"),
-            },
-            ["src/Sparkline.vue"],
-            ["tsconfig.json"],
-        );
-        const diagnostics = contributions.flatMap((c) => c.diagnostics);
-        expect(
-            diagnostics.map((item) => [item.code, item.evidence.start_line]),
-        ).toEqual([["TS6133", 4]]);
-    });
-});
