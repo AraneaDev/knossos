@@ -1778,7 +1778,9 @@ final class LanguageScanRunnerTest extends \Knossos\Tests\Phpunit\KnossosTestCas
             explicitBoundaries: [],
             requestedMode: 'fast',
             snapshotRetention: 0,
-            executionPolicy: new WorkerExecutionPolicy(),
+            // One language at a time: the four workers append to one record
+            // file, which is read back in the order the languages run.
+            executionPolicy: new WorkerExecutionPolicy(languageConcurrency: 1),
             laravel: true,
             symfony: false,
             configurationHashes: $base->configurationHashes,
@@ -1805,7 +1807,7 @@ final class LanguageScanRunnerTest extends \Knossos\Tests\Phpunit\KnossosTestCas
                 // And the directories whose manifest depends on Vue.
                 // And every file of the language, so a program for files no
                 // config includes holds the same files whichever are requested.
-                [...$limits, ...$exclusions, 'config_files' => ['web/tsconfig.json'], 'typescript_versions' => ['' => 5, 'web' => 6], 'vue_projects' => ['web'], 'package_directories' => ['', 'docs', 'tools', 'web'], 'source_files' => ['web/a.ts']],
+                [...$limits, ...$exclusions, 'config_files' => ['web/tsconfig.json'], 'typescript_versions' => ['' => 5, 'web' => 6], 'vue_projects' => ['web'], 'package_directories' => ['', 'docs', 'tools', 'web'], 'source_files' => ['web/a.ts'], 'scan_files' => ['web/a.ts']],
                 [...$limits, ...$exclusions, 'source_files' => ['py/a.py']],
                 [...$limits, 'frameworks' => ['axum'], 'config_files' => ['rs/Cargo.toml'], 'source_files' => ['rs/a.rs']],
             ],
@@ -1851,6 +1853,8 @@ final class LanguageScanRunnerTest extends \Knossos\Tests\Phpunit\KnossosTestCas
         assertSame(4, count($requests));
         foreach ($requests as $request) {
             assertSame(['hooks/engine.d.ts', 'hooks/register.tsx', 'src/a.ts', 'src/types.d.mts'], $request['source_files']);
+            // And every file the scan sends, so the worker checks each program once.
+            assertSame(['hooks/engine.d.ts', 'hooks/register.tsx', 'src/a.ts', 'src/types.d.mts'], $request['scan_files']);
         }
     }
 

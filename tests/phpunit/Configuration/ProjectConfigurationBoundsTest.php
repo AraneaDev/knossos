@@ -31,6 +31,8 @@ final class ProjectConfigurationBoundsTest extends KnossosTestCase
             ['limits' => ['max_file_bytes' => 100_000_000]],
             ['limits' => ['worker_memory_mb' => 64]],
             ['limits' => ['worker_memory_mb' => 65_536]],
+            ['limits' => ['language_concurrency' => 1]],
+            ['limits' => ['language_concurrency' => 8]],
             ['snapshot_retention' => 0],
             ['snapshot_retention' => 20],
         ] as $inside) {
@@ -44,6 +46,8 @@ final class ProjectConfigurationBoundsTest extends KnossosTestCase
             ['limits' => ['max_file_bytes' => 100_000_001]],
             ['limits' => ['worker_memory_mb' => 63]],
             ['limits' => ['worker_memory_mb' => 65_537]],
+            ['limits' => ['language_concurrency' => 0]],
+            ['limits' => ['language_concurrency' => 9]],
             ['snapshot_retention' => -1],
             ['snapshot_retention' => 21],
         ] as $outside) {

@@ -486,6 +486,7 @@ php	src/Scan/FatalWatch.php
 php	src/Scan/InvalidationWalk.php
 php	src/Scan/LanguageBatchRun.php
 php	src/Scan/LanguageDescriptor.php
+php	src/Scan/LanguagePassMerge.php
 php	src/Scan/LanguageRunAccumulator.php
 php	src/Scan/LanguageScanResult.php
 php	src/Scan/LanguageScanRunner.php
@@ -560,6 +561,7 @@ php	src/Scanner/Worker/ScannerProtocolSession.php
 php	src/Scanner/Worker/WorkerErrorCode.php
 php	src/Scanner/Worker/WorkerException.php
 php	src/Scanner/Worker/WorkerExecutionPolicy.php
+php	src/Scanner/Worker/WorkerFibers.php
 php	src/Scanner/Worker/WorkerLimits.php
 php	src/Scanner/Worker/WorkerProcessSupervisor.php
 php	src/Scanner/Worker/WorkerSignal.php
@@ -1220,6 +1222,7 @@ php	tests/phpunit/Runtime/RuntimeFactoryTest.php
 php	tests/phpunit/Runtime/RuntimeVersionRequirementTest.php
 php	tests/phpunit/Runtime/WorkerSourceHashTest.php
 php	tests/phpunit/Scan/AnchoredBuildOutputScanTest.php
+php	tests/phpunit/Scan/ConcurrentLanguageScanTest.php
 php	tests/phpunit/Scan/ConfigurationCacheKeyTest.php
 php	tests/phpunit/Scan/ContributionCacheDiagnosticsTest.php
 php	tests/phpunit/Scan/ContributionCacheServiceTest.php
@@ -1374,6 +1377,7 @@ php	tests/phpunit/Scanner/TypescriptMemberValueTest.php
 php	tests/phpunit/Scanner/TypescriptMethodTableTest.php
 php	tests/phpunit/Scanner/TypescriptNestContractTest.php
 php	tests/phpunit/Scanner/TypescriptPackageNameTest.php
+php	tests/phpunit/Scanner/TypescriptProgramCheckedOnceTest.php
 php	tests/phpunit/Scanner/TypescriptProgramEnvironmentTest.php
 php	tests/phpunit/Scanner/TypescriptReadAttributionTest.php
 php	tests/phpunit/Scanner/TypescriptReadTableTest.php
@@ -1403,6 +1407,7 @@ php	tests/phpunit/Scanner/Worker/ScannerProtocolSessionInputHashesTest.php
 php	tests/phpunit/Scanner/Worker/ScannerProtocolSessionTest.php
 php	tests/phpunit/Scanner/Worker/WorkerExceptionTest.php
 php	tests/phpunit/Scanner/Worker/WorkerExecutionPolicyTest.php
+php	tests/phpunit/Scanner/Worker/WorkerFibersTest.php
 php	tests/phpunit/Scanner/Worker/WorkerLimitsTest.php
 php	tests/phpunit/Scanner/Worker/WorkerProcessSupervisorTest.php
 php	tests/phpunit/Scanner/WorkerConstantsTest.php
@@ -2041,6 +2046,7 @@ js	workers/typescript/src/__tests__/nestjs-routes.test.js
 js	workers/typescript/src/__tests__/object-literal-contracts.test.js
 js	workers/typescript/src/__tests__/overloads.test.js
 js	workers/typescript/src/__tests__/path-literals.test.js
+js	workers/typescript/src/__tests__/program-checked-once.test.js
 js	workers/typescript/src/__tests__/program-environment.test.js
 js	workers/typescript/src/__tests__/program-too-deep.test.js
 js	workers/typescript/src/__tests__/program-wide-diagnostics.test.js
@@ -2081,6 +2087,7 @@ js	workers/typescript/src/bundler-aliases.js
 js	workers/typescript/src/byte-caps.js
 js	workers/typescript/src/call-argument-sites.js
 js	workers/typescript/src/call-references.js
+js	workers/typescript/src/checked-ahead.js
 js	workers/typescript/src/component-framework-enricher.js
 js	workers/typescript/src/component-resolution.js
 js	workers/typescript/src/component-source.js
@@ -2108,6 +2115,7 @@ js	workers/typescript/src/nestjs-fact-enricher.js
 js	workers/typescript/src/node-builtins.js
 js	workers/typescript/src/program-cache.js
 js	workers/typescript/src/program-diagnostics.js
+js	workers/typescript/src/program-emission.js
 js	workers/typescript/src/program-host.js
 js	workers/typescript/src/project-paths.js
 js	workers/typescript/src/public-names.js

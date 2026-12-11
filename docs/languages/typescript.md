@@ -480,7 +480,14 @@ the cache can make `b.ts` report TS2589 and resolve a type differently (a
 `references` edge to `Array`, say). An incremental scan rescans `a.ts` but not
 `b.ts`, so `b.ts` keeps its earlier facts and diagnostics until a full scan
 (`--mode=full`) settles them. Rescanning every file on every edit would be a
-full rebuild. A program the compiler
+full rebuild.
+
+Each program is type-checked once per scan. A large project reaches the
+worker in several batches, and every batch builds the programs its files
+belong to; the first batch's check also collects the facts of the files a
+later batch names, and a later batch whose program is unchanged answers from
+those instead of checking the program again. A file that changed between
+batches makes its program's next batch check it again. A program the compiler
 cannot build or check at all reports `TS_PROGRAM_FAILED` for its files and costs
 no other program's facts. A test file whose test doubles or test cases cannot be
 read reports the warning `TS_TEST_FACTS_FAILED` and keeps every other fact.

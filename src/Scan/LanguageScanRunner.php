@@ -14,6 +14,7 @@ use Knossos\Scanner\Protocol\ScannerManifest;
 use Knossos\Scanner\Worker\ProcessScannerClient;
 use Knossos\Scanner\Worker\WorkerErrorCode;
 use Knossos\Scanner\Worker\WorkerException;
+use Knossos\Scanner\Worker\WorkerFibers;
 use PDO;
 use Throwable;
 
@@ -47,14 +48,18 @@ final readonly class LanguageScanRunner
     /** Run each language's worker over the files it claims, degrading a failure to a diagnostic. */
     public function run(ScanPlan $plan, CancellationToken $cancellation, ?ScanProgress $progress = null): LanguageScanResult
     {
-        $workerDiagnostics = $batchBudgets = $outcomes = [];
+        $workerDiagnostics = $batchBudgets = [];
+        $passes = [];
         foreach ($this->descriptors as $descriptor) {
-            $outcome = $this->attempt($descriptor, $plan, $cancellation, $workerDiagnostics, $batchBudgets, progress: $progress);
-            if ($outcome !== null) {
-                $outcomes[$descriptor->key] = $outcome;
-            }
+            $passes[$descriptor->key] = [$descriptor, null];
         }
+        $outcomes = array_filter($this->attemptAll($passes, $plan, $cancellation, $workerDiagnostics, $batchBudgets, $progress));
         $outcomes = $this->afterEnvironmentChanges($plan, $cancellation, $outcomes, $workerDiagnostics, $batchBudgets, $progress);
+        if ($workerDiagnostics !== []) {
+            // A degraded language stopped only its own worker, since another
+            // may still have been running; a scan that degraded ends with none.
+            $this->pool->shutdown();
+        }
 
         $manifests = $contributions = $cacheEntries = [];
         $parsed = $unchanged = $added = $changed = 0;
@@ -87,6 +92,58 @@ final readonly class LanguageScanRunner
         }
 
         return new LanguageScanResult($manifests, $contributions, $cacheEntries, $parsed, $unchanged, $added, $changed, $scannerMetadata, $stages, $workerDiagnostics, $batchBudgets, $undiscoveredInputs->all(), count($leftOutPaths), $leftOutPaths, $readGroups);
+    }
+
+    /**
+     * Run each of the given languages ({@see attempt()}), as many at once as
+     * the execution policy allows, and return their outcomes in the order given.
+     *
+     * One at a time is the loop it always was. Otherwise each language runs in
+     * a fiber of {@see WorkerFibers}, whose workers' pipes are waited on
+     * together, and everything order-dependent is kept apart per language and
+     * put back in the given order afterwards: the diagnostics of the languages
+     * that degraded, and (since a language takes its budget's place when it
+     * starts, and they start in order) the batch budgets. A language that
+     * fails the scan (a cancellation, a changed tree) cancels the others
+     * through the token they share, and is what the scan fails with.
+     *
+     * @param array<string, array{0: LanguageDescriptor, 1: ?array<string, true>}> $passes by descriptor key: the language and the paths to confine it to
+     * @param list<array{owner: string, code: string, message: string, terminating_signal?: int}> $workerDiagnostics
+     * @param array<string, array{files: int, source_bytes: int, source_bytes_used: int}> $batchBudgets
+     * @return array<string, array<string, mixed>|null> by descriptor key, null for a language with no outcome
+     */
+    private function attemptAll(array $passes, ScanPlan $plan, CancellationToken $cancellation, array &$workerDiagnostics, array &$batchBudgets, ?ScanProgress $progress): array
+    {
+        $concurrency = $plan->preparation->executionPolicy->languageConcurrency;
+        if ($concurrency <= 1 || count($passes) <= 1) {
+            $outcomes = [];
+            foreach ($passes as $key => [$descriptor, $only]) {
+                $outcomes[$key] = $this->attempt($descriptor, $plan, $cancellation, $workerDiagnostics, $batchBudgets, $only, $progress);
+            }
+
+            return $outcomes;
+        }
+        $failed = new CancellationToken();
+        $shared = new CancellationToken(static fn(): bool => $failed->isCancelled() || $cancellation->isCancelled());
+        $tasks = [];
+        foreach ($passes as $key => [$descriptor, $only]) {
+            $tasks[$key] = function () use ($descriptor, $only, $plan, $shared, &$batchBudgets, $progress, $failed): array {
+                $diagnostics = [];
+                try {
+                    return [$this->attempt($descriptor, $plan, $shared, $diagnostics, $batchBudgets, $only, $progress), $diagnostics];
+                } catch (Throwable $error) {
+                    $failed->cancel();
+                    throw $error;
+                }
+            };
+        }
+        $outcomes = [];
+        foreach (WorkerFibers::run($tasks, $concurrency) as $key => [$outcome, $diagnostics]) {
+            array_push($workerDiagnostics, ...$diagnostics);
+            $outcomes[$key] = $outcome;
+        }
+
+        return $outcomes;
     }
 
     /**
@@ -131,16 +188,18 @@ final readonly class LanguageScanRunner
             // must reach the transport so the response is suppressed rather
             // than reported as a degraded scan. The token may also have
             // flipped between the RPC returning and this catch.
-            $this->pool->shutdown();
             if ($cancellation->isCancelled() || ($error instanceof WorkerException && $error->diagnosticCode === WorkerErrorCode::Cancelled->value)) {
+                $this->pool->shutdown();
                 throw new ScanCancelledException('Scan was cancelled.', previous: $error);
             }
             // A changed tree is a fault of the whole scan, not of this
             // language. Degrading it would commit a graph missing this
             // language's facts while every recorded hash still matched disk.
             if ($error instanceof ScanSnapshotChangedException) {
+                $this->pool->shutdown();
                 throw $error;
             }
+            $this->pool->discard($descriptor);
             // Everything else costs this language only. The other languages'
             // facts are already collected and are still worth a graph.
             $workerDiagnostics[] = [
@@ -207,106 +266,26 @@ final readonly class LanguageScanRunner
                 return $outcomes;
             }
             $current = $wider;
+            $passes = [];
             foreach ($this->descriptors as $descriptor) {
                 if (!isset($outcomes[$descriptor->key], $reached[$descriptor->scannerId()])) {
                     continue;
                 }
-                $first = $outcomes[$descriptor->key];
-                $paths = self::reusedAmong($first, $reached[$descriptor->scannerId()]);
-                if ($paths === []) {
-                    // Every owner reached was answered by a pass before: no
-                    // request to make, and the first answer stands.
-                    continue;
+                $paths = LanguagePassMerge::reusedAmong($outcomes[$descriptor->key], $reached[$descriptor->scannerId()]);
+                // None left when every owner reached was answered by a pass
+                // before: no request to make, and the first answer stands.
+                if ($paths !== []) {
+                    $passes[$descriptor->key] = [$descriptor, $paths];
                 }
-                unset($outcomes[$descriptor->key]);
-                $outcome = $this->attempt($descriptor, $wider, $cancellation, $workerDiagnostics, $batchBudgets, $paths, $progress);
+            }
+            foreach ($this->attemptAll($passes, $wider, $cancellation, $workerDiagnostics, $batchBudgets, $progress) as $key => $outcome) {
+                $first = $outcomes[$key];
+                unset($outcomes[$key]);
                 if ($outcome !== null) {
-                    $outcomes[$descriptor->key] = self::mergedOutcome($first, $outcome);
+                    $outcomes[$key] = LanguagePassMerge::mergedOutcome($first, $outcome);
                 }
             }
         }
-    }
-
-    /**
-     * Of the given paths, those an outcome reused from the cache and did not
-     * leave out: what a later pass still has to scan. One the pass before
-     * already scanned carries that pass's answer; one left out would be left
-     * out again.
-     *
-     * @param array<string, mixed> $outcome
-     * @param array<string, true> $paths
-     * @return array<string, true>
-     */
-    private static function reusedAmong(array $outcome, array $paths): array
-    {
-        foreach ($outcome['cache_entries'] as $entry) {
-            if (!$entry->fromCache) {
-                unset($paths[$entry->filePath]);
-            }
-        }
-        foreach ($outcome['left_out_paths'] as $path) {
-            unset($paths[$path]);
-        }
-
-        return $paths;
-    }
-
-    /**
-     * The first pass's outcome with a later pass's answers laid over it.
-     *
-     * The later pass scanned only the owners it was sent, so its contributions
-     * and cache entries replace the first's for those owners and nothing else.
-     * Its reads and the environments it saw are merged with the later pass
-     * winning; what it read beyond discovery is checked against the first
-     * pass's reads as one request's are against another's. The counts are
-     * summed, less the reused entries the later pass rescanned; the language's
-     * time is every pass.
-     *
-     * @param array<string, mixed> $first
-     * @param array<string, mixed> $second
-     * @return array<string, mixed>
-     */
-    private static function mergedOutcome(array $first, array $second): array
-    {
-        $replaced = [];
-        foreach ($second['contributions'] as $contribution) {
-            $replaced[$contribution->ownerKey] = true;
-        }
-        $kept = static fn(ScanContribution $contribution): bool => !isset($replaced[$contribution->ownerKey]);
-        $contributions = [...array_filter($first['contributions'], $kept), ...$second['contributions']];
-        usort($contributions, static fn(ScanContribution $a, ScanContribution $b): int => strcmp($a->ownerKey, $b->ownerKey));
-        $reusedBefore = 0;
-        $entries = [];
-        foreach ($first['cache_entries'] as $entry) {
-            if ($kept($entry->contribution)) {
-                $entries[] = $entry;
-            } elseif ($entry->fromCache) {
-                ++$reusedBefore;
-            }
-        }
-        $undiscovered = new UndiscoveredInputs();
-        $undiscovered->add($first['undiscovered_inputs']);
-        $undiscovered->add($second['undiscovered_inputs']);
-        $metadata = [];
-        foreach (array_keys($first['scanner_metadata'] + $second['scanner_metadata']) as $scanner) {
-            $metadata[$scanner] = LanguageRunAccumulator::mergeScanResult($first['scanner_metadata'][$scanner] ?? [], $second['scanner_metadata'][$scanner] ?? []);
-        }
-
-        return [
-            'manifest' => $second['manifest'],
-            'contributions' => $contributions,
-            'cache_entries' => [...$entries, ...$second['cache_entries']],
-            'left_out_paths' => array_values(array_unique([...$first['left_out_paths'], ...$second['left_out_paths']])),
-            'parsed' => $first['parsed'] + $second['parsed'],
-            'unchanged' => $first['unchanged'] - $reusedBefore + $second['unchanged'],
-            'added' => $first['added'] + $second['added'],
-            'changed' => $first['changed'] + $second['changed'],
-            'scanner_metadata' => $metadata,
-            'milliseconds' => $first['milliseconds'] + $second['milliseconds'],
-            'undiscovered_inputs' => $undiscovered->all(),
-            'read_groups' => $second['read_groups'] + $first['read_groups'],
-            'program_environments' => $second['program_environments'] + $first['program_environments'],
-        ];
     }
 
     /**
@@ -361,7 +340,7 @@ final readonly class LanguageScanRunner
         );
         $partition = $this->partitionFor($descriptor, $files, $plan, $manifest, $analysisHash, $leftOutHash, $cancellation);
         $parsing->begin(count($files) - count($partition->filesToScan));
-        $request = ScanRequestBuilder::build($descriptor, $plan, $files);
+        $request = ScanRequestBuilder::build($descriptor, $plan, $files, $partition->filesToScan);
         // One request per batch: ScannerProtocolSession::scan() calls
         // beginRequest() per invocation, which resets both the cumulative
         // output-byte counter and the deadline. Sending the whole project in
