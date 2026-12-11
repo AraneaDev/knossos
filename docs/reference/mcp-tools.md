@@ -246,7 +246,7 @@ Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`
 
 ## `audit_tests`
 
-List test doubles that no longer match the code they replace and assertions that cannot fail. Use before trusting a green suite, or after changing a signature.
+List test doubles that no longer match the code they replace and assertions that cannot fail. Use before trusting a green suite, or after changing a signature. Mark a finding as intended with a test_finding_suppressions entry in knossos.json ({rule, path, reason}).
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
