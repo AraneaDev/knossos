@@ -253,6 +253,21 @@ final class TypeScriptAcceptanceTest extends KnossosTestCase
     }
 
     /**
+     * A test that calls the code under test and then asserts on a double that
+     * code called is an interaction test, not a tautology, also when the
+     * function comes from `await import()` in setup and reaches the test
+     * through a variable typed by the module (`ReporterModule['useReporter']`),
+     * and when the test calls what that function hands back (`report()`).
+     * Only the test that calls nothing but its double is mock-only.
+     */
+    public function testAnAssertionOnADoubleTheCodeUnderTestCalledIsNoTautology(): void
+    {
+        [$pdo] = $this->scanned(['probes/interaction' => '']);
+
+        assertSame(['TAUTOLOGY/mock_only/warning@src/composables/__tests__/useReporter.spec.ts:33'], self::findings($pdo));
+    }
+
+    /**
      * GS-15 (3): Nemesis's `experiments/typescript/module-mock`, copied as it
      * is, checks a module-mocked import only for existence, and the
      * side-by-side probe `ts-exist` an object-literal fake and a

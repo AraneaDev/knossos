@@ -96,6 +96,68 @@ export class ProductionRoots {
         return this.moduleOf(this.checker.getSymbolAtLocation(specifier));
     }
 
+    /**
+     * The project module that declares the function a call runs, read from
+     * the signature the checker resolves for it, or null. It reaches what
+     * no import names: a function a setup hook took from `await import()`
+     * into a variable typed by the module (`let use: Module['use']`), or
+     * one such a function handed back (`const { report } = use()`). A
+     * double's signature is the mocking library's, in a declaration file,
+     * and a test's own function is in a test module, so neither counts; nor
+     * does a signature with no body (an interface's method, which a fake
+     * object of the test may be what answers), unless `anySignature` says
+     * the function is one production code handed back.
+     */
+    calleeModule(call, anySignature = false) {
+        const declaration =
+            this.checker.getResolvedSignature(call)?.declaration;
+        if (
+            declaration === undefined ||
+            !ts.isFunctionLike(declaration) ||
+            (!anySignature && declaration.body === undefined)
+        )
+            return null;
+        return this.moduleOf({ valueDeclaration: declaration });
+    }
+
+    /**
+     * Whether a name holds what a production call handed back: `const x =
+     * make()` or `const { report } = use()`, the call starting at an
+     * imported name or running a function of the project's code.
+     */
+    handedBack(identifier) {
+        const symbol = this.checker.getSymbolAtLocation(identifier);
+        for (const declaration of symbol?.declarations ?? []) {
+            let current = declaration;
+            while (
+                ts.isBindingElement(current) ||
+                ts.isObjectBindingPattern(current) ||
+                ts.isArrayBindingPattern(current)
+            )
+                current = current.parent;
+            if (
+                !ts.isVariableDeclaration(current) ||
+                current.initializer === undefined
+            )
+                continue;
+            let value = stripCast(current.initializer);
+            if (ts.isAwaitExpression(value))
+                value = stripCast(value.expression);
+            if (ts.isCallExpression(value) && this.runsProduction(value))
+                return true;
+        }
+        return false;
+    }
+
+    /** Whether a call starts at an imported name or runs a function of the project's code. */
+    runsProduction(call) {
+        const root = rootIdentifier(call.expression);
+        return (
+            (root !== undefined && this.isProductionRoot(root)) ||
+            this.calleeModule(call) !== null
+        );
+    }
+
     moduleOf(symbol) {
         const declaration =
             symbol?.valueDeclaration ?? symbol?.declarations?.[0];
@@ -156,8 +218,19 @@ export function productionCalls(body, scope, roots) {
                     count++;
                     land(roots.subjectOf(root));
                 } else {
-                    const local = scope.localFunction(root);
-                    if (local !== undefined) visit(local);
+                    // What a production call handed back runs production
+                    // too, whatever the type it is declared by.
+                    const callee = roots.calleeModule(
+                        node,
+                        roots.handedBack(root),
+                    );
+                    if (callee !== null) {
+                        count++;
+                        land(callee);
+                    } else {
+                        const local = scope.localFunction(root);
+                        if (local !== undefined) visit(local);
+                    }
                 }
             }
         } else if (ts.isNewExpression(node)) {
