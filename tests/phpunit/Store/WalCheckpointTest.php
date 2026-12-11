@@ -105,4 +105,62 @@ final class WalCheckpointTest extends KnossosTestCase
         assertFalse(WalCheckpoint::truncate($pdo));
         assertSame(PDO::ERRMODE_EXCEPTION, $pdo->getAttribute(PDO::ATTR_ERRMODE));
     }
+
+    public function testAConnectionThatCannotBeAskedItsJournalModeIsLeftAlone(): void
+    {
+        assertFalse(WalCheckpoint::truncate(self::failingOn('PRAGMA journal_mode')));
+    }
+
+    public function testACheckpointThatThrowsIsAFailedAttemptNotAnError(): void
+    {
+        assertFalse(WalCheckpoint::truncate(self::failingOn('PRAGMA wal_checkpoint(PASSIVE)')));
+    }
+
+    public function testABusyTimeoutThatCannotBePutBackDoesNotUndoACheckpoint(): void
+    {
+        assertTrue(WalCheckpoint::truncate(self::failingOn('PRAGMA busy_timeout = 5000')));
+    }
+
+    /**
+     * A connection that answers as a write-ahead-logged database with a busy
+     * timeout of 5000 and a clean checkpoint, and throws on `$statement`.
+     */
+    private static function failingOn(string $statement): PDO
+    {
+        return new class ($statement) extends PDO {
+            public function __construct(private readonly string $failing)
+            {
+                parent::__construct('sqlite::memory:');
+                $this->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+            }
+
+            /** {@inheritDoc} */
+            public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): \PDOStatement|false
+            {
+                $this->failIf($query);
+
+                return parent::query(match (true) {
+                    str_contains($query, 'journal_mode') => "SELECT 'wal'",
+                    str_contains($query, 'busy_timeout') => 'SELECT 5000',
+                    default => 'SELECT 0, 0, 0',
+                });
+            }
+
+            /** {@inheritDoc} */
+            public function exec(string $statement): int
+            {
+                $this->failIf($statement);
+
+                return 0;
+            }
+
+            /** Throws when `$sql` is the statement this connection fails on. */
+            private function failIf(string $sql): void
+            {
+                if ($sql === $this->failing) {
+                    throw new \PDOException('refused: ' . $sql);
+                }
+            }
+        };
+    }
 }
