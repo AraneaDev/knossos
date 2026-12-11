@@ -1799,6 +1799,7 @@ js	hooks/lib/sparkline.spec.ts
 js	hooks/lib/sparkline.ts
 js	hooks/lib/table.ts
 js	hooks/lib/tabs-spacing.spec.ts
+js	hooks/lib/test-commands.pythons.spec.ts
 js	hooks/lib/test-commands.ts
 js	hooks/lib/test-findings.ts
 js	hooks/lib/text.ts
@@ -1847,6 +1848,7 @@ js	hooks/mod/motion.ts
 js	hooks/mod/navigate-actions.ts
 js	hooks/mod/notes-actions.ts
 js	hooks/mod/port-type.ts
+js	hooks/mod/port.pythons.spec.ts
 js	hooks/mod/port.ts
 js	hooks/mod/render.band.spec.ts
 js	hooks/mod/render.pane.spec.ts
@@ -2023,6 +2025,7 @@ js	workers/typescript/src/__tests__/component-default-export.test.js
 js	workers/typescript/src/__tests__/component-source.test.js
 js	workers/typescript/src/__tests__/components.test.js
 js	workers/typescript/src/__tests__/config-ownership.test.js
+js	workers/typescript/src/__tests__/declaration-implementations.test.js
 js	workers/typescript/src/__tests__/declaration-names.test.js
 js	workers/typescript/src/__tests__/declaration-over-cap.test.js
 js	workers/typescript/src/__tests__/exclusions.test.js
@@ -2050,6 +2053,7 @@ js	workers/typescript/src/__tests__/module-mock-specifiers.test.js
 js	workers/typescript/src/__tests__/nestjs-handlers.test.js
 js	workers/typescript/src/__tests__/nestjs-routes.test.js
 js	workers/typescript/src/__tests__/object-literal-contracts.test.js
+js	workers/typescript/src/__tests__/object-literal-members.test.js
 js	workers/typescript/src/__tests__/overloads.test.js
 js	workers/typescript/src/__tests__/path-literals.test.js
 js	workers/typescript/src/__tests__/program-checked-once.test.js
@@ -2080,6 +2084,7 @@ js	workers/typescript/src/__tests__/template-dynamic-imports.test.js
 js	workers/typescript/src/__tests__/test-case-production.test.js
 js	workers/typescript/src/__tests__/test-case-twins.test.js
 js	workers/typescript/src/__tests__/test-cases.test.js
+js	workers/typescript/src/__tests__/test-double-replacements.test.js
 js	workers/typescript/src/__tests__/test-doubles.test.js
 js	workers/typescript/src/__tests__/test-facts-failure.test.js
 js	workers/typescript/src/__tests__/test-module-paths.test.js
@@ -2098,6 +2103,7 @@ js	workers/typescript/src/component-framework-enricher.js
 js	workers/typescript/src/component-resolution.js
 js	workers/typescript/src/component-source.js
 js	workers/typescript/src/declaration-facts.js
+js	workers/typescript/src/declaration-implementations.js
 js	workers/typescript/src/declaration-kinds.js
 js	workers/typescript/src/declaration-tracker.js
 js	workers/typescript/src/dynamic-import-collector.js
