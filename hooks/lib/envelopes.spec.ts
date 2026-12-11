@@ -134,6 +134,14 @@ describe('parseRescan and rescanReason', () => {
     expect(parseRescan('{"status":"ok","degraded_reason":"y"}')?.degraded_reason).toBe('y')
     expect(parseRescan('{"status":"killed","signal":15}')?.signal).toBe(15)
   })
+  it('says how long the bound was that a timed-out scan ran into, as the wrapper gave it', () => {
+    expect(rescanReason({ status: 'timed-out', limit_s: 540 })).toBe('Took longer than 9 minutes')
+    expect(rescanReason({ status: 'timed-out', limit_s: 300 })).toBe('Took longer than 5 minutes')
+    expect(rescanReason({ status: 'timed-out', limit_s: 60 })).toBe('Took longer than 1 minute')
+    expect(rescanReason({ status: 'timed-out', limit_s: 90 })).toBe('Took longer than 90 seconds')
+    expect(rescanReason({ status: 'timed-out', limit_s: 1 })).toBe('Took longer than 1 second')
+    expect(parseRescan('{"status":"timed-out","limit_s":540}')?.limit_s).toBe(540)
+  })
 })
 
 describe('parseAllowRoot', () => {

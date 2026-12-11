@@ -834,6 +834,8 @@ export type Rescan = {
   signal?: number | null
   /** With `crashed`: the exit status of the process that died without an answer. */
   exit?: number
+  /** With `timed-out`: the wrapper's bound in seconds, which the scan ran into. */
+  limit_s?: number
   /** With `not-allowed`: the root to allow and the roots file the refusal read. */
   refused_root?: string | null
   roots_file?: string | null

@@ -126,7 +126,7 @@ describe('allow-yes', () => {
         await port.runTimers()
         expect(port.runs).toEqual([
             ['sh', '/plugin/hooks/scripts/knossos-run.sh', 'allow-root', ROOT],
-            ['sh', '/plugin/hooks/scripts/knossos-run.sh', 'scan', ROOT],
+            ['sh', '/plugin/hooks/scripts/knossos-run.sh', 'scan', ROOT, '--first'],
         ])
     })
 
@@ -140,7 +140,7 @@ describe('allow-yes', () => {
         expect(mod.watch.refused).toBe(false)
         // The pane's rescan creates the project at the allowed root; the turn brief would only answer unscanned.
         expect(port.runs[0]).toEqual(['sh', '/plugin/hooks/scripts/knossos-run.sh', 'allow-root', ROOT])
-        expect(port.runs[1]).toEqual(['sh', '/plugin/hooks/scripts/knossos-run.sh', 'scan', ROOT])
+        expect(port.runs[1]).toEqual(['sh', '/plugin/hooks/scripts/knossos-run.sh', 'scan', ROOT, '--first'])
         expect(vi.mocked(scanSafely)).not.toHaveBeenCalled()
         expect(mod.allow.inFlight).toBe(false)
     })

@@ -49,6 +49,7 @@ function port(scan: string, during: (sub: string) => void = () => undefined, onA
         scan,
     }
     const subs: string[] = []
+    const bounds: Record<string, number> = {}
     const state = new Proxy(
         {},
         {
@@ -75,9 +76,10 @@ function port(scan: string, during: (sub: string) => void = () => undefined, onA
         session: { root: async () => ROOT, id: async () => null, append: async () => ({}) },
         plugin: { root: '/plugin' },
         process: {
-            run: async (argv: string[]) => {
+            run: async (argv: string[], opts?: { timeoutMs?: number }) => {
                 const sub = argv[2] ?? ''
                 subs.push(sub)
+                bounds[argv.slice(2).join(' ')] = opts?.timeoutMs ?? 0
                 const answer = { exitCode: 0, stdout: answers[sub] ?? '', stderr: '' }
                 during(sub)
                 return answer
@@ -98,7 +100,7 @@ function port(scan: string, during: (sub: string) => void = () => undefined, onA
             .join(' ')
             .replace(/\s+/g, ' ')
     }
-    return { io, values, subs, settle, allow, shown }
+    return { io, values, subs, bounds, settle, allow, shown }
 }
 
 const press = (io: Port, id: string) => PRESSES.get(id)!(io, '', undefined, id)
@@ -146,6 +148,25 @@ describe('a first scan that does not land, started by the pane allowing a root',
         await p.settle()
         expect(p.subs).toEqual(['scan'])
         expectFailureShown(p, 'took longer than 5 minutes')
+    })
+})
+
+describe('the bound a first scan runs under', () => {
+    it('asks the wrapper for the first-scan bound, and waits a little past it, within the ten minutes a run may take', async () => {
+        const p = port(JSON.stringify({ status: 'ok', snapshot_id: 's1' }))
+        await startDeliberately(p.io)
+        await p.settle()
+        const bound = p.bounds[`scan ${ROOT} --first`]
+        // The wrapper's `scan --first` bound is 540 s; the mod's own must outlast it, and $.process.run allows ten minutes at most.
+        expect(bound).toBeGreaterThan(540_000)
+        expect(bound).toBeLessThanOrEqual(600_000)
+    })
+
+    it('a timed-out first scan says the bound the wrapper gave', async () => {
+        const p = port(JSON.stringify({ status: 'timed-out', limit_s: 540 }))
+        await startDeliberately(p.io)
+        await p.settle()
+        expectFailureShown(p, 'took longer than 9 minutes')
     })
 })
 
