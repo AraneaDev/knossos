@@ -109,6 +109,47 @@ describe("a file is checked under the config that includes it", () => {
     });
 });
 
+/** A frontend whose eslint-only src/tsconfig.json sorts before the configs its scripts check with. */
+function frontendWithLintConfig() {
+    return fixture({
+        "frontend/package.json": JSON.stringify({
+            name: "app",
+            private: true,
+            scripts: {
+                lint: "eslint src",
+                "typecheck:specs": "vue-tsc --noEmit -p tsconfig.vitest.json",
+            },
+        }),
+        "frontend/tsconfig.json": JSON.stringify({
+            compilerOptions: {
+                strict: true,
+                noEmit: true,
+                module: "ESNext",
+                moduleResolution: "bundler",
+            },
+            include: ["src/**/*.ts"],
+            exclude: ["src/**/__tests__", "src/test/guards"],
+        }),
+        "frontend/src/tsconfig.json": JSON.stringify({
+            extends: "../tsconfig.json",
+            include: ["**/*.ts"],
+            exclude: [],
+        }),
+        "frontend/tsconfig.vitest.json": JSON.stringify({
+            extends: "./tsconfig.json",
+            compilerOptions: { allowImportingTsExtensions: true },
+            include: ["src/**/*.ts"],
+            exclude: ["node_modules"],
+        }),
+        "frontend/src/main.ts": "export const main = 1;\n",
+        "frontend/src/test/guards/budget.ts":
+            "import { walker } from './walker.ts';\nexport const budget = walker;\n",
+        "frontend/src/test/guards/walker.ts": "export const walker = 2;\n",
+        "frontend/src/lib/strict.ts":
+            "import { main } from '../main.ts';\nexport const strict = main;\n",
+    });
+}
+
 describe("a file several configs include", () => {
     // proxypilot's frontend: tsconfig.json excludes src/test/guards, whose
     // files import `./selfWalker.ts`; tsconfig.vitest.json includes them with
@@ -119,44 +160,7 @@ describe("a file several configs include", () => {
     // the project's own typecheck accepts. A config a package script
     // typechecks with describes the files it includes before one none does.
     it("is checked under the config a package script typechecks with", () => {
-        const root = fixture({
-            "frontend/package.json": JSON.stringify({
-                name: "app",
-                private: true,
-                scripts: {
-                    lint: "eslint src",
-                    "typecheck:specs":
-                        "vue-tsc --noEmit -p tsconfig.vitest.json",
-                },
-            }),
-            "frontend/tsconfig.json": JSON.stringify({
-                compilerOptions: {
-                    strict: true,
-                    noEmit: true,
-                    module: "ESNext",
-                    moduleResolution: "bundler",
-                },
-                include: ["src/**/*.ts"],
-                exclude: ["src/**/__tests__", "src/test/guards"],
-            }),
-            "frontend/src/tsconfig.json": JSON.stringify({
-                extends: "../tsconfig.json",
-                include: ["**/*.ts"],
-                exclude: [],
-            }),
-            "frontend/tsconfig.vitest.json": JSON.stringify({
-                extends: "./tsconfig.json",
-                compilerOptions: { allowImportingTsExtensions: true },
-                include: ["src/**/*.ts"],
-                exclude: ["node_modules"],
-            }),
-            "frontend/src/main.ts": "export const main = 1;\n",
-            "frontend/src/test/guards/budget.ts":
-                "import { walker } from './walker.ts';\nexport const budget = walker;\n",
-            "frontend/src/test/guards/walker.ts": "export const walker = 2;\n",
-            "frontend/src/lib/strict.ts":
-                "import { main } from '../main.ts';\nexport const strict = main;\n",
-        });
+        const root = frontendWithLintConfig();
         const contributions = [];
         new TypeScriptScanner().scan(
             {

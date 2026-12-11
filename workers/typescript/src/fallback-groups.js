@@ -23,13 +23,14 @@ import {
  * reached it first was checked under options its project never uses.
  *
  * When several configs include a file, one a package script typechecks with
- * (`typechecked`, see typecheckedConfigs) describes it before one no script
+ * (see typecheckedConfigs) describes it before one no script
  * reads: an editor or lint config that widens `include` (typescript-eslint's
  * project service wants one per directory) is not how the project checks the
  * file, and its options can raise errors the project's typecheck never does.
  */
-export function configOwners(root, parsedConfigs, typechecked = new Set()) {
+export function configOwners(root, parsedConfigs, packageDirectories = []) {
     const owners = new Map();
+    const typechecked = typecheckedConfigs(root, packageDirectories);
     // A config a package script typechecks with comes first; the rest keep
     // their order. The sort is stable.
     const ordered = [...parsedConfigs].sort(

@@ -18,7 +18,6 @@ import {
     fallbackGroups,
     fallbackMembers,
     fallbackProgramKey,
-    typecheckedConfigs,
 } from "./fallback-groups.js";
 import { collectFile, OWNER_KEY_PREFIX } from "./file-facts.js";
 import {
@@ -260,11 +259,7 @@ function buildRequest(
               (directory) => typeof directory === "string",
           )
         : [];
-    const owners = configOwners(
-        root,
-        parsedConfigs,
-        typecheckedConfigs(root, packageDirectories),
-    );
+    const owners = configOwners(root, parsedConfigs, packageDirectories);
     return {
         root,
         exclusions,
