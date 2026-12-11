@@ -45,16 +45,16 @@ final readonly class LanguageScanRunner
     ) {}
 
     /** Run each language's worker over the files it claims, degrading a failure to a diagnostic. */
-    public function run(ScanPlan $plan, CancellationToken $cancellation): LanguageScanResult
+    public function run(ScanPlan $plan, CancellationToken $cancellation, ?ScanProgress $progress = null): LanguageScanResult
     {
         $workerDiagnostics = $batchBudgets = $outcomes = [];
         foreach ($this->descriptors as $descriptor) {
-            $outcome = $this->attempt($descriptor, $plan, $cancellation, $workerDiagnostics, $batchBudgets);
+            $outcome = $this->attempt($descriptor, $plan, $cancellation, $workerDiagnostics, $batchBudgets, progress: $progress);
             if ($outcome !== null) {
                 $outcomes[$descriptor->key] = $outcome;
             }
         }
-        $outcomes = $this->afterEnvironmentChanges($plan, $cancellation, $outcomes, $workerDiagnostics, $batchBudgets);
+        $outcomes = $this->afterEnvironmentChanges($plan, $cancellation, $outcomes, $workerDiagnostics, $batchBudgets, $progress);
 
         $manifests = $contributions = $cacheEntries = [];
         $parsed = $unchanged = $added = $changed = 0;
@@ -97,7 +97,7 @@ final readonly class LanguageScanRunner
      * @param ?array<string, true> $only the paths to confine the language to, for a later pass; null for all of its files
      * @return array<string, mixed>|null the language's outcome ({@see runLanguage()})
      */
-    private function attempt(LanguageDescriptor $descriptor, ScanPlan $plan, CancellationToken $cancellation, array &$workerDiagnostics, array &$batchBudgets, ?array $only = null): ?array
+    private function attempt(LanguageDescriptor $descriptor, ScanPlan $plan, CancellationToken $cancellation, array &$workerDiagnostics, array &$batchBudgets, ?array $only = null, ?ScanProgress $progress = null): ?array
     {
         $files = array_values(array_filter(
             $plan->preparation->discovery->files,
@@ -124,7 +124,7 @@ final readonly class LanguageScanRunner
         // count, since no batch of the language settled on it.
         $accumulator = new LanguageRunAccumulator($batchBudgets[$owner]['source_bytes_used']);
         try {
-            return $this->runLanguage($descriptor, $files, $plan, $cancellation, $accumulator);
+            return $this->runLanguage($descriptor, $files, $plan, $cancellation, $accumulator, $progress);
         } catch (Throwable $error) {
             // A cancellation is the caller's decision, not a worker fault: it
             // must reach the transport so the response is suppressed rather
@@ -182,7 +182,7 @@ final readonly class LanguageScanRunner
      * @param array<string, array{files: int, source_bytes: int, source_bytes_used: int}> $batchBudgets
      * @return array<string, array<string, mixed>>
      */
-    private function afterEnvironmentChanges(ScanPlan $plan, CancellationToken $cancellation, array $outcomes, array &$workerDiagnostics, array &$batchBudgets): array
+    private function afterEnvironmentChanges(ScanPlan $plan, CancellationToken $cancellation, array $outcomes, array &$workerDiagnostics, array &$batchBudgets, ?ScanProgress $progress): array
     {
         $stale = [];
         $current = $plan;
@@ -216,7 +216,7 @@ final readonly class LanguageScanRunner
                     continue;
                 }
                 unset($outcomes[$descriptor->key]);
-                $outcome = $this->attempt($descriptor, $wider, $cancellation, $workerDiagnostics, $batchBudgets, $paths);
+                $outcome = $this->attempt($descriptor, $wider, $cancellation, $workerDiagnostics, $batchBudgets, $paths, $progress);
                 if ($outcome !== null) {
                     $outcomes[$descriptor->key] = self::mergedOutcome($first, $outcome);
                 }
@@ -338,6 +338,7 @@ final readonly class LanguageScanRunner
         ScanPlan $plan,
         CancellationToken $cancellation,
         LanguageRunAccumulator $accumulator,
+        ?ScanProgress $progress,
     ): array {
         $started = hrtime(true);
         $cancellation->throwIfCancelled();
@@ -356,6 +357,7 @@ final readonly class LanguageScanRunner
             $plan->preparation->executionPolicy->limits(),
         );
         $partition = $this->partitionFor($descriptor, $files, $plan, $manifest, $analysisHash, $leftOutHash, $cancellation);
+        $parsing = new ParseCounter($progress, $descriptor->key, count($files), count($files) - count($partition->filesToScan));
         $request = ScanRequestBuilder::build($descriptor, $plan, $files);
         // One request per batch: ScannerProtocolSession::scan() calls
         // beginRequest() per invocation, which resets both the cumulative
@@ -381,7 +383,7 @@ final readonly class LanguageScanRunner
             $received = [];
             try {
                 $requested = array_map(static fn(object $file): string => $file->relativePath, $item['files']);
-                foreach ($client->scan(['files' => $requested] + $request, $cancellation->isCancelled(...)) as $contribution) {
+                foreach ($parsing->through($client->scan(['files' => $requested] + $request, $cancellation->isCancelled(...)), count($requested)) as $contribution) {
                     $received[] = $contribution;
                 }
             } catch (WorkerException $error) {
@@ -394,6 +396,7 @@ final readonly class LanguageScanRunner
             $cancellation->throwIfCancelled();
         }
         self::assertNotEveryFileLeftOut(count($partition->filesToScan), count($leftOut->paths()));
+        $parsing->finish();
 
         return $this->assemble($descriptor, $plan, $manifest, $analysisHash, $partition, $leftOut, $accumulator, $started);
     }
@@ -488,7 +491,7 @@ final readonly class LanguageScanRunner
             'added' => $partition->added,
             'changed' => $partition->changed,
             'scanner_metadata' => $partition->filesToScan === [] ? [] : [$manifest->id => $accumulator->metadata()],
-            'milliseconds' => self::elapsedMilliseconds($started),
+            'milliseconds' => Milliseconds::since($started),
             'undiscovered_inputs' => $accumulator->undiscovered(),
             'read_groups' => $accumulator->groups(),
             'program_environments' => $accumulator->environments(),
@@ -599,11 +602,5 @@ final readonly class LanguageScanRunner
             $descriptor->key,
             $memoryMb,
         );
-    }
-
-    /** Milliseconds since a hrtime() mark, for the stage timings. */
-    private static function elapsedMilliseconds(int $startedAt): float
-    {
-        return Milliseconds::since($startedAt);
     }
 }

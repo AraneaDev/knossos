@@ -8,6 +8,7 @@ use Knossos\Roots\AllowedRoots;
 use Knossos\Scan\ScanFailureClass;
 use Knossos\Scan\ScanFailureLog;
 use Knossos\Scan\ScanOptions;
+use Knossos\Scan\ScanProgress;
 use Knossos\Scan\ScanTarget;
 use Knossos\Scanner\Worker\WorkerException;
 use PDO;
@@ -49,9 +50,10 @@ final readonly class RescanService
      * `failure_class` the scan failed with). An `ok` scan whose worker was killed
      * carries a `degraded_reason`.
      *
+     * @param ?ScanProgress $progress where the scan says how far it got (`--progress`); null says nothing
      * @return array<string, mixed>
      */
-    public function rescan(string $path): array
+    public function rescan(string $path, ?ScanProgress $progress = null): array
     {
         $absolute = realpath($path) ?: $path;
         $envelope = [
@@ -68,7 +70,7 @@ final readonly class RescanService
         $disarm = ScanFailureLog::forDatabase($this->databasePath)?->watchForFatal($root, 'pane') ?? static function (): void {};
         try {
             // Recorded in the ledger, so a turn brief whose edits this scan took in can still report them.
-            $scan = (new ScannerFactory($this->pdo, $this->installationRoot, $this->databasePath))->ledgered($allowed)->scan($root, new ScanOptions(mode: $first ? 'full' : 'incremental', startedBy: 'pane'));
+            $scan = (new ScannerFactory($this->pdo, $this->installationRoot, $this->databasePath))->ledgered($allowed)->scan($root, new ScanOptions(mode: $first ? 'full' : 'incremental', cancellation: $progress?->watching(null), startedBy: 'pane', progress: $progress));
         } catch (Throwable $failure) {
             $class = ScanFailureClass::of($failure);
             $signal = $failure instanceof WorkerException ? $failure->terminatingSignal : null;

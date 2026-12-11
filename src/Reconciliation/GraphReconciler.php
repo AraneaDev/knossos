@@ -20,8 +20,10 @@ use Knossos\Store\GraphRepository;
  */
 final readonly class GraphReconciler
 {
+    /** @param ?\Closure(): void $tick run while the graph is assembled, for a scan's progress heartbeat; the writes tick through the repository */
     public function __construct(
         private GraphRepository $repository,
+        private ?\Closure $tick = null,
     ) {}
 
     /**
@@ -36,7 +38,7 @@ final readonly class GraphReconciler
         // the file id hashing, so 'prepare' captures the full duration of all
         // pre-transaction preparation.
         $timer = new PhaseTimer();
-        $graph = (new GraphAssembler())->assemble($request);
+        $graph = (new GraphAssembler($this->tick))->assemble($request);
         $timer->mark('prepare');
 
         if ($beforeBulkTransaction !== null) {

@@ -493,6 +493,7 @@ php	src/Scan/MetricsWarmSpawner.php
 php	src/Scan/NodeDependencyState.php
 php	src/Scan/OrphanedProjectHint.php
 php	src/Scan/OversizedBatch.php
+php	src/Scan/ParseCounter.php
 php	src/Scan/PartitionContext.php
 php	src/Scan/ProgramEnvironments.php
 php	src/Scan/ProjectScanService.php
@@ -515,6 +516,7 @@ php	src/Scan/ScanOptions.php
 php	src/Scan/ScanPlan.php
 php	src/Scan/ScanPlanner.php
 php	src/Scan/ScanPreparation.php
+php	src/Scan/ScanProgress.php
 php	src/Scan/ScanRequestBuilder.php
 php	src/Scan/ScanResultFactory.php
 php	src/Scan/ScanSnapshotChangedException.php
@@ -776,6 +778,7 @@ php	tests/phpunit/Cli/RepositoryCheckTest.php
 php	tests/phpunit/Cli/RootsCommandReportTest.php
 php	tests/phpunit/Cli/RootsCommandTest.php
 php	tests/phpunit/Cli/ScanCommandTest.php
+php	tests/phpunit/Cli/ScanProgressOptionTest.php
 php	tests/phpunit/Cli/SelfUpdateCommandTest.php
 php	tests/phpunit/Cli/SessionBriefUpdateNoticeTest.php
 php	tests/phpunit/Cli/SessionCommandTest.php
@@ -1254,6 +1257,7 @@ php	tests/phpunit/Scan/NamedFileComponentsTest.php
 php	tests/phpunit/Scan/NestedPackageFallbackTest.php
 php	tests/phpunit/Scan/OrphanedProjectHintTest.php
 php	tests/phpunit/Scan/OversizedBatchTest.php
+php	tests/phpunit/Scan/ParseCounterTest.php
 php	tests/phpunit/Scan/ParsedContentVerificationTest.php
 php	tests/phpunit/Scan/PhpWorkerMemoryLimitTest.php
 php	tests/phpunit/Scan/PlannerStatisticsScanTest.php
@@ -1282,6 +1286,8 @@ php	tests/phpunit/Scan/ScanPlanTest.php
 php	tests/phpunit/Scan/ScanPlannerConfigurationKindsTest.php
 php	tests/phpunit/Scan/ScanPlannerDefaultsTest.php
 php	tests/phpunit/Scan/ScanPlannerTest.php
+php	tests/phpunit/Scan/ScanProgressHeartbeatTest.php
+php	tests/phpunit/Scan/ScanProgressTest.php
 php	tests/phpunit/Scan/ScanRequestSchemaTest.php
 php	tests/phpunit/Scan/ScanResultFactoryTest.php
 php	tests/phpunit/Scan/ScanSnapshotValidationTest.php
