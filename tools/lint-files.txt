@@ -1241,6 +1241,7 @@ php	tests/phpunit/Scan/Conventions/FolderFactsScanTest.php
 php	tests/phpunit/Scan/Conventions/FolderFactsUnchangedScanTest.php
 php	tests/phpunit/Scan/Conventions/NameWordsTest.php
 php	tests/phpunit/Scan/Conventions/TestPathPatternTest.php
+php	tests/phpunit/Scan/DeclarationImplementationScanTest.php
 php	tests/phpunit/Scan/DegradedReasonTest.php
 php	tests/phpunit/Scan/DependencyStateCacheKeyTest.php
 php	tests/phpunit/Scan/DiscoveryDiagnosticPathTest.php
