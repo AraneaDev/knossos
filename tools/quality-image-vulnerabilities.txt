@@ -8,9 +8,9 @@
 # lane still reported after moving to docker compose 5.8.0, Trivy 0.76.2 and
 # cosign 3.1.6 (`trivy image --ignore-unfixed --severity HIGH,CRITICAL --format
 # json knossos:quality`), with Trivy 0.76.2.
-# First reported by the release lane on 2026-11-11. Trivy 0.76.2 and cosign 3.1.6
-# carry the fixed golang.org/x/net v0.62.0; docker compose 5.8.0 is still built with
-# v0.60.0, and no compose release carries v0.62.0 yet (5.8.1 is on v0.60.0 too).
+# First reported by the release lane on 2026-11-11. Trivy (0.76.2 and 0.77.0) and
+# cosign 3.1.6 carry the fixed golang.org/x/net v0.62.0; docker compose 5.8.1 is
+# still built with v0.60.0, and no compose release carries v0.62.0 yet.
 # A compose release with a fixed x/net clears it.
 CVE-2026-78661	golang.org/x/net
 # First reported by the release lane on 2026-12-02, failing the v0.55.0 and v0.56.0
@@ -23,6 +23,11 @@ CVE-2026-78661	golang.org/x/net
 # 2026-12-03 (main's Quality after #569), also with no tar 7.x fix.
 # CVE-2026-140229 (GHSA-9239-v992-p74f, published 2026-12-05) joined them on
 # 2026-12-06 (main's Quality after #576): patched in tar 8.0.0, no tar 7.x fix.
+# CVE-2026-140118 (GHSA-343g-5v7x-x325) and CVE-2026-140119 (GHSA-5qxq-cgm8-6j7r),
+# published 2026-12-07, joined them on 2026-12-11 (the v0.63.1 release gate):
+# patched in tar 8.0.0, no tar 7.x fix.
+CVE-2026-140118	tar
+CVE-2026-140119	tar
 CVE-2026-140229	tar
 CVE-2026-140230	tar
 CVE-2026-140231	tar
@@ -42,3 +47,9 @@ CVE-2026-140249	tar
 CVE-2026-140250	tar
 CVE-2026-140251	tar
 CVE-2026-140252	tar
+# First reported by the v0.63.1 release gate on 2026-12-11: GHSA-fpmh-frq8-7rj8,
+# a zstd panic, fixed in klauspost/compress 1.20.2. Trivy 0.77.0 (1.20.3) and
+# docker compose 5.8.1 (1.20.5) carry the fix and are what the image installs now;
+# cosign 3.1.6, the latest release, is still built with 1.20.1 (cosign's main is on
+# 1.20.5). Prune this line once a cosign release carries 1.20.2 or later.
+CVE-2026-116591	github.com/klauspost/compress

@@ -285,8 +285,8 @@ ENV PATH="/opt/quality-python/bin:${PATH}"
 
 RUN curl --fail --location --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
         --output /tmp/trivy.tar.gz \
-        https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz \
-    && printf '%s  %s\n' bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf /tmp/trivy.tar.gz \
+        https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz \
+    && printf '%s  %s\n' c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6 /tmp/trivy.tar.gz \
         > /tmp/trivy.sha256 \
     && sha256sum --check --strict /tmp/trivy.sha256 \
     && tar -xzf /tmp/trivy.tar.gz -C /usr/local/bin trivy \
@@ -306,8 +306,8 @@ RUN curl --fail --location --silent --show-error --retry 5 --retry-delay 2 --ret
 RUN mkdir -p /usr/libexec/docker/cli-plugins \
     && curl --fail --location --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
         --output /usr/libexec/docker/cli-plugins/docker-compose \
-        https://github.com/docker/compose/releases/download/v5.8.0/docker-compose-linux-x86_64 \
-    && printf '%s  %s\n' b8840f5008c447f41fce0a57ae3adeab42c89b1eb6e6012524bcabbfb4ffbaf6 \
+        https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-x86_64 \
+    && printf '%s  %s\n' cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359 \
         /usr/libexec/docker/cli-plugins/docker-compose > /tmp/compose.sha256 \
     && sha256sum --check --strict /tmp/compose.sha256 \
     && chmod 0755 /usr/libexec/docker/cli-plugins/docker-compose \
