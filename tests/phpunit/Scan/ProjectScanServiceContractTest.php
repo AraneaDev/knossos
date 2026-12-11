@@ -37,7 +37,7 @@ final class ProjectScanServiceContractTest extends KnossosTestCase
             // verification, so dropping it would cost no visible output and
             // leave the scan reporting the same graph it always did while no
             // longer proving that graph came from the bytes it hashed.
-            foreach (['configuration', 'discovery', 'planning', 'snapshot_validation', 'analysis', 'reconciliation'] as $stage) {
+            foreach (['configuration', 'discovery', 'planning', 'languages', 'snapshot_validation', 'analysis', 'reconciliation'] as $stage) {
                 assertSame(true, array_key_exists($stage, $stages), sprintf('%s is not timed.', $stage));
             }
             foreach (['prepare', 'archive_snapshot', 'read_existing', 'save_nodes', 'prune', 'commit'] as $phase) {

@@ -76,6 +76,22 @@ final class LanguageWorkerPoolTest extends TestCase
         $pool->shutdown();
     }
 
+    /** A language that degrades stops its own worker only: another may still be mid-scan. */
+    public function testDiscardStopsOneLanguagesWorkerAndKeepsTheOthers(): void
+    {
+        $pool = new LanguageWorkerPool();
+        $policy = new WorkerExecutionPolicy(30_000);
+        [$php, $typescript] = \Knossos\Scan\LanguageDescriptor::defaults('/opt/knossos');
+        $phpClient = $pool->client($php, $policy);
+        $typescriptClient = $pool->client($typescript, $policy);
+
+        $pool->discard($php);
+
+        self::assertNotSame($phpClient, $pool->client($php, $policy));
+        assertSame($typescriptClient, $pool->client($typescript, $policy));
+        $pool->shutdown();
+    }
+
     /** An unchanged policy keeps the worker, including its program cache. */
     public function testPrepareKeepsWorkersWhenTheMemoryCapIsUnchanged(): void
     {

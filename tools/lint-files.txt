@@ -486,6 +486,7 @@ php	src/Scan/FatalWatch.php
 php	src/Scan/InvalidationWalk.php
 php	src/Scan/LanguageBatchRun.php
 php	src/Scan/LanguageDescriptor.php
+php	src/Scan/LanguagePassMerge.php
 php	src/Scan/LanguageRunAccumulator.php
 php	src/Scan/LanguageScanResult.php
 php	src/Scan/LanguageScanRunner.php
@@ -560,6 +561,7 @@ php	src/Scanner/Worker/ScannerProtocolSession.php
 php	src/Scanner/Worker/WorkerErrorCode.php
 php	src/Scanner/Worker/WorkerException.php
 php	src/Scanner/Worker/WorkerExecutionPolicy.php
+php	src/Scanner/Worker/WorkerFibers.php
 php	src/Scanner/Worker/WorkerLimits.php
 php	src/Scanner/Worker/WorkerProcessSupervisor.php
 php	src/Scanner/Worker/WorkerSignal.php
@@ -1220,6 +1222,7 @@ php	tests/phpunit/Runtime/RuntimeFactoryTest.php
 php	tests/phpunit/Runtime/RuntimeVersionRequirementTest.php
 php	tests/phpunit/Runtime/WorkerSourceHashTest.php
 php	tests/phpunit/Scan/AnchoredBuildOutputScanTest.php
+php	tests/phpunit/Scan/ConcurrentLanguageScanTest.php
 php	tests/phpunit/Scan/ConfigurationCacheKeyTest.php
 php	tests/phpunit/Scan/ContributionCacheDiagnosticsTest.php
 php	tests/phpunit/Scan/ContributionCacheServiceTest.php
@@ -1403,6 +1406,7 @@ php	tests/phpunit/Scanner/Worker/ScannerProtocolSessionInputHashesTest.php
 php	tests/phpunit/Scanner/Worker/ScannerProtocolSessionTest.php
 php	tests/phpunit/Scanner/Worker/WorkerExceptionTest.php
 php	tests/phpunit/Scanner/Worker/WorkerExecutionPolicyTest.php
+php	tests/phpunit/Scanner/Worker/WorkerFibersTest.php
 php	tests/phpunit/Scanner/Worker/WorkerLimitsTest.php
 php	tests/phpunit/Scanner/Worker/WorkerProcessSupervisorTest.php
 php	tests/phpunit/Scanner/WorkerConstantsTest.php

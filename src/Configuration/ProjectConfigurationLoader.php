@@ -44,7 +44,7 @@ final class ProjectConfigurationLoader
      * raises a worker's heap as invalid. Nothing compared the two.
      * {@see \Knossos\Tests\Phpunit\Configuration\ProjectConfigurationSchemaAgreementTest} now does.
      */
-    public const LIMIT_KEYS = ['max_files', 'max_file_bytes', 'worker_timeout_ms', 'worker_memory_mb', 'watch_scan_timeout_ms', 'refresh_budget_ms', 'warm_metrics'];
+    public const LIMIT_KEYS = ['max_files', 'max_file_bytes', 'worker_timeout_ms', 'worker_memory_mb', 'language_concurrency', 'watch_scan_timeout_ms', 'refresh_budget_ms', 'warm_metrics'];
     public const BOUNDARY_KEYS = ['name', 'path_prefix', 'namespace_prefix'];
     public const GATE_KEYS = ['name', 'command', 'applies_to'];
     public const POLICY_KEYS = ['id', 'from_boundary', 'allow_targets', 'deny_targets', 'edge_kinds'];
@@ -94,6 +94,7 @@ final class ProjectConfigurationLoader
             maxFileBytes: $limits['max_file_bytes'],
             workerTimeoutMs: $limits['worker_timeout_ms'],
             workerMemoryMb: $limits['worker_memory_mb'],
+            languageConcurrency: $limits['language_concurrency'],
             boundaries: $boundaries,
             frameworks: array_values(array_unique($frameworks)),
             snapshotRetention: $retention,
@@ -167,7 +168,7 @@ final class ProjectConfigurationLoader
     /**
      * The `limits` object, every setting bounded and null when absent.
      *
-     * @return array{max_files: ?int, max_file_bytes: ?int, worker_timeout_ms: ?int, worker_memory_mb: ?int, watch_scan_timeout_ms: ?int, refresh_budget_ms: ?int, warm_metrics: ?bool}
+     * @return array{max_files: ?int, max_file_bytes: ?int, worker_timeout_ms: ?int, worker_memory_mb: ?int, language_concurrency: ?int, watch_scan_timeout_ms: ?int, refresh_budget_ms: ?int, warm_metrics: ?bool}
      */
     private static function limits(mixed $value): array
     {
@@ -184,6 +185,8 @@ final class ProjectConfigurationLoader
                 WorkerExecutionPolicy::MAX_REQUEST_TIMEOUT_MS,
             ),
             'worker_memory_mb' => self::optionalInteger($limits, 'worker_memory_mb', 64, 65536),
+            // How many languages' workers a scan runs at once; 1 runs them one after another.
+            'language_concurrency' => self::optionalInteger($limits, 'language_concurrency', 1, WorkerExecutionPolicy::MAX_LANGUAGE_CONCURRENCY),
             // How long one scan of the shared watcher may run: a project key, because the plugin's hooks start that watcher.
             'watch_scan_timeout_ms' => self::optionalInteger($limits, 'watch_scan_timeout_ms', 10_000, 3_600_000),
             // How long refresh_if_stale may rescan inside a query; read when the query runs, not by the scan.

@@ -1778,7 +1778,9 @@ final class LanguageScanRunnerTest extends \Knossos\Tests\Phpunit\KnossosTestCas
             explicitBoundaries: [],
             requestedMode: 'fast',
             snapshotRetention: 0,
-            executionPolicy: new WorkerExecutionPolicy(),
+            // One language at a time: the four workers append to one record
+            // file, which is read back in the order the languages run.
+            executionPolicy: new WorkerExecutionPolicy(languageConcurrency: 1),
             laravel: true,
             symfony: false,
             configurationHashes: $base->configurationHashes,

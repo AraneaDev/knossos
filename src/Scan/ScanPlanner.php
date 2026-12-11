@@ -120,6 +120,7 @@ final readonly class ScanPlanner
         ?int $snapshotRetention,
         ?int $workerTimeoutMs,
         ?int $workerMemoryMb = null,
+        ?int $languageConcurrency = null,
     ): ScanPreparation {
         $started = hrtime(true);
         // Resolved here, not in the constructor: a root added to the
@@ -143,6 +144,7 @@ final readonly class ScanPlanner
         $executionPolicy = new \Knossos\Scanner\Worker\WorkerExecutionPolicy(
             $workerTimeoutMs ?? $configuration->workerTimeoutMs ?? \Knossos\Scanner\Worker\WorkerExecutionPolicy::DEFAULT_REQUEST_TIMEOUT_MS,
             workerMemoryMb: $workerMemoryMb ?? $configuration->workerMemoryMb,
+            languageConcurrency: $languageConcurrency ?? $configuration->languageConcurrency ?? \Knossos\Scanner\Worker\WorkerExecutionPolicy::DEFAULT_LANGUAGE_CONCURRENCY,
         );
         $configurationMilliseconds = self::elapsedMilliseconds($started);
         // Before discovery, never after: see the class docblock. Resolving the

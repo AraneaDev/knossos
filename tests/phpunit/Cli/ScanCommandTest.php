@@ -159,6 +159,8 @@ final class ScanCommandTest extends KnossosTestCase
         yield 'worker-timeout-ms above 120000' => [['worker-timeout-ms' => ['120001']], '--worker-timeout-ms must be between 1000 and 120000.'];
         yield 'worker-memory-mb below 64' => [['worker-memory-mb' => ['63']], '--worker-memory-mb must be between 64 and 65536.'];
         yield 'worker-memory-mb above 65536' => [['worker-memory-mb' => ['65537']], '--worker-memory-mb must be between 64 and 65536.'];
+        yield 'language-concurrency zero' => [['language-concurrency' => ['0']], '--language-concurrency must be between 1 and 8.'];
+        yield 'language-concurrency above 8' => [['language-concurrency' => ['9']], '--language-concurrency must be between 1 and 8.'];
         yield 'boundary without colons' => [['boundary' => ['bad']], '--boundary uses NAME:path:PREFIX or NAME:namespace:PREFIX.'];
         yield 'boundary of an unknown kind' => [['boundary' => ['X:other:Y']], '--boundary uses NAME:path:PREFIX or NAME:namespace:PREFIX.'];
         yield 'one bad boundary among good ones' => [['boundary' => ['Domain:path:src', 'X::Y']], '--boundary uses NAME:path:PREFIX or NAME:namespace:PREFIX.'];
@@ -189,6 +191,8 @@ final class ScanCommandTest extends KnossosTestCase
         yield 'snapshot-retention twenty' => [['snapshot-retention' => ['20']]];
         yield 'worker-timeout-ms bounds' => [['worker-timeout-ms' => ['1000']]];
         yield 'worker-memory-mb lowest' => [['worker-memory-mb' => ['64']]];
+        yield 'language-concurrency one' => [['language-concurrency' => ['1']]];
+        yield 'language-concurrency eight' => [['language-concurrency' => ['8']]];
         yield 'max-file-bytes and max-files at their caps' => [['max-files' => ['100000'], 'max-file-bytes' => ['100000000']]];
     }
 
@@ -277,7 +281,7 @@ final class ScanCommandTest extends KnossosTestCase
         self::assertFalse($command->supports('Scan'));
         $allowed = $command->allowedOptions('scan');
         sort($allowed);
-        self::assertSame(['boundary', 'db', 'json', 'max-file-bytes', 'max-files', 'mode', 'name', 'no-enrichers', 'progress', 'snapshot-retention', 'worker-memory-mb', 'worker-timeout-ms'], $allowed);
+        self::assertSame(['boundary', 'db', 'json', 'language-concurrency', 'max-file-bytes', 'max-files', 'mode', 'name', 'no-enrichers', 'progress', 'snapshot-retention', 'worker-memory-mb', 'worker-timeout-ms'], $allowed);
     }
 
     /**

@@ -81,8 +81,8 @@ TEXT;
                       [--boundary=NAME:path:PREFIX] [--snapshot-retention=N]
                       [--max-files=N] [--max-file-bytes=N]
                       [--worker-timeout-ms=N]
-                      [--worker-memory-mb=N] [--no-enrichers]
-                      [--progress] [--db=PATH] [--json]
+                      [--worker-memory-mb=N] [--language-concurrency=N]
+                      [--no-enrichers] [--progress] [--db=PATH] [--json]
   knossos watch <path> [--poll-ms=N] [--debounce-ms=N] [--max-queue=N]
                        [--shared] [--db=PATH] [--json]
   knossos export-bundle <project-id> --output=FILE
