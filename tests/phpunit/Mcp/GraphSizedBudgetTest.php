@@ -54,6 +54,11 @@ final class GraphSizedBudgetTest extends KnossosTestCase
             [1000, 1000, 1001, 2000, 4121, 5000, 5000],
             array_map(GraphSizedBudget::forEdges(...), [0, 49, 50, 50_000, 156_067, 200_000, 3_000_000]),
         );
+        // A walk over the whole graph: a 216k-edge graph gets 9.6 s, enough to read its edges off a cold disk.
+        self::assertSame(
+            [1000, 1001, 3000, 9633, 20000, 20000],
+            array_map(static fn(int $edges): int => GraphSizedBudget::forEdges($edges, true), [0, 25, 50_000, 215_838, 475_000, 3_000_000]),
+        );
     }
 
     public function testExactlyTheWalkToolsLeaveTheirTimeoutToTheGraph(): void
@@ -76,9 +81,9 @@ final class GraphSizedBudgetTest extends KnossosTestCase
     public function testAnOmittedTimeoutScalesOnABigGraphAndAnExplicitOneIsHonoured(): void
     {
         [$pdo, $project] = $this->bigGraph();
-        $expected = 1000 + intdiv((int) $pdo->query('SELECT COUNT(*) FROM edges')->fetchColumn(), 50);
+        $edges = (int) $pdo->query('SELECT COUNT(*) FROM edges')->fetchColumn();
         $tools = $this->toolService($pdo);
-        self::assertGreaterThan(1900, $expected);
+        self::assertGreaterThan(1900, 1000 + intdiv($edges, 50));
 
         foreach (ToolCatalog::definitions() as $definition) {
             if (!in_array($definition['name'], self::SCALED, true)) {
@@ -90,6 +95,7 @@ final class GraphSizedBudgetTest extends KnossosTestCase
                 'changed_files_impact', 'test_impact' => ['files' => ['src/Unscanned.php']],
                 default => [],
             })];
+            $expected = 1000 + intdiv($edges, in_array($definition['name'], ['dependency_cycles', 'check_architecture'], true) ? 25 : 50);
             // change_impact reports the impact walk it ran under static_impact, or under impact when the target did not resolve.
             $echoed = static function (array $extra) use ($tools, $definition, $arguments): mixed {
                 $data = $tools->call($definition['name'], [...$arguments, ...$extra, 'refresh_if_stale' => false])->data;
@@ -160,7 +166,7 @@ final class GraphSizedBudgetTest extends KnossosTestCase
     {
         $database = self::scratchPath('knossos-stale-scaled') . '.sqlite';
         [$pdo, $project] = $this->bigGraph((new RuntimeFactory(self::repositoryRoot()))->database($database));
-        $expected = 1000 + intdiv((int) $pdo->query('SELECT COUNT(*) FROM edges')->fetchColumn(), 50);
+        $expected = 1000 + intdiv((int) $pdo->query('SELECT COUNT(*) FROM edges')->fetchColumn(), 25);
         $run = static function (array $options) use ($database, $project): mixed {
             $context = new CliCommandContext(new CliOptionParser(), new CliInputLoader(), new RuntimeFactory(self::repositoryRoot()), $database);
             ob_start();

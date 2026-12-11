@@ -516,9 +516,8 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
         // (foreign keys), so the ends are joined only to scope by source file.
         $statement = $this->pdo->prepare(
             'SELECT e.id, e.kind, e.source_id, e.target_id FROM edges e ' .
-            // Every edge of the project, in source order: the hint lets the
-            // source index give that order where the selection is broad.
-            ($sourceFiles === [] && $touchingIds === [] ? EdgeQueries::sourceOrderHint($this->pdo, $projectId, $kinds) . ' ' : '') .
+            // Every edge of the project, read in the order it is stored ({@see EdgeQueries::WHOLE_GRAPH_HINT}).
+            ($sourceFiles === [] && $touchingIds === [] ? EdgeQueries::WHOLE_GRAPH_HINT . ' ' : '') .
             ($sourceFiles === [] ? '' : 'JOIN nodes source ON source.id = e.source_id ') .
             // A policy judges native code by native facts: an enricher's edge is a guess, and
             // judging it would let an enricher's output fail a quality gate.

@@ -78,10 +78,8 @@ final class CycleGraphBuilder
      * `max_edges` is asked for, so a reader can tell a cap that was reached
      * from one that was met exactly.
      *
-     * The index is named ({@see EdgeQueries::sourceOrderHint()}): in this order
-     * the source index leaves each source's few edges to sort, where the kind
-     * index sorts every selected edge before the first arrives, and which one
-     * SQLite picks differs between releases.
+     * Read through the kind index, which SQLite then sorts
+     * ({@see EdgeQueries::WHOLE_GRAPH_HINT}).
      *
      * @param list<string> $edgeKinds
      */
@@ -90,7 +88,7 @@ final class CycleGraphBuilder
         $placeholders = implode(',', array_fill(0, count($edgeKinds), '?'));
         $statement = $pdo->prepare(
             "SELECT e.id, e.kind, e.source_id, e.target_id, CASE WHEN e.kind IN ('imports', 're_exports') THEN e.attributes_json END AS attributes_json " .
-            'FROM edges e ' . EdgeQueries::sourceOrderHint($pdo, $projectId, $edgeKinds) . ' WHERE e.project_id = ? AND ' . EnrichedFacts::excludeSql('e') . ' ' .
+            'FROM edges e ' . EdgeQueries::WHOLE_GRAPH_HINT . ' WHERE e.project_id = ? AND ' . EnrichedFacts::excludeSql('e') . ' ' .
             sprintf('AND e.kind IN (%s) ', $placeholders) .
             'AND ' . ConfidenceRank::atLeast('e.confidence') . ' ' .
             'ORDER BY e.source_id, e.target_id, e.kind, e.id LIMIT ?',

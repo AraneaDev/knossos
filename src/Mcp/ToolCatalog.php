@@ -765,7 +765,7 @@ final readonly class ToolCatalog
     {
         return [
             'type' => 'integer', 'minimum' => 1, 'maximum' => $maximum,
-            'description' => sprintf('Omitted: the project\'s limits.walk_timeout_ms (at most %d here), else scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000.', $maximum),
+            'description' => GraphSizedBudget::describe($maximum),
         ];
     }
 

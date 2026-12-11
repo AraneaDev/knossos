@@ -154,7 +154,9 @@ run.
 (`dependency_cycles`, `check_architecture`, `impact_analysis`,
 `architecture_health` and the other tools whose `timeout_ms` scales with the
 graph) when a call leaves `timeout_ms` out. Without it the budget is 1,000
-milliseconds plus 1 per 50 edges, at most 5,000. A walk that runs out of time
+milliseconds plus 1 per 50 edges, at most 5,000, and for `dependency_cycles`
+and `check_architecture`, which read the whole graph, 1 per 25 edges, at most
+20,000. A walk that runs out of time
 says so first in its summary (`Incomplete: checked 62,104 of 216,000 edges
 before time_limit`), so raise this on a graph that large. A call that passes
 `timeout_ms` (up to 60,000) still wins. Queries read the value when they run.

@@ -26,12 +26,19 @@ use PHPUnit\Framework\Attributes\Group;
  * check_architecture judged one edge and reported a time limit. Location
  * suggestions spent 0.6 s on their edges, and the trend of the active graph
  * 1.5 s sorting its edges by id.
+ *
+ * The two walks over the whole graph, check_architecture and the read
+ * dependency_cycles and architecture_health share, are the exception: they
+ * read through the kind index and sort ({@see \Knossos\Store\EdgeQueries::WHOLE_GRAPH_HINT}).
+ * The source index fetches each row out of storage order, which on a cold page
+ * cache took 7.7 s for 134,000 edges against 1.7 s, and their budget now
+ * scales with the graph from one second up, so the warm sort fits in it.
  */
 final class WholeProjectOrderPlanTest extends KnossosTestCase
 {
-    /** A policy over every dependency kind reads in source order, sorting each source's edges alone. */
+    /** A policy over every dependency kind reads through the kind index, in about the order the edges are stored. */
     #[Group('query')]
-    public function testABroadPolicyCheckReadsInSourceOrder(): void
+    public function testABroadPolicyCheckReadsThroughTheKindIndex(): void
     {
         [$pdo, $project, $boundaries] = $this->callGraph();
 
@@ -39,9 +46,9 @@ final class WholeProjectOrderPlanTest extends KnossosTestCase
             $queries->services()->policyQueries->checkArchitecture($project, [['id' => 'odd-not-even', 'from_boundary' => $boundaries[0], 'deny_targets' => [$boundaries[1]]]], timeoutMs: 5000);
         });
 
+        assertNotSame([], $plans);
         foreach ($plans as $plan) {
-            assertSame(true, str_contains($plan, 'edges_project_source_idx'), $plan);
-            assertSame(false, str_contains($plan, 'USE TEMP B-TREE FOR ORDER BY'), $plan);
+            assertSame(true, str_contains($plan, 'edges_project_kind_idx'), $plan);
         }
     }
 
@@ -62,11 +69,10 @@ final class WholeProjectOrderPlanTest extends KnossosTestCase
 
     /**
      * The one read architecture_health makes for its degrees and its cycle
-     * signal, and dependency_cycles for its graph: in source order, sorting
-     * each source's edges alone.
+     * signal, and dependency_cycles for its graph: through the kind index.
      */
     #[Group('query')]
-    public function testTheDegreeAndCycleReadOfEveryDependencyKindIsInSourceOrder(): void
+    public function testTheDegreeAndCycleReadOfEveryDependencyKindReadsThroughTheKindIndex(): void
     {
         [$pdo, $project] = $this->callGraph();
 
@@ -77,8 +83,7 @@ final class WholeProjectOrderPlanTest extends KnossosTestCase
 
         assertSame(2, count($plans));
         foreach ($plans as $plan) {
-            assertSame(true, str_contains($plan, 'SEARCH e USING INDEX edges_project_source_idx (project_id=?)'), $plan);
-            assertSame(false, str_contains($plan, 'USE TEMP B-TREE FOR ORDER BY'), $plan);
+            assertSame(true, str_contains($plan, 'SEARCH e USING INDEX edges_project_kind_idx (project_id=? AND kind=?)'), $plan);
         }
     }
 

@@ -375,12 +375,20 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
     /**
      * The project's re-export facades ({@see ReExportFacades}), from the
      * `contains` edges between two modules.
+     *
+     * Read from the modules, through the index on each edge's target: a module
+     * is contained by one or two edges, where a project's `contains` edges are
+     * mostly a file holding its symbols. Read from the `contains` edges, each
+     * one cost two lookups of a node at random, and on a cold cache a project
+     * of 74,000 such edges spent 4.8 s of the search's 5 s before reading its
+     * first edge; from the 3,200 modules it took 1.6 s.
      */
     private function facades(string $projectId): ReExportFacades
     {
         $statement = $this->pdo->prepare(
-            'SELECT e.source_id, e.target_id FROM edges e JOIN nodes s ON s.id = e.source_id JOIN nodes t ON t.id = e.target_id '
-            . "WHERE e.project_id = ? AND e.kind = 'contains' AND s.kind = 'module' AND t.kind = 'module' AND " . EnrichedFacts::excludeSql('e'),
+            'SELECT e.source_id, e.target_id FROM nodes t INDEXED BY nodes_project_kind_idx '
+            . "JOIN edges e INDEXED BY edges_project_target_idx ON e.project_id = t.project_id AND e.target_id = t.id AND e.kind = 'contains' AND " . EnrichedFacts::excludeSql('e') . ' '
+            . "JOIN nodes s ON s.id = e.source_id WHERE t.project_id = ? AND t.kind = 'module' AND s.kind = 'module'",
         );
         $statement->execute([$projectId]);
 

@@ -431,7 +431,7 @@ Find circular dependencies. Use before a refactor to see which modules are tangl
 | `offset` | integer | no | minimum=0; maximum=100000; default=0 | Skip this many cycles, largest first; bounds.cycles_total counts them all. |
 | `max_nodes` | integer | no | minimum=1; maximum=200000; default=200000 | none |
 | `max_edges` | integer | no | minimum=1; maximum=500000; default=500000 | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=60000 | Omitted: the project's limits.walk_timeout_ms (at most 60000 here), else scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
+| `timeout_ms` | integer | no | minimum=1; maximum=60000 | Omitted: the project's limits.walk_timeout_ms (at most 60000 here), else scales with the graph, 1000 ms plus 1 per 25 edges, at most 20000. |
 | `include_self_loops` | boolean | no | default=false | Include single-symbol self-recursion; excluded by default because recursion is not an architectural cycle. |
 | `within_type` | boolean | no | default=false | Also list cycles whose members all sit in one class, interface, trait or enum, after the others, each marked within_type with its type; single-symbol recursion stays out. |
 | `include_facades` | boolean | no | default=false | Keep the edges a re-export facade adds: re_exports edges and imports between a module and its own ancestor (a parent re-exporting its children while they import shared items back through it). Left out by default, so a real cycle between siblings stands out. |
@@ -483,7 +483,7 @@ Verify declared boundary rules still hold. Use to confirm a change did not intro
 | `min_confidence` | string | no | default="possible"; enum=certain, probable, possible | none |
 | `limit` | integer | no | minimum=1; maximum=100; default=100 | none |
 | `max_edges` | integer | no | minimum=1; maximum=500000; default=500000 | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=60000 | Omitted: the project's limits.walk_timeout_ms (at most 60000 here), else scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
+| `timeout_ms` | integer | no | minimum=1; maximum=60000 | Omitted: the project's limits.walk_timeout_ms (at most 60000 here), else scales with the graph, 1000 ms plus 1 per 25 edges, at most 20000. |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 

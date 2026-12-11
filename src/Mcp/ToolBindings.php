@@ -134,10 +134,12 @@ final class ToolBindings
     {
         if (array_key_exists('timeout_ms', $values) && $values['timeout_ms'] === null) {
             $projectId = (string) ($values['project_id'] ?? '');
-            // A project's walk_timeout_ms is held to the tool's own maximum.
+            // A project's walk_timeout_ms is held to the tool's own maximum,
+            // and a tool that walks the whole graph scales for it.
+            $maximum = ToolArgumentSpec::for($tool)->range('timeout_ms')['maximum'];
             $values['timeout_ms'] = min(
-                (new GraphSizedBudget($queries->services()->pdo))->timeoutMs($projectId, $queries->projectRoot($projectId)),
-                ToolArgumentSpec::for($tool)->range('timeout_ms')['maximum'],
+                (new GraphSizedBudget($queries->services()->pdo))->timeoutMs($projectId, $queries->projectRoot($projectId), $maximum === GraphSizedBudget::MAX_MS),
+                $maximum,
             );
         }
 
