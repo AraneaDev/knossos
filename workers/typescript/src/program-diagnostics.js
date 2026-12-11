@@ -428,9 +428,20 @@ function addFileDiagnostic(
  * bundler compiles, which its virtual source never spells. Declaring one
  * instead, typed `any`, was worse: a test mounting it lost the component's
  * own typing and reported errors the framework's checker does not.
+ *
+ * The same holds where a dynamic import is assigned to a type that requires
+ * `default`, as a router's typed lazy view does: `Property 'default' is
+ * missing in type 'typeof import("X.vue")'`, at any depth of the
+ * assignability chain, is that same missing default.
  */
 function namesComponentDefaultExport(diagnostic) {
     const text = ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n");
+    const missing =
+        /Property 'default' is missing in type 'typeof import\("([^"]+)"\)'/.exec(
+            text,
+        )?.[1];
+    if (missing !== undefined && componentDialect(missing) !== null)
+        return true;
     if (
         diagnostic.code !== 1192 &&
         !(diagnostic.code === 2305 && /member 'default'/.test(text)) &&
