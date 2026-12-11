@@ -409,7 +409,7 @@ Before editing a symbol, find everything that depends on it. Answers 'what break
 | `limit` | integer | no | minimum=1; maximum=100; default=100 | none |
 | `edge_kinds` | array | no | maxItems=23 | none |
 | `min_confidence` | string | no | default="possible"; enum=certain, probable, possible | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
+| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: the project's limits.walk_timeout_ms (at most 5000 here), else scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
 | `seed_members` | boolean | no | default=true | Start from a class's or module's members too, so a caller of a static method counts; each dependant found that way names the member as via_member. |
 | `rings` | boolean | no | default=false | Add rings: the dependants counted one hop out, two, and three or more, tests counted apart, by path confidence. |
 
@@ -417,7 +417,7 @@ Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`
 
 ## `dependency_cycles`
 
-Find circular dependencies. Use before a refactor to see which modules are tangled, instead of tracing imports by hand.
+Find circular dependencies. Use before a refactor to see which modules are tangled, instead of tracing imports by hand. Lists the largest cycles first, a page at a time: pass pagination.next_offset as offset for the next. Compact names every member of each cycle; verbosity full adds the relationships that close it.
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
@@ -428,9 +428,10 @@ Find circular dependencies. Use before a refactor to see which modules are tangl
 | `edge_kinds` | array | no | maxItems=23 | none |
 | `min_confidence` | string | no | default="possible"; enum=certain, probable, possible | none |
 | `limit` | integer | no | minimum=1; maximum=100; default=20 | none |
+| `offset` | integer | no | minimum=0; maximum=100000; default=0 | Skip this many cycles, largest first; bounds.cycles_total counts them all. |
 | `max_nodes` | integer | no | minimum=1; maximum=200000; default=200000 | none |
 | `max_edges` | integer | no | minimum=1; maximum=500000; default=500000 | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
+| `timeout_ms` | integer | no | minimum=1; maximum=60000 | Omitted: the project's limits.walk_timeout_ms (at most 60000 here), else scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
 | `include_self_loops` | boolean | no | default=false | Include single-symbol self-recursion; excluded by default because recursion is not an architectural cycle. |
 | `within_type` | boolean | no | default=false | Also list cycles whose members all sit in one class, interface, trait or enum, after the others, each marked within_type with its type; single-symbol recursion stays out. |
 | `include_facades` | boolean | no | default=false | Keep the edges a re-export facade adds: re_exports edges and imports between a module and its own ancestor (a parent re-exporting its children while they import shared items back through it). Left out by default, so a real cycle between siblings stands out. |
@@ -452,7 +453,7 @@ Rank the structural hotspots, hubs, and likely-dead code. Use to decide where cl
 | `limit` | integer | no | minimum=1; maximum=100; default=20 | none |
 | `max_nodes` | integer | no | minimum=1; maximum=200000; default=200000 | none |
 | `max_edges` | integer | no | minimum=1; maximum=500000; default=500000 | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
+| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: the project's limits.walk_timeout_ms (at most 5000 here), else scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
 | `include_external` | boolean | no | default=false | Include external/unresolved symbols (builtins, vendor targets) in hubs and hotspots. |
 | `include_tests` | boolean | no | default=false | Include test-role components in hubs and hotspots. |
 | `candidate_confidence` | string | no | default="possible"; enum=probable, possible | Report only dead-code candidates at this confidence or above; probable leaves out framework-invoked members. |
@@ -481,7 +482,7 @@ Verify declared boundary rules still hold. Use to confirm a change did not intro
 | `min_confidence` | string | no | default="possible"; enum=certain, probable, possible | none |
 | `limit` | integer | no | minimum=1; maximum=100; default=100 | none |
 | `max_edges` | integer | no | minimum=1; maximum=500000; default=500000 | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
+| `timeout_ms` | integer | no | minimum=1; maximum=60000 | Omitted: the project's limits.walk_timeout_ms (at most 60000 here), else scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 
@@ -499,7 +500,7 @@ Decide where new code for a feature belongs. Ranks existing boundaries by lexica
 | `limit` | integer | no | minimum=1; maximum=20; default=5 | none |
 | `max_members` | integer | no | minimum=1; maximum=50000; default=20000 | none |
 | `max_edges` | integer | no | minimum=1; maximum=500000; default=500000 | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
+| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: the project's limits.walk_timeout_ms (at most 5000 here), else scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
 | `ranking_mode` | string | no | default="deterministic"; enum=deterministic, semantic_if_available | none |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
@@ -521,7 +522,7 @@ Blend static blast radius with recent Git churn to prioritize review. Use when y
 | `limit` | integer | no | minimum=1; maximum=100; default=100 | none |
 | `edge_kinds` | array | no | maxItems=23 | none |
 | `min_confidence` | string | no | default="possible"; enum=certain, probable, possible | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
+| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: the project's limits.walk_timeout_ms (at most 5000 here), else scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 
@@ -542,7 +543,7 @@ Map changed files to the components they affect, to scope review or tests to wha
 | `limit` | integer | no | minimum=1; maximum=100; default=100 | none |
 | `edge_kinds` | array | no | maxItems=23 | none |
 | `min_confidence` | string | no | default="possible"; enum=certain, probable, possible | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
+| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: the project's limits.walk_timeout_ms (at most 5000 here), else scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 
@@ -563,7 +564,7 @@ Map a change set to the test files that statically exercise it, ranked by distan
 | `limit` | integer | no | minimum=1; maximum=100; default=100 | none |
 | `edge_kinds` | array | no | maxItems=23 | none |
 | `min_confidence` | string | no | default="possible"; enum=certain, probable, possible | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
+| `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: the project's limits.walk_timeout_ms (at most 5000 here), else scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 

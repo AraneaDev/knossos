@@ -124,15 +124,21 @@ final class ToolBindings
      * Ask the query `$tool` is bound to, with the values {@see self::read()} returned.
      *
      * A walk tool's `timeout_ms` reads as null when the caller left it out,
-     * and becomes the budget its project's graph is sized for here
-     * ({@see GraphSizedBudget}), so the service reports the budget it ran with.
+     * and becomes the project's `limits.walk_timeout_ms` or the budget its
+     * graph is sized for here ({@see GraphSizedBudget}), so the service
+     * reports the budget it ran with.
      *
      * @param array<string, mixed> $values
      */
     public static function call(string $tool, ArchitectureQueryService $queries, array $values): ResultEnvelope
     {
         if (array_key_exists('timeout_ms', $values) && $values['timeout_ms'] === null) {
-            $values['timeout_ms'] = (new GraphSizedBudget($queries->services()->pdo))->timeoutMs((string) ($values['project_id'] ?? ''));
+            $projectId = (string) ($values['project_id'] ?? '');
+            // A project's walk_timeout_ms is held to the tool's own maximum.
+            $values['timeout_ms'] = min(
+                (new GraphSizedBudget($queries->services()->pdo))->timeoutMs($projectId, $queries->projectRoot($projectId)),
+                ToolArgumentSpec::for($tool)->range('timeout_ms')['maximum'],
+            );
         }
 
         return (self::binding($tool)['call'])($queries, array_values($values), $values);
@@ -476,13 +482,13 @@ final class ToolBindings
                 ],
             ],
             'dependency_cycles' => [
-                // within_type is passed by name: the method takes a parameter
-                // no tool argument sets between it and the others.
-                'call' => static fn(ArchitectureQueryService $q, array $v, array $a): ResultEnvelope => $q->services()->cycleQueries->dependencyCycles(...[...array_slice($v, 0, -2), 'withinType' => $a['within_type'], 'includeFacades' => $a['include_facades']]),
+                // within_type and what follows it are passed by name: the method
+                // takes a parameter no tool argument sets between them and the others.
+                'call' => static fn(ArchitectureQueryService $q, array $v, array $a): ResultEnvelope => $q->services()->cycleQueries->dependencyCycles(...[...array_slice($v, 0, -3), 'withinType' => $a['within_type'], 'includeFacades' => $a['include_facades'], 'offset' => $a['offset']]),
                 'arguments' => [
                     'project_id' => self::at('Usage: knossos dependency-cycles <path|project-id> [options]'),
                     'edge_kinds' => self::as('edge-kind'), 'min_confidence' => [], 'limit' => [], 'max_nodes' => [], 'max_edges' => [],
-                    'timeout_ms' => [], 'include_self_loops' => [], 'within_type' => [], 'include_facades' => [],
+                    'timeout_ms' => [], 'include_self_loops' => [], 'within_type' => [], 'include_facades' => [], 'offset' => [],
                 ],
             ],
             'architecture_health' => [

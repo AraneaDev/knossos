@@ -68,7 +68,7 @@ Usage:
   knossos impact-analysis <path|project-id> <symbol> [--max-depth=N] [--limit=N]
                           [--edge-kind=KIND] [--min-confidence=LEVEL] [--timeout-ms=N]
                           [--seed-members=false] [--rings] [--json]
-  knossos dependency-cycles <path|project-id> [--edge-kind=KIND] [--limit=N]
+  knossos dependency-cycles <path|project-id> [--edge-kind=KIND] [--limit=N] [--offset=N]
                             [--min-confidence=LEVEL] [--max-nodes=N]
                             [--max-edges=N] [--timeout-ms=N]
                             [--include-self-loops] [--within-type]

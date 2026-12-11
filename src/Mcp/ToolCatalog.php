@@ -420,7 +420,7 @@ final readonly class ToolCatalog
                         'min_confidence' => ['type' => 'string', 'enum' => ConfidenceRank::enum(), 'default' => 'possible'],
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 100],
                         'max_edges' => ['type' => 'integer', 'minimum' => 1, 'maximum' => QueryBounds::MAX_EDGES, 'default' => QueryBounds::MAX_EDGES],
-                        'timeout_ms' => self::scaledTimeout(),
+                        'timeout_ms' => self::scaledTimeout(GraphSizedBudget::MAX_MS),
                     ],
                     'required' => ['project_id'],
                     'additionalProperties' => false,
@@ -756,16 +756,16 @@ final readonly class ToolCatalog
 
     /**
      * The `timeout_ms` of a walk tool: no fixed default, because an omitted
-     * one scales with the graph ({@see GraphSizedBudget}). A schema default
-     * would invite a client that fills defaults in to pin every call to it.
+     * one scales with the graph ({@see GraphSizedBudget}); a schema default would
+     * pin every call of a client that fills defaults in. `$maximum`: up to MAX_MS.
      *
      * @return array<string, mixed>
      */
-    public static function scaledTimeout(): array
+    public static function scaledTimeout(int $maximum = GraphSizedBudget::CEILING_MS): array
     {
         return [
-            'type' => 'integer', 'minimum' => 1, 'maximum' => GraphSizedBudget::CEILING_MS,
-            'description' => 'Omitted: scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000.',
+            'type' => 'integer', 'minimum' => 1, 'maximum' => $maximum,
+            'description' => sprintf('Omitted: the project\'s limits.walk_timeout_ms (at most %d here), else scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000.', $maximum),
         ];
     }
 

@@ -346,6 +346,7 @@ php	src/Query/GraphSearchService.php
 php	src/Query/GraphSizedBudget.php
 php	src/Query/GraphSummaryQuery.php
 php	src/Query/ImpactAnalysisQuery.php
+php	src/Query/IncompleteWalk.php
 php	src/Query/InheritanceGraph.php
 php	src/Query/JsTestRunner.php
 php	src/Query/LedgeredScanner.php
@@ -903,6 +904,7 @@ php	tests/phpunit/Mcp/AuditTestsToolTest.php
 php	tests/phpunit/Mcp/BoundaryLegendTest.php
 php	tests/phpunit/Mcp/CancellationBookkeepingTest.php
 php	tests/phpunit/Mcp/CheckFixturesToolTest.php
+php	tests/phpunit/Mcp/CompactCyclesTest.php
 php	tests/phpunit/Mcp/ComponentLegendShapeTest.php
 php	tests/phpunit/Mcp/ComponentLegendTest.php
 php	tests/phpunit/Mcp/ConcurrencyTest.php
@@ -998,6 +1000,7 @@ php	tests/phpunit/Query/CreationBrief/NeighbourCandidatesTest.php
 php	tests/phpunit/Query/CreationBrief/NeighboursTest.php
 php	tests/phpunit/Query/CreationBrief/PathRoleTest.php
 php	tests/phpunit/Query/CreationBrief/SubtreeFactsTest.php
+php	tests/phpunit/Query/CyclePagingTest.php
 php	tests/phpunit/Query/CyclesTest.php
 php	tests/phpunit/Query/DashboardMarkedDeadCodeTest.php
 php	tests/phpunit/Query/DashboardOverBudgetTest.php
@@ -1057,6 +1060,7 @@ php	tests/phpunit/Query/ImpactAnalysisOptionsTest.php
 php	tests/phpunit/Query/ImpactConfidencePropagationTest.php
 php	tests/phpunit/Query/ImpactEntryPointsTest.php
 php	tests/phpunit/Query/ImpactTest.php
+php	tests/phpunit/Query/IncompleteWalkSummaryTest.php
 php	tests/phpunit/Query/IncrementalComponentScanTest.php
 php	tests/phpunit/Query/JsTestRunnerTest.php
 php	tests/phpunit/Query/LaravelFeatureTestReachTest.php

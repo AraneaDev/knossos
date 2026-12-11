@@ -90,7 +90,7 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
     {
         $project = $this->project($projectId);
         self::assertLimit($limit);
-        $confidenceRank = $this->confidenceQueryBounds($maxEdges, $timeoutMs, $minConfidence);
+        $confidenceRank = $this->confidenceQueryBounds($maxEdges, $timeoutMs, $minConfidence, GraphSizedBudget::MAX_MS);
         $policies ??= self::declaredPolicies((string) $project['root_realpath']);
         $compiled = $this->compilePolicies($projectId, self::validatePolicies($policies));
         $allKinds = array_values(array_unique(array_merge([], ...array_column($compiled, 'edge_kinds'))));
@@ -117,7 +117,9 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
         return new ResultEnvelope(
             $projectId,
             $project['active_scan_id'],
-            self::summaryText($violationCount, count($violations), $truncation->reasons()),
+            self::summaryText($violationCount, count($violations), $truncation->reasons(), $edgesExamined, fn(): ?int => $sourceFiles === [] && $touchingIds === []
+                ? IncompleteWalk::edgeTotal($this->pdo, $projectId, $allKinds, $confidenceRank[$minConfidence])
+                : null),
             [
                 'violations' => $violations,
                 'policies_evaluated' => array_map(static fn(array $policy): array => [
@@ -392,14 +394,25 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
      * while bounds.violation_count said 322, understated the finding by two
      * orders of magnitude to anyone reading only the summary.
      *
+     * A walk stopped by its time or edge budget leads with that instead
+     * ({@see IncompleteWalk}): "Found 0 declared architecture policy
+     * violations." over a third of a large graph read as a clean pass.
+     *
      * @param list<string> $truncationReasons
+     * @param Closure(): ?int $edgeTotal the edges a whole walk reads, null when the walk was narrowed; asked only for a stopped walk
      */
-    private static function summaryText(int $violationCount, int $listed, array $truncationReasons): string
+    private static function summaryText(int $violationCount, int $listed, array $truncationReasons, int $edgesExamined, Closure $edgeTotal): string
     {
-        $summary = sprintf('Found %d declared architecture policy violation%s.', $violationCount, $violationCount === 1 ? '' : 's');
-        if ($violationCount > $listed) {
-            $summary .= sprintf(' Listing the first %d; raise limit to see more.', $listed);
+        $listing = $violationCount > $listed ? sprintf(' Listing the first %d; raise limit to see more.', $listed) : '';
+        $stopped = IncompleteWalk::stoppedBy($truncationReasons);
+        if ($stopped !== []) {
+            $found = $violationCount === 0
+                ? 'no declared architecture policy violation found'
+                : sprintf('found %d declared architecture policy violation%s', $violationCount, $violationCount === 1 ? '' : 's');
+
+            return IncompleteWalk::summary($stopped, $edgesExamined, $edgeTotal(), $found) . $listing;
         }
+        $summary = sprintf('Found %d declared architecture policy violation%s.', $violationCount, $violationCount === 1 ? '' : 's') . $listing;
         if ($truncationReasons !== [] && !in_array('result_limit', $truncationReasons, true)) {
             $summary .= sprintf(' The search was truncated (%s), so violations beyond that bound are not counted.', implode(', ', $truncationReasons));
         }

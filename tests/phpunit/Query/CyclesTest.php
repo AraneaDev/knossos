@@ -301,7 +301,8 @@ final class CyclesTest extends KnossosTestCase
 
         $bounded = $query->services()->cycleQueries->dependencyCycles($ids['project'], maxEdges: 1);
         assertSame([], $bounded->data['cycles']);
-        assertSame(true, str_contains($bounded->summary, 'search was truncated'));
+        // It leads with being incomplete, so a reader of the first words alone is not told the graph is acyclic.
+        assertSame(true, str_starts_with($bounded->summary, 'Incomplete: checked 1 of '));
         assertSame(true, str_contains($bounded->summary, 'edge_limit'));
 
         // An exhaustive search keeps the plain sentence.

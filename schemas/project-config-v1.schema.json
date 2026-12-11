@@ -49,7 +49,12 @@
           "minimum": 0,
           "maximum": 600000
         },
-        "warm_metrics": { "type": "boolean" }
+        "warm_metrics": { "type": "boolean" },
+        "walk_timeout_ms": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 60000
+        }
       }
     },
     "boundaries": {

@@ -63,7 +63,9 @@ final class GraphSizedBudgetTest extends KnossosTestCase
             $spec = ((array) ($definition['inputSchema']['properties'] ?? []))['timeout_ms'] ?? null;
             if (is_array($spec) && !array_key_exists('default', $spec)) {
                 $scaled[] = $definition['name'];
-                self::assertSame([1, 5000], [$spec['minimum'], $spec['maximum']], $definition['name']);
+                // A whole-graph walk may be asked to wait up to a minute; the others 5 s.
+                $maximum = in_array($definition['name'], ['dependency_cycles', 'check_architecture'], true) ? 60000 : 5000;
+                self::assertSame([1, $maximum], [$spec['minimum'], $spec['maximum']], $definition['name']);
                 self::assertStringContainsString('scales with the graph', (string) ($spec['description'] ?? ''), $definition['name']);
             }
         }
@@ -113,6 +115,35 @@ final class GraphSizedBudgetTest extends KnossosTestCase
         ])->data['bounds'] ?? [];
 
         self::assertSame(1000, $bounds['timeout_ms'] ?? null);
+    }
+
+    /**
+     * A project's `limits.walk_timeout_ms` replaces the scaled default of an
+     * omitted timeout_ms, read from its knossos.json at call time; an explicit
+     * timeout_ms still wins.
+     */
+    public function testAProjectsWalkTimeoutReplacesTheScaledDefault(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        self::core($repository, $ids);
+        $repository->completeScan($ids['project'], $ids['scan']);
+        $root = self::scratchPath('knossos-stale-walk-budget');
+        mkdir($root, 0o700);
+        try {
+            file_put_contents($root . '/knossos.json', '{"version":1,"limits":{"walk_timeout_ms":42000}}');
+            $pdo->prepare('UPDATE projects SET root_realpath = ? WHERE id = ?')->execute([realpath($root), $ids['project']]);
+            $tools = $this->toolService($pdo);
+            $bounds = static fn(string $tool, array $extra): mixed => $tools->call($tool, ['project_id' => $ids['project'], 'refresh_if_stale' => false, ...$extra])->data['bounds']['timeout_ms'] ?? null;
+
+            self::assertSame(42000, $bounds('dependency_cycles', []));
+            self::assertSame(42000, $bounds('check_architecture', ['policies' => self::POLICIES]));
+            self::assertSame(1500, $bounds('dependency_cycles', ['timeout_ms' => 1500]));
+            self::assertSame(60000, $bounds('dependency_cycles', ['timeout_ms' => 60000]));
+            // A tool that accepts at most 5 s runs with that, not with the project's 42.
+            self::assertSame(5000, $bounds('impact_analysis', ['symbol' => 'App\\Checkout']));
+        } finally {
+            $this->removeTempTree($root);
+        }
     }
 
     public function testAnUnknownProjectStillFailsAsUnknown(): void
