@@ -101,7 +101,7 @@ first:
 | `lock`          | Another scan held the graph for the whole wait.                                                                                                 |
 | `worker`        | A language worker failed on its own. Run `knossos doctor` and the worker named in the message.                                                  |
 | `other`         | Anything else, including a PHP fatal such as memory exhaustion, with its message.                                                               |
-| `timed-out`     | The hook wrapper stopped a scan at its bound (5 minutes by default).                                                                            |
+| `timed-out`     | The hook wrapper stopped a scan at its bound: 5 minutes, or 9 for the first scan of a root just allowed. Run `knossos rescan <root>` unbounded. |
 | `brief-timeout` | The session brief hook ran out of time, with who held the graph when that is known.                                                             |
 
 `knossos doctor` lists the failures from the last 24 hours under

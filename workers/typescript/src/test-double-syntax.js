@@ -228,3 +228,18 @@ export function factoryObject(factory) {
     ts.forEachChild(fn.body, visit);
     return found ?? undefined;
 }
+
+/** The module mocks a runner hoists above the file's imports, so the import binds the mock. */
+const HOISTED_MOCKS = new Set(["vi.mock", "jest.mock"]);
+
+/** A `vi.mock`/`jest.mock` of a named module, written as a statement of the file itself, where the runner hoists it. */
+export function isHoistedMock(double) {
+    const statement = double.node.parent;
+    return (
+        HOISTED_MOCKS.has(double.pattern) &&
+        double.target.specifier !== undefined &&
+        statement !== undefined &&
+        ts.isExpressionStatement(statement) &&
+        ts.isSourceFile(statement.parent)
+    );
+}

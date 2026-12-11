@@ -1,4 +1,6 @@
 import ts from "typescript";
+import { routeProps } from "./sveltekit-route-props.js";
+import { styleBindings, styleRanges } from "./vue-style-bindings.js";
 
 /**
  * Position-preserving virtual TypeScript for single-file components.
@@ -70,6 +72,7 @@ export function toVirtualSource(text, dialect, fileName = "") {
         if (dialect === "vue") vueMarkup(writer, from, to);
         else braceMarkup(writer, from, to, dialect);
     }
+    for (const f of styleBindings(text, dialect)) placeFramed(writer, ...f);
     return {
         text:
             out.join("") +
@@ -78,31 +81,9 @@ export function toVirtualSource(text, dialect, fileName = "") {
             typeParameters(blocks.generics),
         sourceLength: text.length,
         scriptRanges: blocks.scripts,
-        templateRanges: blocks.markup,
+        templateRanges: [...blocks.markup, ...styleRanges(text, dialect)],
         typed: blocks.typed,
     };
-}
-
-/**
- * A SvelteKit route component's `$props()`, as svelte-check types it: its
- * `data` is what the route's load returns, from the `./$types` that
- * `svelte-kit sync` generates beside it. Without it `data` was untyped, and
- * every callback on what it holds reported an implicitly `any` parameter.
- * A module-scoped `$props` shadows the global rune; where `./$types` was
- * never generated it resolves to nothing and `data` stays untyped.
- */
-function routeProps(fileName) {
-    const route = /(?:^|[\\/])\+(page|layout)(?:@[^\\/]*)?\.svelte$/.exec(
-        fileName,
-    );
-    if (route === null) return "";
-    const props =
-        route[1] === "page"
-            ? '{ data: import("./$types").PageData; form: import("./$types").ActionData; [prop: string]: any }'
-            : '{ data: import("./$types").LayoutData; [prop: string]: any }';
-    // `$props.id()` is the rune's too, and the global's namespace is shadowed
-    // along with its function.
-    return `\nexport {};\ndeclare function $props(): ${props};\ndeclare namespace $props {\n    function id(): string;\n}\n`;
 }
 
 /**

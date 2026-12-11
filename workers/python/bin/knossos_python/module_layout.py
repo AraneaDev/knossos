@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from .exclusions import RESOLUTION_ALLOWED_EXCLUDED, Exclusions
+from .mypy_config import MYPY_CONFIG_FILES, mypy_path
 from .pytest_config import (
     DEFAULT_PYTHON_FILES,
     NO_SETTINGS,
@@ -46,17 +47,30 @@ def _list(data: dict[str, Any], key: str) -> list[Any]:
     return value if isinstance(value, list) else []
 
 
-def _project_directory(value: Any) -> tuple[str, ...] | None:
-    """A pyproject's project-relative directory as path segments; ``None`` for the root itself or an unsafe path."""
+def _project_directory(value: Any, base: tuple[str, ...] = ()) -> tuple[str, ...] | None:
+    """A configuration's directory, relative to ``base``, as project-relative segments.
+
+    ``None`` for the root itself or an unsafe path. At the root a path may not
+    climb at all; below it, ``..`` may climb as far as the root, so a nested
+    project's ``pythonpath = ["../shared"]`` names a sibling directory.
+    """
     # Discovery cannot name a path with a control character, so a probe below
     # one would be a read of no known file.
     if not isinstance(value, str) or "\\" in value or any(ord(c) < 32 or ord(c) == 127 for c in value):
         return None
     path = PurePosixPath(value)
     parts = tuple(part for part in path.parts if part != ".")
-    if path.is_absolute() or ".." in parts or not parts:
+    if path.is_absolute() or (not base and ".." in parts):
         return None
-    return parts
+    resolved = list(base)
+    for part in parts:
+        if part != "..":
+            resolved.append(part)
+        elif not resolved:
+            return None
+        else:
+            resolved.pop()
+    return tuple(resolved) or None
 
 
 class ModuleLayout:
@@ -66,8 +80,13 @@ class ModuleLayout:
     index whose reads they are (:class:`ReadRecorder`).
     """
 
-    def __init__(self, recorder: ReadRecorder, exclusions: Exclusions) -> None:
+    def __init__(
+        self, recorder: ReadRecorder, exclusions: Exclusions, source_files: frozenset[str] | None = None
+    ) -> None:
         self._recorder = recorder
+        # Every discovered Python file, when the request lists them: their
+        # directories are where a nested project's configuration is looked for.
+        self._source_files = source_files
         self.root = recorder.root
         self.max_bytes = recorder.max_bytes
         self.exclusions = exclusions
@@ -122,7 +141,8 @@ class ModuleLayout:
         bytes are not recorded: the core's configuration hash covers every
         ``pyproject.toml``, so editing one rebuilds every Python file.
         """
-        roots = {prefix for prefix in self._declared_roots() if not self.exclusions.excludes(prefix)}
+        declared = self._declared_roots() | self._nested_roots()
+        roots = {prefix for prefix in declared if not self.exclusions.excludes(prefix)}
         source = self.root / "src"
         if not self.exclusions.excludes(("src",)) and source.is_dir():
             marker = source / "__init__.py"
@@ -140,13 +160,19 @@ class ModuleLayout:
 
         Read from setuptools (``packages.find.where``, the ``""`` entry of
         ``package-dir``), Poetry (``packages[].from``), Hatch (the parent of
-        each wheel ``packages`` path) and PDM (``build.package-dir``), and
-        from pytest's ``pythonpath`` (:meth:`_pytest_settings`). A file
+        each wheel ``packages`` path) and PDM (``build.package-dir``), from
+        mypy's ``mypy_path`` (:meth:`_mypy_path`), and from pytest's
+        ``pythonpath`` (:meth:`_pytest_settings`). A file
         that is missing, excluded, outside the root, over the byte cap or
         unparsable declares none, and so does a path that is absolute or
         climbs out.
         """
-        pyproject = self._root_config("pyproject.toml")
+        roots, self._pytest = self._declared_in(())
+        return roots
+
+    def _declared_in(self, directory: tuple[str, ...]) -> tuple[set[tuple[str, ...]], PytestSettings]:
+        """The source roots ``directory``'s configuration declares, relative to it, and its pytest settings."""
+        pyproject = self._config("pyproject.toml", directory)
         try:
             data = tomllib.loads(pyproject.decode("utf-8")) if pyproject else {}
         except (UnicodeDecodeError, tomllib.TOMLDecodeError):
@@ -163,9 +189,64 @@ class ModuleLayout:
             PurePosixPath(item).parent.as_posix() for item in _list(wheel, "packages") if isinstance(item, str)
         )
         declared.append(_table(_table(tool, "pdm"), "build").get("package-dir"))
-        self._pytest = self._pytest_settings(pyproject)
-        declared.extend(self._pytest.pythonpath)
-        return {prefix for prefix in map(_project_directory, declared) if prefix}
+        declared.extend(self._mypy_path(directory, pyproject))
+        settings = self._pytest_settings(pyproject, directory)
+        declared.extend(settings.pythonpath)
+        return {prefix for prefix in (_project_directory(item, directory) for item in declared) if prefix}, settings
+
+    def _mypy_path(self, directory: tuple[str, ...], pyproject: bytes | Literal[False] | None) -> list[str]:
+        """mypy's ``mypy_path`` in ``directory``: the first of its config files that holds a mypy section."""
+        for name in MYPY_CONFIG_FILES:
+            source = pyproject if name == "pyproject.toml" else self._config(name, directory)
+            if source is False:
+                continue
+            if source is None:
+                return []
+            entries = mypy_path(name, source)
+            if entries is not None:
+                return entries
+        return []
+
+    def _nested_roots(self) -> set[tuple[str, ...]]:
+        """The source roots of the Python projects below the root.
+
+        A directory holding a ``pyproject.toml`` (or a ``setup.py``) is a
+        project, and pytest, an editable install or a run from there puts it
+        on the path: ``backend/core/x.py`` is imported as ``core.x``. So it is
+        a source root, unless it is a package itself (an ``__init__.py``),
+        when the root's import of it names it. What its configuration
+        declares (setuptools, Poetry, Hatch, PDM, mypy, pytest's
+        ``pythonpath``) is a source root as well, relative to it.
+
+        Looked for in the directories of the discovered Python files, which
+        the core lists; without that list no nested project is seen. A
+        ``pyproject.toml`` that is not there is not recorded: the core's
+        configuration hash covers every one, so creating one rebuilds every
+        Python file anyway. The probes of what was found, the package marker
+        and the configuration files read are recorded as the request's
+        shared reads (:attr:`prefixes`).
+        """
+        if not self._source_files:
+            return set()
+        directories: set[tuple[str, ...]] = set()
+        for relative in self._source_files:
+            parts = PurePosixPath(relative).parts[:-1]
+            for depth in range(1, len(parts) + 1):
+                directories.add(parts[:depth])
+        roots: set[tuple[str, ...]] = set()
+        for directory in sorted(directories):
+            if self.exclusions.excludes(directory):
+                continue
+            setup = "/".join((*directory, "setup.py")) in self._source_files
+            if not setup and not self.root.joinpath(*directory, "pyproject.toml").is_file():
+                continue
+            declared = self._declared_in(directory)[0]
+            if self.is_package_directory(PurePosixPath(*directory)):
+                declared.discard(directory)
+            else:
+                declared.add(directory)
+            roots |= declared
+        return roots
 
     def is_test_module(self, relative: str) -> bool:
         """Whether pytest collects the module at ``relative``, under the root configuration's ``python_files``.
@@ -207,21 +288,23 @@ class ModuleLayout:
 
         return is_test_path(relative)
 
-    def _pytest_settings(self, pyproject: bytes | Literal[False] | None) -> PytestSettings:
+    def _pytest_settings(
+        self, pyproject: bytes | Literal[False] | None, directory: tuple[str, ...] = ()
+    ) -> PytestSettings:
         """pytest's configuration at the root: the settings of the first config file that holds its section.
 
         pytest tries its config files in a fixed order and reads only the
         first that holds its section (:mod:`.pytest_config`), so a later
         file's ``pythonpath`` or ``python_files`` is no setting of the run.
-        Each file tried is probed (:meth:`_root_config`), and the search
+        Each file tried is probed (:meth:`_config`), and the search
         stops at the first that is there: a file pytest would read but this
         index may not (excluded, outside the root, over the cap) declares
         nothing, rather than letting a later file's settings stand in.
-        ``pyproject`` is what :meth:`_root_config` already gave for
+        ``pyproject`` is what :meth:`_config` already gave for
         ``pyproject.toml``.
         """
         for name in PYTEST_CONFIG_FILES:
-            source = pyproject if name == "pyproject.toml" else self._root_config(name)
+            source = pyproject if name == "pyproject.toml" else self._config(name, directory)
             if source is False:
                 continue
             if source is None:
@@ -231,20 +314,20 @@ class ModuleLayout:
                 return settings
         return NO_SETTINGS
 
-    def _root_config(self, name: str) -> bytes | Literal[False] | None:
-        """The bytes of the root's config file ``name``; ``False`` when no file is there, ``None`` when unreadable.
+    def _config(self, name: str, directory: tuple[str, ...] = ()) -> bytes | Literal[False] | None:
+        """The bytes of ``directory``'s config file ``name``; ``False`` when no file is there, ``None`` when unreadable.
 
         The probe is recorded, hashed, as the request's shared read: a
         config file discovery leaves out (a gitignored one, or any pytest
         ini file, which is no unit) is covered by no configuration hash, and
         editing, creating or deleting it must still reach every file.
         """
-        walked = walk_path(self.root / name)
+        walked = walk_path(self.root.joinpath(*directory, name))
         location = self._recorder.in_root_file(walked)
         self._recorder.record_probe(walked, location is not None)
         if walked.kind != "file":
             return False
-        if location is None or self.exclusions.excludes((name,)):
+        if location is None or self.exclusions.excludes((*directory, name)):
             return None
         try:
             source = read_bounded(location, self.max_bytes)

@@ -100,12 +100,14 @@ final class PythonWorkerReadsTest extends KnossosTestCase
         self::assertArrayNotHasKey('src/impl2.py', $zz);
         self::assertArrayHasKey('src/impl2.py', $result['unattributed_reads']);
         // `src/` is the only top-level directory that is a source root, and
-        // the absent pyproject and pytest config files declare none.
+        // the absent pyproject, pytest and mypy config files declare none.
         $shared = $result['reads'];
         ksort($shared);
         assertSame([
+            '.mypy.ini' => null,
             '.pytest.ini' => null,
             '.pytest.toml' => null,
+            'mypy.ini' => null,
             'pyproject.toml' => null,
             'pytest.ini' => null,
             'pytest.toml' => null,

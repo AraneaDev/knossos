@@ -834,6 +834,8 @@ export type Rescan = {
   signal?: number | null
   /** With `crashed`: the exit status of the process that died without an answer. */
   exit?: number
+  /** With `timed-out`: the wrapper's bound in seconds, which the scan ran into. */
+  limit_s?: number
   /** With `not-allowed`: the root to allow and the roots file the refusal read. */
   refused_root?: string | null
   roots_file?: string | null
@@ -920,9 +922,11 @@ export type Claim = { status: 'added' | 'would-add' | 'present' | 'ask' | 'fixed
 
 /**
  * The pane's allow-root action for `root`: asking the person to confirm, then
- * running, then done or failed with why. `idle` draws only the offer.
+ * running, then done (the first scan under way) or failed with why. `scan-failed`
+ * is a root that is allowed but whose first scan ended without landing, `reason`
+ * saying how. `idle` draws only the offer.
  */
-export type AllowState = { phase: 'idle' | 'confirming' | 'running' | 'done' | 'failed'; root: string | null; reason: string | null }
+export type AllowState = { phase: 'idle' | 'confirming' | 'running' | 'done' | 'failed' | 'scan-failed'; root: string | null; reason: string | null }
 
 declare module 'claude-code' {
   interface PluginState {

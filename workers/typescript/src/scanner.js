@@ -259,7 +259,7 @@ function buildRequest(
               (directory) => typeof directory === "string",
           )
         : [];
-    const owners = configOwners(root, parsedConfigs);
+    const owners = configOwners(root, parsedConfigs, packageDirectories);
     return {
         root,
         exclusions,

@@ -373,6 +373,13 @@ function killedWording(signal: number | null | undefined): string {
   return memoryGuardSignal(signal) ? 'Stopped by the system, probably low on memory' : `Ended by signal ${signal}`
 }
 
+/** A wrapper's bound in seconds, in words: whole minutes as minutes. A wrapper that names none bounds a rescan at 5 minutes. */
+function boundWording(seconds: number | undefined): string {
+  const s = typeof seconds === 'number' && Number.isInteger(seconds) && seconds > 0 ? seconds : 300
+  const [n, unit] = s % 60 === 0 ? [s / 60, 'minute'] : [s, 'second']
+  return `${n} ${unit}${n === 1 ? '' : 's'}`
+}
+
 /** Why a rescan did not land, in a few words for the pane's header. */
 export function rescanReason(rescan: Rescan | null): string {
   if (rescan === null) return 'knossos said nothing'
@@ -382,7 +389,7 @@ export function rescanReason(rescan: Rescan | null): string {
   if (rescan.status === 'scan-failed') return rescan.reason ?? 'the scan failed'
   // Said by the wrapper, which saw the process end: what usually ends one, and no more than that.
   if (rescan.status === 'killed') return killedWording(rescan.signal)
-  if (rescan.status === 'timed-out') return 'Took longer than 5 minutes'
+  if (rescan.status === 'timed-out') return `Took longer than ${boundWording(rescan.limit_s)}`
   if (rescan.status === 'crashed') return `Knossos stopped unexpectedly (exit ${rescan.exit ?? '?'}); see knossos doctor`
   if (rescan.status === 'error' && typeof rescan.reason === 'string' && rescan.reason !== '') return rescan.reason
   return 'knossos could not run it'

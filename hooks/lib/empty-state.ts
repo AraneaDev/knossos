@@ -60,6 +60,14 @@ function allowBody(allow: AllowInput, columns: number): Row[] {
   }
   if (allow.phase === 'running') return [bodyLine('allow-running', `allowing ${allow.root}…`, columns)]
   if (allow.phase === 'done') return bodyText('allow-done', `${allow.root} allowed · scanning it now`, columns, { color: STATUS_COLOURS.ok }, { text: SEVERITY.ok.glyph, color: STATUS_COLOURS.ok })
+  if (allow.phase === 'scan-failed') {
+    // Allowed, but nothing landed: what happened, the command that runs it without the pane's time bound, and `a` to try here again.
+    const why = allow.reason ? `: ${allow.reason.charAt(0).toLowerCase()}${allow.reason.slice(1)}` : ''
+    return [
+      ...lines('allow-scan-failed', `first scan of ${allow.root} did not finish${why} · run \`knossos rescan ${allow.root}\` in a terminal, or scan again here`, { color: STATUS_COLOURS.alert }),
+      ...answers([[button('allow', 'scan again', 'a', { dim: false })]]),
+    ]
+  }
   const said = allow.phase === 'failed' ? `allow-root failed${allow.reason ? `: ${allow.reason}` : ''} · ${allow.root}` : `${allow.root} is not an allowed root`
   return [
     ...lines('allow-offer', said, { color: allow.phase === 'failed' ? STATUS_COLOURS.alert : STATUS_COLOURS.warn }),

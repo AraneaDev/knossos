@@ -19,7 +19,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-from conftest import NO_PYTEST_CONFIG, WORKER_PATH, patch_everywhere
+from conftest import NO_ROOT_CONFIG, WORKER_PATH, patch_everywhere
 
 
 def _sha(data: bytes) -> str:
@@ -220,7 +220,7 @@ def test_a_module_that_no_longer_resolves_at_all_is_null(worker: ModuleType, pro
     index.layout.is_project_file = lambda path, hash_found=True: path.name == "b.py"
 
     assert index.module_declarations("pkg.b") == {}
-    assert index.read_hashes == {"pkg/b.py": None, **NO_PYTEST_CONFIG}
+    assert index.read_hashes == {"pkg/b.py": None, **NO_ROOT_CONFIG}
 
 
 def test_a_module_refused_as_over_the_byte_cap_is_null_and_not_read(monkeypatch, worker: ModuleType, project) -> None:
@@ -309,7 +309,7 @@ def test_an_unreadable_requested_file_is_null_and_an_empty_request_reports_an_em
     patch_everywhere(monkeypatch, worker, "read_bounded", failing)
     result, contributions = _scan(worker, root, ["gone.py"])
     assert contributions["gone.py"]["diagnostics"][0]["code"] == "PY_UNSCANNABLE_FILE"
-    assert result["input_hashes"] == {"gone.py": None, **NO_PYTEST_CONFIG}
+    assert result["input_hashes"] == {"gone.py": None, **NO_ROOT_CONFIG}
 
 
 def test_a_requested_file_the_filesystem_refuses_is_null_and_a_policy_refusal_is_not_reported(
@@ -368,7 +368,7 @@ def test_a_requested_file_that_grows_past_the_cap_before_its_read_is_null_and_no
     result, contributions = _scan_limited(worker, root, ["grows.py"], 50)
 
     assert sizes == [51]
-    assert result["input_hashes"] == {"grows.py": None, **NO_PYTEST_CONFIG}
+    assert result["input_hashes"] == {"grows.py": None, **NO_ROOT_CONFIG}
     assert contributions["grows.py"]["diagnostics"][0]["message"] == "Python input exceeds the configured byte limit."
     assert "content_hash" not in contributions["grows.py"]
 
@@ -895,7 +895,7 @@ def test_the_source_root_probe_records_an_absent_package_marker_and_not_a_presen
     index = worker.ProjectModuleIndex(root, 2_000_000)
 
     assert index.layout.prefixes == [(), ("src",)]
-    assert index.read_hashes == {**NO_PYTEST_CONFIG, "src/__init__.py": None}
+    assert index.read_hashes == {**NO_ROOT_CONFIG, "src/__init__.py": None}
 
 
 def test_a_package_marker_absent_while_the_source_roots_are_detected_fails_verification(
