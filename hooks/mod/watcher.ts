@@ -22,6 +22,9 @@ import { disable, keepScan, light, shownChanges, sleep, wrapper } from './port'
 import type { Port } from './port'
 import { startMotion } from './motion'
 import { exclusively, mod } from './state'
+import { canStream, streamRescan } from './scan-stream'
+import type { StreamAnswer } from './scan-stream'
+import { stalledReason } from '../lib/scan-progress'
 
 /** What `session-changes` is asked: the changes since the snapshot the session began at, or (`null`, the web host) what git says is not committed. */
 export const ledgerArgs = (since: string | null): string[] => [since === null ? '--working-tree' : `--since=${since}`]
@@ -40,7 +43,7 @@ export const watchArgs = (pollMs: number): string[] => [`--poll-ms=${pollMs}`]
 /** The wrapper bounds a turn brief at 60 s, plus room for it to exit on its own. */
 const BRIEF_TIMEOUT_MS = 70_000
 
-/** The wrapper bounds a rescan at 5 minutes, the bound of a watch scan, plus room for it to exit on its own. */
+/** Where the port cannot stream the scan: the wrapper bounds a rescan at 5 minutes, the bound of a watch scan, plus room for it to exit on its own. */
 const RESCAN_TIMEOUT_MS = 310_000
 
 /** What asks the wrapper for a root's first scan, a full one, which it bounds at 9 minutes instead. */
@@ -354,12 +357,24 @@ async function runRescan(io: Port, root?: string): Promise<void> {
   }
 }
 
-/** One run of the wrapper's `scan`; reloads the dashboard when it landed, and says whether another try could help. */
+/**
+ * One run of the wrapper's `scan`; reloads the dashboard when it landed, and says whether another try could help.
+ * Streamed where the port can spawn (no time limit, its progress shown, stopped when it goes quiet); a host
+ * without spawn keeps the bounded `$.process.run`.
+ */
 async function scanOnce(io: Port, root?: string): Promise<Landed> {
   const started = await io.clock.now()
   // Only a just-allowed root is named: its scan is the project's first, a full one.
   const first = root !== undefined
-  const parsed = parseRescan(await exclusively(() => wrapper(io, 'scan', first ? FIRST_SCAN_ARGS : [], first ? FIRST_SCAN_TIMEOUT_MS : RESCAN_TIMEOUT_MS, root)))
+  const args = first ? FIRST_SCAN_ARGS : []
+  const answer = await exclusively(async (): Promise<StreamAnswer> =>
+    canStream(io) ? streamRescan(io, args, root) : { stdout: await wrapper(io, 'scan', args, first ? FIRST_SCAN_TIMEOUT_MS : RESCAN_TIMEOUT_MS, root), stalled: null },
+  )
+  // Stopped for going quiet: another try would only go quiet again.
+  if (answer.stalled !== null) return { kind: 'failed', reason: stalledReason(answer.stalled.at), refusedRoot: null, retry: false }
+  const parsed = parseRescan(answer.stdout)
+  // The wrapper stopped it for going quiet: said as the pane's own watchdog says it, with the stage it last reported.
+  if (parsed?.status === 'timed-out' && parsed.stalled === true) return { kind: 'failed', reason: stalledReason(answer.last ?? null), refusedRoot: null, retry: false }
   if (parsed?.status === 'ok' && typeof parsed.snapshot_id === 'string') await attributeScan(io, parsed.snapshot_id, started, await io.clock.now())
   if (parsed?.status === 'no-binary') return { kind: 'off' }
   if (parsed?.status !== 'ok') {

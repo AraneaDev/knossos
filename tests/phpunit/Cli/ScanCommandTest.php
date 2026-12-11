@@ -277,7 +277,7 @@ final class ScanCommandTest extends KnossosTestCase
         self::assertFalse($command->supports('Scan'));
         $allowed = $command->allowedOptions('scan');
         sort($allowed);
-        self::assertSame(['boundary', 'db', 'json', 'max-file-bytes', 'max-files', 'mode', 'name', 'no-enrichers', 'snapshot-retention', 'worker-memory-mb', 'worker-timeout-ms'], $allowed);
+        self::assertSame(['boundary', 'db', 'json', 'max-file-bytes', 'max-files', 'mode', 'name', 'no-enrichers', 'progress', 'snapshot-retention', 'worker-memory-mb', 'worker-timeout-ms'], $allowed);
     }
 
     /**

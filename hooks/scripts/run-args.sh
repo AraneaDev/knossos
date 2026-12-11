@@ -9,7 +9,9 @@
 #   SUBCOMMAND   the subcommand, one of the fixed names below
 #   PROJECT_DIR  the project directory as the caller spelled it
 #   COMMAND      the binary's command for it
-#   LIMIT        its bound in seconds, 0 for the watcher, which has none
+#   LIMIT        its bound in seconds, 0 for the watcher and a stream scan, which have none
+#   STREAM       1 for `scan --stream`, empty otherwise
+#   STALL        for a stream scan, the seconds without a progress line after which it is stopped
 #   FILE_ARG     for file-detail and file-context, the file (taken off the arguments)
 #
 # and the positional parameters set to the options the binary receives.
@@ -71,9 +73,24 @@ esac
 # stays inside the ten minutes Claude Code lets a run take. `--first` is the
 # wrapper's alone and never reaches the binary. A scan that needs longer is
 # said as timed out, with the command to run it unbounded.
-if [ "$SUBCOMMAND" = scan ] && [ "$#" -eq 1 ] && [ "$1" = --first ]; then
-    LIMIT=${KNOSSOS_RUN_TIMEOUT:-540}
-    shift
+#
+# `--stream`, the wrapper's alone as well, asks for the scan's progress as it
+# runs: the binary gets `--progress`, each progress line reaches stdout as it is
+# written, and the envelope is the last line. Such a scan has no bound unless
+# KNOSSOS_RUN_TIMEOUT sets one (LIMIT 0): the mod reads it with no time limit
+# and stops it when it goes quiet. Each flag at most once, in either order.
+STREAM=
+if [ "$SUBCOMMAND" = scan ]; then
+    KNOSSOS_SCAN_FIRST=
+    while [ "$#" -gt 0 ]; do
+        case $1 in
+            --first) [ -z "$KNOSSOS_SCAN_FIRST" ] || refuse; KNOSSOS_SCAN_FIRST=1 ;;
+            --stream) [ -z "$STREAM" ] || refuse; STREAM=1 ;;
+            *) break ;;
+        esac
+        shift
+    done
+    [ -z "$KNOSSOS_SCAN_FIRST" ] || LIMIT=${KNOSSOS_RUN_TIMEOUT:-540}
 fi
 # The bound is a whole number of seconds above 0: `timeout` reads 0 as no
 # bound at all, and a value it cannot read makes every run fail, which would
@@ -89,6 +106,21 @@ LIMIT=${LIMIT:-0}
 if [ "$SUBCOMMAND" != watch ]; then
     [ "$LIMIT" != 0 ] || refuse 'KNOSSOS_RUN_TIMEOUT is not above 0'
     { [ "${#LIMIT}" -le 5 ] && [ "$LIMIT" -le 86400 ]; } || refuse 'KNOSSOS_RUN_TIMEOUT is more than a day'
+fi
+[ -z "$STREAM" ] || [ -n "${KNOSSOS_RUN_TIMEOUT:-}" ] || LIMIT=0
+# A stream scan that writes no progress line for STALL seconds is stuck (the
+# binary says it is alive every second), and the wrapper stops it: before the
+# mod's own watchdog (90 s), which cannot kill what it no longer reads.
+STALL=
+if [ -n "$STREAM" ]; then
+    STALL=${KNOSSOS_STREAM_STALL_S:-60}
+    case $STALL in
+        '' | *[!0-9]*) refuse 'KNOSSOS_STREAM_STALL_S is not a whole number of seconds' ;;
+    esac
+    STALL=${STALL#"${STALL%%[!0]*}"}
+    STALL=${STALL:-0}
+    [ "$STALL" != 0 ] || refuse 'KNOSSOS_STREAM_STALL_S is not above 0'
+    { [ "${#STALL}" -le 5 ] && [ "$STALL" -le 86400 ]; } || refuse 'KNOSSOS_STREAM_STALL_S is more than a day'
 fi
 
 # component-detail takes exactly one component name, which may not read as an
@@ -305,6 +337,7 @@ fi
 # scan takes nothing but the project: an option such as `--db=...` would point the write at another graph.
 if [ "$SUBCOMMAND" = scan ]; then
     [ "$#" -eq 0 ] || refuse
+    [ -z "$STREAM" ] || set -- --progress
 fi
 # session-changes takes exactly the snapshot the session began at, a plain id,
 # or `--working-tree` (what git says is not committed yet): any other option

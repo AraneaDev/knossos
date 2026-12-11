@@ -33,6 +33,9 @@ final readonly class GraphAssembler
     /** A test-fidelity finding naming a node or file the graph does not hold; it never fails the scan. */
     private const UNRESOLVED_TEST_FINDING_CODE = 'reconciler.test_finding_unresolved';
 
+    /** @param ?\Closure(): void $tick run once per contribution while nodes and edges are resolved, for a scan's progress heartbeat */
+    public function __construct(private ?\Closure $tick = null) {}
+
     /** Resolve the request into the rows the transaction writes, before any lock is taken. */
     public function assemble(FullScanRequest $request): PreparedGraph
     {
@@ -218,6 +221,7 @@ final readonly class GraphAssembler
         $warnings = [];
         $warnedIds = [];
         foreach ($contributions as $contribution) {
+            $this->tick?->__invoke();
             $scanner = $this->scannerFromOwner($contribution->ownerKey);
             foreach ($contribution->nodes as $node) {
                 [$language, $id] = NodeIdentity::of($projectId, $node);
@@ -298,6 +302,7 @@ final readonly class GraphAssembler
         $targets = EdgeTargetResolver::forContributions($nodeMap, $contributions);
         $launchHelpers = $shared ?? new LaunchHelpers($contributions);
         foreach ($contributions as $contribution) {
+            $this->tick?->__invoke();
             foreach ($contribution->edges as $edge) {
                 $sourceId = $nodeMap[$edge->sourceReference] ?? null;
                 if ($sourceId === null) {

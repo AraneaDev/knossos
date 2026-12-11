@@ -62,6 +62,9 @@ final class PaneStatus
     /** A note's preview, record or write. */
     public const NOTE = ['ok', 'refused', 'unscanned', 'error', 'no-binary'];
 
+    /** The `stage` of a scan's progress line (`--progress`, {@see \Knossos\Scan\ScanProgress}), which the pane shows while the scan runs. */
+    public const STAGES = ['discover', 'plan', 'parse', 'reconcile', 'commit', 'heartbeat', 'done'];
+
     /**
      * The `status` of a policy verdict inside an envelope: the turn brief's
      * and the dashboard's `policy`. `disabled` only in a brief run without

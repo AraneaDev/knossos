@@ -6,6 +6,7 @@
  */
 import { allowInput, emptyRows, noGraphOf } from '../lib/empty-state'
 import { tierOf } from '../lib/table'
+import { progressLabel } from '../lib/scan-progress'
 import type { RescanState } from '../../types'
 import type { PaneInput } from '../lib/pane-types'
 import type { Row, Segment } from '../lib/types'
@@ -43,7 +44,9 @@ export async function paneSource(io: Port, columns: number, terminal: boolean): 
     mod.pane.emptyShown = true
     // Only the web's `scan it` starts a scan from the empty pane, so only there does the pane say one runs; Claude Code's is drawn as it was.
     const web = mod.session.host === 'web'
-    return { kind: 'empty', rows: emptyRows(noGraphOf(d, await io.state.refresh.read()), offer, columns, web ? 'web' : undefined, web && rescan.phase === 'scanning', rescan.phase === 'failed' ? rescan.reason : null) }
+    const scanning = web && rescan.phase === 'scanning'
+    const where = scanning && rescan.progress !== undefined ? progressLabel(rescan.progress) : ''
+    return { kind: 'empty', rows: emptyRows(noGraphOf(d, await io.state.refresh.read()), offer, columns, web ? 'web' : undefined, scanning, rescan.phase === 'failed' ? rescan.reason : null, where) }
   }
   const input = await currentInput(io, terminal)
   if (input === null) return { kind: 'empty', rows: [] }

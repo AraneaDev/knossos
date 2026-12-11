@@ -112,6 +112,21 @@ yet, such as while building a large program, sends `scan/heartbeat`
 notifications (method `scan/heartbeat`, no params) to say so. A worker that
 sends only heartbeats is still ended at the cap.
 
+The cap counts from the worker's last step forward, not from the start of the
+request: a `scan/contribution`, or a `scan/progress` whose `checked` or
+`collected` rose since the last one, restarts it. A heartbeat, or a progress
+report with the same counts, does not. However far a request gets, it ends 30
+minutes after it began.
+
+A worker may also say how far a request got before its answers, with
+`scan/progress` notifications whose params are `checked` and `collected`: how
+many of the requested files it has type-checked and collected the facts of so
+far. They are optional and advisory. The core turns them into the parse count
+`knossos scan --progress` reports, ignores one whose counts are not whole
+numbers, and a core that predates them ignores them as any notification it
+does not know. The TypeScript worker sends them, since it answers a request only
+once the whole request is done.
+
 **One language's files arrive over several `scan` requests on the same
 session.** The line, total-output, and time limits are enforced per request, so
 the core splits a language's work into batches bounded by both a file count and

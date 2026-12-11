@@ -12,6 +12,8 @@
 # refuses, which prints {"status":"refused","by":"wrapper","reason":"..."}, and
 # a scan that was killed, timed out or died without an answer, which prints
 # {"status":"killed","signal":N}, {"status":"timed-out","limit_s":N} or {"status":"crashed","exit":N}.
+# `scan --stream` prints the scan's progress lines before that one line, as
+# knossos-run.sh does.
 #
 # The session commands take exactly what the local wrapper lets through. The
 # two that read git (`session-head`, `session-diff`) run as the caller's own
@@ -111,8 +113,43 @@ if [ "$SUBCOMMAND" = watch ]; then
 fi
 
 TIMEOUT_BIN="$(find_timeout)" || TIMEOUT_BIN=
+# A stream scan has no bound unless KNOSSOS_RUN_TIMEOUT gave one: LIMIT 0 is none, and says nothing about a failure.
+BOUND=$LIMIT
+if [ "$LIMIT" = 0 ]; then
+    TIMEOUT_BIN=
+    BOUND=
+fi
 STARTED=$(date +%s 2>/dev/null) || STARTED=
-if [ -n "$TIMEOUT_BIN" ]; then
+if [ -n "$STREAM" ]; then
+    # As in knossos-run.sh: the progress lines as they come, then the envelope.
+    # A stream the session stopped leaves no container behind.
+    # shellcheck disable=SC2317 # called by knossos_stream_stop, from a trap
+    knossos_stream_stopped() {
+        docker rm -f "$NAME" >/dev/null 2>&1
+    }
+    if [ -n "$TIMEOUT_BIN" ]; then
+        knossos_stream "$TIMEOUT_BIN" -k 2 "$LIMIT" docker run --rm --init --name "$NAME" \
+            -e "KNOSSOS_GIT_SAFE_DIRECTORY=$PROJECT_DIR" \
+            -v "$PROJECT_DIR:$PROJECT_DIR:ro" \
+            -v "$DATA:/data" \
+            "$IMAGE" "$COMMAND" "$TARGET" "$@" --json
+    else
+        knossos_stream docker run --rm --init --name "$NAME" \
+            -e "KNOSSOS_GIT_SAFE_DIRECTORY=$PROJECT_DIR" \
+            -v "$PROJECT_DIR:$PROJECT_DIR:ro" \
+            -v "$DATA:/data" \
+            "$IMAGE" "$COMMAND" "$TARGET" "$@" --json
+    fi
+    OUTPUT=$KNOSSOS_STREAM_OUTPUT
+    STATUS=$KNOSSOS_STREAM_STATUS
+    # Stopped for going quiet: a timeout of its own kind, said as one, with the bound it ran into.
+    if [ -n "$KNOSSOS_STREAM_STALLED" ]; then
+        printf '{"status":"timed-out","limit_s":%s,"stalled":true}\n' "$STALL"
+        knossos_record_in_container "$TARGET" timed-out "" pane
+        exit 0
+    fi
+    [ "$STATUS" -eq 0 ] || [ -z "$TIMEOUT_BIN" ] || "$TIMEOUT_BIN" 2 docker rm -f "$NAME" >/dev/null 2>&1
+elif [ -n "$TIMEOUT_BIN" ]; then
     OUTPUT="$("$TIMEOUT_BIN" -k 2 "$LIMIT" docker run --rm --init --name "$NAME" ${USER_ARG:+"$USER_ARG"} \
         -e "KNOSSOS_GIT_SAFE_DIRECTORY=$PROJECT_DIR" \
         -v "$PROJECT_DIR:$PROJECT_DIR:ro" \
@@ -135,7 +172,7 @@ if [ "$STATUS" -ne 0 ]; then
     if [ "$SUBCOMMAND" = scan ]; then
         ELAPSED=
         [ -z "$STARTED" ] || ELAPSED=$(($(date +%s 2>/dev/null || echo "$STARTED") - STARTED))
-        knossos_classify_run "$STATUS" "$TIMEOUT_BIN" "$OUTPUT" "$ELAPSED" "$LIMIT"
+        knossos_classify_run "$STATUS" "$TIMEOUT_BIN" "$OUTPUT" "$ELAPSED" "$BOUND"
         if [ -n "$KNOSSOS_FAILURE_CLASS" ]; then
             knossos_say_failure
             [ "$KNOSSOS_FAILURE_CLASS" = crashed ] || knossos_record_in_container "$TARGET" "$KNOSSOS_FAILURE_CLASS" "$KNOSSOS_FAILURE_SIGNAL" pane

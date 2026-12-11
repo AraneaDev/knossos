@@ -12,9 +12,13 @@ import { fit } from './text'
 import type { Row, Segment } from './types'
 import { busy } from './motion'
 import { SEVERITY } from './marks'
+import { progressLabel } from './scan-progress'
 
-/** A refused root the pane offers to allow: the root, the roots file it would join, and where the action stands. */
-export type AllowInput = { root: string; rootsFile: string | null; phase: AllowState['phase']; reason: string | null }
+/**
+ * A refused root the pane offers to allow: the root, the roots file it would join, and where the action stands;
+ * while its first scan streams, where that scan is (`python 812/2042`).
+ */
+export type AllowInput = { root: string; rootsFile: string | null; phase: AllowState['phase']; reason: string | null; progress?: string }
 
 /** The widest the empty pane's prose runs, past its margin: a line of text past it is hard to read. */
 export const CONTENT_MAX = 100
@@ -32,7 +36,8 @@ export function refusedRoot(brief: TurnBrief | null, rescan: RescanState): { roo
 export function allowInput(brief: TurnBrief | null, rescan: RescanState, allow: AllowState | null): AllowInput | null {
   const refused = refusedRoot(brief, rescan)
   if (allow !== null && allow.phase !== 'idle' && allow.root !== null) {
-    return { root: allow.root, rootsFile: refused?.root === allow.root ? refused.rootsFile : null, phase: allow.phase, reason: allow.reason }
+    const where = allow.phase === 'done' && rescan.phase === 'scanning' && rescan.progress !== undefined ? progressLabel(rescan.progress) : ''
+    return { root: allow.root, rootsFile: refused?.root === allow.root ? refused.rootsFile : null, phase: allow.phase, reason: allow.reason, ...(where === '' ? {} : { progress: where }) }
   }
   return refused === null ? null : { ...refused, phase: 'idle', reason: null }
 }
@@ -59,7 +64,7 @@ function allowBody(allow: AllowInput, columns: number): Row[] {
     ]
   }
   if (allow.phase === 'running') return [bodyLine('allow-running', `allowing ${allow.root}…`, columns)]
-  if (allow.phase === 'done') return bodyText('allow-done', `${allow.root} allowed · scanning it now`, columns, { color: STATUS_COLOURS.ok }, { text: SEVERITY.ok.glyph, color: STATUS_COLOURS.ok })
+  if (allow.phase === 'done') return bodyText('allow-done', `${allow.root} allowed · ${allow.progress === undefined ? 'scanning it now' : `scanning · ${allow.progress}`}`, columns, { color: STATUS_COLOURS.ok }, { text: SEVERITY.ok.glyph, color: STATUS_COLOURS.ok })
   if (allow.phase === 'scan-failed') {
     // Allowed, but nothing landed: what happened, the command that runs it without the pane's time bound, and `a` to try here again.
     const why = allow.reason ? `: ${allow.reason.charAt(0).toLowerCase()}${allow.reason.slice(1)}` : ''
@@ -123,17 +128,17 @@ const NO_GRAPH: Record<NoGraph, { head: string; why: string; busy?: true }> = {
  * as a card is: the heading on the margin, the rest at the body, so every
  * key on the screen stands in one column.
  */
-export function emptyRows(state: NoGraph, allow: AllowInput | null, columns: number, host?: 'web', scanning = false, failure: string | null = null): Row[] {
+export function emptyRows(state: NoGraph, allow: AllowInput | null, columns: number, host?: 'web', scanning = false, failure: string | null = null, progress = ''): Row[] {
   const tier = tierOf(columns)
-  return onMargin(emptyBody(state, allow, Math.max(1, Math.min(CONTENT_MAX, columns - 2 * marginOf(tier))), host, scanning, failure), tier)
+  return onMargin(emptyBody(state, allow, Math.max(1, Math.min(CONTENT_MAX, columns - 2 * marginOf(tier))), host, scanning, failure, progress), tier)
 }
 
-/** {@link emptyRows} before the margin, `width` wide. */
-function emptyBody(state: NoGraph, allow: AllowInput | null, width: number, host: 'web' | undefined, scanning: boolean, failure: string | null): Row[] {
+/** {@link emptyRows} before the margin, `width` wide; `progress`, where a streamed scan is, or ''. */
+function emptyBody(state: NoGraph, allow: AllowInput | null, width: number, host: 'web' | undefined, scanning: boolean, failure: string | null, progress: string): Row[] {
   if (scanning) {
     return [
       { key: 'empty-head', segments: [{ text: fit(busy('Scanning the project…'), width), bold: true, color: HEADING }] },
-      ...bodyText('empty', 'Knossos is scanning this project; the graph appears here when it is done.', width),
+      ...bodyText('empty', `Knossos is scanning this project${progress === '' ? '' : ` (${progress})`}; the graph appears here when it is done.`, width),
     ]
   }
   const named = NO_GRAPH[state]

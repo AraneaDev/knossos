@@ -4,7 +4,7 @@
 # Usage: knossos-run.sh <turn-brief|dashboard> <project-dir> [options...]
 #        knossos-run.sh component-detail <project-dir> <name>
 #        knossos-run.sh file-detail <project-dir> <file>
-#        knossos-run.sh scan <project-dir> [--first]
+#        knossos-run.sh scan <project-dir> [--first] [--stream]
 #        knossos-run.sh allow-root <root>
 #        knossos-run.sh watch <project-dir> [--poll-ms=N]
 #        knossos-run.sh session-changes <project-dir> --since=<snapshot>
@@ -41,6 +41,10 @@
 # of time or died without an answer: it prints {"status":"killed","signal":N},
 # {"status":"timed-out","limit_s":N} or {"status":"crashed","exit":N}, and keeps the reason
 # of the first two in the log `knossos doctor` reads.
+#
+# `scan --stream` prints the scan's progress lines first, each as the binary
+# writes it, then the same one line a plain scan prints. It runs with no bound
+# unless KNOSSOS_RUN_TIMEOUT sets one: the mod stops it once it goes quiet.
 #
 # `watch` is the one that does not end on its own: it becomes the live
 # watcher (`knossos watch --shared`), which prints one JSON event per line
@@ -94,8 +98,29 @@ if [ "$SUBCOMMAND" = watch ]; then
 fi
 
 TIMEOUT_BIN="$(find_timeout)" || TIMEOUT_BIN=
+# A stream scan has no bound unless KNOSSOS_RUN_TIMEOUT gave one: LIMIT 0 is none, and says nothing about a failure.
+BOUND=$LIMIT
+if [ "$LIMIT" = 0 ]; then
+    TIMEOUT_BIN=
+    BOUND=
+fi
 STARTED=$(date +%s 2>/dev/null) || STARTED=
-if [ -n "$TIMEOUT_BIN" ]; then
+if [ -n "$STREAM" ]; then
+    # Each progress line out as it comes, then the one envelope below, as a plain scan prints it.
+    if [ -n "$TIMEOUT_BIN" ]; then
+        knossos_stream "$TIMEOUT_BIN" "$LIMIT" "$BIN" "$COMMAND" "$TARGET" "$@" --json
+    else
+        knossos_stream "$BIN" "$COMMAND" "$TARGET" "$@" --json
+    fi
+    OUTPUT=$KNOSSOS_STREAM_OUTPUT
+    STATUS=$KNOSSOS_STREAM_STATUS
+    # Stopped for going quiet: a timeout of its own kind, said as one, with the bound it ran into.
+    if [ -n "$KNOSSOS_STREAM_STALLED" ]; then
+        printf '{"status":"timed-out","limit_s":%s,"stalled":true}\n' "$STALL"
+        record_scan_failure "$TARGET" timed-out "" pane
+        exit 0
+    fi
+elif [ -n "$TIMEOUT_BIN" ]; then
     OUTPUT="$("$TIMEOUT_BIN" "$LIMIT" "$BIN" "$COMMAND" "$TARGET" "$@" --json 2>/dev/null)"
     STATUS=$?
 else
@@ -111,7 +136,7 @@ if [ "$STATUS" -ne 0 ]; then
     if [ "$SUBCOMMAND" = scan ]; then
         ELAPSED=
         [ -z "$STARTED" ] || ELAPSED=$(($(date +%s 2>/dev/null || echo "$STARTED") - STARTED))
-        knossos_classify_run "$STATUS" "$TIMEOUT_BIN" "$OUTPUT" "$ELAPSED" "$LIMIT"
+        knossos_classify_run "$STATUS" "$TIMEOUT_BIN" "$OUTPUT" "$ELAPSED" "$BOUND"
         if [ -n "$KNOSSOS_FAILURE_CLASS" ]; then
             knossos_say_failure
             # A crash left its own account where it could (a PHP fatal writes it as it ends).

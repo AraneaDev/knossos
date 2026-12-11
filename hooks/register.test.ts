@@ -1875,7 +1875,7 @@ describe('knossos mod', () => {
         await w.clock.settle()
         // A second press while one is coming adds nothing.
         expect(w.scanRuns()).toHaveLength(1)
-        expect(w.scanRuns()[0]).toEqual(['sh', expect.stringMatching(/\/hooks\/scripts\/knossos-run\.sh$/), 'scan', ROOT])
+        expect(w.scanRuns()[0]).toEqual(['sh', expect.stringMatching(/\/hooks\/scripts\/knossos-run\.sh$/), 'scan', ROOT, '--stream'])
         expect(w.dashboardRuns().length).toBeGreaterThan(before)
       }
       expect((await ui.find({ key: 'title' }))?.text).toMatch(/fresh 1s {3}rescan$/)
@@ -2980,7 +2980,7 @@ describe('knossos mod', () => {
     expect(w.allowRuns()).toEqual([['sh', expect.stringMatching(/\/hooks\/scripts\/knossos-run\.sh$/), 'allow-root', ROOT]])
     // The root's first scan runs next and the line stays while it does; the turn brief waits for it.
     expect((await ui.find({ key: 'allow-done-0' }))?.text).toContain('✓ /repo allowed')
-    expect(w.scanRuns()).toEqual([['sh', expect.stringMatching(/\/hooks\/scripts\/knossos-run\.sh$/), 'scan', ROOT, '--first']])
+    expect(w.scanRuns()).toEqual([['sh', expect.stringMatching(/\/hooks\/scripts\/knossos-run\.sh$/), 'scan', ROOT, '--first', '--stream']])
     expect(w.briefRuns().length).toBe(briefs)
     await w.clock.advance(500)
     await w.clock.settle()

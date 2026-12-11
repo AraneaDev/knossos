@@ -143,6 +143,17 @@ while (($line = fgets(STDIN)) !== false) {
                 writeMessage(['jsonrpc' => '2.0', 'method' => 'scan/heartbeat']);
             }
         }
+        // Says how far it got every 100 ms. `progress_past_cap` moves on with
+        // each report for 1.2 s and then answers; `progress_stalls` moves twice
+        // and then repeats the same counts; `progress_forever` never stops
+        // moving and never answers.
+        if ($mode === 'progress_past_cap' || $mode === 'progress_stalls' || $mode === 'progress_forever') {
+            for ($beat = 1; $mode !== 'progress_past_cap' || $beat <= 12; ++$beat) {
+                usleep(100_000);
+                $checked = $mode === 'progress_stalls' ? min($beat, 2) : $beat;
+                writeMessage(['jsonrpc' => '2.0', 'method' => 'scan/progress', 'params' => ['checked' => $checked, 'collected' => 0]]);
+            }
+        }
         if ($mode === 'valid_over_five_seconds') {
             usleep(5_100_000);
         }
@@ -340,6 +351,18 @@ while (($line = fgets(STDIN)) !== false) {
                 posix_kill(getmypid(), SIGTERM);
                 sleep(5);
                 exit(0);
+            }
+            // Says how far it got, as the TypeScript worker does while it checks
+            // a program and collects its facts: `_progress` then answers every
+            // file, `_progress_then_exit` dies once every file is checked.
+            if ($mode === 'per_file_progress' || $mode === 'per_file_progress_then_exit') {
+                foreach ($requested as $index => $relativePath) {
+                    writeMessage(['jsonrpc' => '2.0', 'method' => 'scan/progress', 'params' => ['checked' => $index + 1, 'collected' => 0]]);
+                }
+                if ($mode === 'per_file_progress_then_exit') {
+                    exit(3);
+                }
+                writeMessage(['jsonrpc' => '2.0', 'method' => 'scan/progress', 'params' => ['checked' => 'many', 'collected' => 0]]);
             }
             // A parser crash: the worker kills itself with SIGSEGV on any
             // request over the threshold, every time.
