@@ -1377,6 +1377,7 @@ php	tests/phpunit/Scanner/TypescriptMemberValueTest.php
 php	tests/phpunit/Scanner/TypescriptMethodTableTest.php
 php	tests/phpunit/Scanner/TypescriptNestContractTest.php
 php	tests/phpunit/Scanner/TypescriptPackageNameTest.php
+php	tests/phpunit/Scanner/TypescriptProgramCheckedOnceTest.php
 php	tests/phpunit/Scanner/TypescriptProgramEnvironmentTest.php
 php	tests/phpunit/Scanner/TypescriptReadAttributionTest.php
 php	tests/phpunit/Scanner/TypescriptReadTableTest.php
