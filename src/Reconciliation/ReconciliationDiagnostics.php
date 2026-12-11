@@ -53,14 +53,20 @@ final readonly class ReconciliationDiagnostics
                 'start' => null,
                 'end' => null,
             ];
+            $fileId = $evidence === null ? null : ($fileIds[$evidence['path']] ?? null);
             $this->repository->saveDiagnostic(
                 StableId::edge($projectId, 'diagnostic', $scanId, $diagnostic->code, 'discovery:' . $count),
                 $projectId,
                 $scanId,
-                $evidence === null ? null : ($fileIds[$evidence['path']] ?? null),
+                $fileId,
                 $diagnostic->severity,
                 $diagnostic->code,
-                $diagnostic->message,
+                // A row names its path through its file. A skipped symlink, an
+                // oversized or unreadable file is no discovered file, so the
+                // path would be lost: the message carries it instead.
+                $evidence !== null && $fileId === null
+                    ? $diagnostic->message . ' (' . $evidence['path'] . ')'
+                    : $diagnostic->message,
                 null,
                 null,
                 'discovery',
