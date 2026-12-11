@@ -17,6 +17,7 @@ use Knossos\Watch\WatchLock;
 use PDO;
 
 use function PHPUnit\Framework\assertContains;
+use function PHPUnit\Framework\assertGreaterThan;
 use function PHPUnit\Framework\assertNotNull;
 use function PHPUnit\Framework\assertNull;
 use function PHPUnit\Framework\assertSame;
@@ -115,6 +116,24 @@ final class SharedWatchTest extends KnossosTestCase
         $lock = WatchLock::acquire(dirname($database) . '/watch', $projectId);
         assertNotNull($lock);
         $lock->release();
+    }
+
+    /**
+     * The leader is the one process that stays open on the database for hours,
+     * mostly reading. It empties the write-ahead log when it settles, so a log
+     * a scan grew is not left at that size until the next write.
+     */
+    #[Group('watch')]
+    public function testTheLeaderEmptiesTheWriteAheadLogOnceIdle(): void
+    {
+        [$pdo, $database, $root] = $this->project();
+        clearstatcache();
+        assertGreaterThan(0, filesize($database . '-wal'), 'the scan should have left a log behind');
+
+        $this->watch($pdo, $database, $root, 2);
+
+        clearstatcache();
+        assertSame(0, filesize($database . '-wal'));
     }
 
     /**

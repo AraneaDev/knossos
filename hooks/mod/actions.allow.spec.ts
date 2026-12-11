@@ -126,7 +126,7 @@ describe('allow-yes', () => {
         await port.runTimers()
         expect(port.runs).toEqual([
             ['sh', '/plugin/hooks/scripts/knossos-run.sh', 'allow-root', ROOT],
-            ['sh', '/plugin/hooks/scripts/knossos-run.sh', 'scan', ROOT],
+            ['sh', '/plugin/hooks/scripts/knossos-run.sh', 'scan', ROOT, '--first'],
         ])
     })
 
@@ -135,12 +135,12 @@ describe('allow-yes', () => {
         mod.watch.refused = true
         await press(port.io, 'allow-yes')
         await port.runTimers()
-        expect(port.allow().phase).toBe('failed')
+        expect(port.allow().phase).toBe('scan-failed')
         expect((port.values.get('rescan') as RescanState).refusedRoot ?? null).toBeNull()
         expect(mod.watch.refused).toBe(false)
         // The pane's rescan creates the project at the allowed root; the turn brief would only answer unscanned.
         expect(port.runs[0]).toEqual(['sh', '/plugin/hooks/scripts/knossos-run.sh', 'allow-root', ROOT])
-        expect(port.runs[1]).toEqual(['sh', '/plugin/hooks/scripts/knossos-run.sh', 'scan', ROOT])
+        expect(port.runs[1]).toEqual(['sh', '/plugin/hooks/scripts/knossos-run.sh', 'scan', ROOT, '--first'])
         expect(vi.mocked(scanSafely)).not.toHaveBeenCalled()
         expect(mod.allow.inFlight).toBe(false)
     })
@@ -198,20 +198,24 @@ describe('allow-yes', () => {
         await press(port.io, 'allow-yes')
         await port.runTimers()
         expect(vi.mocked(scanSafely)).not.toHaveBeenCalled()
-        expect(port.allow()).toEqual({ phase: 'failed', root: ROOT, reason: 'the first scan did not finish' })
+        expect(port.allow()).toEqual({ phase: 'scan-failed', root: ROOT, reason: 'never scanned' })
         // No brief flight was started or left stuck: the next turn creates its own and runs the brief.
         expect(mod.scans.flight).toBeNull()
     })
 
-    it('a first scan that does not land leaves the allow state failed with a reason, retryable with a', async () => {
+    it('a first scan that does not land leaves the allow state scan-failed with its reason, scanned again with a', async () => {
         const port = allowPort({ allow: { phase: 'confirming', root: ROOT, reason: null }, scan: JSON.stringify({ status: 'unscanned' }) })
         await press(port.io, 'allow-yes')
         await port.runTimers()
-        expect(port.allow()).toEqual({ phase: 'failed', root: ROOT, reason: 'the first scan did not finish' })
+        expect(port.allow()).toEqual({ phase: 'scan-failed', root: ROOT, reason: 'never scanned' })
         const input = allowInput(null, port.values.get('rescan') as RescanState, port.allow())!
         expect(allowRows(input, 80).some(r => r.key.startsWith('allow-done'))).toBe(false)
+        // Already allowed: `a` scans again rather than asking to allow it a second time.
+        const before = port.runs.length
         await press(port.io, 'allow')
-        expect(port.allow()).toEqual({ phase: 'confirming', root: ROOT, reason: null })
+        await port.runTimers()
+        expect(port.runs.slice(before).map(r => r[2])).toEqual(['scan'])
+        expect(port.allow()).toEqual({ phase: 'scan-failed', root: ROOT, reason: 'never scanned' })
     })
 
     it('a wrapper refusal: failed, with the reason the wrapper gave', async () => {

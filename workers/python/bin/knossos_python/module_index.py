@@ -55,7 +55,7 @@ class ProjectModuleIndex(ReadRecorder):
         # What a module's declarations cost an importer that uses them.
         self._exposed: dict[str, set[str]] = {}
         # Where the modules live and what each is named.
-        self.layout = ModuleLayout(self, self.exclusions)
+        self.layout = ModuleLayout(self, self.exclusions, source_files)
         self._cache: dict[str, dict[str, str]] = {}
         self._protocols: set[str] = set()
         # The project class each function or method returns, by its ref, as

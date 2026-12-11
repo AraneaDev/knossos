@@ -78,9 +78,10 @@ find_timeout() {
 # What the exit status of a bounded run says about how the run ended, for a
 # caller that has something to report when it did not end by itself. Sets
 # KNOSSOS_FAILURE_CLASS to `timed-out`, `killed` or `crashed`, KNOSSOS_FAILURE_SIGNAL
-# to the signal that ended a killed run, and KNOSSOS_FAILURE_EXIT to the status of
-# a crashed one; all stay empty for a run that printed its own answer, which is
-# the binary's own failure and stays silent.
+# to the signal that ended a killed run, KNOSSOS_FAILURE_EXIT to the status of
+# a crashed one, and KNOSSOS_FAILURE_LIMIT to the bound a timed-out one ran into
+# when it was given as a whole number; all stay empty for a run that printed its
+# own answer, which is the binary's own failure and stays silent.
 #
 #   knossos_classify_run <status> <timeout tool> <output> [<seconds elapsed> <limit>]
 #
@@ -95,6 +96,7 @@ knossos_classify_run() {
     KNOSSOS_FAILURE_CLASS=
     KNOSSOS_FAILURE_SIGNAL=
     KNOSSOS_FAILURE_EXIT=
+    KNOSSOS_FAILURE_LIMIT=
     case ${1:-} in
         '' | *[!0-9]*) return 0 ;;
     esac
@@ -116,14 +118,27 @@ knossos_classify_run() {
                 ;;
         esac
     fi
+    if [ "$KNOSSOS_FAILURE_CLASS" = timed-out ]; then
+        case ${5:-} in
+            '' | *[!0-9]*) ;;
+            *) KNOSSOS_FAILURE_LIMIT=$5 ;;
+        esac
+    fi
     return 0
 }
 
 # The one line the mod reads for a run knossos_classify_run found ended
-# unexpectedly: nothing when it found nothing.
+# unexpectedly: nothing when it found nothing. A timed-out run names its bound
+# in seconds, so the pane can say how long it waited.
 knossos_say_failure() {
     case $KNOSSOS_FAILURE_CLASS in
-        timed-out) printf '%s\n' '{"status":"timed-out"}' ;;
+        timed-out)
+            if [ -n "${KNOSSOS_FAILURE_LIMIT:-}" ]; then
+                printf '{"status":"timed-out","limit_s":%s}\n' "$KNOSSOS_FAILURE_LIMIT"
+            else
+                printf '%s\n' '{"status":"timed-out"}'
+            fi
+            ;;
         killed) printf '{"status":"killed","signal":%s}\n' "$KNOSSOS_FAILURE_SIGNAL" ;;
         crashed) printf '{"status":"crashed","exit":%s}\n' "$KNOSSOS_FAILURE_EXIT" ;;
     esac

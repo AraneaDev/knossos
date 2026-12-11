@@ -40,7 +40,9 @@ shift 2
 # rescan runs `knossos rescan`, never `knossos scan`. It rescans an existing
 # project in an allowed root, and creates one only for a path that is exactly an
 # allowed root (the first scan right after the person allowed it in the pane).
-# It is bounded as a watch scan is, because that first scan is a full one.
+# It is bounded as a watch scan is. `scan <dir> --first` asks for the first
+# scan of a root just allowed (below): a full scan, which on a few thousand
+# files takes several minutes cold, so it gets a longer bound.
 COMMAND=$SUBCOMMAND
 case "$SUBCOMMAND" in
     turn-brief) LIMIT=${KNOSSOS_RUN_TIMEOUT:-60} ;;
@@ -65,6 +67,14 @@ case "$SUBCOMMAND" in
     watch) LIMIT=0 ;;
     *) refuse 'unknown subcommand' ;;
 esac
+# The first scan's bound: 9 minutes, so the mod's own wait, a little past it,
+# stays inside the ten minutes Claude Code lets a run take. `--first` is the
+# wrapper's alone and never reaches the binary. A scan that needs longer is
+# said as timed out, with the command to run it unbounded.
+if [ "$SUBCOMMAND" = scan ] && [ "$#" -eq 1 ] && [ "$1" = --first ]; then
+    LIMIT=${KNOSSOS_RUN_TIMEOUT:-540}
+    shift
+fi
 # The bound is a whole number of seconds above 0: `timeout` reads 0 as no
 # bound at all, and a value it cannot read makes every run fail, which would
 # look like a binary with nothing to say.

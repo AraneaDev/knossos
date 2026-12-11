@@ -137,18 +137,66 @@ export class ModuleTargets {
      * `x.js` itself. Module mocks reach their target through this too.
      */
     requiredSourceFile(location) {
-        if (
-            !ts.isStringLiteralLike(location) ||
-            !/^\.\.?(\/|$)/.test(location.text)
-        )
-            return undefined;
-        const extension = path.extname(location.text);
-        const stem = location.text.slice(0, -extension.length || undefined);
+        if (!ts.isStringLiteralLike(location)) return undefined;
+        if (!/^\.\.?(\/|$)/.test(location.text))
+            return this.aliasedSourceFile(location.text);
+        return this.sourceFileFrom(
+            path.resolve(
+                path.dirname(this.context.sourceFile.fileName),
+                location.text,
+            ),
+        );
+    }
+
+    /**
+     * The file a path, absolute, names: a JavaScript extension as the
+     * TypeScript source it stands for first, then the path itself with each
+     * suffix Node tries.
+     */
+    sourceFileFrom(absolute) {
+        const extension = path.extname(absolute);
+        const stem = absolute.slice(0, -extension.length || undefined);
         for (const source of TYPESCRIPT_SOURCES[extension] ?? []) {
-            const file = this.sourceFileNamed(stem + source, [""]);
+            const file = this.sourceFileAtPath(stem + source, [""]);
             if (file !== undefined) return file;
         }
-        return this.sourceFileNamed(location.text);
+        return this.sourceFileAtPath(absolute);
+    }
+
+    /**
+     * The file a specifier names through the program's `paths` (`@/x` under
+     * `"@/*": ["./src/*"]`), as the compiler maps it: the exact key, or else
+     * the longest matching pattern, then each of its targets in order,
+     * against `paths`' own base. A string that is no import, such as a
+     * module mock's (`vi.mock('@/services/api')`), has no resolution of the
+     * compiler's to read, so it is mapped here.
+     */
+    aliasedSourceFile(specifier) {
+        const [patterns] = this.aliasPatterns();
+        if (patterns === undefined) return undefined;
+        const match = ts.matchPatternOrExact(patterns, specifier);
+        if (match === undefined) return undefined;
+        const options = this.context.project.options ?? {};
+        const exact = typeof match === "string";
+        const targets =
+            options.paths?.[
+                exact ? match : `${match.prefix}*${match.suffix}`
+            ] ?? [];
+        const captured = exact
+            ? ""
+            : specifier.slice(
+                  match.prefix.length,
+                  specifier.length - match.suffix.length,
+              );
+        const base =
+            options.pathsBasePath ?? options.baseUrl ?? this.context.root;
+        for (const target of targets) {
+            const file = this.sourceFileFrom(
+                path.resolve(base, target.replace("*", captured)),
+            );
+            if (file !== undefined) return file;
+        }
+        return undefined;
     }
 
     /**
@@ -157,12 +205,19 @@ export class ModuleTargets {
      * the ones a caller gives (`[""]` for the exact name only).
      */
     sourceFileNamed(specifier, suffixes = REQUIRE_SUFFIXES) {
+        return this.sourceFileAtPath(
+            path.resolve(
+                path.dirname(this.context.sourceFile.fileName),
+                specifier,
+            ),
+            suffixes,
+        );
+    }
+
+    /** {@link sourceFileNamed} for a path already absolute. */
+    sourceFileAtPath(base, suffixes = REQUIRE_SUFFIXES) {
         const sourceFileAt = this.context.project.sourceFileAt;
         if (sourceFileAt === undefined) return undefined;
-        const base = path.resolve(
-            path.dirname(this.context.sourceFile.fileName),
-            specifier,
-        );
         for (const suffix of suffixes) {
             const fileName = normalize(base + suffix);
             const file = sourceFileAt(fileName);

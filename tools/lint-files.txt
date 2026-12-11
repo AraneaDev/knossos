@@ -490,6 +490,7 @@ php	src/Scan/LanguageScanRunner.php
 php	src/Scan/LanguageWorkerPool.php
 php	src/Scan/LeftOutFiles.php
 php	src/Scan/MetricsWarmSpawner.php
+php	src/Scan/NodeDependencyState.php
 php	src/Scan/OrphanedProjectHint.php
 php	src/Scan/OversizedBatch.php
 php	src/Scan/PartitionContext.php
@@ -587,6 +588,7 @@ php	src/Store/SqliteTransactions.php
 php	src/Store/SqliteValues.php
 php	src/Store/StableId.php
 php	src/Store/Upsert.php
+php	src/Store/WalCheckpoint.php
 php	src/TestFidelity/ActiveTestFindings.php
 php	src/TestFidelity/DashboardTestFindings.php
 php	src/TestFidelity/Facts/Assertion.php
@@ -1082,6 +1084,7 @@ php	tests/phpunit/Query/ProjectFileTest.php
 php	tests/phpunit/Query/ProjectRelativePathTest.php
 php	tests/phpunit/Query/PropertyReachTest.php
 php	tests/phpunit/Query/PropertyUsagesTest.php
+php	tests/phpunit/Query/PythonNestedSourceRootTest.php
 php	tests/phpunit/Query/QualityGateBoundaryScanTest.php
 php	tests/phpunit/Query/QualityGateCyclesTest.php
 php	tests/phpunit/Query/QualityGateMemoryTest.php
@@ -1224,6 +1227,8 @@ php	tests/phpunit/Scan/Conventions/FolderFactsScanTest.php
 php	tests/phpunit/Scan/Conventions/FolderFactsUnchangedScanTest.php
 php	tests/phpunit/Scan/Conventions/NameWordsTest.php
 php	tests/phpunit/Scan/Conventions/TestPathPatternTest.php
+php	tests/phpunit/Scan/DependencyStateCacheKeyTest.php
+php	tests/phpunit/Scan/DiscoveryDiagnosticPathTest.php
 php	tests/phpunit/Scan/EndpointRouteFlowTest.php
 php	tests/phpunit/Scan/EndpointRouteScanTest.php
 php	tests/phpunit/Scan/EnrichmentScanTest.php
@@ -1427,6 +1432,7 @@ php	tests/phpunit/Store/SqliteValuesTest.php
 php	tests/phpunit/Store/StableIdTest.php
 php	tests/phpunit/Store/StoreDefaultsAgreementTest.php
 php	tests/phpunit/Store/StoreTest.php
+php	tests/phpunit/Store/WalCheckpointTest.php
 php	tests/phpunit/SupplyChainReportTest.php
 php	tests/phpunit/Support/AmbientRoots.php
 php	tests/phpunit/Support/Assertions.php
@@ -1797,6 +1803,7 @@ js	hooks/mod/agent.note-read.spec.ts
 js	hooks/mod/agent.test-findings.spec.ts
 js	hooks/mod/agent.ts
 js	hooks/mod/allow-actions.ts
+js	hooks/mod/allow.first-scan-failure.spec.ts
 js	hooks/mod/annotate-actions.ts
 js	hooks/mod/cells.spec.ts
 js	hooks/mod/cells.ts
@@ -2009,6 +2016,7 @@ js	workers/typescript/src/__tests__/launches.test.js
 js	workers/typescript/src/__tests__/location-keys.test.js
 js	workers/typescript/src/__tests__/manual-mocks.test.js
 js	workers/typescript/src/__tests__/member-visibility.test.js
+js	workers/typescript/src/__tests__/missing-dependencies.test.js
 js	workers/typescript/src/__tests__/mock-facts.test.js
 js	workers/typescript/src/__tests__/module-mock-options.test.js
 js	workers/typescript/src/__tests__/module-mock-specifiers.test.js
@@ -2031,6 +2039,7 @@ js	workers/typescript/src/__tests__/scanner.test.js
 js	workers/typescript/src/__tests__/shape-pins.test.js
 js	workers/typescript/src/__tests__/shebang-and-rejection.test.js
 js	workers/typescript/src/__tests__/signatures.test.js
+js	workers/typescript/src/__tests__/style-side-effect-imports.test.js
 js	workers/typescript/src/__tests__/supertype-members.test.js
 js	workers/typescript/src/__tests__/support/absent-alias-configs.mjs
 js	workers/typescript/src/__tests__/support/record-typescript-load.mjs
@@ -2039,6 +2048,7 @@ js	workers/typescript/src/__tests__/support/scan-limits.mjs
 js	workers/typescript/src/__tests__/support/test-case-facts.mjs
 js	workers/typescript/src/__tests__/table-dispatch.test.js
 js	workers/typescript/src/__tests__/template-dynamic-imports.test.js
+js	workers/typescript/src/__tests__/test-case-production.test.js
 js	workers/typescript/src/__tests__/test-case-twins.test.js
 js	workers/typescript/src/__tests__/test-cases.test.js
 js	workers/typescript/src/__tests__/test-doubles.test.js
@@ -2046,6 +2056,7 @@ js	workers/typescript/src/__tests__/test-facts-failure.test.js
 js	workers/typescript/src/__tests__/test-module-paths.test.js
 js	workers/typescript/src/__tests__/typescript-fact-utils.test.js
 js	workers/typescript/src/__tests__/untyped-member-calls.test.js
+js	workers/typescript/src/__tests__/vue-style-bindings.test.js
 js	workers/typescript/src/__tests__/worker-startup.test.js
 js	workers/typescript/src/__tests__/wrapped-function-properties.test.js
 js	workers/typescript/src/build-output-sources.js
@@ -2072,6 +2083,7 @@ js	workers/typescript/src/language-fact-collector.js
 js	workers/typescript/src/launch-facts.js
 js	workers/typescript/src/literal-contracts.js
 js	workers/typescript/src/location-keys.js
+js	workers/typescript/src/missing-dependencies.js
 js	workers/typescript/src/module-entry.js
 js	workers/typescript/src/module-targets.js
 js	workers/typescript/src/nestjs-fact-enricher.js
@@ -2090,6 +2102,7 @@ js	workers/typescript/src/scanner.js
 js	workers/typescript/src/signatures.js
 js	workers/typescript/src/source-caches.js
 js	workers/typescript/src/source-reading.js
+js	workers/typescript/src/sveltekit-route-props.js
 js	workers/typescript/src/syntax-predicates.js
 js	workers/typescript/src/table-dispatch.js
 js	workers/typescript/src/test-call-argument-types.js
@@ -2108,4 +2121,5 @@ js	workers/typescript/src/test-doubles.js
 js	workers/typescript/src/test-module-paths.js
 js	workers/typescript/src/typescript-application-enricher.js
 js	workers/typescript/src/typescript-fact-utils.js
+js	workers/typescript/src/vue-style-bindings.js
 js	workers/typescript/vitest.config.js

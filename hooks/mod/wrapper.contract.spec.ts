@@ -24,7 +24,7 @@ import { argsOf, importArgs } from './notes-actions'
 import { wrapper } from './port'
 import type { Port } from './port'
 import { mod, reset } from './state'
-import { briefArgs, ledgerArgs, watchArgs } from './watcher'
+import { briefArgs, FIRST_SCAN_ARGS, ledgerArgs, watchArgs } from './watcher'
 
 const REPO = fileURLToPath(new URL('../..', import.meta.url))
 const SCRIPTS = join(process.env.KNOSSOS_PLUGIN_ROOT ?? REPO, 'hooks/scripts')
@@ -109,6 +109,7 @@ const CALLS: { name: string; ask: (io: Port) => Promise<Ask> | Ask; binary: stri
   { name: 'turn-brief', ask: () => asked('turn-brief', briefArgs(['src/A b.php'], 's1', true, true)), binary: 'turn-brief @ --files=src/A b.php --since=s1 --reuse-scan --json' },
   { name: 'turn-brief without policies', ask: () => asked('turn-brief', briefArgs([], null, false, false)), binary: 'turn-brief @ --no-policies --json' },
   { name: 'scan', ask: () => asked('scan', []), binary: 'rescan @ --json' },
+  { name: 'first scan', ask: () => asked('scan', FIRST_SCAN_ARGS), binary: 'rescan @ --json' },
   { name: 'allow-root', ask: () => asked('allow-root', []), binary: 'allow-root @ --execute --json' },
   { name: 'claim', ask: () => asked('claim', ['--execute']), binary: 'claim @ --execute --json' },
   { name: 'claim preview', ask: () => asked('claim', []), binary: 'claim @ --json' },
@@ -441,7 +442,7 @@ printf '%s\\n' '{"status":"ok"}'
     it('says timed-out when the bound fires, exits 0, and keeps the reason', async () => {
       const result = await run(variant, 'scan', 'hang', { KNOSSOS_RUN_TIMEOUT: '1' })
       expect(result.code).toBe(0)
-      expect(JSON.parse(result.stdout)).toEqual({ status: 'timed-out' })
+      expect(JSON.parse(result.stdout)).toEqual({ status: 'timed-out', limit_s: 1 })
       const [recording] = await recorded()
       expect(recording).toContain(`record-scan-failure ${project} --class=timed-out --started-by=pane`)
       expect(recording).not.toContain('--signal')
@@ -451,7 +452,7 @@ printf '%s\\n' '{"status":"ok"}'
       // -k only exists in the container wrapper; the local one ends the run at the bound with TERM.
       if (variant === 'local') return
       const result = await run(variant, 'scan', 'deaf', { KNOSSOS_RUN_TIMEOUT: '1' })
-      expect(JSON.parse(result.stdout)).toEqual({ status: 'timed-out' })
+      expect(JSON.parse(result.stdout)).toEqual({ status: 'timed-out', limit_s: 1 })
       const [recording] = await recorded()
       expect(recording).toContain('--class=timed-out')
     }, 15_000)

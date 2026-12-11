@@ -15,6 +15,7 @@ import ts from "typescript";
 import {
     dottedName,
     factoryObject,
+    isHoistedMock,
     isMockFactory,
     PIN_APIS,
     rootIdentifier,
@@ -22,9 +23,6 @@ import {
     staticName,
     stripCast,
 } from "./test-double-syntax.js";
-
-/** The module mocks a runner hoists above the file's imports, so the import binds the mock. */
-const HOISTED_MOCKS = new Set(["vi.mock", "jest.mock"]);
 
 const IMPLEMENTATION_APIS = new Set([
     "mockImplementation",
@@ -354,18 +352,6 @@ export class TestScope {
         const { source, double: held } = this.throughBinding(base);
         return held === undefined ? { source } : { source, double: held };
     }
-}
-
-/** A `vi.mock`/`jest.mock` of a named module, written as a statement of the file itself, where the runner hoists it. */
-function isHoistedMock(double) {
-    const statement = double.node.parent;
-    return (
-        HOISTED_MOCKS.has(double.pattern) &&
-        double.target.specifier !== undefined &&
-        statement !== undefined &&
-        ts.isExpressionStatement(statement) &&
-        ts.isSourceFile(statement.parent)
-    );
 }
 
 /** Whether a module mock's factory object, as its last word on the key, sets `name` to a `vi.fn()`. */
