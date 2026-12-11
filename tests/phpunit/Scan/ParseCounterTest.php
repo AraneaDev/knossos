@@ -26,14 +26,15 @@ final class ParseCounterTest extends KnossosTestCase
 
     public function testCachedFilesAreDoneBeforeAnyRequest(): void
     {
-        new ParseCounter($this->progress(), 'python', 10, 4);
+        (new ParseCounter($this->progress(), 'python', 10))->begin(4);
 
         assertSame([[4, 10]], $this->counts);
     }
 
     public function testEachStreamedAnswerCountsOneFile(): void
     {
-        $counter = new ParseCounter($this->progress(), 'python', 5, 0);
+        $counter = new ParseCounter($this->progress(), 'python', 5);
+        $counter->begin(0);
 
         $passed = iterator_to_array($counter->through(['a', 'b', 'c'], 3), false);
 
@@ -43,7 +44,8 @@ final class ParseCounterTest extends KnossosTestCase
 
     public function testMoreAnswersThanFilesNeverCountPastTheBatch(): void
     {
-        $counter = new ParseCounter($this->progress(), 'typescript', 4, 0);
+        $counter = new ParseCounter($this->progress(), 'typescript', 4);
+        $counter->begin(0);
 
         iterator_to_array($counter->through(['a', 'b', 'c'], 2), false);
         iterator_to_array($counter->through([], 2), false);
@@ -53,7 +55,8 @@ final class ParseCounterTest extends KnossosTestCase
 
     public function testAFailedBatchSentAgainNeverRunsTheCountBackwards(): void
     {
-        $counter = new ParseCounter($this->progress(), 'php', 3, 0);
+        $counter = new ParseCounter($this->progress(), 'php', 3);
+        $counter->begin(0);
         $failing = (static function () {
             yield 'a';
             yield 'b';
@@ -69,9 +72,27 @@ final class ParseCounterTest extends KnossosTestCase
         assertSame([0, 1, 2], array_column($this->counts, 0));
     }
 
+    public function testAWorkersProgressCountsHalfForCheckingAndHalfForCollecting(): void
+    {
+        $counter = new ParseCounter($this->progress(), 'typescript', 6);
+        $counter->begin(2);
+        $counter->reported(4, 0);
+        $answers = $counter->through((function () use ($counter) {
+            $counter->reported(4, 0);
+            $counter->reported(4, 4);
+            $counter->reported(9, 9);
+            yield 'a';
+        })(), 4);
+        iterator_to_array($answers, false);
+
+        // Before its request, a report has no batch to count in.
+        assertSame([2, 4, 6], array_column($this->counts, 0));
+    }
+
     public function testFinishingReportsEveryFileDone(): void
     {
-        $counter = new ParseCounter($this->progress(), 'php', 7, 1);
+        $counter = new ParseCounter($this->progress(), 'php', 7);
+        $counter->begin(1);
 
         $counter->finish();
 
@@ -80,14 +101,24 @@ final class ParseCounterTest extends KnossosTestCase
 
     public function testFinishingAfterTheCacheAnsweredEverythingSaysItOnce(): void
     {
-        (new ParseCounter($this->progress(), 'php', 2, 2))->finish();
+        $counter = new ParseCounter($this->progress(), 'php', 2);
+        $counter->begin(2);
+        $counter->finish();
 
         assertSame([[2, 2]], $this->counts);
     }
 
+    public function testALanguageThatNeverBeganSaysNothingWhenItFinishes(): void
+    {
+        (new ParseCounter($this->progress(), 'typescript', 4))->finish();
+
+        assertSame([], $this->counts);
+    }
+
     public function testWithoutProgressItOnlyPassesTheAnswersThrough(): void
     {
-        $counter = new ParseCounter(null, 'php', 2, 0);
+        $counter = new ParseCounter(null, 'php', 2);
+        $counter->begin(0);
 
         assertSame(['a'], iterator_to_array($counter->through(['a'], 1), false));
         $counter->finish();

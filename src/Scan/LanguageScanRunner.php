@@ -123,8 +123,9 @@ final readonly class LanguageScanRunner
         // and was re-split; a search for one oversized frame does not
         // count, since no batch of the language settled on it.
         $accumulator = new LanguageRunAccumulator($batchBudgets[$owner]['source_bytes_used']);
+        $parsing = new ParseCounter($progress, $descriptor->key, count($files));
         try {
-            return $this->runLanguage($descriptor, $files, $plan, $cancellation, $accumulator, $progress);
+            return $this->runLanguage($descriptor, $files, $plan, $cancellation, $accumulator, $parsing);
         } catch (Throwable $error) {
             // A cancellation is the caller's decision, not a worker fault: it
             // must reach the transport so the response is suppressed rather
@@ -157,6 +158,8 @@ final readonly class LanguageScanRunner
             // Updated on both paths: a degraded language is exactly the one
             // whose batch bounds the reader wants to see.
             $batchBudgets[$owner]['source_bytes_used'] = $accumulator->sourceBytes;
+            // A degraded language is over too: its count ends at the total, or a reader waits on it.
+            $parsing->finish();
         }
     }
 
@@ -338,7 +341,7 @@ final readonly class LanguageScanRunner
         ScanPlan $plan,
         CancellationToken $cancellation,
         LanguageRunAccumulator $accumulator,
-        ?ScanProgress $progress,
+        ParseCounter $parsing,
     ): array {
         $started = hrtime(true);
         $cancellation->throwIfCancelled();
@@ -357,7 +360,7 @@ final readonly class LanguageScanRunner
             $plan->preparation->executionPolicy->limits(),
         );
         $partition = $this->partitionFor($descriptor, $files, $plan, $manifest, $analysisHash, $leftOutHash, $cancellation);
-        $parsing = new ParseCounter($progress, $descriptor->key, count($files), count($files) - count($partition->filesToScan));
+        $parsing->begin(count($files) - count($partition->filesToScan));
         $request = ScanRequestBuilder::build($descriptor, $plan, $files);
         // One request per batch: ScannerProtocolSession::scan() calls
         // beginRequest() per invocation, which resets both the cumulative
@@ -383,7 +386,7 @@ final readonly class LanguageScanRunner
             $received = [];
             try {
                 $requested = array_map(static fn(object $file): string => $file->relativePath, $item['files']);
-                foreach ($parsing->through($client->scan(['files' => $requested] + $request, $cancellation->isCancelled(...)), count($requested)) as $contribution) {
+                foreach ($parsing->through($client->scan(['files' => $requested] + $request, $cancellation->isCancelled(...), $parsing->reported(...)), count($requested)) as $contribution) {
                     $received[] = $contribution;
                 }
             } catch (WorkerException $error) {
@@ -396,7 +399,6 @@ final readonly class LanguageScanRunner
             $cancellation->throwIfCancelled();
         }
         self::assertNotEveryFileLeftOut(count($partition->filesToScan), count($leftOut->paths()));
-        $parsing->finish();
 
         return $this->assemble($descriptor, $plan, $manifest, $analysisHash, $partition, $leftOut, $accumulator, $started);
     }

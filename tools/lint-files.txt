@@ -1246,6 +1246,7 @@ php	tests/phpunit/Scan/JsconfigScanTest.php
 php	tests/phpunit/Scan/LanguageDescriptorAnalysisInputsTest.php
 php	tests/phpunit/Scan/LanguageDescriptorCapabilityTest.php
 php	tests/phpunit/Scan/LanguageDescriptorMemoryTest.php
+php	tests/phpunit/Scan/LanguageParseProgressTest.php
 php	tests/phpunit/Scan/LanguageScanResultTest.php
 php	tests/phpunit/Scan/LanguageScanRunnerTest.php
 php	tests/phpunit/Scan/LanguageWorkerPoolTest.php
@@ -2045,6 +2046,7 @@ js	workers/typescript/src/__tests__/public-names.test.js
 js	workers/typescript/src/__tests__/react-hooks.test.js
 js	workers/typescript/src/__tests__/read-attribution.test.js
 js	workers/typescript/src/__tests__/read-table.test.js
+js	workers/typescript/src/__tests__/request-progress.test.js
 js	workers/typescript/src/__tests__/scalar-cast-pins.test.js
 js	workers/typescript/src/__tests__/scanner.test.js
 js	workers/typescript/src/__tests__/shape-pins.test.js
@@ -2080,6 +2082,7 @@ js	workers/typescript/src/component-resolution.js
 js	workers/typescript/src/component-source.js
 js	workers/typescript/src/declaration-facts.js
 js	workers/typescript/src/declaration-kinds.js
+js	workers/typescript/src/declaration-tracker.js
 js	workers/typescript/src/dynamic-import-collector.js
 js	workers/typescript/src/errors.js
 js	workers/typescript/src/exclusions.js
@@ -2105,6 +2108,7 @@ js	workers/typescript/src/program-host.js
 js	workers/typescript/src/project-paths.js
 js	workers/typescript/src/public-names.js
 js	workers/typescript/src/read-table.js
+js	workers/typescript/src/request-progress.js
 js	workers/typescript/src/request-validation.js
 js	workers/typescript/src/scan-thread-exit.js
 js	workers/typescript/src/scan-thread-limits.js

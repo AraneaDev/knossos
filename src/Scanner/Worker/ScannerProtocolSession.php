@@ -102,8 +102,9 @@ final class ScannerProtocolSession
      * Send a scan request and decode the contribution it returns.
      *
      * @param array<string, mixed> $request @return iterable<ScanContribution>
+     * @param ?callable(int, int): void $progress takes each `scan/progress` the worker sends: files checked, files collected
      */
-    public function scan(array $request, ?callable $cancelled = null): iterable
+    public function scan(array $request, ?callable $cancelled = null, ?callable $progress = null): iterable
     {
         $manifest = $this->initialize();
         $id = $this->nextId++;
@@ -140,6 +141,10 @@ final class ScannerProtocolSession
                         $readTable->absorb($message['params'] ?? null);
                         continue;
                     }
+                    if (($message['method'] ?? null) === Protocol::NOTIFICATION_PROGRESS) {
+                        self::reportProgress($message['params'] ?? null, $progress);
+                        continue;
+                    }
                     $contribution = $this->decodeContribution($message, $readTable);
                     if ($contribution !== null) {
                         yield $contribution;
@@ -164,6 +169,20 @@ final class ScannerProtocolSession
             if (!$completed) {
                 $this->drainAbandonedScan($id);
             }
+        }
+    }
+
+    /**
+     * Hands a `scan/progress` notification to `$progress`. Advisory, so one
+     * whose counts are not whole numbers is dropped rather than failing the
+     * request.
+     *
+     * @param ?callable(int, int): void $progress
+     */
+    private static function reportProgress(mixed $params, ?callable $progress): void
+    {
+        if ($progress !== null && is_array($params) && is_int($params['checked'] ?? null) && is_int($params['collected'] ?? null)) {
+            $progress($params['checked'], $params['collected']);
         }
     }
 

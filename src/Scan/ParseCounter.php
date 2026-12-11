@@ -19,24 +19,35 @@ use Generator;
 final class ParseCounter
 {
     /** Files in batches the worker answered in full, and the cache's. */
-    private int $completed;
+    private int $completed = 0;
 
-    /** The highest count said so far. */
-    private int $shown;
+    /** The highest count said so far; null until {@see begin()}. */
+    private ?int $shown = null;
+
+    /** The files of the request under way, 0 between requests. */
+    private int $batch = 0;
+
+    /** How many of them the worker has answered. */
+    private int $received = 0;
+
+    /** How many of them the worker's own progress reports put behind it. */
+    private int $reported = 0;
 
     /**
      * @param ?ScanProgress $progress where the counts go; null says nothing
      * @param int $total every file of the language in this pass
-     * @param int $cached how many of them the cache answers
      */
     public function __construct(
         private readonly ?ScanProgress $progress,
         private readonly string $language,
         private readonly int $total,
-        int $cached,
-    ) {
+    ) {}
+
+    /** Says the language's first count: the `$cached` files the cache answers are done before any request. */
+    public function begin(int $cached): void
+    {
         $this->completed = $this->shown = $cached;
-        $progress?->parsed($language, $cached, $total);
+        $this->progress?->parsed($this->language, $cached, $this->total);
     }
 
     /**
@@ -49,26 +60,52 @@ final class ParseCounter
      */
     public function through(iterable $answers, int $requested): Generator
     {
-        $received = 0;
+        [$this->batch, $this->received, $this->reported] = [$requested, 0, 0];
         foreach ($answers as $answer) {
-            $this->show($this->completed + min(++$received, $requested));
+            ++$this->received;
+            $this->showBatch();
             yield $answer;
         }
         $this->completed += $requested;
+        $this->batch = 0;
         $this->show($this->completed);
     }
 
-    /** Says every file is done, unless that was said: the left-out ones too, which no answer counted. */
+    /**
+     * Takes a worker's report on the request under way: of its files, how
+     * many it has type-checked and how many it has collected the facts of.
+     * A worker that holds every answer until the whole request is done (the
+     * TypeScript worker does) moves the count only this way. Checking and
+     * collecting count half each; a file counts once its answer arrives.
+     */
+    public function reported(int $checked, int $collected): void
+    {
+        $this->reported = intdiv(max(0, $checked) + max(0, $collected), 2);
+        $this->showBatch();
+    }
+
+    /**
+     * Says every file is done, unless that was said: the left-out ones too,
+     * which no answer counted, and all of a language that failed, which the
+     * scan has given up on. Nothing for a language that never began, such as
+     * one whose worker did not start.
+     */
     public function finish(): void
     {
         $this->show($this->total);
     }
 
-    /** Says `$done` when it is more than was said before, never past the total. */
+    /** Says the request under way as far as its answers or the worker's reports put it, whichever is further. */
+    private function showBatch(): void
+    {
+        $this->show($this->completed + min(max($this->received, $this->reported), $this->batch));
+    }
+
+    /** Says `$done` when it is more than was said before, never past the total; nothing before {@see begin()}. */
     private function show(int $done): void
     {
         $done = min($done, $this->total);
-        if ($done > $this->shown) {
+        if ($this->shown !== null && $done > $this->shown) {
             $this->shown = $done;
             $this->progress?->parsed($this->language, $done, $this->total);
         }

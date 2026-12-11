@@ -85,6 +85,16 @@ final class Protocol
     public const NOTIFICATION_HEARTBEAT = 'scan/heartbeat';
 
     /**
+     * Notification a worker may send while a scan request runs, saying how
+     * far it got before its answers: `checked` and `collected`, how many of
+     * the requested files it has type-checked and collected the facts of.
+     * Optional and advisory: a core that does not know it ignores it, as it
+     * ignores any notification it does not know, and it restarts the
+     * request's inactivity timeout like every notification.
+     */
+    public const NOTIFICATION_PROGRESS = 'scan/progress';
+
+    /**
      * Named in the `accepts` list of `initialize`: the core reads a
      * contribution's reads from a read table. A worker may then send each
      * path and hash once, as a row of a `scan/read_table` notification, and

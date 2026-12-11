@@ -61,14 +61,26 @@ parentPort.on("message", (message) => {
     try {
         // One table per request, for a core that said it accepts one.
         const table = message.readTable === true ? new ReadTable() : null;
-        const result = scanner.scan(message.params, (contribution) => {
-            post({
-                jsonrpc: "2.0",
-                method: "scan/contribution",
-                params:
-                    table === null ? contribution : tabled(table, contribution),
-            });
-        });
+        const result = scanner.scan(
+            message.params,
+            (contribution) => {
+                post({
+                    jsonrpc: "2.0",
+                    method: "scan/contribution",
+                    params:
+                        table === null
+                            ? contribution
+                            : tabled(table, contribution),
+                });
+            },
+            // Answers wait for the whole request; this says how far it got.
+            (counts) =>
+                post({
+                    jsonrpc: "2.0",
+                    method: "scan/progress",
+                    params: counts,
+                }),
+        );
         parentPort.postMessage({
             type: "result",
             result: { ...withInputHashesParts(result), heap: heapReport() },
