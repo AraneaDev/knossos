@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.65.1](https://github.com/AraneaDev/knossos/compare/v0.65.0...v0.65.1) (2026-12-11)
+
+
+### Performance
+
+* scan the languages side by side, and type-check each TypeScript program once ([#601](https://github.com/AraneaDev/knossos/issues/601)) ([8e8a314](https://github.com/AraneaDev/knossos/commit/8e8a3145fbbab9aae0959e8fbee17a6b62b118c9))
+
 ## [0.65.0](https://github.com/AraneaDev/knossos/compare/v0.64.0...v0.65.0) (2026-12-11)
 
 
