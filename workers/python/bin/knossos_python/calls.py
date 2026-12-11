@@ -31,7 +31,9 @@ class CallEdges:
         self.outbound = OutboundCallRecorder(
             collector.facts, collector.index, collector.aliases, collector.resolve_name, collector.current
         )
-        self.launches = LaunchRecorder(collector.facts, collector.aliases, collector.current)
+        self.launches = LaunchRecorder(
+            collector.facts, collector.aliases, collector.current, collector.tree, collector.relative
+        )
 
     def record(self, node: ast.Call) -> None:
         """The ``calls`` edge of one call, and what the framework enrichers read from it."""
@@ -39,6 +41,7 @@ class CallEdges:
         collector.called_attributes.add(id(node.func))
         name = dotted(node.func)
         collector.validated_field(node)
+        self.launches.loaded_file(node)
         self.outbound.request_endpoint(node, name)
         target = None
         if not self.outbound.record_submission(node, name) and name:

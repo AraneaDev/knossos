@@ -65,3 +65,54 @@ def test_a_path_joined_by_an_f_string_or_os_path_join_is_read(worker: ModuleType
         ("py:function:runner.start", "py:launched_file:bin/tool"),
         ("py:function:runner.start", "py:launched_file:jobs/run.py"),
     ]
+
+
+def test_a_file_loaded_by_path_is_launched_by_the_function_that_loads_it(
+    worker: ModuleType, project, scan_collect
+) -> None:
+    root = project(
+        {
+            "backend/tests/unit/test_guard.py": (
+                "import importlib.util, runpy, subprocess, sys\n"
+                "from importlib.machinery import SourceFileLoader\n"
+                "from pathlib import Path\n"
+                "_REPO = Path(__file__).resolve().parents[3]\n"
+                "_SCRIPT = _REPO / 'scripts' / 'check-guard'\n"
+                "def _load():\n"
+                "    loader = SourceFileLoader('guard', str(_SCRIPT))\n"
+                "def _spec():\n"
+                "    importlib.util.spec_from_file_location('tool', _REPO / 'tools' / 'tool.py')\n"
+                "def _run():\n"
+                "    runpy.run_path(path_name='scripts/run-me')\n"
+                "def test_cli():\n"
+                "    subprocess.run([sys.executable, str(_SCRIPT), '--check'], check=True)\n"
+                "def test_unknown(path):\n"
+                "    importlib.util.spec_from_file_location('x', path)\n"
+                "    runpy.run_path('no-directory')\n"
+            ),
+        }
+    )
+    assert _launched(scan_collect(root, ["backend/tests/unit/test_guard.py"])) == [
+        ("py:function:backend.tests.unit.test_guard._load", "py:launched_file:scripts/check-guard"),
+        ("py:function:backend.tests.unit.test_guard._run", "py:launched_file:scripts/run-me"),
+        ("py:function:backend.tests.unit.test_guard._spec", "py:launched_file:tools/tool.py"),
+        ("py:function:backend.tests.unit.test_guard.test_cli", "py:launched_file:scripts/check-guard"),
+    ]
+
+
+def test_a_path_loader_import_spelled_from_its_module_is_read(worker: ModuleType, project, scan_collect) -> None:
+    root = project(
+        {
+            "loader.py": (
+                "from importlib.util import spec_from_file_location\n"
+                "from runpy import run_path\n"
+                "def load():\n"
+                "    spec_from_file_location('a', location='bin/a')\n"
+                "    run_path('bin/b.py')\n"
+            ),
+        }
+    )
+    assert _launched(scan_collect(root, ["loader.py"])) == [
+        ("py:function:loader.load", "py:launched_file:bin/a"),
+        ("py:function:loader.load", "py:launched_file:bin/b.py"),
+    ]
