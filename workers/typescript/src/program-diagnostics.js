@@ -80,7 +80,9 @@ export function programDiagnostics(
     }
     for (const [relative, items] of byFile) {
         const kept = items.filter(
-            (item) => !UNKNOWN_GLOBAL_CODES.has(item.code),
+            (item) =>
+                !UNKNOWN_GLOBAL_CODES.has(item.code) &&
+                !uncheckedStyleImport(item),
         );
         if (!orphaned) {
             byFile.set(relative, kept);
@@ -231,6 +233,23 @@ function installCommand(directory) {
         if (fs.existsSync(path.join(directory, lockfile))) return command;
     }
     return "npm install";
+}
+
+/** A style sheet's extension: what a bundler loads when a module imports it bare. */
+const STYLE_SHEET =
+    /\.(?:css|scss|sass|less|styl|stylus|pcss|postcss|sss)(?:\?[^']*)?$/i;
+
+/**
+ * TS2882, an unresolved side-effect import, of a style sheet: `import
+ * './custom.css'` is the bundler's to load, and its client types (`vite/client`
+ * and the like) declare `*.css`. A fallback program inherits no `types`, so
+ * under TypeScript 6's `noUncheckedSideEffectImports` default every such
+ * import reported an error no build of the project does.
+ */
+function uncheckedStyleImport(item) {
+    if (item.code !== "TS2882") return false;
+    const module = /side-effect import of '([^']+)'/.exec(item.message)?.[1];
+    return module !== undefined && STYLE_SHEET.test(module);
 }
 
 /** A diagnostic of a file in no TypeScript project, as info that says so. */
