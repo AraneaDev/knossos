@@ -91,6 +91,7 @@ final class NodeDependencyState
         return $hash === false ? null : $hash;
     }
 
+    /** Whether a resolved path is the root or lies below it. */
     private static function inside(string $rootRealpath, string $real): bool
     {
         return $real === $rootRealpath || str_starts_with($real, rtrim($rootRealpath, '/') . '/');
