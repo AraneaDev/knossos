@@ -2048,6 +2048,7 @@ js	workers/typescript/src/__tests__/support/scan-limits.mjs
 js	workers/typescript/src/__tests__/support/test-case-facts.mjs
 js	workers/typescript/src/__tests__/table-dispatch.test.js
 js	workers/typescript/src/__tests__/template-dynamic-imports.test.js
+js	workers/typescript/src/__tests__/test-case-production.test.js
 js	workers/typescript/src/__tests__/test-case-twins.test.js
 js	workers/typescript/src/__tests__/test-cases.test.js
 js	workers/typescript/src/__tests__/test-doubles.test.js

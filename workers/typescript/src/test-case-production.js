@@ -19,8 +19,10 @@ import path from "node:path";
 import ts from "typescript";
 import { belowNodeModules, relativeInside } from "./project-paths.js";
 import { isTestModule } from "./test-module-paths.js";
+import { reference } from "./typescript-fact-utils.js";
 import {
     dottedName,
+    isHoistedMock,
     MOCK_FACTORIES,
     MOCKED,
     MODULE_AUTOMOCKS,
@@ -207,7 +209,7 @@ export function productionCalls(body, scope, roots) {
     const landUnlessDouble = (subject) => {
         if (
             subject === null ||
-            !scope.mocksModule(subject) ||
+            !mocksModule(scope.file.doubles, subject) ||
             namedFor(scope.sourceFile.fileName, subject)
         )
             land(subject);
@@ -266,6 +268,14 @@ export function productionCalls(body, scope, roots) {
     };
     visit(body);
     return { count, subjects: [...subjects].sort() };
+}
+
+/** Whether a file's hoisted `vi.mock` or `jest.mock` replaces a project module, by its relative path, wholesale. */
+function mocksModule(doubles, relative) {
+    const id = reference("module", relative);
+    return doubles.some(
+        (double) => double.edge === id && isHoistedMock(double),
+    );
 }
 
 /**

@@ -336,39 +336,6 @@ describe("what a test exercises", () => {
             assertions: [{ operands: [{ source: "production" }, {}] }],
         });
     });
-
-    it("counts a function setup took from a dynamic import, and what it hands back", () => {
-        const { nodes } = scan({
-            "src/reporter.ts": [
-                "export function useReporter(): { report: (m: string) => void } {",
-                "  return { report: (m: string) => { void m; } };",
-                "}",
-                "",
-            ].join("\n"),
-            "tests/reporter.test.ts": [
-                "import { beforeEach, expect, it, vi } from 'vitest';",
-                "type Mod = typeof import('../src/reporter');",
-                "let useReporter: Mod['useReporter'];",
-                "const post = vi.fn();",
-                "beforeEach(async () => {",
-                "  useReporter = (await import('../src/reporter')).useReporter;",
-                "});",
-                "it('reports', () => {",
-                "  const { report } = useReporter();",
-                "  report('boom');",
-                "  expect(post).not.toHaveBeenCalled();",
-                "});",
-                "",
-            ].join("\n"),
-        });
-
-        expect(
-            testAt(nodes, "tests/reporter.test.ts", 8).attributes,
-        ).toMatchObject({
-            production_calls: 2,
-            subjects: ["src/reporter.ts"],
-        });
-    });
 });
 
 describe("a healthy test", () => {
