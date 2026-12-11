@@ -20,6 +20,7 @@ const FAILURES: [string, string, string][] = [
     ['scan-failed', JSON.stringify({ status: 'scan-failed', reason: 'the python worker failed', failure_class: 'worker' }), 'the python worker failed'],
     ['error', JSON.stringify({ status: 'error', reason: 'database disk image is malformed' }), 'database disk image is malformed'],
     ['an empty answer', '', 'knossos said nothing'],
+    ['stopped by the wrapper for going quiet', JSON.stringify({ status: 'timed-out', limit_s: 60, stalled: true }), 'stopped answering'],
 ]
 
 /** The one progress line a streamed first scan reports before its answer. */
@@ -308,6 +309,14 @@ describe('a first scan streamed through spawn', () => {
         expectFailureShown(p, words)
         expect(p.shown()).not.toContain('scanning ·')
         expect((p.values.get('rescan') as RescanState).phase).toBe('failed')
+    })
+
+    it('a scan the wrapper stopped for going quiet says the stage it went quiet in', async () => {
+        const p = port(JSON.stringify({ status: 'timed-out', limit_s: 60, stalled: true }), undefined, undefined, true)
+        await startDeliberately(p.io)
+        await p.settle()
+        expectFailureShown(p, 'the scan stopped answering after parsing python 812/2042')
+        expect(p.shown()).not.toContain('took longer')
     })
 
     it.each(FAILURES)('%s, started deliberately: the pane says so and how to go on', async (_name, answer, words) => {

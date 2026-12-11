@@ -23,9 +23,10 @@ export const STREAM_ARGS = ['--stream']
 /**
  * How a streamed scan ended: the answer's line ('' for none, or a call the
  * wrapper refused), and, when the watchdog stopped it, the progress it was
- * last heard at (`null` inside when it never said where it was).
+ * last heard at (`null` inside when it never said where it was); `last`, the
+ * progress it had reported when it ended, for a wrapper's own stall answer.
  */
-export type StreamAnswer = { stdout: string; stalled: { at: ScanProgress | null } | null }
+export type StreamAnswer = { stdout: string; stalled: { at: ScanProgress | null } | null; last?: ScanProgress | null }
 
 /** Whether this port can stream a child; a host without spawn keeps the wrapper's bounded run. */
 export const canStream = (io: Port): boolean => typeof (io.process as Partial<Port['process']>).spawn === 'function'
@@ -104,7 +105,7 @@ export async function streamScan(io: Port, args: string[], dir: string | undefin
     ;(timer as { cancel(): void } | null)?.cancel()
   }
   const refused = wrapperRefusal(answer)
-  if (refused === null) return { stdout: answer, stalled: null }
+  if (refused === null) return { stdout: answer, stalled: null, last: progress }
   await io.ui.log(`knossos: the wrapper refused scan (${refused}); read as no data`, { to: 'debug' })
   return { stdout: '', stalled: null }
 }

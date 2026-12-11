@@ -45,6 +45,8 @@ case ${STUB_MODE:-ok} in
     crash) exit 3 ;;
     kill) kill -9 "$$" ;;
     sleep) sleep 5 ;;
+    hang) printf '%s' "$$" > "$here/pid"; exec sleep 300 ;;
+    hangterm) printf '%s' "$$" > "$here/pid"; trap '' TERM; exec sleep 300 ;;
 esac
 printf '%s|' "$@"
 printf '\n'
@@ -110,6 +112,47 @@ expect_stream 'KNOSSOS_RUN_TIMEOUT still bounds a stream scan, and says the boun
 elapsed=$(($(date +%s) - started))
 if [ "$elapsed" -lt 4 ] && [ -e "$STUBS/timeout-used" ]; then pass 'the bound cuts the stream scan off at it'; else fail 'the bound cuts the stream scan off at it' "$elapsed s"; fi
 
+# A scan that goes quiet is stopped by the wrapper itself, which can kill it:
+# after KNOSSOS_STREAM_STALL_S seconds without a progress line (TERM, then KILL
+# for one that ignores TERM), with the timed-out envelope marked stalled, the
+# failure recorded, and no process of it left.
+STALLED='{"status":"timed-out","limit_s":2,"stalled":true}'
+expect_gone() {
+    label=$1; pidfile=$2
+    pid=$(cat "$pidfile" 2>/dev/null)
+    if [ -z "$pid" ]; then
+        fail "$label" 'the scan never started'
+    elif kill -0 "$pid" 2>/dev/null; then
+        kill -9 "$pid" 2>/dev/null
+        fail "$label" "pid $pid outlived the wrapper"
+    else
+        pass "$label"
+    fi
+}
+for mode in hang hangterm; do
+    rm -f "$STUBS/bin/pid" "$STUBS/bin/recorded"
+    started=$(date +%s)
+    expect_stream "a $mode scan that goes quiet is stopped at the stall bound, its envelope marked stalled" \
+        "$D$NL$P$NL$STALLED" env STUB_MODE=$mode KNOSSOS_STREAM_STALL_S=2 KNOSSOS_BIN="$STUBS/bin/knossos" /bin/sh "$RUN" scan "$STUBS/proj" --stream
+    elapsed=$(($(date +%s) - started))
+    if [ "$elapsed" -le 8 ]; then pass "the $mode scan is stopped within the bound"; else fail "the $mode scan is stopped within the bound" "$elapsed s"; fi
+    expect_gone "no $mode scan process is left behind" "$STUBS/bin/pid"
+    case $(cat "$STUBS/bin/recorded" 2>/dev/null) in
+        "record-scan-failure $ABS_PROJ --class=timed-out --started-by=pane") pass "the stalled $mode scan is recorded as timed-out" ;;
+        *) fail "the stalled $mode scan is recorded as timed-out" "recorded $(cat "$STUBS/bin/recorded" 2>/dev/null)" ;;
+    esac
+done
+for bad in 0 abc -1 86401; do
+    out=$(env KNOSSOS_STREAM_STALL_S="$bad" KNOSSOS_BIN="$STUBS/bin/knossos" /bin/sh "$RUN" scan "$STUBS/proj" --stream 2>/dev/null)
+    case $out in
+        '{"status":"refused","by":"wrapper","reason":"KNOSSOS_STREAM_STALL_S'*) pass "KNOSSOS_STREAM_STALL_S='$bad' is refused" ;;
+        *) fail "KNOSSOS_STREAM_STALL_S='$bad' is refused" "output $out" ;;
+    esac
+done
+# Progress lines keep it going: a scan that reports every second runs past the bound.
+expect_stream 'a scan that keeps reporting is not stopped' \
+    "$D$NL$P${NL}rescan|$ABS_PROJ|--progress|--json|" env STUB_MODE=sleep KNOSSOS_STREAM_STALL_S=10 KNOSSOS_BIN="$STUBS/bin/knossos" /bin/sh "$RUN" scan "$STUBS/proj" --stream
+
 # Unbuffered: the first line is out while the binary still runs.
 rm -f "$STUBS/bin/go"
 env STUB_MODE=wait KNOSSOS_BIN="$STUBS/bin/knossos" /bin/sh "$RUN" scan "$STUBS/proj" --stream > "$STUBS/live.out" 2>/dev/null &
@@ -166,6 +209,7 @@ case ${STUB_MODE:-ok} in
     kill) exit 137 ;;
     crash) exit 3 ;;
     sleep) sleep 5 ;;
+    hang) printf '%s' "$$" > "$here/pid"; exec sleep 300 ;;
 esac
 printf '%s|' "$@"
 printf '\n'
@@ -192,6 +236,19 @@ expect_stream 'KNOSSOS_RUN_TIMEOUT bounds a container stream scan, and its conta
 case $(cat "$STUBS/dockerbin/removed" 2>/dev/null) in
     'rm -f knossos-hook-'*) pass 'the timed-out container is removed by name' ;;
     *) fail 'the timed-out container is removed by name' "removed $(cat "$STUBS/dockerbin/removed" 2>/dev/null)" ;;
+esac
+rm -f "$STUBS/dockerbin/removed" "$STUBS/dockerbin/pid" "$STUBS/dockerbin/recorded"
+expect_stream 'a container scan that goes quiet is stopped at the stall bound, its envelope marked stalled' \
+    "$C$NL$STALLED" env STUB_MODE=hang KNOSSOS_STREAM_STALL_S=2 PATH="$STUBS/dockerbin:$PATH" /bin/sh "$STUBS/container/knossos-run.sh" scan "$STUBS/proj" --stream
+expect_gone 'no container scan client is left behind' "$STUBS/dockerbin/pid"
+case $(cat "$STUBS/dockerbin/removed" 2>/dev/null) in
+    'rm -f knossos-hook-'*) pass 'the stalled container is removed by name' ;;
+    *) fail 'the stalled container is removed by name' "removed $(cat "$STUBS/dockerbin/removed" 2>/dev/null)" ;;
+esac
+sleep 1
+case $(cat "$STUBS/dockerbin/recorded" 2>/dev/null) in
+    *"record-scan-failure $ABS_PROJ --class=timed-out --started-by=pane"*) pass 'the stalled container scan is recorded as timed-out' ;;
+    *) fail 'the stalled container scan is recorded as timed-out' "recorded $(cat "$STUBS/dockerbin/recorded" 2>/dev/null)" ;;
 esac
 # The recording runs in the background; give it a moment before the scratch directory goes.
 sleep 1

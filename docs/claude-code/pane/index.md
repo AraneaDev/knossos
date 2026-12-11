@@ -112,7 +112,8 @@ where it is as it goes, and the pill follows it, at most twice a second:
 `scanning · finding files · 3184`, `scanning · python 812/2042`,
 `scanning · writing the graph`. It has no time limit, so a cold scan of a
 large project (after an upgrade that invalidates the cache, say) runs to its
-end; a scan that says nothing for 90 seconds is stopped instead, and the
+end. A scan that reports nothing for 60 seconds is stuck: the wrapper stops
+it, which frees the graph (the pane itself gives up after 90), and the
 reason names the stage it went quiet in (`the scan stopped answering after
 parsing python 812/2042`). A host that cannot stream the scan runs it bounded,
 at 5 minutes. A rescan that fails

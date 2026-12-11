@@ -373,6 +373,8 @@ async function scanOnce(io: Port, root?: string): Promise<Landed> {
   // Stopped for going quiet: another try would only go quiet again.
   if (answer.stalled !== null) return { kind: 'failed', reason: stalledReason(answer.stalled.at), refusedRoot: null, retry: false }
   const parsed = parseRescan(answer.stdout)
+  // The wrapper stopped it for going quiet: said as the pane's own watchdog says it, with the stage it last reported.
+  if (parsed?.status === 'timed-out' && parsed.stalled === true) return { kind: 'failed', reason: stalledReason(answer.last ?? null), refusedRoot: null, retry: false }
   if (parsed?.status === 'ok' && typeof parsed.snapshot_id === 'string') await attributeScan(io, parsed.snapshot_id, started, await io.clock.now())
   if (parsed?.status === 'no-binary') return { kind: 'off' }
   if (parsed?.status !== 'ok') {

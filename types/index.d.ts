@@ -836,6 +836,8 @@ export type Rescan = {
   exit?: number
   /** With `timed-out`: the wrapper's bound in seconds, which the scan ran into. */
   limit_s?: number
+  /** With `timed-out`: true when the wrapper stopped a streamed scan for writing no progress line for `limit_s` seconds. */
+  stalled?: boolean
   /** With `not-allowed`: the root to allow and the roots file the refusal read. */
   refused_root?: string | null
   roots_file?: string | null

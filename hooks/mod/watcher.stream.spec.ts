@@ -319,6 +319,31 @@ describe("the stream's last line ends the scan as a plain scan's answer does", (
     expect(rescan(port)).toEqual({ phase: 'failed', reason: 'Took longer than 15 minutes', refusedRoot: null })
   })
 
+  it("a scan the wrapper stopped for going quiet names the stage it went quiet in, not a time limit", async () => {
+    const port = fakePort({ dashboard: STALE })
+    const ch = await started(port)
+    ch.push(progress('parse', 'python', 812, 2042))
+    ch.push(`${JSON.stringify({ status: 'timed-out', limit_s: 60, stalled: true })}\n`)
+    ch.end()
+    await port.advance(0)
+    const reason = 'the scan stopped answering after parsing python 812/2042'
+    expect(rescan(port)).toEqual({ phase: 'failed', reason, refusedRoot: null })
+    expect(title(port)).toContain(' scan failed')
+    expect(title(port)).not.toContain('took longer')
+    // Not tried again: a stuck scan would only get stuck again.
+    await port.advance(10_000)
+    expect(port.spawned).toHaveLength(1)
+  })
+
+  it('a scan the wrapper stopped before it said where it was says so plainly', async () => {
+    const port = fakePort({ dashboard: STALE })
+    const ch = await started(port)
+    ch.push(`${JSON.stringify({ status: 'timed-out', limit_s: 60, stalled: true })}\n`)
+    ch.end()
+    await port.advance(0)
+    expect(rescan(port)).toMatchObject({ phase: 'failed', reason: 'the scan stopped answering after it started' })
+  })
+
   it('a refused root is kept for the allow offer', async () => {
     const port = fakePort({ dashboard: STALE })
     const ch = await started(port)

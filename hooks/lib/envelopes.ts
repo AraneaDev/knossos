@@ -1,5 +1,6 @@
 import type { AllowRoot, Annotate, Claim, BlastRadius, NoteWrite, Notes, NotesExport, NotesImport, BoundaryCouplings, BoundaryRef, BranchDiff, BranchItem, Churn, ComponentDetail, Dashboard, FanIn, FileDetail, GitHead, GraphSearch, Listed, PathBetween, Related, Rescan, ScanProgress, SessionDiff, SessionLedger, SessionRev, TurnBrief, Violation } from '../../types'
 import { printableDeep } from './printable'
+import { stalledReason } from './scan-progress'
 
 // The envelope shapes are written once, in the plugin's contract, and re-exported
 // here so the rest of the mod keeps importing them from this module.
@@ -409,6 +410,8 @@ export function rescanReason(rescan: Rescan | null): string {
   if (rescan.status === 'scan-failed') return rescan.reason ?? 'the scan failed'
   // Said by the wrapper, which saw the process end: what usually ends one, and no more than that.
   if (rescan.status === 'killed') return killedWording(rescan.signal)
+  // Stopped for going quiet, not for its length: the pane that streamed it names the stage (`stalledReason`).
+  if (rescan.status === 'timed-out' && rescan.stalled === true) return stalledReason(null)
   if (rescan.status === 'timed-out') return `Took longer than ${boundWording(rescan.limit_s)}`
   if (rescan.status === 'crashed') return `Knossos stopped unexpectedly (exit ${rescan.exit ?? '?'}); see knossos doctor`
   if (rescan.status === 'error' && typeof rescan.reason === 'string' && rescan.reason !== '') return rescan.reason

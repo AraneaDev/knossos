@@ -142,6 +142,12 @@ if [ -n "$STREAM" ]; then
     fi
     OUTPUT=$KNOSSOS_STREAM_OUTPUT
     STATUS=$KNOSSOS_STREAM_STATUS
+    # Stopped for going quiet: a timeout of its own kind, said as one, with the bound it ran into.
+    if [ -n "$KNOSSOS_STREAM_STALLED" ]; then
+        printf '{"status":"timed-out","limit_s":%s,"stalled":true}\n' "$STALL"
+        knossos_record_in_container "$TARGET" timed-out "" pane
+        exit 0
+    fi
     [ "$STATUS" -eq 0 ] || [ -z "$TIMEOUT_BIN" ] || "$TIMEOUT_BIN" 2 docker rm -f "$NAME" >/dev/null 2>&1
 elif [ -n "$TIMEOUT_BIN" ]; then
     OUTPUT="$("$TIMEOUT_BIN" -k 2 "$LIMIT" docker run --rm --init --name "$NAME" ${USER_ARG:+"$USER_ARG"} \

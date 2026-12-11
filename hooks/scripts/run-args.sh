@@ -11,6 +11,7 @@
 #   COMMAND      the binary's command for it
 #   LIMIT        its bound in seconds, 0 for the watcher and a stream scan, which have none
 #   STREAM       1 for `scan --stream`, empty otherwise
+#   STALL        for a stream scan, the seconds without a progress line after which it is stopped
 #   FILE_ARG     for file-detail and file-context, the file (taken off the arguments)
 #
 # and the positional parameters set to the options the binary receives.
@@ -107,6 +108,20 @@ if [ "$SUBCOMMAND" != watch ]; then
     { [ "${#LIMIT}" -le 5 ] && [ "$LIMIT" -le 86400 ]; } || refuse 'KNOSSOS_RUN_TIMEOUT is more than a day'
 fi
 [ -z "$STREAM" ] || [ -n "${KNOSSOS_RUN_TIMEOUT:-}" ] || LIMIT=0
+# A stream scan that writes no progress line for STALL seconds is stuck (the
+# binary says it is alive every second), and the wrapper stops it: before the
+# mod's own watchdog (90 s), which cannot kill what it no longer reads.
+STALL=
+if [ -n "$STREAM" ]; then
+    STALL=${KNOSSOS_STREAM_STALL_S:-60}
+    case $STALL in
+        '' | *[!0-9]*) refuse 'KNOSSOS_STREAM_STALL_S is not a whole number of seconds' ;;
+    esac
+    STALL=${STALL#"${STALL%%[!0]*}"}
+    STALL=${STALL:-0}
+    [ "$STALL" != 0 ] || refuse 'KNOSSOS_STREAM_STALL_S is not above 0'
+    { [ "${#STALL}" -le 5 ] && [ "$STALL" -le 86400 ]; } || refuse 'KNOSSOS_STREAM_STALL_S is more than a day'
+fi
 
 # component-detail takes exactly one component name, which may not read as an
 # option: `--db=...` would point the read at another graph.

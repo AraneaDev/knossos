@@ -114,6 +114,12 @@ if [ -n "$STREAM" ]; then
     fi
     OUTPUT=$KNOSSOS_STREAM_OUTPUT
     STATUS=$KNOSSOS_STREAM_STATUS
+    # Stopped for going quiet: a timeout of its own kind, said as one, with the bound it ran into.
+    if [ -n "$KNOSSOS_STREAM_STALLED" ]; then
+        printf '{"status":"timed-out","limit_s":%s,"stalled":true}\n' "$STALL"
+        record_scan_failure "$TARGET" timed-out "" pane
+        exit 0
+    fi
 elif [ -n "$TIMEOUT_BIN" ]; then
     OUTPUT="$("$TIMEOUT_BIN" "$LIMIT" "$BIN" "$COMMAND" "$TARGET" "$@" --json 2>/dev/null)"
     STATUS=$?

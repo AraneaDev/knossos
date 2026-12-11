@@ -121,6 +121,12 @@ describe('parseRescan and rescanReason', () => {
     expect(rescanReason({ status: 'scan-failed' })).toBe('the scan failed')
     expect(rescanReason({ status: 'error' })).toBe('knossos could not run it')
   })
+  it('reads a scan the wrapper stopped for going quiet as stopped answering, never as too long', () => {
+    const stalled = parseRescan('{"status":"timed-out","limit_s":60,"stalled":true}')
+    expect(stalled).toEqual({ status: 'timed-out', limit_s: 60, stalled: true })
+    expect(rescanReason(stalled)).toBe('the scan stopped answering after it started')
+    expect(rescanReason({ status: 'timed-out', limit_s: 60 })).toBe('Took longer than 1 minute')
+  })
   it('says what the wrapper saw end a scan from outside', () => {
     expect(rescanReason({ status: 'killed', signal: 15 })).toBe('Stopped by the system, probably low on memory')
     expect(rescanReason({ status: 'timed-out' })).toBe('Took longer than 5 minutes')
