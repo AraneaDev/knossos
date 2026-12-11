@@ -437,8 +437,10 @@ final readonly class TreeWalker
             }
         }
 
+        // A link inside the root is how the project chose to lay itself out,
+        // nothing to fix, so it is a note; one leaving the root stays a warning.
         return new DiscoveryDiagnostic(
-            'warning',
+            $escapes ? 'warning' : 'info',
             $escapes ? 'DISCOVERY_SYMLINK_ESCAPE' : 'DISCOVERY_SYMLINK_SKIPPED',
             $escapes
                 ? 'Symlink target escapes the project root and was rejected.'

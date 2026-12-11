@@ -33,14 +33,14 @@ final class ToolArgumentSpecTest extends KnossosTestCase
     {
         $check = ToolArgumentSpec::for('check_architecture');
 
-        assertSame(['minimum' => 1, 'maximum' => 5000], $check->range('timeout_ms'));
-        assertSame([null, null, 1, 5000], [
+        assertSame(['minimum' => 1, 'maximum' => 60000], $check->range('timeout_ms'));
+        assertSame([null, null, 1, 60000], [
             $check->read([], 'timeout_ms'),
             $check->read(['timeout_ms' => null], 'timeout_ms'),
             $check->read(['timeout_ms' => 1], 'timeout_ms'),
-            $check->read(['timeout_ms' => 5000], 'timeout_ms'),
+            $check->read(['timeout_ms' => 60000], 'timeout_ms'),
         ]);
-        assertSame('timeout_ms must be an integer between 1 and 5000.', captureThrows(static fn() => $check->read(['timeout_ms' => 0], 'timeout_ms'), \InvalidArgumentException::class)->getMessage());
+        assertSame('timeout_ms must be an integer between 1 and 60000.', captureThrows(static fn() => $check->read(['timeout_ms' => 0], 'timeout_ms'), \InvalidArgumentException::class)->getMessage());
     }
 
     #[Group('mcp')]

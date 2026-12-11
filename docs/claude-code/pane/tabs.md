@@ -300,12 +300,15 @@ that runs them, chosen from their paths:
 | ------------------------------ | ------------------------------------------------------------------ |
 | `*Test.php`                    | `vendor/bin/phpunit <file>`, or `--filter '(A\|B)'` for several    |
 | `*.spec.*`, `*.test.*` scripts | `npx vitest run` or `npx jest`, as the nearest `package.json` says |
-| `test_*.py`, `*_test.py`       | `python -m pytest`                                                 |
+| `test_*.py`, `*_test.py`       | `<interpreter> -m pytest` (see below)                              |
 | `*_test.go`                    | `go test` per package                                              |
 | Rust files                     | `cargo test`                                                       |
 
-A script whose runner the project does not make plain is left out of the
-command. Several runners are joined with `&&`. When your session sits below
+pytest runs with the interpreter of the virtual environment nearest the tests:
+`venv/bin/python`, then `.venv/bin/python`, in each directory from the first
+test's own up to the project root, such as `backend/venv/bin/python`. With
+none, it is `python` from your `PATH`. A script whose runner the project does
+not make plain is left out of the command. Several runners are joined with `&&`. When your session sits below
 the project's root (inside an ancestor project), the command starts with
 `cd <project root> &&`. `t` copies it.
 

@@ -16,6 +16,8 @@ final readonly class StubbedMember
      * @param list<mixed>|null $params the member's signature parameters as the wire states them
      * @param list<PinnedValue> $returns
      * @param list<CallMatcher> $calledWith the argument-list assertions on the member, empty when the wire states none
+     * @param 'raises'|'wraps'|null $replacement what replaces the member: one that only raises (a tripwire), one that calls the original (a spy), or null for anything else
+     * @param string|null $seam another private member the test calls on the receiver it patches, which makes the patch a seam of the unit under test
      */
     public function __construct(
         public string $name,
@@ -24,6 +26,8 @@ final readonly class StubbedMember
         public ?array $params,
         public array $returns,
         public array $calledWith = [],
+        public ?string $replacement = null,
+        public ?string $seam = null,
     ) {}
 
     /**
@@ -59,7 +63,19 @@ final readonly class StubbedMember
             $returns[] = $pinned;
         }
 
-        return new self($name, $line, $api, $params, $returns, self::calledWith($raw['called_with'] ?? null));
+        $replacement = $raw['replacement'] ?? null;
+        $seam = $raw['seam'] ?? null;
+
+        return new self(
+            $name,
+            $line,
+            $api,
+            $params,
+            $returns,
+            self::calledWith($raw['called_with'] ?? null),
+            in_array($replacement, ['raises', 'wraps'], true) ? $replacement : null,
+            is_string($seam) && $seam !== '' ? $seam : null,
+        );
     }
 
     /**

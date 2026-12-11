@@ -44,7 +44,7 @@ final class ProjectConfigurationLoader
      * raises a worker's heap as invalid. Nothing compared the two.
      * {@see \Knossos\Tests\Phpunit\Configuration\ProjectConfigurationSchemaAgreementTest} now does.
      */
-    public const LIMIT_KEYS = ['max_files', 'max_file_bytes', 'worker_timeout_ms', 'worker_memory_mb', 'language_concurrency', 'watch_scan_timeout_ms', 'refresh_budget_ms', 'warm_metrics'];
+    public const LIMIT_KEYS = ['max_files', 'max_file_bytes', 'worker_timeout_ms', 'worker_memory_mb', 'language_concurrency', 'watch_scan_timeout_ms', 'refresh_budget_ms', 'warm_metrics', 'walk_timeout_ms'];
     public const BOUNDARY_KEYS = ['name', 'path_prefix', 'namespace_prefix'];
     public const GATE_KEYS = ['name', 'command', 'applies_to'];
     public const POLICY_KEYS = ['id', 'from_boundary', 'allow_targets', 'deny_targets', 'edge_kinds'];
@@ -106,6 +106,7 @@ final class ProjectConfigurationLoader
             watchScanTimeoutMs: $limits['watch_scan_timeout_ms'],
             refreshBudgetMs: $limits['refresh_budget_ms'],
             warmMetrics: $limits['warm_metrics'],
+            walkTimeoutMs: $limits['walk_timeout_ms'],
             webRoots: $webRoots,
             enrichers: $enrichers,
             gates: $gates,
@@ -168,7 +169,7 @@ final class ProjectConfigurationLoader
     /**
      * The `limits` object, every setting bounded and null when absent.
      *
-     * @return array{max_files: ?int, max_file_bytes: ?int, worker_timeout_ms: ?int, worker_memory_mb: ?int, language_concurrency: ?int, watch_scan_timeout_ms: ?int, refresh_budget_ms: ?int, warm_metrics: ?bool}
+     * @return array{max_files: ?int, max_file_bytes: ?int, worker_timeout_ms: ?int, worker_memory_mb: ?int, language_concurrency: ?int, watch_scan_timeout_ms: ?int, refresh_budget_ms: ?int, warm_metrics: ?bool, walk_timeout_ms: ?int}
      */
     private static function limits(mixed $value): array
     {
@@ -193,6 +194,10 @@ final class ProjectConfigurationLoader
             'refresh_budget_ms' => self::optionalInteger($limits, 'refresh_budget_ms', 0, 600_000),
             // Whether a scan that publishes starts the metrics warmer; read by the scan.
             'warm_metrics' => self::optionalBoolean($limits, 'warm_metrics'),
+            // The budget of a graph walk tool called without timeout_ms, in place of the
+            // one scaled to the graph; read when the query runs. The bounds are those of
+            // \Knossos\Query\GraphSizedBudget, kept literal so this layer does not reach up into Query.
+            'walk_timeout_ms' => self::optionalInteger($limits, 'walk_timeout_ms', 1_000, 60_000),
         ];
     }
 

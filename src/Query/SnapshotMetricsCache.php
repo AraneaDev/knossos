@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use JsonException;
+use Knossos\Scanner\Protocol\DeferredImportEdge;
 use Knossos\Scanner\Protocol\ErasedTypeEdge;
 use Knossos\Store\SharedNodeKinds;
 use Knossos\Store\SnapshotPayload;
@@ -42,7 +43,7 @@ final readonly class SnapshotMetricsCache
      */
     private const SOURCES = [
         QualityGateQueryService::class, SnapshotMetrics::class, SnapshotResolver::class, AbstractArchitectureQueryService::class,
-        ReportableComponent::class, SnapshotPayload::class, SnapshotGraphReader::class, ErasedTypeEdge::class, RenameMatching::class,
+        ReportableComponent::class, SnapshotPayload::class, SnapshotGraphReader::class, ErasedTypeEdge::class, DeferredImportEdge::class, RenameMatching::class,
         SharedNodeKinds::class, OneTypeCycles::class,
     ];
 

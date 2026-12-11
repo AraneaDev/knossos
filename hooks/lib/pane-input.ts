@@ -73,6 +73,8 @@ export type PaneInputArgs = {
   allow?: AllowState | null
   session?: SessionChanges
   sessionRoot?: string | null
+  /** The virtual environment interpreters near the session's pytest tests (`presentPythons`). */
+  pythons?: ReadonlySet<string>
   live?: LiveState
   extras?: PaneExtras
   peek?: DetailInput | null
@@ -80,13 +82,13 @@ export type PaneInputArgs = {
 
 /** Everything the pane draws, from state (see {@link PaneInputArgs}). */
 export function paneInput(args: PaneInputArgs): PaneInput {
-  const { dashboard: d, brief, refresh, rescan, view, now, terminal, detail = null, allow = null, session = NO_CHANGES, sessionRoot = null, live = LIVE_OFF, extras = {}, peek = null } = args
+  const { dashboard: d, brief, refresh, rescan, view, now, terminal, detail = null, allow = null, session = NO_CHANGES, sessionRoot = null, pythons = new Set<string>(), live = LIVE_OFF, extras = {}, peek = null } = args
   const items = mergeRanked(d)
   const summary = summaryParts(d, items.length)
   const briefPolicy = brief?.status === 'ok' ? brief.policy : null
   const issues = withBriefReason(issuesInput(d), briefPolicy)
   const hues = huesOf(d)
-  const changes = changesInput(session, d.project_root, hues, sessionRoot, extras.untestedOnly === true)
+  const changes = changesInput(session, d.project_root, hues, sessionRoot, extras.untestedOnly === true, pythons)
   const drift = driftInput(d)
   const boundaries = boundariesInput(d)
   const turn = briefPolicy?.status === 'evaluated' ? String(briefPolicy.total) : null

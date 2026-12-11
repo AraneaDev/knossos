@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Query;
 
+use Knossos\Scanner\Protocol\DeferredImportEdge;
 use Knossos\Scanner\Protocol\ErasedTypeEdge;
 use Knossos\Store\SharedNodeKinds;
 
@@ -160,9 +161,10 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
         // degree, but it is what says which type a method belongs to — needed
         // below to tell a contract member from an orphan.
         $members = $contracts = $inheritanceInDegree = [];
-        // Erased type-only imports and re-export facade edges, counted per
-        // pair: they stay in the adjacency (reachability, degrees, crossings)
-        // but not in the cycle search, as in dependency_cycles.
+        // Erased type-only imports, deferred imports and re-export facade
+        // edges, counted per pair: they stay in the adjacency (reachability,
+        // degrees, crossings) but not in the cycle search, as in
+        // dependency_cycles by default.
         $erased = [];
         $facades = ReExportFacades::fromFacts($facts);
         foreach ($facts['edges'] ?? [] as $edge) {
@@ -181,7 +183,7 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
             }
             $adjacency[$edge['source_id']][] = $edge['target_id'];
             $reverse[$edge['target_id']][] = $edge['source_id'];
-            if (ErasedTypeEdge::matches($edge) || $facades->isFacadeEdge((string) $edge['kind'], (string) $edge['source_id'], (string) $edge['target_id'])) {
+            if (ErasedTypeEdge::matches($edge) || DeferredImportEdge::matches($edge) || $facades->isFacadeEdge((string) $edge['kind'], (string) $edge['source_id'], (string) $edge['target_id'])) {
                 $erased[$edge['source_id']][$edge['target_id']] = ($erased[$edge['source_id']][$edge['target_id']] ?? 0) + 1;
             }
             // Only a relationship between two reportable components is part of

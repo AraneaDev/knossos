@@ -88,6 +88,42 @@ final class DiscoveryTest extends KnossosTestCase
         }
     }
 
+    /**
+     * A link inside the root is how the project chose to lay itself out, so
+     * skipping it is a note: as a warning it reported on every scan and
+     * counted against the warning_diagnostics budget. A link that leaves the
+     * root or resolves to nothing stays a warning.
+     */
+    #[Group('discovery')]
+    public function testOnlyASymlinkInsideTheRootIsSkippedWithANote(): void
+    {
+        $base = self::scratchPath('knossos-discovery-links');
+        $root = $base . '/project';
+        mkdir($root, 0700, true);
+        file_put_contents($root . '/real.txt', 'data');
+        file_put_contents($base . '/outside.txt', 'data');
+        symlink($root . '/real.txt', $root . '/inside.txt');
+        symlink($base . '/outside.txt', $root . '/escape.txt');
+        symlink('missing.txt', $root . '/broken.txt');
+
+        try {
+            $result = (new ProjectDiscoverer(new DiscoveryConfig([$root])))->discover($root);
+            $severities = [];
+            foreach ($result->diagnostics as $diagnostic) {
+                $severities[$diagnostic->code] = $diagnostic->severity;
+            }
+            ksort($severities);
+            assertSame(['DISCOVERY_SYMLINK_BROKEN' => 'warning', 'DISCOVERY_SYMLINK_ESCAPE' => 'warning', 'DISCOVERY_SYMLINK_SKIPPED' => 'info'], $severities);
+        } finally {
+            foreach (['inside.txt', 'escape.txt', 'broken.txt', 'real.txt'] as $file) {
+                unlink($root . '/' . $file);
+            }
+            unlink($base . '/outside.txt');
+            rmdir($root);
+            rmdir($base);
+        }
+    }
+
     #[Group('discovery')]
     public function testJsoncParsingPreservesCommentLikeStringContent(): void
     {

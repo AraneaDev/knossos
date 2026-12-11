@@ -274,14 +274,15 @@ abstract readonly class AbstractArchitectureQueryService
     /**
      * SQL bounds for a minimum confidence, so filtering happens in the query rather than in PHP.
      *
+     * @param int $maxTimeoutMs the longest budget the walk accepts: 5000 ms, or {@see GraphSizedBudget::MAX_MS} for a whole-graph walk
      * @return array<string, int>
      */
-    protected function confidenceQueryBounds(int $maxEdges, int $timeoutMs, string $minConfidence): array
+    protected function confidenceQueryBounds(int $maxEdges, int $timeoutMs, string $minConfidence, int $maxTimeoutMs = GraphSizedBudget::CEILING_MS): array
     {
         if ($maxEdges < 1 || $maxEdges > QueryBounds::MAX_EDGES) {
             throw new InvalidArgumentException(sprintf('max_edges must be between 1 and %d.', QueryBounds::MAX_EDGES));
         }
-        return $this->confidenceThreshold($timeoutMs, $minConfidence);
+        return $this->confidenceThreshold($timeoutMs, $minConfidence, $maxTimeoutMs);
     }
 
     /**
@@ -290,10 +291,10 @@ abstract readonly class AbstractArchitectureQueryService
      *
      * @return array<string, int>
      */
-    protected function confidenceThreshold(int $timeoutMs, string $minConfidence): array
+    protected function confidenceThreshold(int $timeoutMs, string $minConfidence, int $maxTimeoutMs = GraphSizedBudget::CEILING_MS): array
     {
-        if ($timeoutMs < 1 || $timeoutMs > 5000) {
-            throw new InvalidArgumentException('timeout_ms must be between 1 and 5000.');
+        if ($timeoutMs < 1 || $timeoutMs > $maxTimeoutMs) {
+            throw new InvalidArgumentException(sprintf('timeout_ms must be between 1 and %d.', $maxTimeoutMs));
         }
         ConfidenceRank::rank($minConfidence);
         return self::CONFIDENCE_RANK;

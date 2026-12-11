@@ -201,7 +201,8 @@ The scan treats your project as untrusted input:
   analysis, the PHP worker a parser, the Python worker the standard-library
   `ast` module and the Rust worker a syntax parser.
 - It does not follow symlinks. A link is skipped with a diagnostic, whether it
-  points inside the project or out of it.
+  points inside the project or out of it: an info note for a link inside it, a
+  warning for one that leads out of it or resolves to nothing.
 - It does not read what you told it to ignore. Version-control and dependency
   directories (`.git`, `node_modules`, `vendor`, virtual environments, build
   output) are skipped by default, `.gitignore` is honoured, and `ignores` in

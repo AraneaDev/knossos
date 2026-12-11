@@ -24,7 +24,7 @@ final readonly class AuditTestsToolDefinition
         return [
             'name' => 'audit_tests',
             'title' => 'Audit tests',
-            'description' => 'List test doubles that no longer match the code they replace and assertions that cannot fail. Use before trusting a green suite, or after changing a signature.',
+            'description' => 'List test doubles that no longer match the code they replace and assertions that cannot fail. Use before trusting a green suite, or after changing a signature. Mark a finding as intended with a test_finding_suppressions entry in knossos.json ({rule, path, reason}).',
             'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => true, 'openWorldHint' => false],
             'inputSchema' => [
                 'type' => 'object',

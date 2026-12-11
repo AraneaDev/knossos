@@ -157,6 +157,10 @@ describe('testsNote', () => {
       "knossos: 7 tests reach this turn's changes: pkg/p0/x_test.go, pkg/p1/x_test.go, pkg/p2/x_test.go, pkg/p3/x_test.go, pkg/p4/x_test.go and 2 more. Run: go test ./pkg/p0 ./pkg/p1 ./pkg/p2 ./pkg/p3 ./pkg/p4 ./pkg/p5 ./pkg/p6",
     )
   })
+  it("runs pytest with the project's virtual environment when one sits nearest the tests", () =>
+    expect(testsNote([{ path: 'backend/tests/test_api.py', distance: 1 }], [], new Set(), null, new Set(['backend/venv/bin/python']))?.text).toBe(
+      "knossos: 1 test reaches this turn's changes. Run: backend/venv/bin/python -m pytest backend/tests/test_api.py",
+    ))
   it('says nothing when no test reaches the changes', () => expect(testsNote([], [], new Set())).toBeNull())
 })
 

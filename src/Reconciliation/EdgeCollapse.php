@@ -21,7 +21,10 @@ use Knossos\Store\StableId;
  * key; `speculative` is the winner's alone, since a confirmed site confirms the
  * edge. For an {@see ErasedTypeEdge} kind, when any occurrence carries
  * `type_only`, `type_only_variants` lists every value seen (a missing marker is
- * `false`), so one runtime import keeps the dependency real. The edge's
+ * `false`), so one runtime import keeps the dependency real. `deferred` stays
+ * only when every occurrence carries it
+ * ({@see \Knossos\Scanner\Protocol\DeferredImportEdge}), so one module-level
+ * import keeps the dependency a load-time one. The edge's
  * evidence is the winner's span (path, start line, end line), so the line
  * points at the site that earned the confidence, and its stable id hashes that
  * evidence.
@@ -125,6 +128,11 @@ final class EdgeCollapse
             $variants[] = ($edge->attributes['type_only'] ?? false) === true;
             foreach (is_array($edge->attributes['type_only_variants'] ?? null) ? $edge->attributes['type_only_variants'] : [] as $variant) {
                 $variants[] = $variant === true;
+            }
+        }
+        foreach ($edges as $edge) {
+            if (($edge->attributes['deferred'] ?? false) !== true) {
+                unset($attributes['deferred']);
             }
         }
         if (array_key_exists('speculative', $winner->attributes)) {

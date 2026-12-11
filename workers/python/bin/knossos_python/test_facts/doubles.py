@@ -16,6 +16,7 @@ import ast
 
 from ..fixtures import fixture_name
 from ..module_index import ProjectModuleIndex
+from . import replacements
 from .bindings import Bindings
 from .configuration import Configuration
 from .conftests import ConftestFixture, Derive
@@ -75,6 +76,9 @@ class TestDoubles:
             self._patch(record, arguments)
         if arguments.spread:
             record.names_open = True
+        if kind not in {"patch.multiple", "patch.dict"}:
+            shape = replacements.of_keywords(arguments, self.files, record.self_member)
+            record.replacement = record.replacement or shape
         if record.self_member is not None and is_dunder(record.self_member) and kind != "patch.dict":
             # Ruling P3: a dunder is no member, and a target without its member would read as the whole owner.
             # A `patch.dict` of `m.__dict__` patches the owner's namespace, which is its target (G4-07).
@@ -125,9 +129,12 @@ class TestDoubles:
                 record.name(member, arguments.member.lineno if arguments.member else record.node.lineno, _api(kind))
         api = _api(kind)
         self._located(record, arguments, located, api)
+        receiver = arguments.owner if text is None else None
+        record.seam = replacements.seam(self.files, record.node, receiver, record.self_member)
         keywords = arguments.keywords
         if kind == "spy":
             record.automock = record.autospec = record.spy = True
+            record.replacement = replacements.WRAPS
             record.receiver = record.owner is not None and record.owner.kind == "class"
             return
         if kind == "setattr":
@@ -139,6 +146,7 @@ class TestDoubles:
         if arguments.new is not None:
             self._new[id(record)] = arguments.new
             record.handle_less = True
+            record.replacement = replacements.of_value(arguments.new, self.files, record.self_member)
 
     def _patch_spec(self, record: DoubleRecord, keywords: dict[str, ast.expr], located: Located | None) -> None:
         if is_given(keywords.get("create")):
@@ -220,6 +228,7 @@ class TestDoubles:
                 double.owner, double.self_member = record.owner, record.self_member
                 double.members = {**record.members, **double.members}
                 double.handle_less = False
+                double.seam = double.seam or record.seam
             return
         self.configuration.replacement(record, None, replacement)
 

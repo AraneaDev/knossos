@@ -491,6 +491,40 @@ class ModuleLayout:
                 return module_name(candidate.relative_to(self.root).as_posix())
         return None
 
+    def type_only_module(self, module: str) -> str | None:
+        """How to spell the one project module a type-only import of ``module`` can mean, when no search finds it.
+
+        A type checker's search path is often set where Knossos cannot read
+        it: ``MYPYPATH=config/typing`` in a wrapper script, an editor's
+        ``extraPaths``. An import under ``if TYPE_CHECKING:`` is only ever
+        resolved there, so a module of that name in exactly one directory of
+        the discovered Python files, a directory that is no package, is the
+        one it names. Two such directories, a name the standard library owns,
+        or no list of discovered files resolve nothing. The file found is
+        recorded as read (:meth:`module_in_directory`); which other
+        directories hold no such module is not, so a second one appearing is
+        seen when the importer is next scanned.
+        """
+        if not self._source_files:
+            return None
+        parts = module.split(".")
+        if "" in parts or parts[0] in STDLIB_MODULE_NAMES:
+            return None
+        tails = ("/".join(parts) + suffix for suffix in (".py", ".pyi", "/__init__.py", "/__init__.pyi"))
+        endings = tuple(f"/{tail}" for tail in tails)
+        directories: set[PurePosixPath] = set()
+        for relative in self._source_files:
+            if not relative.endswith(endings):
+                continue
+            # The directory the import would be searched from, less the module's own segments.
+            path = PurePosixPath(relative)
+            directory = path.parents[len(parts) - (0 if path.stem == "__init__" else 1)]
+            if directory.parts and f"{directory.as_posix()}/__init__.py" not in self._source_files:
+                directories.add(directory)
+        if len(directories) != 1:
+            return None
+        return self.module_in_directory(directories.pop(), module)
+
     def is_package_directory(self, directory: PurePosixPath) -> bool:
         """Whether the project directory ``directory`` holds an ``__init__.py``; the probe is recorded."""
         marker = self.root.joinpath(*directory.parts, "__init__.py")

@@ -221,10 +221,15 @@ export class CallReferences {
         const callee = ts.isPropertyAccessExpression(node.expression)
             ? node.expression.name
             : node.expression;
-        const symbol = unalias(
+        const typed = unalias(
             this.context.checker,
             this.context.checker.getSymbolAtLocation(callee),
         );
+        // Typed by an interface, the member is the interface's signature:
+        // the literal behind the binding holds the function that runs.
+        const symbol = typed?.declarations?.some(isValueMember)
+            ? typed
+            : (this.literalMember(node.expression) ?? typed);
         const declarations = symbol?.declarations ?? [];
         if (declarations.some((declaration) => isFunctionBinding(declaration)))
             return this.context.symbolReference(symbol, "function", true);
@@ -236,7 +241,45 @@ export class CallReferences {
             )
         )
             return this.context.symbolReference(symbol, "method", true);
+        if (symbol !== typed && declarations.some(ts.isMethodDeclaration))
+            return this.context.symbolReference(symbol, "method", true);
         return null;
+    }
+
+    /**
+     * The member of the object literal a `const` binding holds that
+     * `receiver.name` reads, when the receiver is that binding:
+     * `validators.port` with `export const validators: Validators = { port }`.
+     * Undefined for anything else.
+     */
+    literalMember(expression) {
+        if (!ts.isPropertyAccessExpression(expression)) return undefined;
+        const checker = this.context.checker;
+        const binding = unalias(
+            checker,
+            checker.getSymbolAtLocation(expression.expression),
+        )?.valueDeclaration;
+        if (
+            binding === undefined ||
+            !ts.isVariableDeclaration(binding) ||
+            !(ts.getCombinedNodeFlags(binding) & ts.NodeFlags.Const)
+        )
+            return undefined;
+        const literal = unwrapExpression(binding.initializer);
+        if (literal === undefined || !ts.isObjectLiteralExpression(literal))
+            return undefined;
+        const name = expression.name.text;
+        const member = literal.properties.find(
+            (property) =>
+                (ts.isPropertyAssignment(property) ||
+                    ts.isMethodDeclaration(property)) &&
+                (ts.isIdentifier(property.name) ||
+                    ts.isStringLiteral(property.name)) &&
+                property.name.text === name,
+        );
+        return member === undefined
+            ? undefined
+            : checker.getSymbolAtLocation(member.name);
     }
 
     typeReference(node) {
@@ -346,7 +389,8 @@ export class CallReferences {
                 signature?.declaration?.symbol,
                 callableKind(signature?.declaration),
                 true,
-            )
+            ) ??
+            this.context.implementationReference(node.expression, "function")
         );
     }
 
@@ -500,4 +544,11 @@ function hookFramework(declaration, call) {
         if (importsModule(file, "vue")) return "vue";
     }
     return null;
+}
+
+/** A declaration that holds a value: anything but a signature in a type. */
+function isValueMember(declaration) {
+    return !(
+        ts.isPropertySignature(declaration) || ts.isMethodSignature(declaration)
+    );
 }

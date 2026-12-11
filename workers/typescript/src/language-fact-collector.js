@@ -13,6 +13,11 @@ import { CallReferences } from "./call-references.js";
 import { ComponentFrameworkEnricher } from "./component-framework-enricher.js";
 import { DeclarationFacts } from "./declaration-facts.js";
 import {
+    importedImplementation,
+    implementationOf,
+    implementationSymbol,
+} from "./declaration-implementations.js";
+import {
     externalName,
     canonicalForDeclaration,
     declarationKind,
@@ -178,6 +183,21 @@ export class TypeScriptLanguageFactCollector {
             const name = externalName(this.checker, input, symbol);
             return name === null ? null : reference(`external_${hint}`, name);
         }
+        // Declared by a `.d.ts` beside the `.js` that runs: the use is the
+        // implementation's (see declaration-implementations.js).
+        const implementation = implementationOf(
+            declaration.getSourceFile(),
+            this.project.sourceFileAt,
+        );
+        const implemented =
+            implementation === null
+                ? null
+                : implementationSymbol(
+                      this.checker,
+                      declaration,
+                      implementation,
+                  );
+        if (implemented) return this.symbolReference(implemented, hint, value);
         // A call resolves to the arrow or function expression itself; the
         // node is the module-level binding it initialises.
         const binding = functionBindingOf(declaration);
@@ -195,6 +215,22 @@ export class TypeScriptLanguageFactCollector {
         const kind = declarationKind(declaration, hint);
         const canonical = canonicalForDeclaration(declaration, relative);
         return reference(kind, canonical);
+    }
+
+    /**
+     * What an imported name reaches when its import resolved to a
+     * declaration file that leaves it out, but the JavaScript beside that
+     * file declares it; null otherwise (see importedImplementation).
+     */
+    implementationReference(location, hint) {
+        const symbol = importedImplementation(
+            this.checker,
+            location,
+            this.project.sourceFileAt,
+        );
+        return symbol === null
+            ? null
+            : this.symbolReference(symbol, hint, true);
     }
 
     currentSource() {

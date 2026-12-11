@@ -72,9 +72,10 @@ export type ChangesInput = {
 
 /**
  * The Changes tab's view of the session's changes; `root` places the files on
- * disk, and the command changes to it when `sessionRoot` is elsewhere.
+ * disk, and the command changes to it when `sessionRoot` is elsewhere; it
+ * runs pytest with the interpreter of `pythons` nearest the tests.
  */
-export function changesInput(changes: SessionChanges, root: string | null, hues: Hues = NO_HUES, sessionRoot: string | null = null, untestedOnly = false): ChangesInput {
+export function changesInput(changes: SessionChanges, root: string | null, hues: Hues = NO_HUES, sessionRoot: string | null = null, untestedOnly = false, pythons: ReadonlySet<string> = new Set()): ChangesInput {
   const files = Object.entries(changes.files)
     .map(([path, f]) => ({
       path,
@@ -97,7 +98,7 @@ export function changesInput(changes: SessionChanges, root: string | null, hues:
     turns: changes.turns,
     files,
     tests,
-    command: testCommand(tests.map(t => t.path), changes.js_runners, cdFor(root, sessionRoot)),
+    command: testCommand(tests.map(t => t.path), changes.js_runners, cdFor(root, sessionRoot), pythons),
     boundaries: reached.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)),
     violations: changes.violations.length,
     untested,

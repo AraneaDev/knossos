@@ -63,7 +63,7 @@ final readonly class ResultEnricher
     public function enrich(ResultEnvelope $envelope, string $toolName, string $verbosity, ?int $maxChars = null, ?StalenessSnapshot $probed = null): ResultEnvelope
     {
         $total = count($envelope->evidence);
-        $base = $verbosity === 'compact' ? $this->compact($envelope) : $envelope;
+        $base = $verbosity === 'compact' ? $this->compact($toolName === 'dependency_cycles' ? self::namedCycles($envelope) : $envelope) : $envelope;
 
         $staleness = $probed !== null
             && $probed->projectId === $envelope->projectId
@@ -282,10 +282,15 @@ final readonly class ResultEnricher
 
     /**
      * Keys of lists a reader takes as complete sequences, a flow path's nodes
-     * and hops; see largestIn(). A cycle's members are a set, capped where they
-     * are found, so they stay trimmable.
+     * and hops; see largestIn(). The members of a record in the paged list
+     * (a cycle's) stay whole too: trimmed evenly with the others, a tight
+     * budget left four names of a 61-member cycle and no way to read the
+     * rest, where dropping whole cycles leaves a next_offset to resume at.
      */
     private const WHOLE_SEQUENCES = ['nodes', 'hops'];
+
+    /** The key of a paged record's list that stays whole; see WHOLE_SEQUENCES. */
+    private const WHOLE_PAGED_MEMBERS = 'members';
 
     /**
      * The largest trimmable collection in one tier, or null when that tier is
@@ -308,7 +313,8 @@ final readonly class ResultEnricher
                 // cut, it says less than it claims, so neither
                 // it nor anything in it is trimmed; the list holding it sheds whole
                 // records instead.
-                if (!is_array($value) || in_array((string) $key, self::WHOLE_SEQUENCES, true)) {
+                if (!is_array($value) || in_array((string) $key, self::WHOLE_SEQUENCES, true)
+                    || ((string) $key === self::WHOLE_PAGED_MEMBERS && count($path) === 2 && $paged !== null && $path[0] === $paged)) {
                     continue;
                 }
                 $keyPath = [...$path, (string) $key];
@@ -443,6 +449,30 @@ final readonly class ResultEnricher
         }
         return implode('.', $path);
     }
+    /**
+     * dependency_cycles as compact shows it: each cycle without the
+     * relationships that close it and without its member ids, which the
+     * members, named once the legend is applied, already say. verbosity: full
+     * keeps both.
+     */
+    private static function namedCycles(ResultEnvelope $envelope): ResultEnvelope
+    {
+        $cycles = $envelope->data['cycles'] ?? null;
+        if (!is_array($cycles) || !array_is_list($cycles)) {
+            return $envelope;
+        }
+        $data = $envelope->data;
+        $data['cycles'] = array_map(static function (mixed $cycle): mixed {
+            if (is_array($cycle)) {
+                unset($cycle['relationships'], $cycle['member_ids']);
+            }
+
+            return $cycle;
+        }, $cycles);
+
+        return $envelope->withData($data);
+    }
+
     /** Trim evidence to a preview, which is the default because full evidence rarely fits a context budget. */
 
     private function compact(ResultEnvelope $envelope): ResultEnvelope

@@ -10,6 +10,7 @@
 import path from "node:path";
 import ts from "typescript";
 import { importIsTypeOnly, unalias } from "./declaration-kinds.js";
+import { implementationOf } from "./declaration-implementations.js";
 import { moduleAttributes } from "./module-entry.js";
 import { nodeBuiltinPackage } from "./node-builtins.js";
 import {
@@ -336,9 +337,14 @@ export class ModuleTargets {
             symbol?.declarations?.find((item) => ts.isSourceFile(item)) ??
             this.requiredSourceFile(location);
         if (!declaration) return null;
+        // A `.d.ts` beside the `.js` that runs: the import is the implementation's.
+        const implementation = implementationOf(
+            declaration,
+            this.context.project.sourceFileAt,
+        );
         const relative = relativeInside(
             this.context.root,
-            declaration.fileName,
+            (implementation ?? declaration).fileName,
         );
         if (relative === null || belowNodeModules(relative)) return null;
         return reference("module", relative);

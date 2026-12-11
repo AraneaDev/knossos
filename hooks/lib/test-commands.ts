@@ -39,6 +39,44 @@ export function namedByCommand(test: string, js: JsRunners = {}): boolean {
   return runner === 'phpunit' || runner === 'pytest' || (runner === 'js' && (js[test] ?? null) !== null)
 }
 
+/** The virtual environment directories looked for in each directory, in order of preference. */
+const VENVS = ['venv', '.venv']
+
+/**
+ * The Python interpreters of the virtual environments that could run the
+ * pytest tests among `tests`, relative to the project root: in each
+ * directory from a test's own up to the root, `venv/bin/python` then
+ * `.venv/bin/python`. Nearest the tests first, each once. Which exist is for
+ * the caller to find out; `testCommand` takes the ones that do.
+ */
+export function pythonCandidates(tests: string[]): string[] {
+  const found: string[] = []
+  for (const test of tests.filter(t => runnerOf(t) === 'pytest')) {
+    const parts = test.split('/').slice(0, -1)
+    for (let depth = parts.length; depth >= 0; depth--) {
+      const dir = parts.slice(0, depth).join('/')
+      for (const venv of VENVS) {
+        const python = `${dir === '' ? '' : `${dir}/`}${venv}/bin/python`
+        if (!found.includes(python)) found.push(python)
+      }
+    }
+  }
+  return found
+}
+
+/**
+ * The interpreter to run `tests` (pytest tests) with: the virtual environment
+ * nearest the first test that has one, of those `present` holds, else
+ * `python` from the PATH, which may be another environment altogether.
+ */
+function pythonFor(tests: string[], present: ReadonlySet<string>): string {
+  for (const test of tests) {
+    const python = pythonCandidates([test]).find(p => present.has(p))
+    if (python !== undefined) return python
+  }
+  return 'python'
+}
+
 /**
  * A command that runs `tests`, by the runner their paths call for: PHPUnit
  * for `*Test.php` (the file, or a `--filter` over the classes for several),
@@ -48,9 +86,11 @@ export function namedByCommand(test: string, js: JsRunners = {}): boolean {
  * unknown is left out rather than handed to a runner that may not be there.
  * Several runners are joined with `&&`; null when no path names a runner.
  * The paths are relative to the project root, so a command run from
- * elsewhere (`cd`, see `cdFor`) changes to it first.
+ * elsewhere (`cd`, see `cdFor`) changes to it first. pytest runs with the
+ * interpreter of the virtual environment nearest the tests, of those
+ * `pythons` says exist (`pythonCandidates`), or `python` when none does.
  */
-export function testCommand(tests: string[], js: JsRunners = {}, cd: string | null = null): string | null {
+export function testCommand(tests: string[], js: JsRunners = {}, cd: string | null = null, pythons: ReadonlySet<string> = new Set()): string | null {
   const of = (runner: keyof typeof RUNNERS) => tests.filter(t => runnerOf(t) === runner)
   const php = of('phpunit')
   const vitest = of('js').filter(t => js[t] === 'vitest')
@@ -63,7 +103,7 @@ export function testCommand(tests: string[], js: JsRunners = {}, cd: string | nu
   if (php.length > 1) commands.push(`vendor/bin/phpunit --filter ${quote(`(${[...new Set(php.map(t => baseName(t).slice(0, -4)))].join('|')})`)}`)
   if (vitest.length > 0) commands.push(`npx vitest run ${vitest.map(quote).join(' ')}`)
   if (jest.length > 0) commands.push(`npx jest ${jest.map(quote).join(' ')}`)
-  if (pytest.length > 0) commands.push(`python -m pytest ${pytest.map(quote).join(' ')}`)
+  if (pytest.length > 0) commands.push(`${quote(pythonFor(pytest, pythons))} -m pytest ${pytest.map(quote).join(' ')}`)
   if (go.length > 0) commands.push(`go test ${go.map(quote).join(' ')}`)
   if (of('cargo').length > 0) commands.push('cargo test')
   if (commands.length === 0) return null

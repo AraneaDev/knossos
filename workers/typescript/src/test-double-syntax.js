@@ -138,6 +138,20 @@ export function chainedImplementation(node) {
     return functionArgument(pin?.call.arguments[0]);
 }
 
+/**
+ * Whether an implementation only throws: a tripwire proving the member it
+ * replaces is never called, so it stubs nothing.
+ */
+export function onlyThrows(implementation) {
+    const body = implementation?.body;
+    return (
+        body !== undefined &&
+        ts.isBlock(body) &&
+        body.statements.length > 0 &&
+        body.statements.every((statement) => ts.isThrowStatement(statement))
+    );
+}
+
 /** An arrow or function expression, past its parentheses; undefined for anything else. */
 export function functionArgument(expression) {
     if (expression === undefined) return undefined;

@@ -14,6 +14,7 @@ import type { Flash } from '../lib/flash'
 import { FEEDBACK_MS } from '../lib/chrome'
 import { isWatching, LIVE_OFF } from '../lib/live'
 import { relativise } from '../lib/paths'
+import { pythonCandidates } from '../lib/test-commands'
 import { stopClocks } from './motion'
 import { mod, stopWatcher } from './state'
 
@@ -42,6 +43,19 @@ export async function placed(io: Port, path: string): Promise<string> {
   if (cut < 0) return path
   const dir = await io.fs.stat(cut === 0 ? '/' : path.slice(0, cut), { resolve: true }).catch(() => undefined)
   return dir?.realPath === undefined ? path : `${dir.realPath.replace(/\/+$/, '')}/${path.slice(cut + 1)}`
+}
+
+/**
+ * Which of the virtual environment interpreters near the pytest tests among
+ * `tests` exist (`pythonCandidates`), relative to the project `root`, so a
+ * test command runs pytest with the project's own environment. Nothing is
+ * asked without a root or a pytest test; a path that cannot be read is none.
+ */
+export async function presentPythons(io: Port, root: string | null, tests: string[]): Promise<ReadonlySet<string>> {
+  const candidates = root === null ? [] : pythonCandidates(tests)
+  const base = (root ?? '').replace(/\/+$/, '')
+  const found = await Promise.all(candidates.map(async python => (await io.fs.stat(`${base}/${python}`, { resolve: true }).catch(() => undefined)) != null))
+  return new Set(candidates.filter((_, i) => found[i]))
 }
 
 /** Turns the mod off for the session: the wrapper found no knossos binary to run. */

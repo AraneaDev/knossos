@@ -78,6 +78,17 @@ final class EdgeCollapseTest extends KnossosTestCase
         assertSame(5, array_values($records)[0]['start_line']);
     }
 
+    public function testAnImportIsDeferredOnlyWhenEveryOccurrenceIs(): void
+    {
+        $deferred = $this->collapse([self::edge('imports', 1, attributes: ['deferred' => true]), self::edge('imports', 4, attributes: ['deferred' => true])]);
+        assertSame(['deferred' => true], array_values($deferred)[0]['attributes']);
+        // One module-level import makes the dependency a load-time one, whichever occurrence wins.
+        foreach ([[1, 4], [4, 1]] as [$deferredLine, $eagerLine]) {
+            $mixed = $this->collapse([self::edge('imports', $deferredLine, attributes: ['deferred' => true]), self::edge('imports', $eagerLine)]);
+            assertSame([], array_values($mixed)[0]['attributes']);
+        }
+    }
+
     public function testTypeOnlyVariantsAreKeptForEveryErasedTypeKind(): void
     {
         foreach (['imports', 're_exports'] as $kind) {

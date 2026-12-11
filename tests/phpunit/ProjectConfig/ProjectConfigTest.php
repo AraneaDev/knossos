@@ -121,6 +121,32 @@ final class ProjectConfigTest extends KnossosTestCase
         }
     }
 
+    /**
+     * A walk tool's omitted timeout_ms scaled to at most 5 s, which stopped
+     * dependency_cycles and check_architecture a third of the way through a
+     * 216k-edge graph. A project can now give its walks a longer budget.
+     */
+    #[Group('project-config')]
+    public function testTheWalkTimeoutIsALimitWithItsOwnRange(): void
+    {
+        $root = self::scratchPath('knossos-stale-walk');
+        mkdir($root, 0o700);
+        try {
+            assertSame(null, ProjectConfigurationLoader::load($root, [$root])->walkTimeoutMs);
+            foreach ([1_000, 30_000, 60_000] as $bound) {
+                file_put_contents($root . '/knossos.json', '{"version":1,"limits":{"walk_timeout_ms":' . $bound . '}}');
+                assertSame($bound, ProjectConfigurationLoader::load($root, [$root])->walkTimeoutMs);
+            }
+            foreach (['999', '60001', '"5000"'] as $invalid) {
+                file_put_contents($root . '/knossos.json', '{"version":1,"limits":{"walk_timeout_ms":' . $invalid . '}}');
+                $error = captureThrows(fn() => ProjectConfigurationLoader::load($root, [$root]), DiscoveryException::class);
+                assertSame('PROJECT_CONFIG_INVALID: walk_timeout_ms must be between 1000 and 60000.', $error->getMessage());
+            }
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
     /** A scan starts the metrics warmer unless the project says false; anything but a boolean is refused. */
     #[Group('project-config')]
     public function testWarmMetricsIsATrueOrFalseLimit(): void

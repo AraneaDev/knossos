@@ -39,6 +39,7 @@ final class CycleListing
         public readonly int $timeoutMs = 1000,
         public readonly bool $withinType = false,
         public readonly bool $includeFacades = false,
+        public readonly bool $includeDeferredImports = false,
     ) {}
 
     /** Record the listing; health does this once it has answered. */

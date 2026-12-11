@@ -556,7 +556,15 @@ know. The attributes are `testDoubleAttributes` and `testCaseAttributes` in
   (mocktopus), `given` (galvanic) and `impl` (a hand-written fake's method), or
   `unknown`), `params` is the signature shape
   above and each `returns` entry is `{api, line, once, assignable, typed}`
-  (`assignable` is `true`, `false` or `"unknown"`). A member may also carry
+  (`assignable` is `true`, `false` or `"unknown"`). A member may carry
+  `replacement`, what replaces it when that is no stub: `raises` for one that
+  only raises (`side_effect=AssertionError(...)`, a function whose body only
+  raises or throws), `wraps` for one that calls the original (`wraps=`,
+  `mocker.spy`, a function calling a name bound to the original); the Python
+  worker sends both and the TypeScript worker `raises` for a
+  `mockImplementation` that only throws. A Python member a patch replaces may
+  carry `seam`, another private member the test calls on the same receiver.
+  A member may also carry
   `called_with`, the argument-list assertions on it, each
   `{api, line, count, spread, keywords?, negated?, literals?, refused_arguments?}` (`count` arguments listed, `spread` when one is a
   spread so the real count is open; `keywords`, the keyword names among them in

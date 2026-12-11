@@ -11,6 +11,7 @@ from .declarations import Declarations
 from .frameworks import DjangoFactEnricher, FastApiFactEnricher, FlaskFactEnricher, PythonFrameworkRoleEnricher
 from .module_imports import ModuleImports
 from .module_index import ProjectModuleIndex
+from .name_strings import NameStrings
 from .receiver_types import ReceiverTypeInference
 
 
@@ -91,6 +92,7 @@ class PythonAstFactCollector(ast.NodeVisitor):
         self.imports = ModuleImports(self)
         self.declarations = Declarations(self)
         self.calls = CallEdges(self)
+        self.name_strings = NameStrings(self)
 
     def collect(self) -> dict[str, Any]:
         self.facts.add_node(
@@ -439,6 +441,9 @@ class PythonAstFactCollector(ast.NodeVisitor):
                 if named is not None and named.startswith(("py:function:", "py:class:")) and named != self.current():
                     self.facts.add_edge("references", self.current(), named, node)
         self.generic_visit(node)
+
+    def visit_Constant(self, node: ast.Constant) -> None:
+        self.name_strings.record(node)
 
     def visit_Call(self, node: ast.Call) -> None:
         self.calls.record(node)

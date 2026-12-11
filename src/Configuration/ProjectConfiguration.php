@@ -23,6 +23,7 @@ final readonly class ProjectConfiguration
      * @param list<ProjectGate> $gates commands the project runs before a commit, in the order it declared them
      * @param bool|null $warmMetrics false keeps a scan from starting the metrics warmer; null for its default, on
      * @param int|null $languageConcurrency how many languages' workers a scan runs at once; null for its default
+     * @param int|null $walkTimeoutMs the time budget of a graph walk tool called without timeout_ms; null to scale it with the graph
      */
     public function __construct(
         public ?string $path = null,
@@ -46,5 +47,6 @@ final readonly class ProjectConfiguration
         public array $testFindingSuppressions = [],
         public ?bool $warmMetrics = null,
         public ?int $languageConcurrency = null,
+        public ?int $walkTimeoutMs = null,
     ) {}
 }

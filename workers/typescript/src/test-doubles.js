@@ -39,6 +39,7 @@ import {
     MODULE_AUTOMOCKS,
     MODULE_MOCKS,
     objectKey,
+    onlyThrows,
     RETURN_PIN_APIS,
     rootIdentifier,
     SPIES,
@@ -492,6 +493,9 @@ class TestDoubleFile {
             line: this.line(member.nameNode),
             api: member.api,
             ...(signature === undefined ? {} : { params: signature.params }),
+            ...(onlyThrows(member.implementation)
+                ? { replacement: "raises" }
+                : {}),
             returns: member.pins.map((pin) =>
                 pinnedValue(
                     this.checker,

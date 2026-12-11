@@ -45,6 +45,20 @@ final class EdgeQueries
     }
 
     /**
+     * The index hint for a walk over every edge of a project in source order,
+     * dependency_cycles' and check_architecture's: the kind index, which reads
+     * the edges in about the order they are stored, and a sort SQLite runs
+     * before the first row arrives.
+     *
+     * The source index ({@see self::sourceOrderHint()}) gives the order
+     * without a sort, but fetches each edge's row out of storage order. On a
+     * cold page cache that was 7.7 s for 134,000 edges, where this read took
+     * 1.7 s, more than the 5 s a walk had. Warm, it costs 0.6 s against 0.3 s.
+     * The hint changes how the edges are read, never which, nor their order.
+     */
+    public const WHOLE_GRAPH_HINT = 'INDEXED BY edges_project_kind_idx';
+
+    /**
      * The index hint for reading a project's edges of `$kinds` in source order:
      * `INDEXED BY edges_project_source_idx` when those kinds are a fair share
      * of the project's edges ({@see self::selectsAFairShare()}), else
