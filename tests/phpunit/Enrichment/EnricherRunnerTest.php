@@ -66,7 +66,7 @@ final class EnricherRunnerTest extends KnossosTestCase
         ksort($received);
         assertSame(['end_line', 'file', 'id', 'kind', 'line', 'qualified_name'], array_keys($received));
         assertSame('function', $received['kind']);
-        assertSame('backend.app.urls.search', $received['qualified_name']);
+        assertSame('app.urls.search', $received['qualified_name']);
         assertSame('backend/app/urls.py', $received['file']);
         assertSame(4, $received['line']);
         assertSame(5, $received['end_line']);
@@ -184,8 +184,8 @@ final class EnricherRunnerTest extends KnossosTestCase
                 new NodeFact('ts:module:OrderList', 'module', 'frontend/src/components/OrderList.vue', 'OrderList.vue', Origin::Ast, Confidence::Certain, new Evidence('frontend/src/components/OrderList.vue', 1, 12)),
             ]),
             new ScanContribution('python:file:backend/app/urls.py', [
-                new NodeFact('py:function:search', 'function', 'backend.app.urls.search', 'search', Origin::Ast, Confidence::Certain, new Evidence('backend/app/urls.py', 4, 5)),
-                new NodeFact('py:class:Other', 'class', 'backend.app.urls.Other', 'Other', Origin::Ast, Confidence::Certain, new Evidence('backend/app/urls.py', 10, 11)),
+                new NodeFact('py:function:search', 'function', 'app.urls.search', 'search', Origin::Ast, Confidence::Certain, new Evidence('backend/app/urls.py', 4, 5)),
+                new NodeFact('py:class:Other', 'class', 'app.urls.Other', 'Other', Origin::Ast, Confidence::Certain, new Evidence('backend/app/urls.py', 10, 11)),
             ]),
         ]);
     }

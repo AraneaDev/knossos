@@ -59,6 +59,9 @@ final class ComponentWorkerTest extends KnossosTestCase
         // Unreadable components keep a module and say why; template and framework-global diagnostics are dropped.
         self::assertSame(['src/components/Broken.vue', 'src/components/Tsx.vue'], $scan->diagnosticPaths('COMPONENT_UNPARSED'));
         self::assertContains('src/components/Tsx.vue', $scan->moduleNames());
+        // The fixture's package.json declares no dependencies: one that declared
+        // `vue` with no node_modules would be reported as not installed, with its
+        // type errors folded into that one diagnostic.
         self::assertSame(['src/App.vue'], $scan->diagnosticPaths('TS2322'));
         self::assertSame([], $scan->diagnosticPaths('TS2304'));
         // A generic component's type parameters are declared in its script tag.

@@ -4,7 +4,7 @@
 # Usage: knossos-run.sh <turn-brief|dashboard> <project-dir> [options...]
 #        knossos-run.sh component-detail <project-dir> <name>
 #        knossos-run.sh file-detail <project-dir> <file>
-#        knossos-run.sh scan <project-dir>
+#        knossos-run.sh scan <project-dir> [--first]
 #        knossos-run.sh allow-root <root>
 #        knossos-run.sh watch <project-dir> [--poll-ms=N]
 #        knossos-run.sh session-changes <project-dir> --since=<snapshot>
@@ -39,7 +39,7 @@
 # the mod asking for something the wrapper will never run is a defect, not
 # a quiet moment. The third is a `scan` that was killed by a signal, ran out
 # of time or died without an answer: it prints {"status":"killed","signal":N},
-# {"status":"timed-out"} or {"status":"crashed","exit":N}, and keeps the reason
+# {"status":"timed-out","limit_s":N} or {"status":"crashed","exit":N}, and keeps the reason
 # of the first two in the log `knossos doctor` reads.
 #
 # `watch` is the one that does not end on its own: it becomes the live

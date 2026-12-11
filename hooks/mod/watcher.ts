@@ -40,12 +40,18 @@ export const watchArgs = (pollMs: number): string[] => [`--poll-ms=${pollMs}`]
 /** The wrapper bounds a turn brief at 60 s, plus room for it to exit on its own. */
 const BRIEF_TIMEOUT_MS = 70_000
 
-/**
- * The wrapper bounds a rescan at 5 minutes, the bound of a watch scan, plus room
- * for it to exit on its own: the rescan after an allow is a project's first full
- * scan, which can take far longer than an incremental one.
- */
+/** The wrapper bounds a rescan at 5 minutes, the bound of a watch scan, plus room for it to exit on its own. */
 const RESCAN_TIMEOUT_MS = 310_000
+
+/** What asks the wrapper for a root's first scan, a full one, which it bounds at 9 minutes instead. */
+export const FIRST_SCAN_ARGS = ['--first']
+
+/**
+ * The first scan's wrapper bound plus room for it to exit on its own, and no
+ * more: `$.process.run` refuses to wait past ten minutes. A cold first scan of
+ * a few thousand files takes several minutes.
+ */
+const FIRST_SCAN_TIMEOUT_MS = 550_000
 
 /** The watcher's debounce (its default): how long it waits after a change before it scans. */
 const WATCH_DEBOUNCE_MS = 300
@@ -351,7 +357,9 @@ async function runRescan(io: Port, root?: string): Promise<void> {
 /** One run of the wrapper's `scan`; reloads the dashboard when it landed, and says whether another try could help. */
 async function scanOnce(io: Port, root?: string): Promise<Landed> {
   const started = await io.clock.now()
-  const parsed = parseRescan(await exclusively(() => wrapper(io, 'scan', [], RESCAN_TIMEOUT_MS, root)))
+  // Only a just-allowed root is named: its scan is the project's first, a full one.
+  const first = root !== undefined
+  const parsed = parseRescan(await exclusively(() => wrapper(io, 'scan', first ? FIRST_SCAN_ARGS : [], first ? FIRST_SCAN_TIMEOUT_MS : RESCAN_TIMEOUT_MS, root)))
   if (parsed?.status === 'ok' && typeof parsed.snapshot_id === 'string') await attributeScan(io, parsed.snapshot_id, started, await io.clock.now())
   if (parsed?.status === 'no-binary') return { kind: 'off' }
   if (parsed?.status !== 'ok') {

@@ -21,10 +21,24 @@ import {
  * A program reaches far more than that (a solution config's references, an
  * import across a package boundary), and a file emitted by whichever program
  * reached it first was checked under options its project never uses.
+ *
+ * When several configs include a file, one a package script typechecks with
+ * (see typecheckedConfigs) describes it before one no script
+ * reads: an editor or lint config that widens `include` (typescript-eslint's
+ * project service wants one per directory) is not how the project checks the
+ * file, and its options can raise errors the project's typecheck never does.
  */
-export function configOwners(root, parsedConfigs) {
+export function configOwners(root, parsedConfigs, packageDirectories = []) {
     const owners = new Map();
-    for (const [configPath, parsed] of parsedConfigs) {
+    const typechecked = typecheckedConfigs(root, packageDirectories);
+    // A config a package script typechecks with comes first; the rest keep
+    // their order. The sort is stable.
+    const ordered = [...parsedConfigs].sort(
+        ([a], [b]) =>
+            Number(!typechecked.has(normalize(a))) -
+            Number(!typechecked.has(normalize(b))),
+    );
+    for (const [configPath, parsed] of ordered) {
         for (const fileName of parsed.ownFileNames ?? parsed.fileNames) {
             const relative = relativeInside(root, fileName);
             if (relative !== null && !owners.has(relative))
@@ -32,6 +46,55 @@ export function configOwners(root, parsedConfigs) {
         }
     }
     return owners;
+}
+
+/** A command that typechecks from a config: `-p`/`--project` names it, else the directory's tsconfig.json. */
+const TYPECHECKER =
+    /(?:^|[\s;&|(/])(?:vue-tsc|tsc|tsgo|svelte-check|ngc)(?=\s|$)([^;&|]*)/g;
+
+/**
+ * The configs the packages' scripts typecheck with, project-relative:
+ * `vue-tsc --noEmit -p tsconfig.vitest.json` names one, a bare `tsc --noEmit`
+ * names the package's tsconfig.json, and `svelte-check --tsconfig` its own.
+ * package.json is a unit the core hashes into the cache key, so reading it
+ * here keeps every contribution keyed on what it read.
+ *
+ * @param {string} root
+ * @param {string[]} packageDirectories project-relative, `""` for the root
+ * @returns {Set<string>}
+ */
+export function typecheckedConfigs(root, packageDirectories) {
+    const configs = new Set();
+    for (const directory of packageDirectories) {
+        let scripts;
+        try {
+            scripts = JSON.parse(
+                fs.readFileSync(
+                    path.join(root, directory, "package.json"),
+                    "utf8",
+                ),
+            )?.scripts;
+        } catch {
+            continue;
+        }
+        if (scripts === null || typeof scripts !== "object") continue;
+        for (const command of Object.values(scripts)) {
+            if (typeof command !== "string") continue;
+            for (const match of command.matchAll(TYPECHECKER)) {
+                const named =
+                    /(?:^|\s)(?:-p|--project|--tsconfig)(?:\s+|=)(["']?)([^\s"']+)\1/.exec(
+                        match[1],
+                    )?.[2] ?? "tsconfig.json";
+                const absolute = path.resolve(root, directory, named);
+                const config = /\.json$/i.test(named)
+                    ? absolute
+                    : path.join(absolute, "tsconfig.json");
+                const relative = relativeInside(root, config);
+                if (relative !== null) configs.add(relative);
+            }
+        }
+    }
+    return configs;
 }
 
 /**

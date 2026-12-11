@@ -190,6 +190,9 @@ final readonly class ScanPlanner
                 $discovery->units,
                 array_map(static fn(UnitKind $kind): string => $kind->value, $kinds),
                 $configuration,
+                // What is installed decides what a TypeScript import resolves
+                // to, and discovery hashes none of it.
+                $language === 'typescript' ? NodeDependencyState::parts($discovery->rootRealpath, $discovery->units) : [],
             );
         }
 
@@ -403,11 +406,14 @@ final readonly class ScanPlanner
      * ({@see \Knossos\Filesystem\AnalysisHash}). The project's knossos.json counts by its scan
      * settings ({@see self::scanSettingsHash()}); every other unit by its bytes.
      *
-     * @param list<object> $units @param list<string> $kinds
+     * Extra parts, such as the installed dependencies ({@see NodeDependencyState}),
+     * join the units' when there are any; without them the hash is what it was.
+     *
+     * @param list<object> $units @param list<string> $kinds @param list<string> $extraParts
      */
-    private function configurationHash(array $units, array $kinds, ProjectConfiguration $configuration): string
+    private function configurationHash(array $units, array $kinds, ProjectConfiguration $configuration, array $extraParts = []): string
     {
-        $parts = [];
+        $parts = $extraParts;
         foreach ($units as $unit) {
             if (in_array($unit->kind, $kinds, true)) {
                 // The project's own knossos.json counts by the settings a worker reads, not

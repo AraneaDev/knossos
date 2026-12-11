@@ -13,7 +13,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-from conftest import NO_PYTEST_CONFIG
+from conftest import NO_ROOT_CONFIG
 from test_test_doubles import doubles
 
 MODULE = {"src2/pkg/__init__.py": "", "src2/pkg/mod.py": "def f():\n    return 1\n"}
@@ -148,14 +148,15 @@ def test_an_undeclared_directory_stays_unresolved(worker: ModuleType, project: A
 
 
 def test_each_config_probe_is_recorded_until_the_first_match(worker: ModuleType, project: Any) -> None:
-    """The files before the winner are recorded absent and the winner by its hash; later files are not probed."""
+    """Files before the winner are recorded absent, the winner by its hash; later ones pytest does not probe."""
     root = project({"tox.ini": "[pytest]\npythonpath = src2\n", "setup.cfg": "[tool:pytest]\n", **MODULE})
     index = worker.ProjectModuleIndex(root, 2_000_000)
     assert index.layout.prefixes == [(), ("src2",)]
-    absent = {name: None for name in list(NO_PYTEST_CONFIG)[:5]}
+    absent = {name: None for name in list(NO_ROOT_CONFIG)[:5]}
     assert {key: index.read_hashes[key] for key in absent} == absent
     assert index.read_hashes["tox.ini"] is not None
-    assert "setup.cfg" not in index.read_hashes
+    # setup.cfg is still read, by its hash: mypy's configuration may be there.
+    assert index.read_hashes["setup.cfg"] is not None
     assert set(absent) | {"tox.ini"} <= index.shared_reads
 
 

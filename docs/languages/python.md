@@ -29,9 +29,12 @@ source, never from stale bytecode.
 - the source roots your packages live in: `src/` when it holds no
   `__init__.py`, and the directories `pyproject.toml` declares through
   setuptools (`packages.find.where`, the `""` entry of `package-dir`), Poetry
-  (`packages[].from`), Hatch (wheel `packages`), PDM (`build.package-dir`) or
-  pytest's `pythonpath`, read from the root's pytest configuration (see
-  [module names](#module-names)).
+  (`packages[].from`), Hatch (wheel `packages`), PDM (`build.package-dir`),
+  mypy's `mypy_path` or pytest's `pythonpath`, read from the root's
+  configuration (see [module names](#module-names)); and each Python project
+  below the root, a directory holding a `pyproject.toml` or a `setup.py`,
+  with the directories its own configuration declares (see
+  [nested projects](#nested-projects)).
   Adding such a root renames the modules under it: with `bin` declared,
   `bin/pkg/x.py` is `pkg.x`, where it was `bin.pkg.x`.
 
@@ -73,6 +76,25 @@ not read them. A file pytest would refuse, such as one it cannot parse or a
 `pyproject.toml` with both tables, adds no directory. Only the root is read:
 a configuration that pytest finds elsewhere from its command-line arguments is
 not.
+
+mypy's `mypy_path` is read the same way, from the first of `mypy.ini`,
+`.mypy.ini`, `pyproject.toml` (`[tool.mypy]`) and `setup.cfg` (`[mypy]`) that
+holds a mypy section. `$MYPY_CONFIG_FILE_DIR` names the directory of that file.
+
+### Nested projects
+
+A Python project often lives in a subdirectory of the repository, and its code
+imports its packages from there: with `backend/pyproject.toml`, the file
+`backend/core/x.py` is imported as `core.x`, not `backend.core.x`. A directory
+below the root that holds a `pyproject.toml` or a `setup.py` and no
+`__init__.py` is therefore a source root, so `backend/core/x.py` is `core.x`.
+What its configuration declares (the build backends above, mypy's `mypy_path`
+and pytest's `pythonpath`, from the same files in that directory) is a source
+root too, relative to that directory, and there `..` may climb as far as the
+repository root. A project directory that is a package itself keeps its name
+from the root, though what it declares still counts. The bare root is still
+searched first, so an import spelled from the root, `import backend.core.x`,
+finds the same file and names it `core.x`.
 
 A `conftest.py` that adds a directory to `sys.path` the same way, with a path
 built from its own `__file__`, lets the test modules below it (in its directory

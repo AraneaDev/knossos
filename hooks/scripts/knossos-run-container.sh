@@ -11,7 +11,7 @@
 # except a missing docker, which prints {"status":"no-binary"}, a call it
 # refuses, which prints {"status":"refused","by":"wrapper","reason":"..."}, and
 # a scan that was killed, timed out or died without an answer, which prints
-# {"status":"killed","signal":N}, {"status":"timed-out"} or {"status":"crashed","exit":N}.
+# {"status":"killed","signal":N}, {"status":"timed-out","limit_s":N} or {"status":"crashed","exit":N}.
 #
 # The session commands take exactly what the local wrapper lets through. The
 # two that read git (`session-head`, `session-diff`) run as the caller's own

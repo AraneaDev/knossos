@@ -12,6 +12,7 @@ use Knossos\Roots\AllowedRoots;
 use Knossos\Scan\ScanLedger;
 use Knossos\Scan\ScanTarget;
 use Knossos\Scan\TreeFingerprint;
+use Knossos\Store\WalCheckpoint;
 use PDO;
 use Throwable;
 
@@ -40,6 +41,9 @@ final readonly class SharedWatch
 {
     /** How often the leader rewrites its lock state, idle or scanning. */
     private const HEARTBEAT_MS = 15_000;
+
+    /** How often an idle leader retries emptying the write-ahead log, besides once each time it settles. */
+    private const CHECKPOINT_MS = 60_000;
 
     /** The longest one scan of the watcher's may run before it is stopped, unless the project sets `limits.watch_scan_timeout_ms`. */
     public const DEFAULT_SCAN_TIMEOUT_MS = 300_000;
@@ -132,9 +136,25 @@ final readonly class SharedWatch
             return true;
         };
         // The heartbeat goes to stdout too: a reader that waits for a line notices it is still there (and can stop it).
-        $beat = static function (?string $snapshot, string $phase) use ($say, $emit): void {
+        // The leader holds the database open for hours and mostly reads it. SQLite checkpoints only when a write
+        // commits, and only as far as the readers open then allow, so the log a scan grew would keep that size
+        // until the next write. Empty it each time the watcher settles, and retry while it idles: a server or
+        // a metrics warmer that was reading at the last attempt has finished by the next.
+        $checkpointedAt = null;
+        $checkpoint = function (bool $settled) use (&$checkpointedAt): void {
+            $now = hrtime(true);
+            if (!$settled && $checkpointedAt !== null && $now - $checkpointedAt < self::CHECKPOINT_MS * 1_000_000) {
+                return;
+            }
+            $checkpointedAt = $now;
+            WalCheckpoint::truncate($this->pdo);
+        };
+        $beat = static function (?string $snapshot, string $phase) use ($say, $emit, $checkpoint): void {
             $say($snapshot, $phase);
             $emit(['event' => 'heartbeat']);
+            if ($phase === 'idle') {
+                $checkpoint(false);
+            }
         };
         $hooks = new WatchHooks($projectId, $current, static fn(): ?string => $ledger->activeSnapshot($projectId), $alive, $beat, self::HEARTBEAT_MS, $scanHolder);
         // Each scan in a process of its own: the watcher idles for hours, and a scan's memory goes with its process.
@@ -144,12 +164,15 @@ final readonly class SharedWatch
         // The limit is read for each scan, so an edit to `limits.watch_scan_timeout_ms` holds from the next one.
         $limit = $this->scanLimit ?? static fn(string $root): int => self::scanTimeoutMs($root, $allowed);
         $scanner = fn(string $root, ?string $mode, CancellationToken $cancellation): ResultEnvelope => (new ProcessScanner($this->installationRoot, $this->databasePath, $limit($root), $alive, static fn() => $beat(null, 'scanning'), self::HEARTBEAT_MS))->scan($root, $mode, $cancellation);
-        $observer = static function (array $event) use ($emit, $say): void {
+        $observer = static function (array $event) use ($emit, $say, $checkpoint): void {
             $phase = ['ready' => 'idle', 'scan_started' => 'scanning', 'scan_completed' => 'idle', 'absorbed' => 'idle'][$event['event']] ?? null;
             if ($phase !== null) {
                 $say(isset($event['snapshot_id']) ? (string) $event['snapshot_id'] : null, $phase);
             }
             $emit($event);
+            if ($phase === 'idle') {
+                $checkpoint(true);
+            }
         };
         (new WatchService($scanner, $allowed))->run($root, $pollMs, $debounceMs, 1000, $cancellation, $observer, $maxPolls, $hooks);
     }

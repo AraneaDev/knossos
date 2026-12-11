@@ -145,7 +145,7 @@ describe('startDeliberately', () => {
         await startDeliberately(port.io)
         expect(port.runs[0]).toBe(`claim ${ROOT} --execute`)
         expect(port.subs().slice(0, 3)).toEqual(['claim', 'scan', 'dashboard'])
-        expect(port.runs[1]).toBe(`scan ${ROOT}`)
+        expect(port.runs[1]).toBe(`scan ${ROOT} --first`)
         expect(port.values.get('dashboard')).toEqual(GRAPH)
     })
 

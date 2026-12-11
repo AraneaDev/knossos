@@ -236,6 +236,52 @@ final class TypeScriptAcceptanceTest extends KnossosTestCase
     }
 
     /**
+     * A module mock names its module as an import does, through the program's
+     * `paths` (`@/*` to `./src/*`), and the specs a project's `tsconfig.json`
+     * excludes still resolve through the `tsconfig.vitest.json` that covers
+     * them. The healthy aliased and relative mocks are silent; a module no
+     * source holds and a factory key the module lost are the ghosts.
+     */
+    public function testAnAliasedModuleMockResolvesThroughThePathsOfItsProgram(): void
+    {
+        [$pdo] = $this->scanned(['aliased-mocks' => '']);
+
+        assertSame(self::sorted([
+            'GHOST_MEMBER/missing_export/definite@frontend/src/composables/__tests__/usePaging.spec.ts:3',
+            'GHOST_MEMBER/missing_module/definite@frontend/src/views/__tests__/MonitorView.spec.ts:3',
+        ]), self::findings($pdo));
+    }
+
+    /**
+     * A test that calls the code under test and then asserts on a double that
+     * code called is an interaction test, not a tautology, also when the
+     * function comes from `await import()` in setup and reaches the test
+     * through a variable typed by the module (`ReporterModule['useReporter']`),
+     * and when the test calls what that function hands back (`report()`).
+     * Only the test that calls nothing but its double is mock-only.
+     */
+    public function testAnAssertionOnADoubleTheCodeUnderTestCalledIsNoTautology(): void
+    {
+        [$pdo] = $this->scanned(['probes/interaction' => '']);
+
+        assertSame(['TAUTOLOGY/mock_only/warning@src/composables/__tests__/useReporter.spec.ts:33'], self::findings($pdo));
+    }
+
+    /**
+     * The subject of a spec is what it mounts and tests, not a collaborator it
+     * replaces and then fetches with `await import()` to configure: that
+     * import hands back the double, so `ExecPanel.spec.ts` mocking
+     * `services/ws` is silent. A spec named for the module it mocks and
+     * fetches (`ws.spec.ts`) still replaces its own subject.
+     */
+    public function testAModuleFetchedThroughImportOfItsMockIsNoSubject(): void
+    {
+        [$pdo] = $this->scanned(['probes/mounted-subject' => '']);
+
+        assertSame(['MOCKS_SUBJECT/mock_of_self/warning@src/services/__tests__/ws.spec.ts:3'], self::findings($pdo));
+    }
+
+    /**
      * GS-15 (3): Nemesis's `experiments/typescript/module-mock`, copied as it
      * is, checks a module-mocked import only for existence, and the
      * side-by-side probe `ts-exist` an object-literal fake and a

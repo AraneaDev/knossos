@@ -26,7 +26,7 @@ final class EndpointRouteFlowTest extends KnossosTestCase
     #[Group('scan')]
     public function testAVueComponentReachesTheFastApiHandlerThroughTheRoute(): void
     {
-        $hops = $this->hops('endpoint-routes', self::LOAD, 'backend.app.api.show');
+        $hops = $this->hops('endpoint-routes', self::LOAD, 'app.api.show');
 
         $kinds = array_column($hops, 'kind');
         assertSame(['calls_endpoint', 'resolves_to', 'routes_to'], array_slice($kinds, -3));
@@ -40,7 +40,7 @@ final class EndpointRouteFlowTest extends KnossosTestCase
     #[Group('scan')]
     public function testASearchCallReachesTheDjangoViewThroughACertainJoin(): void
     {
-        $hops = $this->hops('endpoint-routes', self::SEARCH, 'backend.app.urls.search');
+        $hops = $this->hops('endpoint-routes', self::SEARCH, 'app.urls.search');
 
         $kinds = array_column($hops, 'kind');
         assertSame(['calls_endpoint', 'resolves_to', 'routes_to'], array_slice($kinds, -3));

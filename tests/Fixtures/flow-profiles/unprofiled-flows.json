@@ -12,9 +12,9 @@
                 "confidence": "certain"
             },
             "to": {
-                "id": "<node function backend.app.search.search_orders>",
+                "id": "<node function app.search.search_orders>",
                 "kind": "function",
-                "canonical_name": "backend.app.search.search_orders",
+                "canonical_name": "app.search.search_orders",
                 "display_name": "search_orders",
                 "confidence": "certain"
             },
@@ -43,16 +43,16 @@
                             "confidence": "probable"
                         },
                         {
-                            "id": "<node function backend.app.urls.search>",
+                            "id": "<node function app.urls.search>",
                             "kind": "function",
-                            "canonical_name": "backend.app.urls.search",
+                            "canonical_name": "app.urls.search",
                             "display_name": "search",
                             "confidence": "certain"
                         },
                         {
-                            "id": "<node function backend.app.search.search_orders>",
+                            "id": "<node function app.search.search_orders>",
                             "kind": "function",
-                            "canonical_name": "backend.app.search.search_orders",
+                            "canonical_name": "app.search.search_orders",
                             "display_name": "search_orders",
                             "confidence": "certain"
                         }
@@ -99,11 +99,11 @@
                             }
                         },
                         {
-                            "edge_id": "<edge represents /task/search/ > backend.app.urls.search>",
+                            "edge_id": "<edge represents /task/search/ > app.urls.search>",
                             "kind": "represents",
                             "step": "identity",
                             "source_id": "<node ext:endpoint /task/search/>",
-                            "target_id": "<node function backend.app.urls.search>",
+                            "target_id": "<node function app.urls.search>",
                             "origin": "enricher",
                             "confidence": "probable",
                             "attributes": {
@@ -119,11 +119,11 @@
                             }
                         },
                         {
-                            "edge_id": "<edge calls backend.app.urls.search > backend.app.search.search_orders>",
+                            "edge_id": "<edge calls app.urls.search > app.search.search_orders>",
                             "kind": "calls",
                             "step": "relation",
-                            "source_id": "<node function backend.app.urls.search>",
-                            "target_id": "<node function backend.app.search.search_orders>",
+                            "source_id": "<node function app.urls.search>",
+                            "target_id": "<node function app.search.search_orders>",
                             "origin": "ast",
                             "confidence": "certain",
                             "attributes": [],
@@ -140,7 +140,7 @@
                         "hops": 4,
                         "semantic_edges": 2
                     },
-                    "signature": "<node module frontend/src/components/OrderList.vue>><node ext:rest_call GET /task/search/ from OrderList.vue>><node ext:endpoint /task/search/>><node function backend.app.urls.search>><node function backend.app.search.search_orders>"
+                    "signature": "<node module frontend/src/components/OrderList.vue>><node ext:rest_call GET /task/search/ from OrderList.vue>><node ext:endpoint /task/search/>><node function app.urls.search>><node function app.search.search_orders>"
                 }
             ],
             "bounds": {
@@ -202,9 +202,9 @@
                 "confidence": "certain"
             },
             "to": {
-                "id": "<node function backend.app.search.search_orders>",
+                "id": "<node function app.search.search_orders>",
                 "kind": "function",
-                "canonical_name": "backend.app.search.search_orders",
+                "canonical_name": "app.search.search_orders",
                 "display_name": "search_orders",
                 "confidence": "certain"
             },
@@ -233,16 +233,16 @@
                             "confidence": "probable"
                         },
                         {
-                            "id": "<node function backend.app.urls.search>",
+                            "id": "<node function app.urls.search>",
                             "kind": "function",
-                            "canonical_name": "backend.app.urls.search",
+                            "canonical_name": "app.urls.search",
                             "display_name": "search",
                             "confidence": "certain"
                         },
                         {
-                            "id": "<node function backend.app.search.search_orders>",
+                            "id": "<node function app.search.search_orders>",
                             "kind": "function",
-                            "canonical_name": "backend.app.search.search_orders",
+                            "canonical_name": "app.search.search_orders",
                             "display_name": "search_orders",
                             "confidence": "certain"
                         }
@@ -289,11 +289,11 @@
                             }
                         },
                         {
-                            "edge_id": "<edge represents /task/search/ > backend.app.urls.search>",
+                            "edge_id": "<edge represents /task/search/ > app.urls.search>",
                             "kind": "represents",
                             "step": "identity",
                             "source_id": "<node ext:endpoint /task/search/>",
-                            "target_id": "<node function backend.app.urls.search>",
+                            "target_id": "<node function app.urls.search>",
                             "origin": "enricher",
                             "confidence": "probable",
                             "attributes": {
@@ -309,11 +309,11 @@
                             }
                         },
                         {
-                            "edge_id": "<edge calls backend.app.urls.search > backend.app.search.search_orders>",
+                            "edge_id": "<edge calls app.urls.search > app.search.search_orders>",
                             "kind": "calls",
                             "step": "relation",
-                            "source_id": "<node function backend.app.urls.search>",
-                            "target_id": "<node function backend.app.search.search_orders>",
+                            "source_id": "<node function app.urls.search>",
+                            "target_id": "<node function app.search.search_orders>",
                             "origin": "ast",
                             "confidence": "certain",
                             "attributes": [],
@@ -330,7 +330,7 @@
                         "hops": 4,
                         "semantic_edges": 2
                     },
-                    "signature": "<node module frontend/src/components/OrderList.vue>><node ext:rest_call GET /task/search/ from OrderList.vue>><node ext:endpoint /task/search/>><node function backend.app.urls.search>><node function backend.app.search.search_orders>"
+                    "signature": "<node module frontend/src/components/OrderList.vue>><node ext:rest_call GET /task/search/ from OrderList.vue>><node ext:endpoint /task/search/>><node function app.urls.search>><node function app.search.search_orders>"
                 }
             ],
             "bounds": {

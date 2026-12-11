@@ -167,7 +167,7 @@ final class EnrichedFactsExclusionTest extends KnossosTestCase
         $plain = $this->query($this->plain)->services()->healthQueries->architectureHealth($this->projectId)->data['dead_code_candidates'];
         $enriched = $this->query($this->enriched)->services()->healthQueries->architectureHealth($this->projectId)->data['dead_code_candidates'];
 
-        assertContains('backend.app.handlers.Orphan::handle', array_column(array_column($plain, 'component'), 'canonical_name'));
+        assertContains('app.handlers.Orphan::handle', array_column(array_column($plain, 'component'), 'canonical_name'));
         assertSame($plain, $enriched);
     }
 
@@ -179,9 +179,9 @@ final class EnrichedFactsExclusionTest extends KnossosTestCase
         assertSame(1, (int) $this->enriched->query("SELECT COUNT(*) FROM edges WHERE kind = 'extends' AND origin = 'enricher'")->fetchColumn());
 
         $answers = fn(PDO $pdo): array => [
-            $this->strip($this->query($pdo)->impactAnalysis($this->projectId, 'backend.app.handlers.Orphan::handle')->data),
-            $this->strip($this->query($pdo)->explainFlow($this->projectId, 'backend.app.handlers.Base::handle', 'backend.app.handlers.Orphan::handle')->data),
-            $this->strip($this->query($pdo)->impactAnalysis($this->projectId, 'backend.app.handlers.Base::handle')->data),
+            $this->strip($this->query($pdo)->impactAnalysis($this->projectId, 'app.handlers.Orphan::handle')->data),
+            $this->strip($this->query($pdo)->explainFlow($this->projectId, 'app.handlers.Base::handle', 'app.handlers.Orphan::handle')->data),
+            $this->strip($this->query($pdo)->impactAnalysis($this->projectId, 'app.handlers.Base::handle')->data),
         ];
 
         assertSame($answers($this->plain), $answers($this->enriched));

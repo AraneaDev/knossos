@@ -15,11 +15,14 @@
  * or another test module.
  */
 
+import path from "node:path";
 import ts from "typescript";
 import { belowNodeModules, relativeInside } from "./project-paths.js";
 import { isTestModule } from "./test-module-paths.js";
+import { reference } from "./typescript-fact-utils.js";
 import {
     dottedName,
+    isHoistedMock,
     MOCK_FACTORIES,
     MOCKED,
     MODULE_AUTOMOCKS,
@@ -68,6 +71,14 @@ export class ProductionRoots {
         return null;
     }
 
+    /** Whether a name is bound by `await import('x')` rather than an import declaration. */
+    isDynamicImport(identifier) {
+        const symbol = this.checker.getSymbolAtLocation(identifier);
+        return (symbol?.declarations ?? []).some(
+            (declaration) => dynamicImportSpecifier(declaration) !== undefined,
+        );
+    }
+
     isProductionRoot(identifier) {
         const found = this.importOf(identifier);
         return (
@@ -94,6 +105,68 @@ export class ProductionRoots {
         if (specifier === undefined || !ts.isStringLiteralLike(specifier))
             return null;
         return this.moduleOf(this.checker.getSymbolAtLocation(specifier));
+    }
+
+    /**
+     * The project module that declares the function a call runs, read from
+     * the signature the checker resolves for it, or null. It reaches what
+     * no import names: a function a setup hook took from `await import()`
+     * into a variable typed by the module (`let use: Module['use']`), or
+     * one such a function handed back (`const { report } = use()`). A
+     * double's signature is the mocking library's, in a declaration file,
+     * and a test's own function is in a test module, so neither counts; nor
+     * does a signature with no body (an interface's method, which a fake
+     * object of the test may be what answers), unless `anySignature` says
+     * the function is one production code handed back.
+     */
+    calleeModule(call, anySignature = false) {
+        const declaration =
+            this.checker.getResolvedSignature(call)?.declaration;
+        if (
+            declaration === undefined ||
+            !ts.isFunctionLike(declaration) ||
+            (!anySignature && declaration.body === undefined)
+        )
+            return null;
+        return this.moduleOf({ valueDeclaration: declaration });
+    }
+
+    /**
+     * Whether a name holds what a production call handed back: `const x =
+     * make()` or `const { report } = use()`, the call starting at an
+     * imported name or running a function of the project's code.
+     */
+    handedBack(identifier) {
+        const symbol = this.checker.getSymbolAtLocation(identifier);
+        for (const declaration of symbol?.declarations ?? []) {
+            let current = declaration;
+            while (
+                ts.isBindingElement(current) ||
+                ts.isObjectBindingPattern(current) ||
+                ts.isArrayBindingPattern(current)
+            )
+                current = current.parent;
+            if (
+                !ts.isVariableDeclaration(current) ||
+                current.initializer === undefined
+            )
+                continue;
+            let value = stripCast(current.initializer);
+            if (ts.isAwaitExpression(value))
+                value = stripCast(value.expression);
+            if (ts.isCallExpression(value) && this.runsProduction(value))
+                return true;
+        }
+        return false;
+    }
+
+    /** Whether a call starts at an imported name or runs a function of the project's code. */
+    runsProduction(call) {
+        const root = rootIdentifier(call.expression);
+        return (
+            (root !== undefined && this.isProductionRoot(root)) ||
+            this.calleeModule(call) !== null
+        );
     }
 
     moduleOf(symbol) {
@@ -130,6 +203,17 @@ export function productionCalls(body, scope, roots) {
     const land = (subject) => {
         if (subject !== null) subjects.add(subject);
     };
+    // `await import()` of a module the file mocks wholesale hands back the
+    // double: the test fetches it to configure or check it, and what it
+    // exercises is elsewhere, unless the file is named for that module.
+    const landUnlessDouble = (subject) => {
+        if (
+            subject === null ||
+            !mocksModule(scope.file.doubles, subject) ||
+            namedFor(scope.sourceFile.fileName, subject)
+        )
+            land(subject);
+    };
     const constructed = (expression) => {
         const root = rootIdentifier(expression.expression);
         return root === undefined ? null : roots.subjectOf(root);
@@ -141,7 +225,7 @@ export function productionCalls(body, scope, roots) {
         if (ts.isCallExpression(node)) {
             if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
                 count++;
-                land(roots.importedModule(node));
+                landUnlessDouble(roots.importedModule(node));
                 return;
             }
             if (makesOrConfiguresDouble(node)) return;
@@ -154,10 +238,23 @@ export function productionCalls(body, scope, roots) {
                     land(constructed(value));
                 } else if (roots.isProductionRoot(root)) {
                     count++;
-                    land(roots.subjectOf(root));
+                    if (roots.isDynamicImport(root))
+                        landUnlessDouble(roots.subjectOf(root));
+                    else land(roots.subjectOf(root));
                 } else {
-                    const local = scope.localFunction(root);
-                    if (local !== undefined) visit(local);
+                    // What a production call handed back runs production
+                    // too, whatever the type it is declared by.
+                    const callee = roots.calleeModule(
+                        node,
+                        roots.handedBack(root),
+                    );
+                    if (callee !== null) {
+                        count++;
+                        land(callee);
+                    } else {
+                        const local = scope.localFunction(root);
+                        if (local !== undefined) visit(local);
+                    }
                 }
             }
         } else if (ts.isNewExpression(node)) {
@@ -171,6 +268,28 @@ export function productionCalls(body, scope, roots) {
     };
     visit(body);
     return { count, subjects: [...subjects].sort() };
+}
+
+/** Whether a file's hoisted `vi.mock` or `jest.mock` replaces a project module, by its relative path, wholesale. */
+function mocksModule(doubles, relative) {
+    const id = reference("module", relative);
+    return doubles.some(
+        (double) => double.edge === id && isHoistedMock(double),
+    );
+}
+
+/**
+ * Whether a test file is named for a module, as the core's MocksSubjectRule
+ * reads it: `ws.spec.ts` for `src/services/ws.ts`.
+ */
+function namedFor(testFile, module) {
+    const match = /^(.+?)\.(?:test|spec)\.[cm]?[jt]sx?$/.exec(
+        path.basename(testFile),
+    );
+    return (
+        match !== null &&
+        match[1] === path.basename(module).replace(/\.[cm]?[jt]sx?$/, "")
+    );
 }
 
 /** Whether a call makes a double, or pins what one does. */

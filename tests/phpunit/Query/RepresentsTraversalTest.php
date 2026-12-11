@@ -30,8 +30,8 @@ final class RepresentsTraversalTest extends KnossosTestCase
     use EnricherFlowScans;
 
     private const COMPONENT = 'frontend/src/components/OrderList.vue';
-    private const VIEW = 'backend.app.urls.search';
-    private const HELPER = 'backend.app.search.search_orders';
+    private const VIEW = 'app.urls.search';
+    private const HELPER = 'app.search.search_orders';
 
     private PDO $pdo;
     private string $projectId = '';

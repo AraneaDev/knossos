@@ -13,10 +13,11 @@ from pathlib import Path
 from types import ModuleType
 
 WORKER_PATH = Path(__file__).resolve().parents[1] / "bin" / "worker.py"
-# What a request with no pytest config file at the root records: each file pytest would try, absent.
-NO_PYTEST_CONFIG: dict[str, str | None] = dict.fromkeys(
+# What a request with no config file at the root records: each file pytest would try, in its
+# order, then the ones mypy would try that pytest does not, all absent.
+NO_ROOT_CONFIG: dict[str, str | None] = dict.fromkeys(
     ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg")
-)
+) | dict.fromkeys(("mypy.ini", ".mypy.ini"))
 
 
 def _load_worker() -> ModuleType:

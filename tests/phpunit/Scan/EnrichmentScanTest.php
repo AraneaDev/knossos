@@ -68,7 +68,7 @@ final class EnrichmentScanTest extends KnossosTestCase
         assertSame([
             ['calls_endpoint', 'GET /task/search/ from OrderList.vue', '/task/search/'],
             ['calls_endpoint', 'frontend/src/components/OrderList.vue', 'GET /task/search/ from OrderList.vue'],
-            ['represents', '/task/search/', 'backend.app.urls.search'],
+            ['represents', '/task/search/', 'app.urls.search'],
         ], $this->enrichedEdges());
         assertFileExists($this->marker());
     }
@@ -189,7 +189,7 @@ final class EnrichmentScanTest extends KnossosTestCase
         assertSame('warning', $this->diagnostic('ENRICHER_NOT_INSTALLED')['severity']);
         assertSame([], $this->enrichedNodes());
         assertSame([], $this->enrichedEdges());
-        assertSame(1, (int) $this->pdo->query("SELECT COUNT(*) FROM nodes WHERE canonical_name = 'backend.app.urls.search'")->fetchColumn());
+        assertSame(1, (int) $this->pdo->query("SELECT COUNT(*) FROM nodes WHERE canonical_name = 'app.urls.search'")->fetchColumn());
     }
 
     public function testRemovedFromProjectConfigPrunes(): void

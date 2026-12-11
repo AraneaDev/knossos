@@ -96,15 +96,17 @@ final class SynthesizeMockToolTest extends KnossosTestCase
             $root = $this->scanRoot;
             // A manifest dev dependency, when the project has no doubles of the language.
             file_put_contents($root . '/python/pyproject.toml', "[project.optional-dependencies]\ntest = [\"pytest-mock>=3\"]\n");
-            $data = $tools->call('synthesize_mock', ['project_id' => $projectId, 'symbol' => 'python.app.repo.Repo'])->data;
+            // The pyproject makes python/ a source root, which renames its modules: scan before asking by name.
+            $tools->call('scan_project', ['path' => $root]);
+            $data = $tools->call('synthesize_mock', ['project_id' => $projectId, 'symbol' => 'app.repo.Repo'])->data;
             assertSame(['pytest-mock', 'manifest'], [$data['framework'], $data['framework_source']]);
             // The project's own doubles come before the manifest.
             mkdir($root . '/python/tests');
             file_put_contents($root . '/python/tests/test_repo.py', "from unittest.mock import MagicMock\n\nfrom app.repo import Repo\n\n\ndef test_repo():\n    repo = MagicMock(spec=Repo)\n    repo.price.return_value = 1\n    assert repo.price() == 1\n");
             $tools->call('scan_project', ['path' => $root]);
-            $data = $tools->call('synthesize_mock', ['project_id' => $projectId, 'symbol' => 'python.app.repo.Repo'])->data;
+            $data = $tools->call('synthesize_mock', ['project_id' => $projectId, 'symbol' => 'app.repo.Repo'])->data;
             assertSame(['unittest.mock', 'existing_doubles'], [$data['framework'], $data['framework_source']]);
-            assertSame(['pytest-mock', 'explicit'], array_values(array_intersect_key($tools->call('synthesize_mock', ['project_id' => $projectId, 'symbol' => 'python.app.repo.Repo', 'framework' => 'pytest-mock'])->data, ['framework' => 1, 'framework_source' => 1])));
+            assertSame(['pytest-mock', 'explicit'], array_values(array_intersect_key($tools->call('synthesize_mock', ['project_id' => $projectId, 'symbol' => 'app.repo.Repo', 'framework' => 'pytest-mock'])->data, ['framework' => 1, 'framework_source' => 1])));
         });
     }
 

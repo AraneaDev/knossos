@@ -15,6 +15,7 @@ use Knossos\Scan\ProjectWriterLock;
 use Knossos\Scan\ScanFailureLog;
 use Knossos\Scan\ScanOptions;
 use Knossos\Store\ProjectRepository;
+use Knossos\Store\WalCheckpoint;
 use PDO;
 use Throwable;
 
@@ -79,8 +80,23 @@ final readonly class LedgeredScanner implements ProjectScanner
      * Scans `$root` as {@see ProjectScanService::scan()} does, with the same
      * options, recording what the scan changed when it is a scan of an
      * existing project. The scan runs under the lease taken here.
+     *
+     * Once the lease is let go, the write-ahead log is checkpointed and
+     * emptied ({@see WalCheckpoint}): the scan wrote the whole graph in one
+     * transaction, and the log would otherwise keep that size until the next
+     * write. A checkpoint a reader keeps busy is skipped, never a failure.
      */
     public function scan(string $root, ScanOptions $options = new ScanOptions()): ResultEnvelope
+    {
+        try {
+            return $this->leased($root, $options);
+        } finally {
+            WalCheckpoint::truncate($this->pdo);
+        }
+    }
+
+    /** The scan itself, under a lease taken here and let go before it returns. */
+    private function leased(string $root, ScanOptions $options): ResultEnvelope
     {
         $startedAt = hrtime(true);
         $real = realpath($root) ?: $root;
