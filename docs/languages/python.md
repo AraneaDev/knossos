@@ -382,6 +382,15 @@ Three of these follow decisions taken for Python:
 - A `side_effect` lambda or function of the wrong arity is a warning: it
   raises only when something calls it.
 
+A double of `_x` is no `VISIBILITY_BREACH` when what replaces the member only
+raises (a tripwire: `side_effect=AssertionError(...)`, or a function whose
+body is only `raise` or `pytest.fail(...)`) or calls the original (a spy:
+`wraps=`, `mocker.spy`, or a function that calls a name bound to
+`owner._x` before the patch). When the test also calls another private member
+on the receiver it patches (`patch.object(manager, "_deliver")` around
+`manager._consume()`), the warning says the double may be a seam of the unit
+under test. A double of `__x` stays definite whatever replaces it.
+
 A test that checks only doubles includes one that only checks a double exists:
 `assert client is not None` (or `assertIsNot(client, None)`), beside
 `assert client` and `assertIsNotNone(client)`, on a `Mock`, `MagicMock`,

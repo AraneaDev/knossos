@@ -190,6 +190,37 @@ Two settings govern test fidelity, in two places:
 }
 ```
 
+### Marking a finding as intended
+
+A suppression is also how a project says a finding is deliberate. Scope it as
+tightly as the configuration allows: the sub-rule, and the one test file as
+the `path` (a prefix, so a full file path matches that file alone). There is
+no per-line marker. The `reason` is for the next reader.
+
+```json
+{
+    "version": 1,
+    "test_finding_suppressions": [
+        {
+            "rule": "VISIBILITY_BREACH/visibility",
+            "path": "tests/unit/core/test_webhook_manager.py",
+            "reason": "_deliver is the seam the consume-loop tests drive"
+        }
+    ]
+}
+```
+
+A malformed `knossos.json` applies no suppression at all: `audit_tests` then
+reports every finding and names the problem in `suppressions_invalid`.
+
+Some deliberate patterns need no entry. `VISIBILITY_BREACH` does not report a
+double of a private member whose replacement only raises (a tripwire, such as
+`side_effect=AssertionError(...)` or a function whose body only raises or
+throws) or calls the original (a spy: `wraps=`, `mocker.spy`, a function that
+calls the saved original), since neither stubs the member. Where the test also
+calls another private member on the receiver it patches, the warning says the
+double may be a seam of the unit under test and names that member in `seam`.
+
 ## In the gate, the history and SARIF
 
 The stored findings are archived with each snapshot, so the tools that compare
