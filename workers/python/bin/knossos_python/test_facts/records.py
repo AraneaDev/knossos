@@ -78,6 +78,10 @@ class DoubleRecord:
     automock: bool = False
     autospec: bool = False
     spy: bool = False
+    # What replaces the member: `raises` (a tripwire) or `wraps` (a spy on the original); see `.replacements`.
+    replacement: str | None = None
+    # A private member the test also calls on the receiver it patches: the patch is a seam of the unit it drives.
+    seam: str | None = None
     # The call hands back no mock: `new=` a value, `new_callable=` something else, a dict.
     handle_less: bool = False
     # Merged into another record, which stands for both (a Mock passed as `new=`).
@@ -132,6 +136,11 @@ class DoubleRecord:
             "members": self._wire_members(),
         }
 
+    def _shape(self) -> dict[str, str]:
+        """The replacement's shape and the seam, on the member a patch replaces, each only when known."""
+        shape = {"replacement": self.replacement, "seam": self.seam}
+        return {key: value for key, value in shape.items() if value is not None}
+
     def _wire_members(self) -> list[dict[str, Any]]:
         returns: dict[str, list[dict[str, Any]]] = {}
         matchers: dict[str, list[dict[str, Any]]] = {}
@@ -160,5 +169,7 @@ class DoubleRecord:
             if name in matchers:
                 wire["called_with"] = matchers[name]
             wire["returns"] = returns.get(name, [])
+            if name == self.self_member:
+                wire.update(self._shape())
             members.append(wire)
         return members

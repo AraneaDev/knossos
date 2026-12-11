@@ -362,6 +362,8 @@
           ]
         },
         "params": { "type": "array" },
+        "replacement": { "enum": ["raises", "wraps"] },
+        "seam": { "type": "string", "minLength": 1 },
         "called_with": {
           "type": "array",
           "items": { "$ref": "#/$defs/callMatcher" }
