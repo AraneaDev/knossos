@@ -8,6 +8,7 @@ use Knossos\Roots\AllowedRoots;
 use Knossos\Scan\ScanFailureClass;
 use Knossos\Scan\ScanFailureLog;
 use Knossos\Scan\ScanOptions;
+use Knossos\Scan\ScanProgress;
 use Knossos\Scan\ScanTarget;
 use Knossos\Scanner\Worker\WorkerException;
 use PDO;
@@ -46,12 +47,15 @@ final readonly class RescanService
      *
      * Statuses: `ok`, `not-allowed` (with `roots_file` and `refused_root`),
      * `missing`, `unscanned` and `scan-failed` (with `reason`, the wording for the
-     * `failure_class` the scan failed with). An `ok` scan whose worker was killed
-     * carries a `degraded_reason`.
+     * `failure_class` the scan failed with). An `ok` scan that dropped a
+     * language carries a `degraded_reason`: the signal's wording when a signal
+     * killed its worker (with `signal`), else the plain reason the language
+     * failed ({@see \Knossos\Scan\DegradedReason}).
      *
+     * @param ?ScanProgress $progress where the scan says how far it got (`--progress`); null says nothing
      * @return array<string, mixed>
      */
-    public function rescan(string $path): array
+    public function rescan(string $path, ?ScanProgress $progress = null): array
     {
         $absolute = realpath($path) ?: $path;
         $envelope = [
@@ -68,7 +72,7 @@ final readonly class RescanService
         $disarm = ScanFailureLog::forDatabase($this->databasePath)?->watchForFatal($root, 'pane') ?? static function (): void {};
         try {
             // Recorded in the ledger, so a turn brief whose edits this scan took in can still report them.
-            $scan = (new ScannerFactory($this->pdo, $this->installationRoot, $this->databasePath))->ledgered($allowed)->scan($root, new ScanOptions(mode: $first ? 'full' : 'incremental', startedBy: 'pane'));
+            $scan = (new ScannerFactory($this->pdo, $this->installationRoot, $this->databasePath))->ledgered($allowed)->scan($root, new ScanOptions(mode: $first ? 'full' : 'incremental', cancellation: $progress?->watching(null), startedBy: 'pane', progress: $progress));
         } catch (Throwable $failure) {
             $class = ScanFailureClass::of($failure);
             $signal = $failure instanceof WorkerException ? $failure->terminatingSignal : null;
@@ -81,6 +85,7 @@ final readonly class RescanService
         $disarm();
         $signals = array_values($scan->data['worker_signals'] ?? []);
         $degradedBy = $signals === [] ? null : (int) $signals[0];
+        $reasons = array_values($scan->data['degraded_reasons'] ?? []);
 
         return [
             'status' => 'ok',
@@ -89,8 +94,13 @@ final readonly class RescanService
             'snapshot_id' => $scan->snapshotId,
             'scanned_at' => time(),
             'scan_ms' => intdiv(hrtime(true) - $started, 1_000_000),
-            // A first scan lands with a language missing when its worker was killed; saying so lets the pane try again.
-            'degraded_reason' => $degradedBy === null ? null : ScanFailureClass::wording(ScanFailureClass::KILLED, '', $degradedBy),
+            // A scan lands with a language missing when its worker was killed, timed out, exited or never started; saying so
+            // shows the pane a failure, and a kill, by its signal, lets it try again.
+            'degraded_reason' => match (true) {
+                $degradedBy !== null => ScanFailureClass::wording(ScanFailureClass::KILLED, '', $degradedBy),
+                $reasons !== [] => (string) $reasons[0],
+                default => null,
+            },
             'signal' => $degradedBy,
         ] + $envelope;
     }

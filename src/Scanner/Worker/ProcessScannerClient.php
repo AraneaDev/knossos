@@ -48,9 +48,9 @@ final class ProcessScannerClient implements ScannerClient
     }
 
     /** {@inheritDoc} */
-    public function scan(array $request, ?callable $cancelled = null): iterable
+    public function scan(array $request, ?callable $cancelled = null, ?callable $progress = null): iterable
     {
-        return $this->session->scan($request, $cancelled);
+        return $this->session->scan($request, $cancelled, $progress);
     }
 
     /** {@inheritDoc} */

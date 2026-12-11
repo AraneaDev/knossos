@@ -127,6 +127,7 @@ final class ProjectScanService implements ProjectScanner
     {
         $cancellation = $options->cancellation ?? new CancellationToken();
         $cancellation->throwIfCancelled();
+        $options->progress?->stage('discover');
         $preparation = $this->planner->prepare(
             $root,
             $options->maxFiles,
@@ -140,6 +141,7 @@ final class ProjectScanService implements ProjectScanner
         $clock = new StageClock();
         $clock->record('configuration', $preparation->configurationMilliseconds);
         $clock->record('discovery', $preparation->discoveryMilliseconds);
+        $options->progress?->stage('discover', done: count($preparation->discovery->files));
         $planningStarted = hrtime(true);
         $cancellation->throwIfCancelled();
         $projectId = self::projectIdOf($preparation->discovery->rootRealpath);
@@ -152,14 +154,16 @@ final class ProjectScanService implements ProjectScanner
             // and the repository caches every statement it prepares, including
             // pruning deletes whose SQL varies with the batch, so a held one would
             // keep them all for the life of the process.
-            $repository = new SqliteGraphRepository($this->pdo);
+            $repository = new SqliteGraphRepository($this->pdo, $options->progress === null ? null : $options->progress->tick(...));
             try {
+                $options->progress?->stage('plan');
                 $plan = $this->planner->finalize($preparation);
                 $effectiveMode = $plan->effectiveMode;
                 $this->workerPool->prepare($preparation->executionPolicy);
                 $clock->record('planning', $preparation->planningMilliseconds + Milliseconds::since($planningStarted));
 
-                $language = $this->languageRunner->run($plan, $cancellation);
+                $language = $this->languageRunner->run($plan, $cancellation, $options->progress);
+                $options->progress?->stage('reconcile');
                 $clock->recordAll($language->stageMilliseconds);
                 // Cancellation wins over fidelity reporting: an abandoned scan
                 // must surface ScanCancelledException, not a worker degradation.
@@ -196,6 +200,8 @@ final class ProjectScanService implements ProjectScanner
                 }
                 $result = $this->graphWriter->reconcileFull($preparation, $plan, $language, $this->analysisPipeline->withNamedFiles($analysis, $plan, $named), $projectConfig, $named, $launchHelpers, $options, $cancellation, $lease, $repository, $clock);
                 $clock->record('reconciliation', Milliseconds::since($reconciliationStarted));
+                // Between two stretches nothing polls in: the commit statement and the folder facts' git run.
+                $options->progress?->tick();
                 $this->folderFacts->refresh($projectId, $preparation->discovery->rootRealpath, $preparation->gitHead, $clock);
                 $clock->time('planner_stats', fn() => $this->refreshPlannerStatistics());
                 // What rebuilding this graph cost, end to end, recorded here
@@ -220,6 +226,7 @@ final class ProjectScanService implements ProjectScanner
         if ($published) {
             $this->warm($projectId, $preparation->configuration);
         }
+        $options->progress?->stage('done');
 
         return $existed ? $envelope : $this->orphanHint($envelope, $preparation->discovery->rootRealpath);
     }

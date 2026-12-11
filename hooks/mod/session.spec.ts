@@ -185,7 +185,15 @@ function fakePort(setup: Setup = {}) {
                     stderr: '',
                 }
             },
-            spawn: () => {
+            spawn: ({ argv }: { argv: string[] }) => {
+                // The pane's scan streams: its answer is the one line it prints.
+                if (argv[2] === 'scan') {
+                    calls.push('spawn:scan')
+                    const answer = (answers as Record<string, string | undefined>).scan ?? ''
+                    return (async function* () {
+                        if (answer !== '') yield { stream: 'stdout', text: `${answer}\n` }
+                    })()
+                }
                 calls.push('spawn')
                 throw new Error('no watcher in this test')
             },
@@ -255,7 +263,7 @@ describe('startUp', () => {
         expect(port.runsOf('claim')).toBe(0)
         await port.advance()
         expect(port.runsOf('claim')).toBe(1)
-        expect(port.runsOf('scan')).toBe(1)
+        expect(port.calls.filter(c => c === 'spawn:scan')).toHaveLength(1)
         expect(port.calls.indexOf('run:dashboard')).toBeLessThan(port.calls.indexOf('run:claim'))
     })
 

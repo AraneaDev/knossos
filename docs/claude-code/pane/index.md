@@ -83,7 +83,7 @@ graph is idle.
 | `● stale 38m`                   | files changed since the snapshot                                                      |
 | `● live · 7s`                   | the live watcher keeps the graph current; the age is since the graph last moved       |
 | `● following · 7s`              | another session's watcher leads for this project                                      |
-| `● scanning…`                   | a scan is under way                                                                   |
+| `● scanning · python 812/2042`  | a scan is under way, and where it is: a language's files, or `writing the graph`      |
 | `● refresh failed 2m`           | a reload failed; the figures on show are the ones from before                         |
 | `● scan failed`                 | a rescan failed; the reason stands beside the pill                                    |
 | `● watch stopped · retry in 8m` | the live watcher ended and is tried again then; its last error stands beside the pill |
@@ -107,7 +107,16 @@ not fit, and always on a narrow pane, the other tabs show only their digit.
 `r: rescan` sits beside the pill whenever no scan is running, whatever the
 pill says. On a narrow pane the label is the first thing to give way, before
 the reason beside the pill; `r` still rescans. It runs an incremental scan under the same rules as a turn's, with
-`scanning…` and the age of the figures on show meanwhile. A rescan that fails
+`scanning…` and the age of the figures on show meanwhile. The scan reports
+where it is as it goes, and the pill follows it, at most twice a second:
+`scanning · finding files · 3184`, `scanning · python 812/2042`,
+`scanning · writing the graph`. It has no time limit, so a cold scan of a
+large project (after an upgrade that invalidates the cache, say) runs to its
+end. A scan that reports nothing for 60 seconds is stuck: the wrapper stops
+it, which frees the graph (the pane itself gives up after 90), and the
+reason names the stage it went quiet in (`the scan stopped answering after
+parsing python 812/2042`). A host that cannot stream the scan runs it bounded,
+at 5 minutes. A rescan that fails
 turns the pill to `● scan failed`, says why beside it, and keeps the figures.
 A scan the system killed or that found the graph locked is tried once more
 after 10 seconds, with the pill still on `scanning…`. The reasons are kept in

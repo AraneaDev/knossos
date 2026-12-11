@@ -56,9 +56,10 @@ final class SqliteGraphRepository implements GraphRepository
      */
     private const CHECKED_TABLES = [...self::SCAN_OWNED_TABLES, 'test_findings', 'snapshot_test_findings'];
 
-    public function __construct(PDO $pdo)
+    /** @param ?\Closure(): void $tick run before each statement a write prepares, for a scan's progress heartbeat */
+    public function __construct(PDO $pdo, ?\Closure $tick = null)
     {
-        $this->statements = new SqliteStatementCache($pdo);
+        $this->statements = new SqliteStatementCache($pdo, $tick);
         $this->transactions = new SqliteTransactions($pdo);
         $this->writer = new SqliteGraphWriter($this->statements);
         $this->pruner = new SqliteGraphPruner($this->statements);

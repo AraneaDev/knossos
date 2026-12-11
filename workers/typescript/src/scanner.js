@@ -31,6 +31,8 @@ import {
     programWideCarrier,
 } from "./program-diagnostics.js";
 import { ProgramCache } from "./program-cache.js";
+import { RequestProgress } from "./request-progress.js";
+import { declarationTracker } from "./declaration-tracker.js";
 import {
     createRestrictedProgram,
     outputSources,
@@ -138,56 +140,6 @@ function emissionSkipped(request, owners, fallback) {
         (fallback &&
             request.fallbackGroupOf.get(relative) !==
                 request.fallbackDirectory);
-}
-
-/**
- * The checker, noting the source file of every declaration behind a symbol,
- * type or signature it answers with, so a requested file is attributed the
- * files its facts were resolved against. `files` is replaced per file.
- */
-function declarationTracker(checker) {
-    const tracker = { files: new Set() };
-    const wrapped = new Map();
-    tracker.checker = new Proxy(checker, {
-        get(target, property) {
-            const value = target[property];
-            if (typeof value !== "function") return value;
-            let wrapper = wrapped.get(property);
-            if (wrapper === undefined) {
-                wrapper = (...args) => {
-                    const answer = value.apply(target, args);
-                    noteDeclarationFiles(answer, tracker.files);
-                    return answer;
-                };
-                wrapped.set(property, wrapper);
-            }
-            return wrapper;
-        },
-    });
-    return tracker;
-}
-
-/** Add the files declaring what a checker answer names. */
-function noteDeclarationFiles(answer, files) {
-    if (answer === null || typeof answer !== "object") return;
-    if (Array.isArray(answer)) {
-        for (const item of answer) noteDeclarationFiles(item, files);
-        return;
-    }
-    const symbols = [
-        answer.escapedName === undefined ? undefined : answer,
-        answer.symbol,
-        answer.aliasSymbol,
-    ];
-    const declarations = symbols.flatMap(
-        (symbol) => symbol?.declarations ?? [],
-    );
-    if (answer.declaration !== undefined) declarations.push(answer.declaration);
-    for (const declaration of declarations) {
-        // A synthesized declaration hangs off no file.
-        const file = declaration?.getSourceFile?.();
-        if (file !== undefined) files.add(file);
-    }
 }
 
 /**
@@ -332,6 +284,8 @@ function emitUncoveredFiles(request, requested) {
  * Instances retain TypeScript programs for incremental reuse.
  */
 export class TypeScriptScanner {
+    /** How far the request under way got ({@link RequestProgress}). */
+    #progress = new RequestProgress([], undefined);
     /**
      * @param {{observeHostPath?: (stage: "load"|"read", absolute: string) => void, collectGarbage?: () => void}} [options]
      *   `observeHostPath` is a test seam, handed to each request's recorder.
@@ -362,9 +316,11 @@ export class TypeScriptScanner {
      *
      * @param {{root: unknown, files: unknown, config_files?: unknown, limits?: unknown, typescript_versions?: unknown, source_files?: unknown, exclusions?: unknown}} params
      * @param {(contribution: object) => void} emit
+     * @param {(counts: {checked: number, collected: number}) => void} [report] told how far the request got, before any answer
      * @returns {{files_scanned: number, programs: number, programs_reused: number, input_hashes: Record<string, string|null>, reads: Record<string, string|null>, unattributed_reads: Record<string, string|null>, environments: Record<string, string>}}
      */
-    scan(params, emit) {
+    scan(params, emit, report) {
+        this.#progress = new RequestProgress(params.files, report);
         // Held until the request has finished reading: a later program can
         // read a path again and disagree, which turns its value null, and a
         // contribution's `reads` must carry the value `input_hashes` ends with.
@@ -375,7 +331,8 @@ export class TypeScriptScanner {
         const { result, attribution } = this.#scanRequest(
             params,
             exclusions,
-            (contribution) => contributions.push(contribution),
+            (contribution) =>
+                contributions.push(this.#progress.collected(contribution)),
         );
         for (const contribution of contributions) {
             emit({
@@ -675,6 +632,7 @@ export class TypeScriptScanner {
                 fallback,
                 fallback && request.fallbackOrphaned === true,
                 request.programConfigs ?? new Set(),
+                (relative) => this.#progress.checked(relative),
             );
         // A bundler config the program's options were read from counts as
         // its configuration: what could not be read of it applies to all.

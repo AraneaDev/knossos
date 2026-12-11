@@ -62,9 +62,9 @@ final readonly class ScanGraphWriter
         }
         // Refresh the lease immediately before the exclusive reconcile write.
         self::renewLease($lease, $projectId);
-        $result = (new GraphReconciler($repository))->reconcile(
+        $result = (new GraphReconciler($repository, $options->progress === null ? null : $options->progress->tick(...)))->reconcile(
             self::fullScanRequest($preparation, $plan, $language, $analysis, $projectConfig, $options->name, [...$language->contributions, $named, ...$enriched], $this->enrichment->active(), $scanId, $launchHelpers->extendedWith($enriched)),
-            self::undiscoveredVerifier($preparation, $language, $plan),
+            self::undiscoveredVerifier($preparation, $language, $plan, $options->progress),
         );
         $clock->recordAll($result->phaseMilliseconds, 'reconciliation.');
 
@@ -90,17 +90,18 @@ final readonly class ScanGraphWriter
      * What this scan's requests read, and then what every kept entry read,
      * reused ones included: a reused file sent no request, so a dependency of
      * it edited since planning shows up only here. Checked at the final write
-     * boundary.
+     * boundary, which is where the commit begins.
      *
      * @return \Closure(): void
      */
-    private static function undiscoveredVerifier(ScanPreparation $preparation, LanguageScanResult $language, ScanPlan $plan): \Closure
+    private static function undiscoveredVerifier(ScanPreparation $preparation, LanguageScanResult $language, ScanPlan $plan, ?ScanProgress $progress = null): \Closure
     {
-        return static function () use ($preparation, $language, $plan): void {
+        return static function () use ($preparation, $language, $plan, $progress): void {
             $verifier = new UndiscoveredInputVerifier();
             $root = $preparation->discovery->rootRealpath;
             $verifier->verify($root, $language->undiscoveredInputs, $preparation->maxFileBytes);
             $verifier->verify($root, self::entryReads($language, $plan, $preparation->discovery->hashedPaths()), $preparation->maxFileBytes);
+            $progress?->stage('commit');
         };
     }
 

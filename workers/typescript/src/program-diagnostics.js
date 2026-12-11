@@ -57,6 +57,7 @@ export function programDiagnostics(
     fallback,
     orphaned = false,
     programConfigs = new Set(),
+    onChecked = () => {},
 ) {
     let byFile = new Map();
     let programLevel = [];
@@ -66,6 +67,7 @@ export function programDiagnostics(
             root,
             maxFileBytes,
             programConfigs,
+            onChecked,
         ));
     } catch (error) {
         rethrowStackOverflow(error);
@@ -202,9 +204,24 @@ function hasControlCharacter(name) {
  * program's whole type check for a one-file request. A diagnostic that names
  * no file is taken before the check (see programLevelDiagnostics).
  */
-function diagnosticsForProgram(program, root, maxFileBytes, programConfigs) {
+function diagnosticsForProgram(
+    program,
+    root,
+    maxFileBytes,
+    programConfigs,
+    onChecked,
+) {
     const result = new Map();
     const programLevel = programLevelDiagnostics(program, root, programConfigs);
+    // The same check getPreEmitDiagnostics runs below, file by file in the
+    // same program order, so each file can be reported as it is done; the
+    // program keeps every file's result, and the call below reads them back.
+    // Each file is the program's own, looked up by path, as that call's are.
+    for (const listed of program.getSourceFiles()) {
+        const sourceFile = program.getSourceFileByPath(listed.path) ?? listed;
+        program.getSemanticDiagnostics(sourceFile);
+        onChecked(relativeInside(root, sourceFile.fileName));
+    }
     for (const diagnostic of ts.getPreEmitDiagnostics(program)) {
         if (diagnostic.file)
             addFileDiagnostic(

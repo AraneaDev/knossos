@@ -129,37 +129,39 @@ describe("worker startup", () => {
     );
 });
 
+/** A project of `files` in a fresh temporary directory. */
+function project(files) {
+    const root = fs.realpathSync(
+        fs.mkdtempSync(path.join(os.tmpdir(), "knossos-ts-trace-")),
+    );
+    for (const [name, content] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(root, name)), {
+            recursive: true,
+        });
+        fs.writeFileSync(path.join(root, name), content);
+    }
+    return root;
+}
+
+/** The worker's stdout lines for one scan of `file` in `root`. */
+async function scanLines(root, file) {
+    const { lines } = await ask(
+        [
+            { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
+            {
+                jsonrpc: "2.0",
+                id: 2,
+                method: "scan",
+                params: { limits: SCAN_LIMITS, root, files: [file] },
+            },
+            { jsonrpc: "2.0", id: 3, method: "shutdown", params: {} },
+        ],
+        { strict: false },
+    );
+    return lines;
+}
+
 describe("worker stdout under module resolution tracing", () => {
-    function project(files) {
-        const root = fs.realpathSync(
-            fs.mkdtempSync(path.join(os.tmpdir(), "knossos-ts-trace-")),
-        );
-        for (const [name, content] of Object.entries(files)) {
-            fs.mkdirSync(path.dirname(path.join(root, name)), {
-                recursive: true,
-            });
-            fs.writeFileSync(path.join(root, name), content);
-        }
-        return root;
-    }
-
-    async function scanLines(root, file) {
-        const { lines } = await ask(
-            [
-                { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
-                {
-                    jsonrpc: "2.0",
-                    id: 2,
-                    method: "scan",
-                    params: { limits: SCAN_LIMITS, root, files: [file] },
-                },
-                { jsonrpc: "2.0", id: 3, method: "shutdown", params: {} },
-            ],
-            { strict: false },
-        );
-        return lines;
-    }
-
     function expectOnlyFrames(lines, file) {
         const bad = lines.filter((line) => {
             try {
@@ -220,6 +222,38 @@ describe("worker stdout under module resolution tracing", () => {
                 expectOnlyFrames(
                     await scanLines(root, "lib/src/a.ts"),
                     "lib/src/a.ts",
+                );
+            } finally {
+                fs.rmSync(root, { recursive: true, force: true });
+            }
+        },
+        SUBPROCESS_AND_PROGRAM_TIMEOUT_MS,
+    );
+});
+
+describe("worker progress frames", () => {
+    it(
+        "says how far a scan got in scan/progress frames before its first answer",
+        async () => {
+            const root = project({
+                "tsconfig.json": JSON.stringify({ include: ["src"] }),
+                "src/a.ts": 'import { b } from "./b";\nexport const a = b;\n',
+                "src/b.ts": "export const b = 1;\n",
+            });
+            try {
+                const frames = (await scanLines(root, "src/a.ts")).map((line) =>
+                    JSON.parse(line),
+                );
+                const methods = frames.map((frame) => frame.method);
+                const progress = frames.filter(
+                    (frame) => frame.method === "scan/progress",
+                );
+                expect(progress.at(-1)?.params).toEqual({
+                    checked: 1,
+                    collected: 1,
+                });
+                expect(methods.indexOf("scan/progress")).toBeLessThan(
+                    methods.indexOf("scan/contribution"),
                 );
             } finally {
                 fs.rmSync(root, { recursive: true, force: true });

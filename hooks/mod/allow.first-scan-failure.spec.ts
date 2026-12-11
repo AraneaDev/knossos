@@ -20,7 +20,11 @@ const FAILURES: [string, string, string][] = [
     ['scan-failed', JSON.stringify({ status: 'scan-failed', reason: 'the python worker failed', failure_class: 'worker' }), 'the python worker failed'],
     ['error', JSON.stringify({ status: 'error', reason: 'database disk image is malformed' }), 'database disk image is malformed'],
     ['an empty answer', '', 'knossos said nothing'],
+    ['stopped by the wrapper for going quiet', JSON.stringify({ status: 'timed-out', limit_s: 60, stalled: true }), 'stopped answering'],
 ]
+
+/** The one progress line a streamed first scan reports before its answer. */
+const PROGRESS = JSON.stringify({ event: 'progress', stage: 'parse', language: 'python', done: 812, total: 2042, elapsed_ms: 1000 })
 
 /**
  * A port over plain values for both ways a first scan starts: the pane's allow
@@ -28,7 +32,7 @@ const FAILURES: [string, string, string][] = [
  * macrotask whatever their delay, so a retry runs at once; `during` is called
  * after each wrapper run with its subcommand.
  */
-function port(scan: string, during: (sub: string) => void = () => undefined, onAllow: (a: AllowState) => void = () => undefined) {
+function port(scan: string, during: (sub: string) => void = () => undefined, onAllow: (a: AllowState) => void = () => undefined, stream = false) {
     const values = new Map<string, unknown>(
         Object.entries({
             brief: null,
@@ -92,6 +96,20 @@ function port(scan: string, during: (sub: string) => void = () => undefined, onA
                 during(sub)
                 return answer
             },
+            // A host that streams the scan: one progress line, then the answer as its last line, with no newline after it.
+            ...(stream
+                ? {
+                      spawn: ({ argv }: { argv: string[] }) =>
+                          (async function* () {
+                              const sub = argv[2] ?? ''
+                              subs.push(sub)
+                              bounds[argv.slice(2).join(' ')] = 0
+                              yield { stream: 'stdout', text: `${PROGRESS}\n` }
+                              during(sub)
+                              if (answers[sub]) yield { stream: 'stdout', text: answers[sub] }
+                          })(),
+                  }
+                : {}),
         },
         state,
     } as unknown as Port
@@ -259,5 +277,64 @@ describe('the model hears that a root it was told is not allowed now is', () => 
         await startDeliberately(p.io)
         await p.settle()
         expect(p.notes).toEqual([])
+    })
+})
+
+/**
+ * The same guarantees where the host streams the scan (`scan --stream` through
+ * `$.process.spawn`): the allow line says where the scan is while it runs, and
+ * however it ends it never says a scan is under way.
+ */
+describe('a first scan streamed through spawn', () => {
+    it('says where the scan is while it runs, and asks for the stream', async () => {
+        const seen: string[] = []
+        const holder: { p?: ReturnType<typeof port> } = {}
+        const p = (holder.p = port(JSON.stringify({ status: 'ok', snapshot_id: 's1' }), sub => {
+            if (sub === 'scan') seen.push(holder.p!.shown())
+        }, undefined, true))
+        await p.values.set('allow', { phase: 'confirming', root: ROOT, reason: null })
+        await press(p.io, 'allow-yes')
+        await p.settle()
+        expect(Object.keys(p.bounds)).toContain(`scan ${ROOT} --first --stream`)
+        expect(seen[0]).toContain(`${ROOT} allowed · scanning · python 812/2042`)
+        expect(p.allow().phase).toBe('idle')
+        expect(p.shown()).toBe('')
+    })
+
+    it.each(FAILURES)('%s, allowed in the pane: the pane says so and how to go on', async (_name, answer, words) => {
+        const p = port(answer, undefined, undefined, true)
+        await p.values.set('allow', { phase: 'confirming', root: ROOT, reason: null })
+        await press(p.io, 'allow-yes')
+        await p.settle()
+        expectFailureShown(p, words)
+        expect(p.shown()).not.toContain('scanning ·')
+        expect((p.values.get('rescan') as RescanState).phase).toBe('failed')
+    })
+
+    it('a scan the wrapper stopped for going quiet says the stage it went quiet in', async () => {
+        const p = port(JSON.stringify({ status: 'timed-out', limit_s: 60, stalled: true }), undefined, undefined, true)
+        await startDeliberately(p.io)
+        await p.settle()
+        expectFailureShown(p, 'the scan stopped answering after parsing python 812/2042')
+        expect(p.shown()).not.toContain('took longer')
+    })
+
+    it.each(FAILURES)('%s, started deliberately: the pane says so and how to go on', async (_name, answer, words) => {
+        const p = port(answer, undefined, undefined, true)
+        await startDeliberately(p.io)
+        await p.settle()
+        expect(p.subs.slice(0, 2)).toEqual(['claim', 'scan'])
+        expectFailureShown(p, words)
+    })
+
+    it.each(FAILURES)('%s, and the server stopped while it ran: never "scanning"', async (_name, answer) => {
+        const p = port(answer, sub => {
+            if (sub === 'scan') endDeliberately()
+        }, undefined, true)
+        await startDeliberately(p.io)
+        await p.settle()
+        expect(p.shown()).not.toContain('scanning')
+        expect(p.allow().phase).not.toBe('done')
+        expect((p.values.get('rescan') as RescanState).phase).not.toBe('scanning')
     })
 })

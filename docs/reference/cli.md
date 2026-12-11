@@ -36,7 +36,7 @@ Usage:
                       [--max-files=N] [--max-file-bytes=N]
                       [--worker-timeout-ms=N]
                       [--worker-memory-mb=N] [--no-enrichers]
-                      [--db=PATH] [--json]
+                      [--progress] [--db=PATH] [--json]
   knossos watch <path> [--poll-ms=N] [--debounce-ms=N] [--max-queue=N]
                        [--shared] [--db=PATH] [--json]
   knossos export-bundle <project-id> --output=FILE
@@ -121,7 +121,7 @@ Usage:
   knossos session-brief [path] [--db=FILE] [--json]
   knossos turn-brief [path] [--files=PATH]... [--policies=FILE] [--no-policies]
                      [--since=SNAPSHOT] [--reuse-scan] [--db=FILE] [--json]
-  knossos rescan [path] [--db=FILE] [--json]
+  knossos rescan [path] [--progress] [--db=FILE] [--json]
   knossos dashboard [path] [--fan-in-threshold=N] [--boundaries=N] [--db=FILE] [--json]
   knossos component-detail [path] <name> [--db=FILE] [--json]
   knossos file-detail <file> [--db=FILE] [--json]

@@ -15,6 +15,7 @@ import { dotGlyph, spinGlyph } from './motion'
 import type { Motion } from './motion'
 import { cycleCount } from './cycles'
 import { SEVERITY } from './marks'
+import { progressLabel } from './scan-progress'
 
 /** The header's status: its tone, the words in its pill, and why, when the pill alone does not say. */
 export type PaneStatus = { tone: Tone; text: string; note?: string }
@@ -33,7 +34,12 @@ export function paneStatus(d: Dashboard, refresh: RefreshState, rescan: RescanSt
   const aged = (words: string, joint = ' ') => (age === '' ? words : `${words}${joint}${age}`)
   const state = d.freshness.state
   // The figures on show are still the old snapshot's while a scan runs: say how old, never only that a scan runs.
-  if (rescan.phase === 'scanning') return { tone: 'warn', text: refresh.failed ? aged('scanning… · refresh failed') : state === 'fresh' ? 'scanning…' : aged(`scanning… · ${state}`) }
+  // A streamed scan says where it is (`scanning · python 812/2042`).
+  if (rescan.phase === 'scanning') {
+    const where = rescan.progress === undefined ? '' : progressLabel(rescan.progress)
+    const scanning = where === '' ? 'scanning…' : `scanning · ${where}`
+    return { tone: 'warn', text: refresh.failed ? aged(`${scanning} · refresh failed`) : state === 'fresh' ? scanning : aged(`${scanning} · ${state}`) }
+  }
   if (rescan.phase === 'failed') return { tone: 'alert', text: 'scan failed', ...(rescan.reason ? { note: rescan.reason } : {}) }
   if (refresh.failed) return { tone: 'alert', text: aged('refresh failed') }
   // No watcher keeps the graph current until it is tried again: say so, not only how old the figures are.

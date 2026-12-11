@@ -32,10 +32,8 @@ final class NdjsonRpcChannel implements RpcChannelInterface
     /** Bytes of every other complete frame this request, charged to the output budget. */
     private int $outputBytes = 0;
     private int $deadline = 0;
-    /** When the current request must end however busy its worker says it is. */
-    private int $hardDeadline = 0;
-    /** The inactivity deadline the last notification renewed, 0 before one arrives. */
-    private int $renewedDeadline = 0;
+    /** The current request's cap and ceiling, and the inactivity deadline its notifications renewed. */
+    private readonly RequestClock $clock;
 
     /**
      * Maximum size of an outbound request frame. Kept independent of the
@@ -51,6 +49,7 @@ final class NdjsonRpcChannel implements RpcChannelInterface
         ?int $maxRequestLineBytes = null,
     ) {
         $this->maxRequestLineBytes = $maxRequestLineBytes ?? max($limits->maxLineBytes, $limits->maxOutputBytes);
+        $this->clock = new RequestClock($limits);
         $this->requestLimitSource = $maxRequestLineBytes === null
             ? ' (the larger of worker_execution.max_line_bytes and worker_execution.max_output_bytes)'
             : '';
@@ -81,11 +80,7 @@ final class NdjsonRpcChannel implements RpcChannelInterface
         $this->inputHashesBytes = 0;
         $this->outputBytes = 0;
 
-        $now = hrtime(true);
-        $this->hardDeadline = $now + (max($this->limits->requestTimeoutMs, $this->limits->maxRequestMs) * 1_000_000);
-        $this->renewedDeadline = 0;
-
-        return $this->deadline = $now + ($this->limits->requestTimeoutMs * 1_000_000);
+        return $this->deadline = $this->clock->begin(hrtime(true));
     }
 
     /**
@@ -195,20 +190,16 @@ final class NdjsonRpcChannel implements RpcChannelInterface
             // The hard cap holds for frames already buffered too: a worker
             // writing faster than they are read would otherwise never let
             // the wait below, where the deadline is checked, come around.
-            if ($deadline === $this->deadline && hrtime(true) >= $this->hardDeadline) {
+            if ($deadline === $this->deadline && $this->clock->pastCap(hrtime(true))) {
                 throw new WorkerException(WorkerErrorCode::Timeout->value, $this->withStderr('Scanner worker request timed out.'));
             }
             $message = $this->extractMessage();
             if ($message !== null) {
-                // A notification is the worker saying it is alive and busy:
-                // the request's timeout is an inactivity timeout, restarted
-                // by each one, up to the request's hard deadline. A program
-                // that takes long to build before its first fact no longer
-                // fails the language, and a worker that only ever says it is
-                // busy still ends at the cap.
-                if (!array_key_exists('id', $message)) {
-                    $this->renewedDeadline = min(hrtime(true) + ($this->limits->requestTimeoutMs * 1_000_000), $this->hardDeadline);
-                }
+                // A notification is the worker saying it is alive and busy: it
+                // restarts the inactivity wait, and one that moves the request
+                // forward restarts the cap too ({@see RequestClock}). A worker
+                // that only ever says it is busy still ends at the cap.
+                $this->clock->noted($message, hrtime(true));
                 return $message;
             }
             $pending = strlen($this->stdoutBuffer) - $this->stdoutOffset;
@@ -220,7 +211,7 @@ final class NdjsonRpcChannel implements RpcChannelInterface
 
             // Only the request's own deadline is renewed: a caller's shorter
             // one (draining an abandoned scan) stays as it was asked for.
-            $remaining = ($deadline === $this->deadline ? max($deadline, $this->renewedDeadline) : $deadline) - hrtime(true);
+            $remaining = ($deadline === $this->deadline ? max($deadline, $this->clock->renewed()) : $deadline) - hrtime(true);
             if ($remaining <= 0) {
                 throw new WorkerException(WorkerErrorCode::Timeout->value, $this->withStderr('Scanner worker request timed out.'));
             }

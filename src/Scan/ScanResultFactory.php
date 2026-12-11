@@ -104,6 +104,11 @@ final readonly class ScanResultFactory
         if ($signals !== []) {
             $data['worker_signals'] = $signals;
         }
+        // Only when a language was dropped: the plain reason for each, by owner, which the pane shows as the scan's failure.
+        $reasons = array_column(array_map(static fn(array $diagnostic): array => ['owner' => $diagnostic['owner'], 'reason' => DegradedReason::of($diagnostic)], $language->workerDiagnostics), 'reason', 'owner');
+        if ($reasons !== []) {
+            $data['degraded_reasons'] = $reasons;
+        }
         return new ResultEnvelope(
             $result->projectId,
             $result->scanId,

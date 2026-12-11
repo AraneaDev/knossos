@@ -275,6 +275,14 @@ export function world(
    */
   const watcher = { starts: [] as string[][], ended: 0, queue: [] as string[], stopped: false }
   on('process.spawn', async function* (_$, e) {
+    // The pane's streamed scan: the scan queue's answer as its one line, after the answer's hold.
+    if (e.argv[2] === 'scan') {
+      calls.push([...e.argv])
+      const answer = (queues.scan.length > 1 ? queues.scan.shift() : queues.scan[0]) ?? { stdout: '' }
+      if (answer.hold !== undefined) await clock.sleep(answer.hold)
+      if (answer.stdout !== '') yield { stream: 'stdout' as const, text: `${answer.stdout}\n` }
+      return { value: { code: 0, signal: null } }
+    }
     watcher.starts.push([...e.argv])
     const script = answers.watch?.shift()
     if (script === undefined) return { value: { code: 0, signal: null } }

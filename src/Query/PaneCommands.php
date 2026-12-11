@@ -8,6 +8,7 @@ use Closure;
 use InvalidArgumentException;
 use Knossos\Notes\NotesFile;
 use Knossos\Notes\NotesTransferService;
+use Knossos\Scan\ScanProgress;
 use PDO;
 
 /**
@@ -167,7 +168,7 @@ final readonly class PaneCommands
                     $flag('reuse-scan'),
                 );
             }],
-            'rescan' => ['options' => [], 'target' => self::PATH, 'answer' => static fn(self $p, string $path): array => (new RescanService($p->pdo, $p->databasePath, $p->installationRoot))->rescan($path)],
+            'rescan' => ['options' => ['progress'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag): array => (new RescanService($p->pdo, $p->databasePath, $p->installationRoot))->rescan($path, $flag('progress') ? ScanProgress::toStream(STDERR) : null)],
             'dashboard' => ['options' => ['fan-in-threshold', 'boundaries'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array => (new DashboardService($p->pdo))->dashboard(
                 $path,
                 ($more['integer'])('fan-in-threshold', 20, 1, 100_000),

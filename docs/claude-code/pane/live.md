@@ -73,7 +73,8 @@ not allowed, the pane offers `a: allow root` instead. That only asks: it shows t
 `n: cancel`. Only `y` runs `knossos allow-root <root> --execute`, against the
 roots file the installation names, and then scans that root at once. For a
 project nobody has scanned yet that scan is its first one and creates it; the
-header shows it scanning, then done or why it failed. It is the only time the
+allow line shows where it is (`<root> allowed · scanning · python 812/2042`),
+then the header says done or why it failed. It is the only time the
 pane's rescan creates a project, and only for a path that is exactly an allowed
 root. A grant that fails says why and can be asked again. When the plugin was
 installed with no roots file baked in, it says to reinstall with
