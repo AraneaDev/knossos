@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.63.1](https://github.com/AraneaDev/knossos/compare/v0.63.0...v0.63.1) (2026-12-11)
+
+
+### Fixes
+
+* first scan that never says it failed, WAL growth and false positives on a large repo ([#595](https://github.com/AraneaDev/knossos/issues/595)) ([73a8e43](https://github.com/AraneaDev/knossos/commit/73a8e43b6bc5260b459aa8fc56548c98bca85f7d))
+
 ## [0.63.0](https://github.com/AraneaDev/knossos/compare/v0.62.3...v0.63.0) (2026-12-08)
 
 
