@@ -129,7 +129,7 @@ final class InstallationTest extends KnossosTestCase
     }
 
     #[Group('install')]
-    public function testTheCacheIsDueAfterADayOrWhenUnreadable(): void
+    public function testTheCacheIsDueAfterFourHoursOrWhenUnreadable(): void
     {
         $check = new UpdateCheck($this->work . '/c');
         assertSame(null, $check->read());
@@ -137,8 +137,8 @@ final class InstallationTest extends KnossosTestCase
 
         $check->record('1.2.0', 1_000_000);
         assertSame(['checked_at' => gmdate('Y-m-d\TH:i:s\Z', 1_000_000), 'latest' => '1.2.0'], $check->read());
-        assertSame(false, $check->due(1_000_000 + 86_399));
-        assertSame(true, $check->due(1_000_000 + 86_400));
+        assertSame(false, $check->due(1_000_000 + 14_399));
+        assertSame(true, $check->due(1_000_000 + 14_400));
         assertSame([], glob($this->work . '/c/*.tmp.*'));
 
         file_put_contents($this->work . '/c/update-check.json', '{"checked_at": "never", "latest": "1.2.0"}');
@@ -178,7 +178,7 @@ final class InstallationTest extends KnossosTestCase
         $check->record(null, 1_000_000);
         assertSame(['checked_at' => gmdate('Y-m-d\TH:i:s\Z', 1_000_000), 'latest' => null], $check->read());
         assertSame(false, $check->due(1_000_000 + 3600));
-        assertSame(true, $check->due(1_000_000 + 86_400));
+        assertSame(true, $check->due(1_000_000 + 14_400));
         assertSame(null, $check->newerThan('1.0.0'));
 
         $check->record('1.5.0', 2_000_000);

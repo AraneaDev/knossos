@@ -232,11 +232,13 @@ php	src/Install/ReleaseSource.php
 php	src/Install/SelfUpdater.php
 php	src/Install/UpdateCheck.php
 php	src/Install/UpdateNotice.php
+php	src/Install/VersionLease.php
 php	src/Install/VersionSwitch.php
 php	src/Maintenance/DatabaseMaintenanceService.php
 php	src/Maintenance/ProjectMoveService.php
 php	src/Mcp/AuditTestsToolDefinition.php
 php	src/Mcp/BoundaryLegend.php
+php	src/Mcp/ChildProcessScanner.php
 php	src/Mcp/ComponentLegend.php
 php	src/Mcp/CreationBriefToolDefinition.php
 php	src/Mcp/GraphWalkToolDefinitions.php
@@ -520,6 +522,7 @@ php	src/Scan/ScanOptions.php
 php	src/Scan/ScanPlan.php
 php	src/Scan/ScanPlanner.php
 php	src/Scan/ScanPreparation.php
+php	src/Scan/ScanProcessException.php
 php	src/Scan/ScanProgress.php
 php	src/Scan/ScanRequestBuilder.php
 php	src/Scan/ScanResultFactory.php
@@ -905,6 +908,7 @@ php	tests/phpunit/Mcp/AuditTestsToolTest.php
 php	tests/phpunit/Mcp/BoundaryLegendTest.php
 php	tests/phpunit/Mcp/CancellationBookkeepingTest.php
 php	tests/phpunit/Mcp/CheckFixturesToolTest.php
+php	tests/phpunit/Mcp/ChildProcessScannerTest.php
 php	tests/phpunit/Mcp/CompactCyclesTest.php
 php	tests/phpunit/Mcp/ComponentLegendShapeTest.php
 php	tests/phpunit/Mcp/ComponentLegendTest.php

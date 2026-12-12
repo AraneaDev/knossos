@@ -13,7 +13,7 @@ namespace Knossos\Install;
 final readonly class UpdateCheck
 {
     /** How long an answer stays fresh. */
-    public const MAX_AGE_SECONDS = 86400;
+    public const MAX_AGE_SECONDS = 4 * 3600;
 
     public function __construct(private string $installDir) {}
 
@@ -34,7 +34,7 @@ final readonly class UpdateCheck
         return ['checked_at' => $decoded['checked_at'], 'latest' => $latest];
     }
 
-    /** Whether a new look is due: no usable record, or an attempt more than 24 hours ago. */
+    /** Whether a new look is due: no usable record, or an attempt more than four hours ago. */
     public function due(?int $now = null): bool
     {
         $cached = $this->read();
