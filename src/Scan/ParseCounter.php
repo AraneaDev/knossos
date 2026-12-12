@@ -24,14 +24,14 @@ final class ParseCounter
     /** The highest count said so far; null until {@see begin()}. */
     private ?int $shown = null;
 
-    /** The files of the request under way, 0 between requests. */
-    private int $batch = 0;
-
-    /** How many of them the worker has answered. */
-    private int $received = 0;
-
-    /** How many of them the worker's own progress reports put behind it. */
-    private int $reported = 0;
+    /**
+     * The requests under way, by the worker each was sent to: its files, how
+     * many of them the worker has answered, and how many its own progress
+     * reports put behind it.
+     *
+     * @var array<int, array{files: int, received: int, reported: int}>
+     */
+    private array $requests = [];
 
     /**
      * @param ?ScanProgress $progress where the counts go; null says nothing
@@ -56,19 +56,20 @@ final class ParseCounter
      *
      * @template T
      * @param iterable<T> $answers
+     * @param int $worker which of the language's workers answers, when it has several
      * @return Generator<int, T>
      */
-    public function through(iterable $answers, int $requested): Generator
+    public function through(iterable $answers, int $requested, int $worker = 0): Generator
     {
-        [$this->batch, $this->received, $this->reported] = [$requested, 0, 0];
+        $this->requests[$worker] = ['files' => $requested, 'received' => 0, 'reported' => 0];
         foreach ($answers as $answer) {
-            ++$this->received;
-            $this->showBatch();
+            ++$this->requests[$worker]['received'];
+            $this->showRequests();
             yield $answer;
         }
         $this->completed += $requested;
-        $this->batch = 0;
-        $this->show($this->completed);
+        unset($this->requests[$worker]);
+        $this->showRequests();
     }
 
     /**
@@ -78,10 +79,12 @@ final class ParseCounter
      * TypeScript worker does) moves the count only this way. Checking and
      * collecting count half each; a file counts once its answer arrives.
      */
-    public function reported(int $checked, int $collected): void
+    public function reported(int $checked, int $collected, int $worker = 0): void
     {
-        $this->reported = intdiv(max(0, $checked) + max(0, $collected), 2);
-        $this->showBatch();
+        if (isset($this->requests[$worker])) {
+            $this->requests[$worker]['reported'] = intdiv(max(0, $checked) + max(0, $collected), 2);
+            $this->showRequests();
+        }
     }
 
     /**
@@ -95,10 +98,10 @@ final class ParseCounter
         $this->show($this->total);
     }
 
-    /** Says the request under way as far as its answers or the worker's reports put it, whichever is further. */
-    private function showBatch(): void
+    /** Says the requests under way as far as their answers or the workers' reports put them, whichever is further. */
+    private function showRequests(): void
     {
-        $this->show($this->completed + min(max($this->received, $this->reported), $this->batch));
+        $this->show($this->completed + array_sum(array_map(static fn(array $r): int => min(max($r['received'], $r['reported']), $r['files']), $this->requests)));
     }
 
     /** Says `$done` when it is more than was said before, never past the total; nothing before {@see begin()}. */

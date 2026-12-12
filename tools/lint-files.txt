@@ -490,6 +490,7 @@ php	src/Scan/DegradedReason.php
 php	src/Scan/DegradedRescanGuard.php
 php	src/Scan/FatalWatch.php
 php	src/Scan/InvalidationWalk.php
+php	src/Scan/LanguageBatchLanes.php
 php	src/Scan/LanguageBatchRun.php
 php	src/Scan/LanguageDescriptor.php
 php	src/Scan/LanguagePassMerge.php
@@ -538,6 +539,7 @@ php	src/Scan/StaleWorkerBinaries.php
 php	src/Scan/TreeFingerprint.php
 php	src/Scan/UndiscoveredInputVerifier.php
 php	src/Scan/UndiscoveredInputs.php
+php	src/Scan/WorkerHeadroom.php
 php	src/Scanner/PackagedLanguages.php
 php	src/Scanner/Protocol/Confidence.php
 php	src/Scanner/Protocol/ConfidenceRank.php
@@ -1264,6 +1266,7 @@ php	tests/phpunit/Scan/IncrementalReadsScanTest.php
 php	tests/phpunit/Scan/InputHashVerificationTest.php
 php	tests/phpunit/Scan/InputHashesPartsScanTest.php
 php	tests/phpunit/Scan/JsconfigScanTest.php
+php	tests/phpunit/Scan/LanguageBatchLanesTest.php
 php	tests/phpunit/Scan/LanguageDescriptorAnalysisInputsTest.php
 php	tests/phpunit/Scan/LanguageDescriptorCapabilityTest.php
 php	tests/phpunit/Scan/LanguageDescriptorMemoryTest.php
@@ -1326,6 +1329,7 @@ php	tests/phpunit/Scan/UndiscoveredInputVerifierTest.php
 php	tests/phpunit/Scan/UndiscoveredInputsTest.php
 php	tests/phpunit/Scan/UnsupportedPathScanTest.php
 php	tests/phpunit/Scan/WebpackModuleRootsScanTest.php
+php	tests/phpunit/Scan/WorkerHeadroomTest.php
 php	tests/phpunit/Scanner/AnnotationReferenceTest.php
 php	tests/phpunit/Scanner/CommandDispatchFactsTest.php
 php	tests/phpunit/Scanner/ComponentWorkerTest.php
@@ -1473,6 +1477,7 @@ php	tests/phpunit/Support/CountingDriftOracle.php
 php	tests/phpunit/Support/CountingStreamWrapper.php
 php	tests/phpunit/Support/EndpointRouteFixtures.php
 php	tests/phpunit/Support/EnricherFlowScans.php
+php	tests/phpunit/Support/FakeMachine.php
 php	tests/phpunit/Support/FakeWorker.php
 php	tests/phpunit/Support/Fixtures.php
 php	tests/phpunit/Support/PaneAgreementGraph.php
