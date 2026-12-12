@@ -216,6 +216,7 @@ def _scan_one(absolute: Path, relative: str, index: ProjectModuleIndex) -> tuple
         if verdict is not None:
             for node in contribution["nodes"]:
                 node["attributes"]["test"] = verdict
+        contribution["surface"] = index.surface(name, tree)
     except Exception as error:
         contribution = _diagnostic_contribution(relative, "PY_INTERNAL_ERROR", "error", error, 1, content_hash)
         # Only what was read before the failure is named: what the file

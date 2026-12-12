@@ -195,6 +195,69 @@ def declared_protocols(tree: ast.Module, module: str) -> set[str]:
     }
 
 
+def declared_initialisers(tree: ast.Module, module: str) -> set[str]:
+    """The classes ``tree`` declares at module level with an ``__init__`` of their own, by ref."""
+    return {
+        ref("class", f"{module}.{child.name}")
+        for child in module_statements(tree)
+        if isinstance(child, ast.ClassDef)
+        and any(
+            isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == "__init__" for item in child.body
+        )
+    }
+
+
+def declared_members(tree: ast.Module, module: str) -> list[str]:
+    """Each function, class and method ``tree`` declares at module level, by ref, sorted."""
+    members: set[str] = set()
+    for child in module_statements(tree):
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            members.add(ref("function", f"{module}.{child.name}"))
+        elif isinstance(child, ast.ClassDef):
+            members.add(ref("class", f"{module}.{child.name}"))
+            members.update(
+                ref("method", f"{module}.{child.name}::{item.name}")
+                for item in child.body
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+            )
+    return sorted(members)
+
+
+def written_return(function: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:
+    """The name ``function``'s return annotation gives, quoted or optional alike."""
+    annotation = optional_inner(function.returns)
+    if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
+        try:
+            annotation = ast.parse(annotation.value, mode="eval").body
+        except SyntaxError:
+            return None
+    return None if annotation is None else dotted(annotation)
+
+
+# A class as written: its canonical name, each attribute with the name its annotation or constructor gives, its bases.
+WrittenClass = tuple[str, list[tuple[str, str | None]], list[str | None]]
+
+
+def written_classes(tree: ast.Module, module: str) -> list[WrittenClass]:
+    """Each top-level class of ``tree`` by canonical name, with what its attributes and its bases name as written."""
+    return [
+        (
+            f"{module}.{child.name}",
+            [
+                *(
+                    (item.target.id, annotated_name(item.annotation))
+                    for item in child.body
+                    if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name)
+                ),
+                *constructor_assignments(child),
+            ],
+            [dotted(base) for base in child.bases],
+        )
+        for child in module_statements(tree)
+        if isinstance(child, ast.ClassDef)
+    ]
+
+
 def top_level_declarations(tree: ast.Module, module: str) -> dict[str, str]:
     """Map each top-level class and function name in ``tree`` to its symbol reference."""
 

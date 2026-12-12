@@ -8,8 +8,10 @@ namespace Knossos\Scan;
  * The transitive part of read-set invalidation: from the changed paths out to
  * every owner that must be rebuilt.
  *
- * A rebuilt owner counts as a change to its own file, unless its scanner's
- * reads name every file its facts came from, and so queues its readers. The
+ * A rebuilt owner counts as a change to its own file, and so queues its
+ * readers, unless its scanner's reads name every file its facts came from or
+ * the cache holds its surface, which the scan compares once the file is
+ * rebuilt ({@see SurfaceChanges}). The
  * walk holds what it has visited, so each owner, read group and scanner is
  * expanded at most once.
  */
@@ -58,13 +60,21 @@ final class InvalidationWalk
         $this->invalidated[$owner] = true;
         $ownPath = $this->cached->rows[$owner]['file_path'];
         $scanner = $this->cached->rows[$owner]['scanner_id'];
-        if (!isset($this->changed[$ownPath]) && !isset($this->directReads[$scanner])) {
-            $this->changed[$ownPath] = true;
-            $this->queue[] = $ownPath;
+        if (!isset($this->directReads[$scanner]) && ($this->cached->rows[$owner]['surface'] ?? null) === null) {
+            $this->change($ownPath);
         }
         $this->dueIncomplete($scanner);
 
         return true;
+    }
+
+    /** Count a path as changed, queueing its owners and readers, unless it already was. */
+    public function change(string $path): void
+    {
+        if (!isset($this->changed[$path])) {
+            $this->changed[$path] = true;
+            $this->queue[] = $path;
+        }
     }
 
     /** Mark a scanner's incomplete rows for rebuilding, unless they already were. */

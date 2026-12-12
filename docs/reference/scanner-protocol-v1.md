@@ -847,6 +847,26 @@ set it: what a failed program read that no contribution names goes on the
 request's shared `reads`, and an importer names the declaration files the
 checker resolved for it, not only the file it imports.
 
+A contribution may carry a `surface`: the lowercase SHA-256 hex of everything
+another file can learn from this one beyond its bytes. A
+rebuilt file is a change to every file that read it, and those to their own
+readers, unless its contribution was stored with a surface. The core then
+rebuilds the readers of the files whose bytes changed, compares each rebuilt
+file's surface with the stored one, and goes on to that file's readers only
+where the two differ or the new one is missing. A worker that sends it must
+therefore keep two rules: a fact that depends on a file names that file in
+`reads`, even when the file was reached through another that only passes it
+on, and whatever one file's facts take from another, beyond its bytes, moves
+the surface. The surface must not depend on which files a request scans. A
+contribution without one, or with `reads_partial`, reaches its readers
+whenever it is rebuilt.
+
+The packaged Python worker sends it: the module's id, its top-level names with
+what each one refers to, and for its own functions and classes what they
+return, the attributes and bases of a class, whether it declares `__init__`
+and whether it is a protocol. Modules that import each other are declared
+together, so each has one surface whichever of them is read first.
+
 The packaged Python worker uses `unattributed_reads` for the reads a module
 makes for itself. A module's declarations include what it re-exports, so an importer
 that uses them depends on the re-exported modules too. When the module is one
@@ -854,7 +874,8 @@ of the request's `source_files` and its own scan declares it (the worker names
 a module by the file an import finds, so every spelling of the import gives
 the id that file's own scan gives it), its own contribution names those
 modules, and the importer names only the module's file and the probes that found it: a change to a
-re-exported module rebuilds the module, which rebuilds the importer. The
+re-exported module rebuilds the module, which rebuilds the importer when the
+module's `surface` changed. The
 module's reads for the re-exports go on `unattributed_reads`. A module that
 discovery left out, such as one under `vendor/`, has no contribution of its
 own, so its importer names what it re-exports as well. The request's `reads`

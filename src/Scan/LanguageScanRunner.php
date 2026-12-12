@@ -55,7 +55,7 @@ final readonly class LanguageScanRunner
             $passes[$descriptor->key] = [$descriptor, null];
         }
         $outcomes = array_filter($this->attemptAll($passes, $plan, $cancellation, $workerDiagnostics, $batchBudgets, $progress));
-        $outcomes = $this->afterEnvironmentChanges($plan, $cancellation, $outcomes, $workerDiagnostics, $batchBudgets, $progress);
+        $outcomes = $this->withEverythingReached($plan, $cancellation, $outcomes, $workerDiagnostics, $batchBudgets, $progress);
         if ($workerDiagnostics !== []) {
             // A degraded language stopped only its own worker, since another
             // may still have been running; a scan that degraded ends with none.
@@ -232,7 +232,9 @@ final readonly class LanguageScanRunner
      * labels each with the source roots its imports were resolved against.
      * The same pass retires the reused contributions of files no config
      * lists once a program a config describes was rebuilt, since which
-     * program emits such a file follows the imports of the others.
+     * program emits such a file follows the imports of the others. And it
+     * scans the readers of a file whose rebuilt contribution offers them
+     * something else than the stored one did ({@see SurfaceChanges}).
      *
      * Repeated until a pass finds nothing new: a pass can build a program the
      * one before it did not, whose reused contributions were never compared.
@@ -245,9 +247,10 @@ final readonly class LanguageScanRunner
      * @param array<string, array{files: int, source_bytes: int, source_bytes_used: int}> $batchBudgets
      * @return array<string, array<string, mixed>>
      */
-    private function afterEnvironmentChanges(ScanPlan $plan, CancellationToken $cancellation, array $outcomes, array &$workerDiagnostics, array &$batchBudgets, ?ScanProgress $progress): array
+    private function withEverythingReached(ScanPlan $plan, CancellationToken $cancellation, array $outcomes, array &$workerDiagnostics, array &$batchBudgets, ?ScanProgress $progress): array
     {
         $stale = [];
+        $surfaces = [];
         $current = $plan;
         while (true) {
             foreach ($this->descriptors as $descriptor) {
@@ -255,9 +258,10 @@ final readonly class LanguageScanRunner
                     $outcome = $outcomes[$descriptor->key];
                     $stale += ProgramEnvironments::staleOwners($outcome['cache_entries'], $outcome['program_environments'])
                         + ProgramEnvironments::unlistedOwners($outcome['cache_entries']);
+                    $surfaces += SurfaceChanges::paths($descriptor->scannerId(), $outcome['cache_entries'], $plan->cachedReads);
                 }
             }
-            $wider = ProgramEnvironments::widened($plan, $stale);
+            $wider = ProgramEnvironments::widened($plan, $stale, $surfaces);
             $reached = [];
             foreach (array_diff_key($wider->invalidatedOwners, $current->invalidatedOwners) as $owner => $true) {
                 $row = $wider->cachedReads?->rows[$owner] ?? ['scanner_id' => '', 'file_path' => ''];

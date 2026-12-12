@@ -10,7 +10,10 @@ namespace Knossos\Scan;
  * An owner is stale when its own file changed or when any file it read now has
  * different bytes, including a file that did not exist when it was read and a
  * file that has since been deleted. A rebuilt owner counts as a change to its
- * own file, so its readers are rebuilt too, transitively. A scanner that does
+ * own file, so its readers are rebuilt too, transitively. An owner stored with
+ * a surface, the digest of what other files can learn from it, is the
+ * exception: only the scan that rebuilds it can tell whether that changed, so
+ * its readers wait for it ({@see SurfaceChanges}). A scanner that does
  * not say which file read what is treated as one unit: any change it could see,
  * or a file added in one of its languages, rebuilds all of its files, and each
  * of those counts as a change to its readers in other scanners. A scanner whose
@@ -57,9 +60,10 @@ final class ReadSetInvalidator
      *        its rows ({@see LanguageDescriptor::$layoutMarkers})
      * @param array<string, true> $directReads scanner ids whose rebuilt owners count as a change to their
      *        readers only when their own bytes changed ({@see LanguageDescriptor::$directReads})
+     * @param array<string, true> $surfaces paths whose rebuilt contribution has another surface than the stored one
      * @return array<string, true> keyed by owner key
      */
-    public static function invalidated(CachedReads $cached, array $discovered, callable $stillMatches, array $addedByScanner = [], array $addedFilesAffectAll = [], array $forced = [], array $layoutMarkers = [], array $directReads = []): array
+    public static function invalidated(CachedReads $cached, array $discovered, callable $stillMatches, array $addedByScanner = [], array $addedFilesAffectAll = [], array $forced = [], array $layoutMarkers = [], array $directReads = [], array $surfaces = []): array
     {
         $index = ReadIndex::build($cached, $discovered, $stillMatches, $addedByScanner, $addedFilesAffectAll, $layoutMarkers);
         $walk = new InvalidationWalk($cached, $index, $directReads);
@@ -78,6 +82,9 @@ final class ReadSetInvalidator
             if (isset($cached->rows[(string) $owner])) {
                 $walk->invalidate((string) $owner);
             }
+        }
+        foreach ($surfaces as $path => $true) {
+            $walk->change((string) $path);
         }
         $walk->drain();
 
