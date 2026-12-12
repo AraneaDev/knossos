@@ -3,7 +3,7 @@
  * the glyph that moves in it, the summary line, and the Overview's stat
  * tiles. Pure.
  */
-import type { Dashboard, LiveState, RefreshState, RescanState } from '../../types'
+import type { Dashboard, LiveState, RefreshState, RescanState, ScanProgress } from '../../types'
 import { formatAge } from './band'
 import { countLabel } from './envelopes'
 import { boundaryCounts, declaredOf, HEADING, STAT_HUES } from './palette'
@@ -36,8 +36,7 @@ export function paneStatus(d: Dashboard, refresh: RefreshState, rescan: RescanSt
   // The figures on show are still the old snapshot's while a scan runs: say how old, never only that a scan runs.
   // A streamed scan says where it is (`scanning · python 812/2042`).
   if (rescan.phase === 'scanning') {
-    const where = rescan.progress === undefined ? '' : progressLabel(rescan.progress)
-    const scanning = where === '' ? 'scanning…' : `scanning · ${where}`
+    const scanning = scanningAt(rescan.progress)
     return { tone: 'warn', text: refresh.failed ? aged(`${scanning} · refresh failed`) : state === 'fresh' ? scanning : aged(`${scanning} · ${state}`) }
   }
   if (rescan.phase === 'failed') return { tone: 'alert', text: 'scan failed', ...(rescan.reason ? { note: rescan.reason } : {}) }
@@ -47,7 +46,7 @@ export function paneStatus(d: Dashboard, refresh: RefreshState, rescan: RescanSt
     const wait = formatAge(Math.max(0, (live.retryAt ?? now) - now))
     return { tone: 'warn', text: `watch stopped · retry in ${wait}`, note: live.reason ?? 'the live watcher ended' }
   }
-  if (live.phase === 'scanning') return { tone: 'warn', text: state === 'fresh' ? 'scanning…' : aged(`scanning… · ${state}`) }
+  if (live.phase === 'scanning') return { tone: 'warn', text: state === 'fresh' ? scanningAt(live.progress) : aged(`${scanningAt(live.progress)} · ${state}`) }
   // Another process holds the scan lock: a rescan from here would only wait for it.
   if (live.external !== undefined) {
     const note =
@@ -60,10 +59,23 @@ export function paneStatus(d: Dashboard, refresh: RefreshState, rescan: RescanSt
   }
   // The leader's watcher is stuck or gone quiet: the graph is not being kept current, whatever its age says.
   if (live.phase === 'following' && live.stale === true) return { tone: 'warn', text: aged(state), note: "another session's watcher is stuck" }
+  if (d.stored === true && refresh.loading === true) return readingStatus(aged(state), refresh.progress)
   if ((live.phase === 'live' || live.phase === 'following') && state === 'fresh' && d.freshness.drift_files === 0) {
     return { tone: 'ok', text: aged(live.phase === 'live' ? 'live' : 'following', ' · ') }
   }
   return { tone: state === 'fresh' ? 'ok' : 'warn', text: aged(state) }
+}
+
+/** That a scan runs, and where it is when it says. */
+function scanningAt(progress: ScanProgress | undefined): string {
+  const where = progress === undefined ? '' : progressLabel(progress)
+  return where === '' ? 'scanning…' : `scanning · ${where}`
+}
+
+/** The stored picture's status while the session's own read runs: its age, and where that read is. */
+function readingStatus(aged: string, progress: ScanProgress | undefined): PaneStatus {
+  const where = progress === undefined ? '' : progressLabel(progress)
+  return { tone: 'warn', text: where === '' ? `${aged} · reading…` : `${aged} · reading ${where}` }
 }
 
 const LANGUAGES: Record<string, string> = { php: 'PHP', javascript: 'JS', typescript: 'TS', python: 'PY', rust: 'RS', go: 'GO', ruby: 'RB', java: 'JAVA' }

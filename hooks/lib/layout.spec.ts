@@ -1582,7 +1582,7 @@ describe('the pane with no graph', () => {
     }
     // A read on its way spins; a failed one with none on its way is still.
     expect(emptyRows('loading', null, 90)[0]?.segments[1]?.text).toBe(busy('Reading the graph…'))
-    expect(emptyRows('retrying', null, 90).map(plainText).join(' ')).toBe(`${busy('Reading the graph…')}    Knossos did not answer the last read; asking again.`)
+    expect(emptyRows('retrying', null, 90).map(plainText).join(' ')).toBe(`${busy('Reading the graph…')}    The last read did not finish; reading again.`)
     expect(emptyRows('unreadable', null, 90).map(plainText).join(' ')).toMatch(/^Could not read the graph .*asks again shortly\.$/)
     expect(emptyRows('unreadable', null, 90).some(r => r.segments.some(s => isBusy(s.text)))).toBe(false)
   })

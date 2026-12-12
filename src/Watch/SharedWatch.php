@@ -39,6 +39,9 @@ use Throwable;
  */
 final readonly class SharedWatch
 {
+    /** The shortest gap between two `scan_progress` events of the same stage and language. */
+    private const PROGRESS_MS = 500;
+
     /** How often the leader rewrites its lock state, idle or scanning. */
     private const HEARTBEAT_MS = 15_000;
 
@@ -163,7 +166,7 @@ final readonly class SharedWatch
         // scans, and only one that stopped answering reads as stuck.
         // The limit is read for each scan, so an edit to `limits.watch_scan_timeout_ms` holds from the next one.
         $limit = $this->scanLimit ?? static fn(string $root): int => self::scanTimeoutMs($root, $allowed);
-        $scanner = fn(string $root, ?string $mode, CancellationToken $cancellation): ResultEnvelope => (new ProcessScanner($this->installationRoot, $this->databasePath, $limit($root), $alive, static fn() => $beat(null, 'scanning'), self::HEARTBEAT_MS))->scan($root, $mode, $cancellation);
+        $scanner = fn(string $root, ?string $mode, CancellationToken $cancellation): ResultEnvelope => (new ProcessScanner($this->installationRoot, $this->databasePath, $limit($root), $alive, static fn() => $beat(null, 'scanning'), self::HEARTBEAT_MS, self::progressOf($emit)))->scan($root, $mode, $cancellation);
         $observer = static function (array $event) use ($emit, $say, $checkpoint): void {
             $phase = ['ready' => 'idle', 'scan_started' => 'scanning', 'scan_completed' => 'idle', 'absorbed' => 'idle'][$event['event']] ?? null;
             if ($phase !== null) {
@@ -175,6 +178,29 @@ final readonly class SharedWatch
             }
         };
         (new WatchService($scanner, $allowed))->run($root, $pollMs, $debounceMs, 1000, $cancellation, $observer, $maxPolls, $hooks);
+    }
+
+    /**
+     * Passes a scan's progress on as `scan_progress`: a new stage or language
+     * at once, counts that moved within one at most every
+     * {@see self::PROGRESS_MS}. The scan's own heartbeats say nothing new.
+     *
+     * @param callable(array<string, mixed>): void $emit
+     * @return Closure(array<string, mixed>): void
+     */
+    private static function progressOf(callable $emit): Closure
+    {
+        $said = null;
+        $saidAt = 0;
+
+        return static function (array $event) use ($emit, &$said, &$saidAt): void {
+            $at = [$event['stage'] ?? null, $event['language'] ?? null];
+            if ($at[0] === 'heartbeat' || ($at === $said && hrtime(true) - $saidAt < self::PROGRESS_MS * 1_000_000)) {
+                return;
+            }
+            [$said, $saidAt] = [$at, hrtime(true)];
+            $emit(['event' => 'scan_progress'] + $event);
+        };
     }
 
     /**

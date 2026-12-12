@@ -10,7 +10,7 @@ import { noGraphOf } from '../lib/empty-state'
 import { paneStatus } from '../lib/pane-status'
 import { SingleFlight } from '../lib/scheduler'
 import { declaredOf, huesOf } from '../lib/palette'
-import { currentSession, peekKey, refreshDashboard, request, showComponent } from './loaders'
+import { currentSession, peekKey, refreshDashboard, request, showComponent, showStored } from './loaders'
 import { readGitHead, settleBaseline } from './session-baseline'
 import { startDeliberately } from './start'
 import { parseAutostart, parseAutostartError } from '../lib/envelopes'
@@ -121,19 +121,20 @@ async function tickAge(io: Port): Promise<void> {
 }
 
 /**
- * While the pane shows no figures because a load failed (silent, or an
- * error), asks for the dashboard again, sooner after the first failures
+ * While the pane shows no figures, or only the stored picture, because a load
+ * failed (silent, or an error), asks for the dashboard again, sooner after the first failures
  * than after later ones ({@link EMPTY_RETRY_MS}): the pane says it asks
  * again, so it does.
  */
 async function retryEmpty(io: Port): Promise<void> {
-  if (!mod.pane.emptyShown || mod.session.disabled || mod.loads.dashboardFlight?.isRunning === true) return
+  const d = await io.state.dashboard.read()
+  // A stored picture is asked to be replaced just as an empty pane is to be filled.
+  if (!(mod.pane.emptyShown || d?.stored === true) || mod.session.disabled || mod.loads.dashboardFlight?.isRunning === true) return
   if (!(await io.ui.panes()).some((pane: UiPane) => pane.id === PANE)) {
     mod.pane.emptyShown = false
     return
   }
-  const d = await io.state.dashboard.read()
-  if (d?.status === 'ok' || noGraphOf(d, await io.state.refresh.read()) !== 'unreadable') return
+  if ((d?.status === 'ok' && d.stored !== true) || noGraphOf(d, await io.state.refresh.read()) !== 'unreadable') return
   const wait = EMPTY_RETRY_MS[Math.min(Math.max(0, mod.loads.dashboardMisses - 1), EMPTY_RETRY_MS.length - 1)]!
   if ((await io.clock.now()) - mod.loads.dashboardTriedAt < wait) return
   void refreshDashboard(io).catch(() => undefined)
@@ -161,15 +162,23 @@ export async function startUp(io: Port, opening: 'session' | 'deliberate'): Prom
   await readTheme(io)
   const root = await io.session.root().then((r: string) => placed(io, r)).catch(() => null)
   await io.state.sessionRoot.update(() => root)
-  const stored = await refreshDashboard(io)
+  // The last dashboard read for this project, drawn at once while this session's own read runs: the pane need not
+  // wait for that, nor the watcher, whose scan brings the graph up to date. With nothing to draw the read goes first,
+  // alone: a scan beside it takes its disk, and the person is looking at an empty pane.
+  const pictured = await showStored(io)
+  if (mod.session.disabled) return
+  // Only a session start reads the project's setting; the web and the terminal were started to look at the pane.
+  const opens = opening === 'session' && (await opensWithSession(io))
+  if (pictured || opens) mod.motion.ticker ??= io.clock.every(AGE_TICK_MS, () => void tickAge(io).catch(() => undefined))
+  if (pictured) await ensureWatcher(io)
+  // Open before the read is done, it says where the read is.
+  if (opens) await openPane(io, false)
+  await refreshDashboard(io)
   if (mod.session.disabled) return
   mod.motion.ticker ??= io.clock.every(AGE_TICK_MS, () => void tickAge(io).catch(() => undefined))
   await ensureWatcher(io)
   // Starting Knossos on purpose is the consent to scan the folder; a session that only begins never claims it.
   if (opening === 'deliberate') io.clock.after(0, () => void startDeliberately(io).catch(() => undefined))
-  // Only a session start reads the project's setting; the web and the terminal were started to look at the pane.
-  // A refused or unplaced pane is the person's layout, not a failure of the mod.
-  if (opening === 'session' && (await opensWithSession(io))) await openPane(io, !stored)
 }
 
 /**

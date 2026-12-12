@@ -215,7 +215,7 @@ describe('drawPane: off and without a graph', () => {
         const { io, timers } = fakePort({ dashboard: null, refresh: { fetchedAt: null, failed: true, loading: true }, motion: { since: null, frame: 2 } })
         const tree = (await drawPane(io, elements as never, 'terminal', { bodyColumns: 80 }, act)) as unknown as Node
         expect(textOf(tree)).toContain(`${spinGlyph(2)} Reading the graph…`)
-        expect(textOf(tree)).toContain('asking again')
+        expect(textOf(tree)).toContain('reading again')
         expect(textOf(tree)).not.toContain(BUSY)
         expect(mod.pane.busy).toBe(true)
         expect(timers).toHaveLength(1)

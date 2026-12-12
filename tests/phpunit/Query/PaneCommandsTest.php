@@ -269,7 +269,8 @@ final class PaneCommandsTest extends KnossosTestCase
         assertSame(['component', 'to', 'kind', 'author', 'execute'], PaneCommands::options('note-move'));
         assertSame(['component', 'value', 'remove', 'execute'], PaneCommands::options('note-check'));
         assertSame(['component', 'execute'], PaneCommands::options('note-confirm'));
-        assertSame(['fan-in-threshold', 'boundaries'], PaneCommands::options('dashboard'));
+        assertSame(['fan-in-threshold', 'boundaries', 'progress'], PaneCommands::options('dashboard'));
+        assertSame(['fan-in-threshold', 'boundaries'], PaneCommands::options('dashboard-stored'));
         assertSame(['files', 'policies', 'no-policies', 'since', 'reuse-scan'], PaneCommands::options('turn-brief'));
         assertSame([], PaneCommands::options('file-context'));
     }
@@ -282,7 +283,7 @@ final class PaneCommandsTest extends KnossosTestCase
     #[Group('query')]
     public function testAnUnknownCommandIsRefused(): void
     {
-        assertSame(21, count(PaneCommands::commands()));
+        assertSame(22, count(PaneCommands::commands()));
         $wrapper = new \Knossos\Cli\Command\BriefCommand();
         foreach (PaneCommands::commands() as $command) {
             assertSame(true, $wrapper->supports($command), $command);

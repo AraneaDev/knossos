@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { streamsDashboard } from '../__tests__/streamed'
 import type { TurnBrief } from '../../types'
 import { NO_CHANGES } from '../lib/session-changes'
 import { LIVE_OFF } from '../lib/live'
@@ -93,7 +94,7 @@ function fakePort(setup: Setup = {}) {
             }),
         },
     )
-    const io = {
+    const io: Port = {
         clock: {
             now: async () => {
                 if (setup.clockFails) throw new Error('clock gone')
@@ -128,9 +129,7 @@ function fakePort(setup: Setup = {}) {
                 setup.during?.(argv[2] ?? '')
                 return { exitCode: 0, stdout: answers[argv[2] ?? ''] ?? '', stderr: '' }
             },
-            spawn: () => {
-                throw new Error('no watcher in this test')
-            },
+            spawn: streamsDashboard(argv => io.process.run(argv, { timeoutMs: 0 })),
         },
         state,
     } as unknown as Port

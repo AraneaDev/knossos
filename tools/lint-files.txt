@@ -305,6 +305,8 @@ php	src/Query/CreationBrief/Placement.php
 php	src/Query/CreationBrief/SubtreeFacts.php
 php	src/Query/CycleGraphBuilder.php
 php	src/Query/CycleListing.php
+php	src/Query/DashboardFreshness.php
+php	src/Query/DashboardPictures.php
 php	src/Query/DashboardService.php
 php	src/Query/DeadCodeAnalysis.php
 php	src/Query/DeadCodeCandidates.php
@@ -380,6 +382,7 @@ php	src/Query/QualityGateQueryService.php
 php	src/Query/QueryBounds.php
 php	src/Query/QueryServices.php
 php	src/Query/ReExportFacades.php
+php	src/Query/ReadProgress.php
 php	src/Query/RefreshDecision.php
 php	src/Query/RefreshPolicy.php
 php	src/Query/RenameMatching.php
@@ -1009,6 +1012,7 @@ php	tests/phpunit/Query/CyclePagingTest.php
 php	tests/phpunit/Query/CyclesTest.php
 php	tests/phpunit/Query/DashboardMarkedDeadCodeTest.php
 php	tests/phpunit/Query/DashboardOverBudgetTest.php
+php	tests/phpunit/Query/DashboardPicturesTest.php
 php	tests/phpunit/Query/DashboardServiceTest.php
 php	tests/phpunit/Query/DeadCodeCandidatePlanTest.php
 php	tests/phpunit/Query/DeadCodeVisitorHooksTest.php
@@ -1682,6 +1686,7 @@ php	workers/php/src/VariableTypeScope.php
 php	workers/php/src/WorkerInputException.php
 php	workers/php/src/WorkerServer.php
 js	eslint.config.js
+js	hooks/__tests__/streamed.ts
 js	hooks/__tests__/watcher-port.ts
 js	hooks/__tests__/world.ts
 js	hooks/engine.d.ts

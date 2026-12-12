@@ -142,6 +142,14 @@ for mode in hang hangterm; do
         *) fail "the stalled $mode scan is recorded as timed-out" "recorded $(cat "$STUBS/bin/recorded" 2>/dev/null)" ;;
     esac
 done
+# A dashboard streams the same way, with its options; one that goes quiet is stopped, and is silence, not a scan's failure.
+expect_stream 'a dashboard streams, its options kept and --progress last' \
+    "$D$NL$P${NL}dashboard|$ABS_PROJ|--fan-in-threshold=20|--boundaries=12|--progress|--json|" run_local dashboard "$STUBS/proj" --stream --fan-in-threshold=20 --boundaries=12
+rm -f "$STUBS/bin/pid" "$STUBS/bin/recorded"
+expect_stream 'a dashboard that goes quiet ends with no answer' \
+    "$D$NL$P" env STUB_MODE=hang KNOSSOS_STREAM_STALL_S=2 KNOSSOS_BIN="$STUBS/bin/knossos" /bin/sh "$RUN" dashboard "$STUBS/proj" --stream
+expect_gone 'no quiet dashboard process is left behind' "$STUBS/bin/pid"
+if [ -e "$STUBS/bin/recorded" ]; then fail 'a quiet dashboard is not recorded as a scan failure' "$(cat "$STUBS/bin/recorded")"; else pass 'a quiet dashboard is not recorded as a scan failure'; fi
 for bad in 0 abc -1 86401; do
     out=$(env KNOSSOS_STREAM_STALL_S="$bad" KNOSSOS_BIN="$STUBS/bin/knossos" /bin/sh "$RUN" scan "$STUBS/proj" --stream 2>/dev/null)
     case $out in
