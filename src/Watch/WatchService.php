@@ -240,12 +240,16 @@ final readonly class WatchService
      * The initial scan, classified like every later one. False when the watch
      * must stop (cancelled, or a failure no retry can fix); after a retryable
      * failure it is marked pending, so the loop retries it after the backoff
-     * and only then emits `ready`.
+     * and only then emits `ready`. Each try says `scan_started` first.
      *
      * @param callable(array<string, mixed>): void $emit
      */
     private function initial(string $root, WatchState $state, int $pollMs, CancellationToken $cancellation, callable $emit): bool
     {
+        // Said before it runs: it can take minutes, and nothing else tells the pane why the graph is still old.
+        if (!$cancellation->isCancelled()) {
+            $emit(['event' => 'scan_started', 'mode' => 'auto', 'changes' => 0]);
+        }
         $attempt = WatchScanAttempt::run($this->scanner, $root, 'auto', $cancellation);
         $failed = $this->failed($attempt, 'auto', $state, $pollMs, $emit);
         if ($failed !== null || $attempt->result === null) {
@@ -268,10 +272,7 @@ final readonly class WatchService
     private function scan(string $root, WatchState $state, int $pollMs, CancellationToken $cancellation, callable $emit): bool
     {
         $mode = $state->initialPending ? 'auto' : ($state->overflow ? 'full' : 'incremental');
-        if (!$state->initialPending) {
-            // A retried initial scan announces itself as the first did: by `ready` once it succeeds.
-            $emit(['event' => 'scan_started', 'mode' => $mode, 'changes' => count($state->pending)]);
-        }
+        $emit(['event' => 'scan_started', 'mode' => $mode, 'changes' => count($state->pending)]);
         $attempt = WatchScanAttempt::run($this->scanner, $root, $mode, $cancellation);
         $failed = $this->failed($attempt, $mode, $state, $pollMs, $emit);
         if ($failed !== null || $attempt->result === null) {

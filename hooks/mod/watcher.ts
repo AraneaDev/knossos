@@ -24,6 +24,7 @@ import { startMotion } from './motion'
 import { exclusively, mod } from './state'
 import { canStream, streamRescan } from './scan-stream'
 import type { StreamAnswer } from './scan-stream'
+import { outwaitOther } from './other-scan'
 import { stalledReason } from '../lib/scan-progress'
 
 /** What `session-changes` is asked: the changes since the snapshot the session began at, or (`null`, the web host) what git says is not committed. */
@@ -331,16 +332,25 @@ type Landed = { kind: 'ok'; degraded: string | null; retry: boolean } | { kind: 
  * landed with a language missing because its worker was killed is tried once
  * more after {@link RESCAN_RETRY_MS}: those are the failures that pass. A
  * worker's own fault, a timeout and anything else would only fail again.
+ *
+ * While the watcher or another process scans, it waits for that scan instead
+ * of for its lock ({@link outwaitOther}), and scans itself only when that one
+ * left the graph where it was.
  */
 async function runRescan(io: Port, root?: string): Promise<void> {
   if (mod.session.disabled) return
   await io.state.rescan.update((): RescanState => ({ phase: 'scanning', reason: null }))
   await startMotion(io, null)
+  if ((await outwaitOther(io)) === 'landed' || mod.session.disabled) {
+    await io.state.rescan.update((): RescanState => ({ phase: 'idle', reason: null }))
+    return
+  }
   let landed = await scanOnce(io, root)
   if (landed.kind === 'failed' ? landed.retry : landed.kind === 'ok' && landed.retry) {
     // Still `scanning` while it waits; the watcher's own retry is a separate path.
-    await new Promise<void>(resolve => io.clock.after(RESCAN_RETRY_MS, resolve))
-    if (mod.session.disabled) {
+    const other = await outwaitOther(io)
+    if (other === 'none') await sleep(io, RESCAN_RETRY_MS)
+    if (mod.session.disabled || other === 'landed') {
       await io.state.rescan.update((): RescanState => ({ phase: 'idle', reason: null }))
       return
     }
@@ -513,6 +523,8 @@ async function onWatchEvent(io: Port, event: WatchEvent): Promise<void> {
   }
   if (event.event === 'refused') mod.watch.refused = true
   if (event.event === 'error' && typeof event.message === 'string' && event.message !== '') mod.watch.lastError = event.message
+  // The scan before it was the watcher's first, which no event lands.
+  if (event.event === 'ready') mod.scans.startedAt = null
   // Watching again after it: that error is not why it might stop later.
   if (event.event === 'ready' || event.event === 'leading' || event.event === 'following' || event.event === 'scan_completed') mod.watch.lastError = null
   if (event.event === 'ready' || event.event === 'following') mod.watch.failures = 0

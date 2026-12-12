@@ -9,7 +9,7 @@ import { countLabel } from './envelopes'
 import { boundaryCounts, declaredOf, HEADING, STAT_HUES } from './palette'
 import type { Tone } from './palette'
 import { grouped, plural } from './text'
-import { LIVE_OFF } from './live'
+import { LIVE_OFF, scansElsewhere } from './live'
 import type { Stat } from './tiles'
 import { dotGlyph, spinGlyph } from './motion'
 import type { Motion } from './motion'
@@ -36,10 +36,12 @@ export function paneStatus(d: Dashboard, refresh: RefreshState, rescan: RescanSt
   // The figures on show are still the old snapshot's while a scan runs: say how old, never only that a scan runs.
   // A streamed scan says where it is (`scanning · python 812/2042`).
   if (rescan.phase === 'scanning') {
-    const scanning = scanningAt(rescan.progress)
+    // One that waits for another scan has no progress of its own: the watcher's is what moves.
+    const scanning = scanningAt(rescan.progress ?? (live.phase === 'scanning' ? live.progress : undefined))
     return { tone: 'warn', text: refresh.failed ? aged(`${scanning} · refresh failed`) : state === 'fresh' ? scanning : aged(`${scanning} · ${state}`) }
   }
-  if (rescan.phase === 'failed') return { tone: 'alert', text: 'scan failed', ...(rescan.reason ? { note: rescan.reason } : {}) }
+  // A scan that runs now is the news, not the rescan that failed before it, often because of it.
+  if (rescan.phase === 'failed' && !scansElsewhere(live)) return { tone: 'alert', text: 'scan failed', ...(rescan.reason ? { note: rescan.reason } : {}) }
   if (refresh.failed) return { tone: 'alert', text: aged('refresh failed') }
   // No watcher keeps the graph current until it is tried again: say so, not only how old the figures are.
   if (live.phase === 'stopped') {

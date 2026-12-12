@@ -1858,6 +1858,7 @@ js	hooks/mod/motion.spec.ts
 js	hooks/mod/motion.ts
 js	hooks/mod/navigate-actions.ts
 js	hooks/mod/notes-actions.ts
+js	hooks/mod/other-scan.ts
 js	hooks/mod/port-type.ts
 js	hooks/mod/port.pythons.spec.ts
 js	hooks/mod/port.ts

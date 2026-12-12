@@ -56,7 +56,8 @@ final class WatchServiceFingerprintOrderingTest extends \Knossos\Tests\Phpunit\K
             );
 
             // Baseline 'ready' saw only the pre-scan file.
-            $ready = $events[0];
+            assertSame('scan_started', $events[0]['event']);
+            $ready = $events[1];
             assertSame('ready', $ready['event']);
             assertSame(1, $ready['files']);
 
@@ -64,7 +65,7 @@ final class WatchServiceFingerprintOrderingTest extends \Knossos\Tests\Phpunit\K
             assertSame(2, $result->data['scans']);
             $scanStarts = array_values(array_filter($events, static fn(array $e): bool => $e['event'] === 'scan_started'));
             assertSame(true, $scanStarts !== []);
-            assertSame(true, $scanStarts[0]['changes'] >= 1);
+            assertSame(true, $scanStarts[1]['changes'] >= 1);
         } finally {
             @unlink($root . '/src/A.php');
             @unlink($root . '/src/Injected.php');
