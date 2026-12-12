@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.67.0](https://github.com/AraneaDev/knossos/compare/v0.66.1...v0.67.0) (2026-12-12)
+
+
+### Features
+
+* open the pane on the last dashboard, and say where every read and scan is ([#608](https://github.com/AraneaDev/knossos/issues/608)) ([e94ab03](https://github.com/AraneaDev/knossos/commit/e94ab0389a01b1501a42d23c5ed7c8f604d8fa14))
+
 ## [0.66.1](https://github.com/AraneaDev/knossos/compare/v0.66.0...v0.66.1) (2026-12-12)
 
 
