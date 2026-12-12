@@ -11,7 +11,6 @@ use Knossos\Filesystem\AnalysisHash;
 use Knossos\Reconciliation\Milliseconds;
 use Knossos\Scanner\Protocol\ScanContribution;
 use Knossos\Scanner\Protocol\ScannerManifest;
-use Knossos\Scanner\Worker\ProcessScannerClient;
 use Knossos\Scanner\Worker\WorkerErrorCode;
 use Knossos\Scanner\Worker\WorkerException;
 use Knossos\Scanner\Worker\WorkerFibers;
@@ -43,6 +42,8 @@ final readonly class LanguageScanRunner
         // Where the payloads of reused cache rows are read from. Null only in
         // tests whose plans carry the payloads in the rows themselves.
         private ?PDO $pdo = null,
+        // What decides how many workers a language that allows several gets.
+        private WorkerHeadroom $headroom = new WorkerHeadroom(),
     ) {}
 
     /** Run each language's worker over the files it claims, degrading a failure to a diagnostic. */
@@ -354,29 +355,11 @@ final readonly class LanguageScanRunner
         // named by, and that read is checked all the same.
         $discoveredByPath = $plan->preparation->discovery->hashedPaths();
         $queue = new ScanBatchQueue($partition->filesToScan, $descriptor, $accumulator->sourceBytes, $this->maxRequestsPerLanguage);
+        $workers = $descriptor->parallelWorkerMb === null || $plan->preparation->executionPolicy->languageConcurrency <= 1
+            ? 1
+            : $this->headroom->workers($descriptor->parallelWorkerMb, $queue->count());
         $run = new LanguageBatchRun($descriptor, $plan->preparation->executionPolicy, $request, $cancellation, $manifest->id, $queue, $leftOut);
-        while (($item = $queue->next()) !== null) {
-            // Held aside rather than appended directly: an overflowing
-            // request has already streamed some contributions, and the
-            // retry re-sends those files, so keeping them would double-count
-            // both `parsed` and the reconciled facts. Read after a failure
-            // too, to tell which files the worker had already answered.
-            /** @var list<ScanContribution> $received */
-            $received = [];
-            try {
-                $requested = array_map(static fn(object $file): string => $file->relativePath, $item['files']);
-                foreach ($parsing->through($client->scan(['files' => $requested] + $request, $cancellation->isCancelled(...), $parsing->reported(...)), count($requested)) as $contribution) {
-                    $received[] = $contribution;
-                }
-            } catch (WorkerException $error) {
-                $client = $this->afterFailure($run, $item, $error, $received);
-                continue;
-            }
-            $accumulator->absorb($client->lastScanResult(), $manifest, $discoveredByPath, $received, $requested);
-            // Inside the loop so a cancelled scan stops at the next batch
-            // boundary instead of running the language to completion.
-            $cancellation->throwIfCancelled();
-        }
+        (new LanguageBatchLanes($run, $this->pool, $client, $manifest, $discoveredByPath, $accumulator, $parsing, $this->headroom))->send($workers);
         self::assertNotEveryFileLeftOut(count($partition->filesToScan), count($leftOut->paths()));
 
         return $this->assemble($descriptor, $plan, $manifest, $analysisHash, $partition, $leftOut, $accumulator, $started);
@@ -477,54 +460,6 @@ final readonly class LanguageScanRunner
             'read_groups' => $accumulator->groups(),
             'program_environments' => $accumulator->environments(),
         ];
-    }
-
-    /**
-     * Decide what a failed batch costs, and return the client to carry on with.
-     *
-     * A failure a smaller batch can get past (see OversizedBatch) is retried
-     * on a fresh worker; anything else, and above all a cancellation, is
-     * rethrown for run() to degrade or propagate. A file whose own answer
-     * outgrew a size limit is left out, since it would in any batch, and
-     * failing the language for it threw away every other file's facts.
-     *
-     * @param array{files: list<object>, budget: int, halvings: int, retries: int} $item
-     * @param list<ScanContribution> $received what the worker answered before failing
-     */
-    private function afterFailure(LanguageBatchRun $run, array $item, WorkerException $error, array $received): ProcessScannerClient
-    {
-        $queue = $run->queue;
-        $leftOut = $run->leftOut;
-        $descriptor = $run->descriptor;
-        $cancellation = $run->cancellation;
-        $queue->failed($error);
-        if ($error->diagnosticCode === WorkerErrorCode::FrameTooLarge->value) {
-            $file = $queue->searchFrame($item, $error, $received, $run->scannerId);
-            if ($cancellation->isCancelled()) {
-                throw $error;
-            }
-            if ($file !== null) {
-                $leftOut->add($file, $error);
-            }
-
-            return $this->pool->restart($descriptor, $run->policy);
-        }
-        $retryable = OversizedBatch::signalledBy($descriptor, $error, $run->request) && !$cancellation->isCancelled();
-        if ($retryable && count($item['files']) === 1 && OversizedBatch::leavesAFileOut($error)) {
-            $leftOut->add($item['files'][0], $error);
-
-            return $this->pool->restart($descriptor, $run->policy);
-        }
-        // A single file cannot be split any further, so retrying it would
-        // only burn worker restarts on the same failure.
-        if (!$retryable || count($item['files']) <= 1) {
-            throw ScanBatchQueue::givenUp($item, $error);
-        }
-        $queue->retry($item, $error);
-
-        // The failed request closed its session, so this language needs a
-        // fresh worker before the smaller batches can be sent.
-        return $this->pool->restart($descriptor, $run->policy);
     }
 
     /**

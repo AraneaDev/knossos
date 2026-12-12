@@ -66,6 +66,16 @@ class LanguageWorkerPool
     }
 
     /**
+     * A worker beside the pool's own, for a language that runs several at
+     * once. The caller stops it: the pool keeps one worker per language
+     * between scans, and an extra one would hold its memory for nothing.
+     */
+    public function extra(LanguageDescriptor $descriptor, WorkerExecutionPolicy $policy): ProcessScannerClient
+    {
+        return new ProcessScannerClient($descriptor->withMemoryMb($policy->workerMemoryMb)->command, $policy->limits());
+    }
+
+    /**
      * Replace one language's worker, leaving the other languages' alone.
      *
      * A request that ends in a WorkerException closes its session, so the

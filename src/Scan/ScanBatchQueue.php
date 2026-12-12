@@ -101,6 +101,18 @@ final class ScanBatchQueue
         return $item;
     }
 
+    /** How many batches wait to be sent. */
+    public function count(): int
+    {
+        return count($this->pending);
+    }
+
+    /** Whether no batch waits; one under way can still put smaller ones back. */
+    public function isEmpty(): bool
+    {
+        return $this->pending === [];
+    }
+
     /** Remember a failed request, for the diagnostic if the cap is reached later. */
     public function failed(WorkerException $error): void
     {
