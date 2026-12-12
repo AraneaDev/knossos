@@ -104,6 +104,9 @@ export function liveChanged(before: LiveState, after: LiveState): boolean {
   return after.phase !== before.phase || after.progress !== before.progress || after.stale !== before.stale || after.external?.pid !== before.external?.pid || after.external?.host !== before.external?.host || (after.external === undefined) !== (before.external === undefined)
 }
 
+/** Whether a scan the pane did not start runs: the watcher's, or another process's. */
+export const scansElsewhere = (live: LiveState): boolean => live.phase === 'scanning' || live.external !== undefined
+
 /** The snapshot an event says the graph is at, or null when it says none. */
 export function snapshotOf(event: WatchEvent): string | null {
   return typeof event.snapshot_id === 'string' && event.snapshot_id !== '' ? event.snapshot_id : null

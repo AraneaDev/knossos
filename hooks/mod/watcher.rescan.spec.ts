@@ -316,6 +316,63 @@ describe('requestRescan', () => {
             expect(port.values.get('rescan')).toEqual({ phase: 'failed', reason: 'Another scan is using the graph; held 40s', refusedRoot: null })
         })
 
+        describe('while the watcher, or another process, scans', () => {
+            const lock = answer({ status: 'scan-failed', reason: 'Another scan is using the graph; held 40s', failure_class: 'lock' })
+
+            it('a press starts no scan of its own, and ends idle once that scan lands', async () => {
+                const port = rescanPort(ok)
+                port.values.set('live', { phase: 'scanning' })
+                requestRescan(port.io)
+                await port.advance(0)
+                await port.advance(30_000)
+                expect(port.runs).toEqual([])
+                expect(port.values.get('rescan')).toEqual({ phase: 'scanning', reason: null })
+                port.values.set('live', { phase: 'live' })
+                mod.session.snapshot = 's2'
+                await port.advance(30_000)
+                expect(port.runs).toEqual([])
+                expect(port.values.get('rescan')).toEqual({ phase: 'idle', reason: null })
+            })
+
+            it('a scan that found the graph locked waits for the holder however long it takes, instead of failing', async () => {
+                const port = rescanPort([lock, ok])
+                requestRescan(port.io)
+                await port.flush()
+                // The holder is announced only while this scan already waits for its lock.
+                const advanced = port.advance(0)
+                port.values.set('live', { phase: 'live', external: { pid: 42 } })
+                await advanced
+                for (let i = 0; i < 5; i++) await port.advance(30_000)
+                expect(port.values.get('rescan')).toEqual({ phase: 'scanning', reason: null })
+                port.values.set('live', { phase: 'live' })
+                mod.session.snapshot = 's2'
+                await port.advance(30_000)
+                expect(port.values.get('rescan')).toEqual({ phase: 'idle', reason: null })
+            })
+
+            it('scans itself when the other scan ended without a new graph', async () => {
+                const port = rescanPort(ok)
+                port.values.set('live', { phase: 'scanning' })
+                requestRescan(port.io)
+                await port.advance(0)
+                port.values.set('live', { phase: 'live' })
+                await port.advance(30_000)
+                expect(port.runs).toEqual(['scan', 'dashboard'])
+                expect(port.values.get('rescan')).toEqual({ phase: 'idle', reason: null })
+            })
+
+            it('stops waiting when the session ends', async () => {
+                const port = rescanPort(ok)
+                port.values.set('live', { phase: 'scanning' })
+                requestRescan(port.io)
+                await port.advance(0)
+                mod.session.disabled = true
+                await port.advance(30_000)
+                expect(port.runs).toEqual([])
+                expect(port.values.get('rescan')).toEqual({ phase: 'idle', reason: null })
+            })
+        })
+
         it.each([
             ['worker', answer({ status: 'scan-failed', reason: 'parser crashed', failure_class: 'worker' }), 'parser crashed'],
             ['other', answer({ status: 'scan-failed', reason: 'disk full', failure_class: 'other' }), 'disk full'],

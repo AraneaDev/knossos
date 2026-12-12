@@ -114,8 +114,8 @@ export async function streamRun(io: Port, sub: 'scan' | 'dashboard', args: strin
   return { stdout: '', stalled: null }
 }
 
-/** The rescan state without the last scan's progress, for a scan that starts over. */
-function withoutProgress(r: RescanState): RescanState {
+/** The rescan state without the last scan's progress, for a scan that starts over or waits. */
+export function withoutProgress(r: RescanState): RescanState {
   if (r.progress === undefined) return r
   const rest = { ...r }
   delete rest.progress

@@ -11,7 +11,7 @@ import { NO_CHANGES } from './session-changes'
 import { driftInput } from './files'
 import { huesOf } from './palette'
 import { baseName } from './paths'
-import { LIVE_OFF } from './live'
+import { LIVE_OFF, scansElsewhere } from './live'
 import { overviewData } from './overview'
 import { branchInput } from './branch'
 import { grown, NO_MOTION } from './motion'
@@ -104,7 +104,7 @@ export function paneInput(args: PaneInputArgs): PaneInput {
     // Always on offer, fresh or not: freshness is the snapshot's own account,
     // and a person who knows the code moved should not have to wait for it to
     // agree. Only a scan already running, a rescan or the watcher's, holds it back.
-    canRescan: rescan.phase !== 'scanning' && live.phase !== 'scanning' && live.external === undefined,
+    canRescan: rescan.phase !== 'scanning' && !scansElsewhere(live),
     summary,
     languages: languagesOf(d),
     tab: view.tab,
