@@ -172,6 +172,11 @@ final class WorkerFibers
      */
     private static function waitForAny(array $waits): void
     {
+        $fiber = Fiber::getCurrent();
+        if ($fiber !== null && isset(self::$driven[$fiber]) && hrtime(true) - self::$driven[$fiber] >= self::SLICE_NS) {
+            // Its own tasks may never all be waiting: its siblings still get their turn.
+            Fiber::suspend([[], [], 0]);
+        }
         $read = $write = [];
         $until = PHP_INT_MAX;
         foreach ($waits as [$readable, $writable, $deadline]) {
@@ -193,7 +198,8 @@ final class WorkerFibers
         if ($remaining <= 0 || ($read === [] && $write === [])) {
             return;
         }
-        self::poll($read, $write, $remaining);
+        // Through select(): tasks run from within a task wait in its turn, so its siblings go on meanwhile.
+        self::select($read, $write, $remaining);
     }
 
     /**

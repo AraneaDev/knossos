@@ -44,6 +44,10 @@ final readonly class LanguageDescriptor
      *                          only through a file whose bytes changed, not through every owner a
      *                          change rebuilt. A worker whose importer names only a module file and
      *                          relies on the module's own reads for what it re-exports must not set it.
+     * @param ?int $parallelWorkerMb what one worker holds at most, in mebibytes, for a language whose
+     *                               batches may go to several workers at once; null for one that gets a
+     *                               single worker. Only for a worker whose answer for a batch does not
+     *                               depend on the batches before it.
      */
     public function __construct(
         public string $key,
@@ -58,6 +62,7 @@ final readonly class LanguageDescriptor
         public bool $addedFilesAffectAll = false,
         public ?string $layoutMarkers = null,
         public bool $directReads = false,
+        public ?int $parallelWorkerMb = null,
     ) {}
 
     /**
@@ -153,6 +158,7 @@ final readonly class LanguageDescriptor
                 // root; the pyproject's declared roots ride on the
                 // configuration hash.
                 layoutMarkers: '#\Asrc/__init__\.py\z#',
+                parallelWorkerMb: 300,
             ),
             new self(
                 'rust',
@@ -304,6 +310,7 @@ final readonly class LanguageDescriptor
             addedFilesAffectAll: $this->addedFilesAffectAll,
             layoutMarkers: $this->layoutMarkers,
             directReads: $this->directReads,
+            parallelWorkerMb: $this->parallelWorkerMb,
         );
     }
 

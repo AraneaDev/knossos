@@ -134,6 +134,12 @@ Python back end take as long as the slower of the two rather than both. Each
 worker running at once holds its own heap, so on a machine short of memory set
 it to 1 (or pass `--language-concurrency=1`) to run them one after another.
 
+A large Python scan gets up to four workers of its own, each holding about
+100 MB. Knossos starts an extra one only while the machine, or the container's
+memory cap, keeps 2 GB free beside it, and stops it when that no longer holds.
+Where free memory cannot be read, which is anywhere but Linux, there is one.
+`language_concurrency` set to 1 turns the extra workers off too.
+
 `watch_scan_timeout_ms` bounds each scan of the [shared
 watcher](../operate/watch-mode.md#shared-mode) the Claude Code mod starts. It
 is a project key rather than a flag because the mod's hooks start that watcher.
