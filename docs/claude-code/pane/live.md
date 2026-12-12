@@ -37,9 +37,22 @@ them`. When the graph before the scan listed fewer cycles or violations than it
 counted, only the count that grew is said. The `notifications` setting turns
 these off.
 
+## The first figures
+
+The pane opens on the last dashboard that was read for the project, so a large
+project is on screen at once. Its age and drift are checked as it opens. The
+session's own read runs behind it and the watcher starts straight away; the
+header names the step the read is at (`stale 4h · reading hubs and cycles 1/5`)
+until the new figures replace the old. Nothing is toasted or lit up by that
+change, since the stored figures are no graph this session saw. The
+watcher's first scan says where it is in the same place (`scanning · python
+812/2042 · stale 4h`), and so does every later one. After a scan, whoever ran
+it, the stored dashboard is renewed in the background.
+
 ## No graph yet
 
-With no figures to draw, the pane says which of three things is the case:
+A project whose dashboard was never read has nothing stored to open on. With no
+figures to draw, the pane says which of three things is the case:
 
 | heading                     | meaning                                                                                                                       |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -49,7 +62,8 @@ With no figures to draw, the pane says which of three things is the case:
 
 A knossos that is still starting with the session often misses the first load.
 The pane keeps saying `Reading the graph…` while it asks again, so a cold start
-never reads as an error. Here, and on every other line that says something is
+never reads as an error. While the read runs, the line below it names the step
+it is at (`Now: fan-in 2/5.`). Here, and on every other line that says something is
 on its way (a blast radius, a branch comparison, a search, a note being
 recorded), a spinner turns until the answer lands.
 

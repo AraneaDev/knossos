@@ -45,8 +45,10 @@ export async function paneSource(io: Port, columns: number, terminal: boolean): 
     // Only the web's `scan it` starts a scan from the empty pane, so only there does the pane say one runs; Claude Code's is drawn as it was.
     const web = mod.session.host === 'web'
     const scanning = web && rescan.phase === 'scanning'
-    const where = scanning && rescan.progress !== undefined ? progressLabel(rescan.progress) : ''
-    return { kind: 'empty', rows: emptyRows(noGraphOf(d, await io.state.refresh.read()), offer, columns, web ? 'web' : undefined, scanning, rescan.phase === 'failed' ? rescan.reason : null, where) }
+    const refresh = await io.state.refresh.read()
+    const at = scanning ? rescan.progress : refresh.progress
+    const where = at === undefined ? '' : progressLabel(at)
+    return { kind: 'empty', rows: emptyRows(noGraphOf(d, refresh), offer, columns, web ? 'web' : undefined, scanning, rescan.phase === 'failed' ? rescan.reason : null, where) }
   }
   const input = await currentInput(io, terminal)
   if (input === null) return { kind: 'empty', rows: [] }

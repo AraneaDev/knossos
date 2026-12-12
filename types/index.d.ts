@@ -130,7 +130,10 @@ export type DeadCodeMark = {
   line: number | null
 }
 export type Dashboard = {
-  status: 'ok' | 'unscanned' | 'error' | 'no-binary'
+  /** `none` only from `dashboard-stored`: a scanned project with no stored picture to open on. */
+  status: 'ok' | 'unscanned' | 'error' | 'no-binary' | 'none'
+  /** The last dashboard read, shown until this session's own read lands; its freshness is current. */
+  stored?: true
   path: string
   project_root: string | null
   project_id: string | null
@@ -383,7 +386,7 @@ export type DetailState = { snapshot_id: string | null; name: string; file?: tru
 export type JobState = { phase: 'idle' | 'scanning' | 'failed'; lastAttemptAt: number | null }
 
 /** When the dashboard was last stored (mod clock, ms), whether the latest refresh since failed, and whether one is on its way now. */
-export type RefreshState = { fetchedAt: number | null; failed: boolean; loading?: boolean }
+export type RefreshState = { fetchedAt: number | null; failed: boolean; loading?: boolean; progress?: ScanProgress }
 
 /** The component (or, with `file`, the file) the pane shows: `name` is what it is looked up by, `label` what the pane prints. */
 export type Inspected = {
@@ -850,7 +853,9 @@ export type Rescan = {
  * repeats the last stage's figures; the pane keeps the stage it repeats.
  */
 export type ScanProgress = {
-  stage: 'discover' | 'plan' | 'parse' | 'reconcile' | 'commit' | 'heartbeat' | 'done'
+  stage: 'discover' | 'plan' | 'parse' | 'reconcile' | 'commit' | 'heartbeat' | 'done' | 'read'
+  /** For `read` (a dashboard read): the step it began, `done` of `total`. */
+  step?: string
   language: string | null
   done: number | null
   total: number | null
@@ -880,7 +885,7 @@ export type RescanState = { phase: 'idle' | 'scanning' | 'failed'; reason: strin
  * gave, null when it gave none. `off`: none runs and none will (switched off,
  * refused, or not started yet).
  */
-export type LiveState = { phase: 'off' | 'starting' | 'live' | 'scanning' | 'following' | 'stopped'; stale?: true; external?: { pid: number | null; host?: string }; retryAt?: number; reason?: string | null }
+export type LiveState = { phase: 'off' | 'starting' | 'live' | 'scanning' | 'following' | 'stopped'; stale?: true; external?: { pid: number | null; host?: string }; retryAt?: number; reason?: string | null; progress?: ScanProgress }
 
 /** One event of the live watcher, one JSON object per line on its stdout; `no-binary` comes from the wrapper. */
 export type WatchEvent = {
@@ -895,6 +900,7 @@ export type WatchEvent = {
     | 'leading'
     | 'changes'
     | 'scan_started'
+    | 'scan_progress'
     | 'scan_completed'
     | 'absorbed'
     | 'snapshot'

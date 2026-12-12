@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use Closure;
-use Knossos\Query\Drift\DriftCounts;
 use Knossos\Store\SharedNodeKinds;
 use Knossos\Store\SnapshotFacts;
 use Knossos\TestFidelity\DashboardTestFindings;
@@ -71,6 +70,8 @@ final readonly class DashboardService
      * so a read after it finds them kept, the live point included.
      */
     private const TREND_DEADLINE_MS = 18_000;
+    /** The same, and the searches' limit, for a reader nothing stops at 30 s ({@see self::patient()}). */
+    private const PATIENT_MS = GraphSizedBudget::MAX_MS;
     /** The files that depend on a listed component or file most, named per entry: what the pane's hover card shows. */
     private const TOP_DEPENDENTS = 3;
     /** Boundaries listed with their member counts. */
@@ -92,6 +93,7 @@ final readonly class DashboardService
      *                             cut a cold first dashboard of a large project short
      * @param int $trendDeadlineMs how far into the read the trend may go on computing archives its cache
      *                             misses ({@see QualityGateQueryService::architectureTrends()})
+     * @param ReadProgress|null $progress told as each step of the read begins
      */
     public function __construct(
         private PDO $pdo,
@@ -100,7 +102,19 @@ final readonly class DashboardService
         private ?Closure $clock = null,
         private int $healthTimeoutMs = 5000,
         private int $trendDeadlineMs = self::TREND_DEADLINE_MS,
+        private ?ReadProgress $progress = null,
     ) {}
+
+    /**
+     * The service for a reader that waits for the answer however long it
+     * takes (the pane's streamed read, the warmer after a scan): the searches
+     * that stop early to answer in time get the most they take, so a graph read from a
+     * cold disk still counts its cycles.
+     */
+    public static function patient(PDO $pdo, ?ReadProgress $progress = null): self
+    {
+        return new self($pdo, healthTimeoutMs: self::PATIENT_MS, trendDeadlineMs: self::PATIENT_MS, progress: $progress);
+    }
 
     /**
      * The dashboard for the project that owns `$path`, or an all-empty
@@ -121,6 +135,48 @@ final readonly class DashboardService
     }
 
     /**
+     * The last dashboard read for the project that owns `$path`, at once and
+     * without reading the graph: `ok` with `stored` true, the figures of the
+     * snapshot it was read at, and how old and how drifted they are now.
+     * `none` with only `project_root` when the project is scanned but no
+     * picture answers these options; `unscanned` when no scanned project
+     * contains the path.
+     *
+     * @return array<string, mixed>
+     */
+    public function stored(string $path, int $fanInThreshold = 20, int $boundaryAxes = self::BOUNDARY_AXES): array
+    {
+        return PaneProject::answer($this->pdo, $path, self::unscanned(), function (array $project) use ($fanInThreshold, $boundaryAxes): array {
+            $picture = (new DashboardPictures($this->pdo))->of($project['id']);
+            if ($picture === null || $picture['options'] !== self::options($fanInThreshold, $boundaryAxes)) {
+                return ['status' => 'none', 'project_root' => $project['root']];
+            }
+            $dashboard = $picture['dashboard'];
+            if ($picture['scan_id'] === $project['snapshot_id']) {
+                // The labels the picture was read with: counting them anew reads every membership, ten seconds of disk when cold.
+                $known = array_column($dashboard['freshness']['drifted'] ?? [], 'boundary', 'path');
+                $dashboard['freshness'] = DashboardFreshness::now($this->pdo, $project['id'], static fn(): array => $known);
+            } else {
+                // A scan has landed since: the figures are behind the graph, however fresh the graph is.
+                $age = $dashboard['freshness']['age_seconds'] ?? null;
+                $dashboard['freshness'] = ['state' => 'stale', 'age_seconds' => $age === null ? null : $age + max(0, time() - $picture['stored_at'])] + $dashboard['freshness'];
+            }
+
+            return ['stored' => true, 'project_root' => $project['root']] + $dashboard;
+        });
+    }
+
+    /**
+     * What a picture was read for, as it is kept beside it.
+     *
+     * @return array{fan_in_threshold: int, boundary_axes: int}
+     */
+    private static function options(int $fanInThreshold, int $boundaryAxes): array
+    {
+        return ['fan_in_threshold' => $fanInThreshold, 'boundary_axes' => $boundaryAxes];
+    }
+
+    /**
      * The dashboard for the scanned `$project` at `$absolute`.
      *
      * @param array{id: string, root: string, snapshot_id: string} $project
@@ -136,11 +192,12 @@ final readonly class DashboardService
         $id = $project['id'];
         $root = $project['root'];
         $queries = QueryServices::wire($this->pdo, $this->clock);
-        $staleness = (new StalenessProbe($this->pdo))->snapshot($id);
-        $probe = $staleness->staleness ?? [];
+        $this->progress?->begin('health');
+        $labels = BoundaryLabels::load($this->pdo, $id);
+        $freshness = DashboardFreshness::now($this->pdo, $id, static fn(array $paths): array => $labels->forFiles($id, $paths));
         // The cycles are listed from the edges health reads and the cycle search it runs for its hotspots: one read and one search.
         $listing = new CycleListing(limit: $this->cycleLimit, withinType: true);
-        $healthResult = $queries->healthQueries->architectureHealth($id, limit: self::TOP, timeoutMs: $this->healthTimeoutMs, cycleListing: $listing);
+        $healthResult = $queries->healthQueries->architectureHealth($id, limit: self::TOP, timeoutMs: $this->healthTimeoutMs, candidateTimeoutMs: max(5000, $this->healthTimeoutMs), cycleListing: $listing);
         $health = $healthResult->data;
         $hubLimits = array_values(array_diff($health['bounds']['truncation_reasons'], ['result_limit']));
         // Already ordered by the cycle search: the cycles between types largest first, then those inside one type.
@@ -149,8 +206,8 @@ final readonly class DashboardService
         $everyCycle = $cycleSearch->data['cycles'];
         $cycles = array_values(array_filter($everyCycle, static fn(array $c): bool => $c['within_type'] !== true));
         $inside = array_values(array_filter($everyCycle, static fn(array $c): bool => $c['within_type'] === true));
+        $this->progress?->begin('fan-in');
         $fanIn = (new FileFanInQuery($this->pdo))->aboveThreshold($id, $fanInThreshold, $this->fanInCap + 1);
-        $labels = BoundaryLabels::load($this->pdo, $id);
         $findings = new ProjectFindings($this->pdo, $this->clock, $queries);
         $ranked = [...array_column($health['hubs'], 'component'), ...array_column($health['static_hotspots'], 'component')];
         $places = $this->places($ranked);
@@ -158,12 +215,14 @@ final readonly class DashboardService
         $nearest = $this->topDependents($ranked);
         $fanInListed = array_slice($fanIn, 0, $this->fanInCap);
         $fanInTop = (new FileFanInQuery($this->pdo))->topDependents($id, array_column(array_slice($fanInListed, 0, self::TOP), 'path'), self::TOP_DEPENDENTS);
+        $this->progress?->begin('boundaries');
         // Every node's label, read once for the matrix and the inferred boundaries named beside the declared ones.
         $labelled = $labels->forProject($id);
         $boundaries = $labels->listed(self::BOUNDARIES) + $labels->inferred($labelled);
         // A `knossos.json` that cannot be read marks no cell forbidden; `policy` below carries the loader's message.
         $matrix = (new BoundaryMatrix($this->pdo, $this->clock))->build($id, $labels, FileViolationQuery::policies($root, null)['policies'], min($boundaryAxes, BoundaryMatrix::AXES), $labelled);
         unset($labelled);
+        $this->progress?->begin('findings');
 
         $dashboard = [
             'status' => 'ok',
@@ -171,13 +230,7 @@ final readonly class DashboardService
             'project_root' => $root,
             'project_id' => $id,
             'snapshot_id' => $project['snapshot_id'],
-            'freshness' => [
-                'state' => (string) ($probe['state'] ?? 'missing'),
-                'age_seconds' => isset($probe['age_seconds']) ? (int) $probe['age_seconds'] : null,
-                'drift_files' => (int) ($probe['changed_files_since'] ?? 0)
-                    + (int) ($probe['added_files_since'] ?? 0)
-                    + (int) ($probe['deleted_files_since'] ?? 0),
-            ] + self::drifted($staleness->drift, $labels, $id),
+            'freshness' => $freshness,
             'hubs' => array_map(static fn(array $h): array => self::listed($h['component'], $h['metrics'], $labels, $places, $dependents, $nearest), $health['hubs']),
             'hubs_truncated' => $hubLimits !== [],
             'hubs_truncation_reasons' => $hubLimits,
@@ -229,7 +282,11 @@ final readonly class DashboardService
         ];
 
         // Last, so the time the trend may spend on archives its cache misses is what the rest left of the read's.
-        return array_replace($dashboard, $this->trendOf($queries, $id, $started));
+        $this->progress?->begin('trend');
+        $dashboard = array_replace($dashboard, $this->trendOf($queries, $id, $started));
+        (new DashboardPictures($this->pdo))->put($id, $project['snapshot_id'], self::options($fanInThreshold, $boundaryAxes), $dashboard, time());
+
+        return $dashboard;
     }
 
     /**
@@ -255,27 +312,6 @@ final readonly class DashboardService
             // Archives the trend had no time for are left out of it, not drawn as zero; their figures come on a later read.
             'trend_truncated' => $trends['bounds']['time_limited'],
             'deltas' => self::deltas($trend),
-        ];
-    }
-
-    /**
-     * Which files drifted since the snapshot: `drifted` the first few the
-     * drift oracle named, by path, each with how it drifted and its own
-     * boundary label (null for a file the graph does not hold yet), and
-     * `drifted_truncated` when the oracle counted more than it named or
-     * stopped counting additions, so the list is not all of them.
-     *
-     * @return array{drifted: list<array{path: string, change: string, boundary: string|null}>, drifted_truncated: bool}
-     */
-    private static function drifted(?DriftCounts $drift, BoundaryLabels $labels, string $projectId): array
-    {
-        $named = $drift === null ? [] : $drift->paths;
-        usort($named, static fn(array $a, array $b): int => $a['path'] <=> $b['path']);
-        $boundaries = $named === [] ? [] : $labels->forFiles($projectId, array_column($named, 'path'));
-
-        return [
-            'drifted' => array_map(static fn(array $p): array => $p + ['boundary' => $boundaries[$p['path']] ?? null], $named),
-            'drifted_truncated' => $drift !== null && ($drift->additionsTruncated || $drift->total() > count($named)),
         ];
     }
 

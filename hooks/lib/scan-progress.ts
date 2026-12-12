@@ -31,9 +31,13 @@ function counts(p: ScanProgress): string {
   return p.total === null ? String(p.done) : `${p.done}/${p.total}`
 }
 
+/** The steps of a dashboard read as the pane names them; one it does not know is shown as its count alone. */
+const READ_STEPS: Record<string, string> = { health: 'hubs and cycles', 'fan-in': 'fan-in', boundaries: 'boundaries', findings: 'issues', trend: 'trend' }
+
 /**
  * Where the scan is, in a few words: `python 812/2042` while a language is
- * parsed, `writing the graph` in the commit. Empty for a heartbeat with no
+ * parsed, `writing the graph` in the commit, `hubs and cycles 1/5` in a
+ * dashboard read. Empty for a heartbeat with no
  * stage before it, which says only that the scan is alive.
  */
 export function progressLabel(p: ScanProgress): string {
@@ -51,6 +55,8 @@ export function progressLabel(p: ScanProgress): string {
       return 'writing the graph'
     case 'done':
       return 'finishing'
+    case 'read':
+      return [READ_STEPS[p.step ?? ''] ?? 'step', n].filter(part => part !== '').join(' ')
     default:
       return ''
   }

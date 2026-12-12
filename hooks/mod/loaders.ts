@@ -12,7 +12,7 @@ import { BASELINES_KEY, baselinesOf, remember } from '../lib/baseline'
 import type { JobState } from '../lib/band'
 import { BOUNDARY_AXES } from '../lib/boundaries'
 import type { Baseline } from '../lib/baseline'
-import { parseBlastRadius, parseBranchDiff, parseChurn, parseComponentDetail, parseCouplings, parseDashboard, parseFileDetail, parseNotes, parsePathBetween, parseSessionDiff } from '../lib/envelopes'
+import { parseBlastRadius, parseBranchDiff, parseChurn, parseComponentDetail, parseCouplings, parseDashboard, parseFileDetail, parseNotes, parsePathBetween, parseSessionDiff, parseStoredDashboard } from '../lib/envelopes'
 import { flashKeys } from '../lib/flash'
 import { couplingPair } from '../lib/pane-list'
 import { PEEK_TABS } from '../lib/layout'
@@ -20,11 +20,14 @@ import { SingleFlight } from '../lib/scheduler'
 import { disable, light, wrapper } from './port'
 import type { Cell, Port } from './port'
 import { startMotion } from './motion'
+import { canStream, STREAM_ARGS, streamRun } from './scan-stream'
 import { currentInput, currentList } from './input'
 import { cyclesOf, mod } from './state'
 
-/** The wrapper's own limits (30 s and 15 s) plus room for it to exit on its own. */
+/** Where the port cannot stream the read: the wrapper's own limits (30 s and 15 s) plus room for it to exit on its own. */
 const DASHBOARD_TIMEOUT_MS = 35_000
+/** The wrapper bounds dashboard-stored at 10 s. */
+const STORED_TIMEOUT_MS = 12_000
 const DETAIL_TIMEOUT_MS = 20_000
 /** The wrapper bounds session-diff at 15 s. */
 const DIFF_TIMEOUT_MS = 20_000
@@ -49,6 +52,34 @@ const NOTES_TIMEOUT_MS = 20_000
  */
 /** What the dashboard asks the wrapper for: the fan-in threshold from the options and the heat map's axes. */
 export const dashboardArgs = (): string[] => [`--fan-in-threshold=${mod.session.threshold}`, `--boundaries=${BOUNDARY_AXES}`]
+
+/**
+ * Puts the last dashboard read for this project on show while the session has
+ * none of its own, so the pane opens on figures instead of an empty read that
+ * can take half a minute. True when it did. It is a picture only: nothing is
+ * toasted, lit or taken as where the session began until the real read lands
+ * ({@link readDashboard}).
+ */
+export async function showStored(io: Port): Promise<boolean> {
+  if (mod.session.disabled || (await io.state.dashboard.read()) !== null) return false
+  const stored = parseStoredDashboard(await wrapper(io, 'dashboard-stored', dashboardArgs(), STORED_TIMEOUT_MS))
+  if (stored?.status === 'no-binary') await disable(io)
+  if (stored?.status !== 'ok') return false
+  const now = await io.clock.now()
+  // A read that landed meanwhile is the newer one.
+  const shown = await io.state.dashboard.update(d => d ?? { ...stored, stored: true })
+  await io.state.refresh.update((r): RefreshState => ({ ...r, fetchedAt: r.fetchedAt ?? now }))
+  return shown?.stored === true
+}
+
+/** The dashboard's answer, with where the read is kept in the refresh state where the port can stream it. */
+async function askDashboard(io: Port): Promise<string> {
+  if (!canStream(io)) return wrapper(io, 'dashboard', dashboardArgs(), DASHBOARD_TIMEOUT_MS)
+  const { stdout } = await streamRun(io, 'dashboard', [...STREAM_ARGS, ...dashboardArgs()], undefined, async progress => {
+    await io.state.refresh.update((r): RefreshState => (r.loading === true ? { ...r, progress } : r))
+  })
+  return stdout
+}
 
 export async function refreshDashboard(io: Port): Promise<boolean> {
   if (mod.session.disabled) return false
@@ -87,7 +118,7 @@ async function clearSuperseded(io: Port): Promise<void> {
 /** The read itself and what it stores; a failed one counts towards how soon the pane with no figures asks again. */
 async function readDashboard(io: Port): Promise<void> {
   // Every boundary, up to the core's cap: an older pane that draws only the heat map does not ask, and gets the twelve it can draw.
-  const stdout = await wrapper(io, 'dashboard', dashboardArgs(), DASHBOARD_TIMEOUT_MS)
+  const stdout = await askDashboard(io)
   const parsed = parseDashboard(stdout)
   if (parsed?.status === 'no-binary') {
     await disable(io)
@@ -103,14 +134,16 @@ async function readDashboard(io: Port): Promise<void> {
     return
   }
   const now = await io.clock.now()
-  const before = await io.state.dashboard.read()
+  const shown = await io.state.dashboard.read()
+  // A stored picture is no graph this session saw: what differs from it is not news, so nothing lights up or is toasted.
+  const before = shown?.stored === true ? null : shown
   // The rows the new snapshot changed light up for a moment once it lands, and the pane's motion plays.
   await light(io, flashKeys(before, parsed as Dashboard), now)
   await io.state.dashboard.update(() => parsed)
   if (parsed.status === 'ok' && before?.status === 'ok' && before.snapshot_id !== parsed.snapshot_id) {
     await startMotion(io, now)
-    await clearSuperseded(io)
   }
+  if (parsed.status === 'ok' && shown?.status === 'ok' && shown.snapshot_id !== parsed.snapshot_id) await clearSuperseded(io)
   // A cycle or a policy violation the scan brought: said once, as a toast, unless the person turned that off.
   if (mod.alerts.on) {
     // Policies read again: a later break of them is news once more.
@@ -135,8 +168,8 @@ async function readDashboard(io: Port): Promise<void> {
   // The cycles as the session found them: what the note after a commit counts as new.
   if (parsed.status === 'ok' && (await io.state.startCycles.read()) === null) await io.state.startCycles.update(() => cyclesOf(parsed))
   // The pane open on a component follows the graph: a new snapshot looks it up again.
-  const shown = (await io.state.view.read()).inspect
-  if (shown !== null) await requestDetail(io, shown)
+  const inspected = (await io.state.view.read()).inspect
+  if (inspected !== null) await requestDetail(io, inspected)
   // And the Boundaries tab's cell: its couplings are read for the graph on show; and the Branch tab's comparison.
   await request(io, 'couplings')
   await request(io, 'branch')

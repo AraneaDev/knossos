@@ -16,7 +16,7 @@ use PDO;
  * the positionals it takes, and how it is answered. {@see \Knossos\Cli\Command\BriefCommand}
  * is only the wrapper that finds the database and prints the answer.
  *
- * `turn-brief`, `rescan`, `dashboard`, `component-detail`, `file-detail`,
+ * `turn-brief`, `rescan`, `dashboard`, `dashboard-stored`, `component-detail`, `file-detail`,
  * `session-changes`, `boundary-couplings`, `graph-search`, `file-context`
  * and `branch-diff` are the briefs and details the hooks and the pane read;
  * the architecture pane's reads that look past one component's detail, and
@@ -169,10 +169,13 @@ final readonly class PaneCommands
                 );
             }],
             'rescan' => ['options' => ['progress'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag): array => (new RescanService($p->pdo, $p->databasePath, $p->installationRoot))->rescan($path, $flag('progress') ? ScanProgress::toStream(STDERR) : null)],
-            'dashboard' => ['options' => ['fan-in-threshold', 'boundaries'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array => (new DashboardService($p->pdo))->dashboard(
+            'dashboard' => ['options' => ['fan-in-threshold', 'boundaries', 'progress'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array => ($flag('progress') ? DashboardService::patient($p->pdo, ReadProgress::toStream(STDERR)) : new DashboardService($p->pdo))->dashboard(
                 $path,
-                ($more['integer'])('fan-in-threshold', 20, 1, 100_000),
-                ($more['integer'])('boundaries', DashboardService::BOUNDARY_AXES, 1, BoundaryMatrix::AXES),
+                ...self::dashboardOptions($more),
+            )],
+            'dashboard-stored' => ['options' => ['fan-in-threshold', 'boundaries'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array => (new DashboardService($p->pdo))->stored(
+                $path,
+                ...self::dashboardOptions($more),
             )],
             'component-detail' => ['options' => [], 'target' => self::NAMED, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array => (new ComponentDetailService($p->pdo))->detail($path, (string) ($more['name'] ?? ''))],
             'file-detail' => ['options' => [], 'target' => self::FILE, 'answer' => static fn(self $p, string $path): array => (new FileDetailService($p->pdo))->detail($path)],
@@ -189,6 +192,20 @@ final readonly class PaneCommands
             'boundary-couplings' => ['options' => ['from', 'to'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required): array => (new BoundaryCouplingsService($p->pdo))->couplings($path, $required('from'), $required('to'))],
             'graph-search' => ['options' => ['query'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single): array => (new GraphSearchService($p->pdo))->search($path, $single('query') ?? '')],
             'branch-diff' => ['options' => [], 'target' => self::PATH, 'answer' => static fn(self $p, string $path): array => (new BranchDiffService($p->pdo))->diff($path)],
+        ];
+    }
+
+    /**
+     * The fan-in threshold and the boundary axes a dashboard is asked for.
+     *
+     * @param array<string, mixed> $more
+     * @return array{int, int}
+     */
+    private static function dashboardOptions(array $more): array
+    {
+        return [
+            ($more['integer'])('fan-in-threshold', 20, 1, 100_000),
+            ($more['integer'])('boundaries', DashboardService::BOUNDARY_AXES, 1, BoundaryMatrix::AXES),
         ];
     }
 

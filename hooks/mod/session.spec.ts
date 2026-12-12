@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { streamsDashboard } from '../__tests__/streamed'
 import type { Dashboard, KnossosView } from '../../types'
 import { BASELINES_KEY } from '../lib/baseline'
 import { NO_CHANGES } from '../lib/session-changes'
@@ -126,7 +127,7 @@ function fakePort(setup: Setup = {}) {
             }),
         },
     )
-    const io = {
+    const io: Port = {
         clock: {
             now: async () => now,
             after: (ms: number, run: () => void) => {
@@ -194,8 +195,8 @@ function fakePort(setup: Setup = {}) {
                         if (answer !== '') yield { stream: 'stdout', text: `${answer}\n` }
                     })()
                 }
-                calls.push('spawn')
-                throw new Error('no watcher in this test')
+                if (argv[2] !== 'dashboard') calls.push('spawn')
+                return streamsDashboard(a => io.process.run(a, { timeoutMs: 0 }))({ argv })
             },
         },
         state,
@@ -292,6 +293,55 @@ describe('startUp', () => {
         expect(port.runsOf('dashboard')).toBe(1)
     })
 
+    describe('with a stored picture', () => {
+        const picture = { ...dashboard, snapshot_id: 's0', stored: true, freshness: { state: 'stale', age_seconds: 14_400, drift_files: 25 } }
+        const opens = { autostart: JSON.stringify({ status: 'ok', autostart: true, root: ROOT }), 'dashboard-stored': JSON.stringify(picture) }
+
+        it('opens the pane on it and starts the watcher before the read begins, then replaces it', async () => {
+            reset(options)
+            const port = fakePort({ answers: opens })
+            const run = port.io.process.run
+            let atRead: unknown = null
+            port.io.process.run = (async (argv: string[], opts: { timeoutMs: number }) => {
+                if (argv[2] === 'dashboard') atRead = { shown: port.values.get('dashboard'), opened: port.opened.length, watching: mod.watch.starting, loading: (port.values.get('refresh') as { loading?: boolean }).loading }
+                return run(argv, opts)
+            }) as typeof run
+            await startUp(port.io, 'session')
+            expect(atRead).toEqual({ shown: picture, opened: 1, watching: true, loading: true })
+            expect(port.values.get('dashboard')).toEqual(dashboard)
+            // Where the session began is the graph it read, never the picture.
+            expect(port.values.get('sessionStart')).toBe('s1')
+        })
+
+        it('keeps the picture when the read fails, marked as failed', async () => {
+            reset(options)
+            const port = fakePort({ answers: { ...opens, dashboard: '' } })
+            await startUp(port.io, 'session')
+            expect(port.values.get('dashboard')).toEqual(picture)
+            expect(port.values.get('refresh')).toMatchObject({ failed: true })
+            expect(port.values.get('sessionStart')).toBeNull()
+        })
+
+        it.each([
+            ['none', '{"status":"none","project_root":"/work/app"}'],
+            ['an older knossos', '{"status":"error"}'],
+            ['silence', ''],
+        ])('reads first and watches after with no picture to show (%s)', async (_, answer) => {
+            reset(options)
+            const port = fakePort({ answers: { 'dashboard-stored': answer } })
+            const run = port.io.process.run
+            const watching: boolean[] = []
+            port.io.process.run = (async (argv: string[], opts: { timeoutMs: number }) => {
+                if (argv[2] === 'dashboard') watching.push(mod.watch.starting)
+                return run(argv, opts)
+            }) as typeof run
+            await startUp(port.io, 'session')
+            expect(watching).toEqual([false])
+            expect(mod.watch.starting).toBe(true)
+            expect(port.values.get('dashboard')).toEqual(dashboard)
+        })
+    })
+
     it('keeps the dark default when the config cannot be read, and does not throw', async () => {
         reset(options)
         const port = fakePort({ config: new Error('config unreadable') })
@@ -364,10 +414,10 @@ describe('startUp', () => {
         expect(port.values.get('gitHead')).toBeNull()
     })
 
-    it('stops when the dashboard load turns the mod off: no ticker, no watcher, no pane', async () => {
+    it('stops when the first read finds no binary: no ticker, no watcher, no pane, no dashboard', async () => {
         reset(options)
         const port = fakePort({
-            answers: { dashboard: JSON.stringify({ status: 'no-binary' }), autostart: JSON.stringify({ status: 'ok', autostart: true, root: ROOT }) },
+            answers: { 'dashboard-stored': JSON.stringify({ status: 'no-binary' }), autostart: JSON.stringify({ status: 'ok', autostart: true, root: ROOT }) },
         })
         await startUp(port.io, 'session')
         expect(mod.session.disabled).toBe(true)
@@ -377,7 +427,7 @@ describe('startUp', () => {
         expect(port.opened).toEqual([])
         await port.advance()
         expect(port.calls).not.toContain('spawn')
-        expect(port.runsOf('dashboard')).toBe(1)
+        expect(port.runsOf('dashboard')).toBe(0)
     })
 
     it('leaves the pane closed when it is not to open on start', async () => {
@@ -388,16 +438,15 @@ describe('startUp', () => {
         expect(port.tickers).toHaveLength(1)
     })
 
-    it('opens the pane and loads the dashboard again on a timer when the first load stored nothing', async () => {
+    it('opens the pane before the first load, and leaves a load that stored nothing to the retry of the tick', async () => {
         reset(options)
         const port = fakePort({ answers: { dashboard: '', autostart: JSON.stringify({ status: 'ok', autostart: true, root: ROOT }) } })
         await startUp(port.io, 'session')
         expect(port.values.get('dashboard')).toBeNull()
         expect(port.opened).toEqual([{ id: PANE, title: 'Knossos', backgroundColor: 'transparent' }])
-        // Not inside start-up: the second load waits for the timer.
-        expect(port.runsOf('dashboard')).toBe(1)
         await port.advance()
-        expect(port.runsOf('dashboard')).toBe(2)
+        expect(port.runsOf('dashboard')).toBe(1)
+        expect(port.values.get('refresh')).toEqual({ fetchedAt: null, failed: true })
         // A silent load marks the refresh failed; the mod stays on and its ticker runs.
         expect(mod.session.disabled).toBe(false)
         expect(port.tickers).toHaveLength(1)

@@ -26,7 +26,10 @@ use Throwable;
  *    `review_diff` and `quality_gate` default to after a scan;
  * 3. every complete archive among the trend's newest
  *    {@see DashboardService::TREND_POINTS} whose trend figures the cache
- *    misses, newest first, since the pane's deltas compare the newest.
+ *    misses, newest first, since the pane's deltas compare the newest;
+ * 4. the project's dashboard picture ({@see DashboardPictures}), when it has
+ *    one (its pane was opened before) and no read stored this scan's yet, so
+ *    the pane opens on the last scan whoever ran it.
  *
  * It starts no item it expects to end past its wall budget and stops at the
  * first item that fails. Once the project's active scan is no longer the one
@@ -86,7 +89,7 @@ final readonly class SnapshotMetricsWarmer
      *
      * @param int $longest the longest item so far, in nanoseconds, carried in and out
      * @return array{project_id: string, scan_id: string|null, warmed: list<string>, skipped: list<string>, superseded: list<string>, stopped: string|null}
-     *         the scan it warmed last, what it stored, by item (`live:<scan>`, `baseline:<scan>`, `archive:<scan>`),
+     *         the scan it warmed last, what it stored, by item (`live:<scan>`, `baseline:<scan>`, `archive:<scan>`, `picture:<scan>`),
      *         the items it could not read whole (past the row cap), the scans it left for a newer one,
      *         and why it stopped early: `time_limit`, `failed`, `no_active_scan`, or null when it finished
      */
@@ -171,8 +174,31 @@ final readonly class SnapshotMetricsWarmer
                 $work['archive:' . $archived] = fn(): bool => $this->warmArchive($projectId, $archived, $capturedAt, $byteSize);
             }
         }
+        $picture = (new DashboardPictures($this->pdo))->of($projectId);
+        if ($picture !== null && $picture['scan_id'] !== $scanId) {
+            $work['picture:' . $scanId] = fn(): bool => $this->warmPicture($projectId, $scanId, $picture['options']);
+        }
 
         return $work;
+    }
+
+    /**
+     * The dashboard for the options the last picture was read for; reading
+     * one stores it. Nothing when the pane's own reload after the scan stored
+     * it while the items before this one ran.
+     *
+     * @param array{fan_in_threshold: int, boundary_axes: int} $options
+     */
+    private function warmPicture(string $projectId, string $scanId, array $options): bool
+    {
+        $pictures = new DashboardPictures($this->pdo);
+        if (($pictures->of($projectId)['scan_id'] ?? null) !== $scanId) {
+            $root = $this->pdo->prepare('SELECT root_realpath FROM projects WHERE id = :id');
+            $root->execute(['id' => $projectId]);
+            DashboardService::patient($this->pdo)->dashboard((string) $root->fetchColumn(), $options['fan_in_threshold'], $options['boundary_axes']);
+        }
+
+        return ($pictures->of($projectId)['scan_id'] ?? null) === $scanId;
     }
 
     /** The live graph's trend point, read in one transaction with the scan id it belongs to. */

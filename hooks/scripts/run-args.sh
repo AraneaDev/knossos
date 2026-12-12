@@ -9,9 +9,9 @@
 #   SUBCOMMAND   the subcommand, one of the fixed names below
 #   PROJECT_DIR  the project directory as the caller spelled it
 #   COMMAND      the binary's command for it
-#   LIMIT        its bound in seconds, 0 for the watcher and a stream scan, which have none
-#   STREAM       1 for `scan --stream`, empty otherwise
-#   STALL        for a stream scan, the seconds without a progress line after which it is stopped
+#   LIMIT        its bound in seconds, 0 for the watcher and a stream, which have none
+#   STREAM       1 for `scan --stream` and `dashboard --stream`, empty otherwise
+#   STALL        for a stream, the seconds without a progress line after which it is stopped
 #   FILE_ARG     for file-detail and file-context, the file (taken off the arguments)
 #
 # and the positional parameters set to the options the binary receives.
@@ -49,8 +49,10 @@ COMMAND=$SUBCOMMAND
 case "$SUBCOMMAND" in
     turn-brief) LIMIT=${KNOSSOS_RUN_TIMEOUT:-60} ;;
     scan) LIMIT=${KNOSSOS_RUN_TIMEOUT:-300}; COMMAND=rescan ;;
-    # A cold first dashboard of a large project walks the whole graph.
+    # A cold first dashboard of a large project walks the whole graph: the mod streams it, with no bound.
     dashboard) LIMIT=${KNOSSOS_RUN_TIMEOUT:-30} ;;
+    # One stored row, and how far the project drifted since.
+    dashboard-stored) LIMIT=${KNOSSOS_RUN_TIMEOUT:-10} ;;
     component-detail|file-detail|file-context|graph-search) LIMIT=${KNOSSOS_RUN_TIMEOUT:-15} ;;
     # Two whole graphs read and compared.
     branch-diff) LIMIT=${KNOSSOS_RUN_TIMEOUT:-30} ;;
@@ -79,6 +81,7 @@ esac
 # written, and the envelope is the last line. Such a scan has no bound unless
 # KNOSSOS_RUN_TIMEOUT sets one (LIMIT 0): the mod reads it with no time limit
 # and stops it when it goes quiet. Each flag at most once, in either order.
+# `dashboard` takes `--stream` the same way, before its options.
 STREAM=
 if [ "$SUBCOMMAND" = scan ]; then
     KNOSSOS_SCAN_FIRST=
@@ -91,6 +94,9 @@ if [ "$SUBCOMMAND" = scan ]; then
         shift
     done
     [ -z "$KNOSSOS_SCAN_FIRST" ] || LIMIT=${KNOSSOS_RUN_TIMEOUT:-540}
+elif [ "$SUBCOMMAND" = dashboard ] && [ "${1:-}" = --stream ]; then
+    STREAM=1
+    shift
 fi
 # The bound is a whole number of seconds above 0: `timeout` reads 0 as no
 # bound at all, and a value it cannot read makes every run fail, which would
@@ -110,10 +116,14 @@ fi
 [ -z "$STREAM" ] || [ -n "${KNOSSOS_RUN_TIMEOUT:-}" ] || LIMIT=0
 # A stream scan that writes no progress line for STALL seconds is stuck (the
 # binary says it is alive every second), and the wrapper stops it: before the
-# mod's own watchdog (90 s), which cannot kill what it no longer reads.
+# mod's own watchdog (90 s), which cannot kill what it no longer reads. A
+# dashboard cannot say it is alive within a step, only when one begins, and one
+# step of a cold read on a busy machine takes a minute: it gets 4 minutes a step.
 STALL=
 if [ -n "$STREAM" ]; then
-    STALL=${KNOSSOS_STREAM_STALL_S:-60}
+    STALL=60
+    [ "$SUBCOMMAND" = scan ] || STALL=240
+    STALL=${KNOSSOS_STREAM_STALL_S:-$STALL}
     case $STALL in
         '' | *[!0-9]*) refuse 'KNOSSOS_STREAM_STALL_S is not a whole number of seconds' ;;
     esac
@@ -157,8 +167,8 @@ if [ "$SUBCOMMAND" = graph-search ]; then
 fi
 # dashboard takes, each at most once and in this order, the fan-in threshold
 # and the number of boundary axes, both whole numbers: any other option
-# (`--db=...`) would read another graph.
-if [ "$SUBCOMMAND" = dashboard ]; then
+# (`--db=...`) would read another graph. dashboard-stored takes the same two.
+if [ "$SUBCOMMAND" = dashboard ] || [ "$SUBCOMMAND" = dashboard-stored ]; then
     [ "$#" -le 2 ] || refuse
     stage=0
     for arg in "$@"; do
@@ -173,6 +183,7 @@ if [ "$SUBCOMMAND" = dashboard ]; then
         [ "$step" -gt "$stage" ] || refuse
         stage=$step
     done
+    [ -z "$STREAM" ] || set -- "$@" --progress
 fi
 # turn-brief takes, in this order, the files the turn edited (any number, each
 # one line of text), the snapshot the turn began at (a plain id), and the

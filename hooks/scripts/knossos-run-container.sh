@@ -143,7 +143,9 @@ if [ -n "$STREAM" ]; then
     OUTPUT=$KNOSSOS_STREAM_OUTPUT
     STATUS=$KNOSSOS_STREAM_STATUS
     # Stopped for going quiet: a timeout of its own kind, said as one, with the bound it ran into.
+    # A dashboard that did is silence, like any read that failed.
     if [ -n "$KNOSSOS_STREAM_STALLED" ]; then
+        [ "$SUBCOMMAND" = scan ] || exit 0
         printf '{"status":"timed-out","limit_s":%s,"stalled":true}\n' "$STALL"
         knossos_record_in_container "$TARGET" timed-out "" pane
         exit 0

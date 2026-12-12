@@ -6,6 +6,7 @@ namespace Knossos\Tests\Phpunit\Query;
 
 use Closure;
 use Knossos\Query\ArchitectureQueryService;
+use Knossos\Query\DashboardPictures;
 use Knossos\Query\SnapshotMetricsWarmer;
 use Knossos\Store\MigrationRunner;
 use Knossos\Store\SqliteConnection;
@@ -95,6 +96,29 @@ final class SnapshotMetricsWarmerTest extends KnossosTestCase
         assertSame(false, $trends->truncated);
 
         // Nothing is left for a second warm to do.
+        assertSame([], self::warmer($pdo)->warm($project)['warmed']);
+    }
+
+    /**
+     * A project whose pane was opened before has a picture; the warmer
+     * renews it for the scan it runs after, with the options it was read for.
+     */
+    #[Group('query')]
+    public function testItRenewsTheDashboardPictureOfAProjectThatHasOne(): void
+    {
+        [$pdo, $project, , $active] = $this->threeArchives();
+        $pictures = new DashboardPictures($pdo);
+        self::warmer($pdo)->warm($project);
+        assertSame(null, $pictures->of($project));
+
+        $options = ['fan_in_threshold' => 7, 'boundary_axes' => 3];
+        $pictures->put($project, 'older-scan', $options, ['status' => 'ok'], 1);
+        assertSame(['picture:' . $active], self::warmer($pdo)->warm($project)['warmed']);
+
+        $renewed = $pictures->of($project);
+        assertSame($active, $renewed['scan_id'] ?? null);
+        assertSame($options, $renewed['options'] ?? null);
+        assertSame('ok', $renewed['dashboard']['status'] ?? null);
         assertSame([], self::warmer($pdo)->warm($project)['warmed']);
     }
 

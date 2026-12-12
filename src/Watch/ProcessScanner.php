@@ -44,6 +44,7 @@ final readonly class ProcessScanner
      * @param int $timeoutMs the longest one scan may run
      * @param (Closure(): bool)|null $alive false once whoever started the watcher is gone: the scan is stopped
      * @param (Closure(): void)|null $heartbeat called every `$heartbeatMs` while a scan runs, so the watcher still says it is there
+     * @param (Closure(array<string, mixed>): void)|null $progress given each event of the scan's `--progress` as it comes
      */
     public function __construct(
         private string $installationRoot,
@@ -52,6 +53,7 @@ final readonly class ProcessScanner
         private ?Closure $alive = null,
         private ?Closure $heartbeat = null,
         private int $heartbeatMs = 15_000,
+        private ?Closure $progress = null,
     ) {}
 
     /** Runs one scan of `$root` in `$mode` and reads back its result. */
@@ -68,7 +70,7 @@ final readonly class ProcessScanner
      */
     public function run(string $root, array $arguments, ?CancellationToken $cancellation = null): ResultEnvelope
     {
-        $argv = [PHP_BINARY, $this->installationRoot . '/bin/knossos', 'scan', $root, '--db=' . $this->databasePath, '--json', ...$arguments];
+        $argv = [PHP_BINARY, $this->installationRoot . '/bin/knossos', 'scan', $root, '--db=' . $this->databasePath, '--json', ...($this->progress === null ? [] : ['--progress']), ...$arguments];
         $setsid = self::setsid();
         $process = proc_open($setsid === null ? $argv : [$setsid, ...$argv], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         if (!is_resource($process)) {
@@ -82,9 +84,10 @@ final readonly class ProcessScanner
         $beat = $started;
         $stdout = '';
         $stderr = '';
+        $unread = '';
         do {
             $stdout .= (string) stream_get_contents($pipes[1]);
-            $stderr .= (string) stream_get_contents($pipes[2]);
+            $stderr .= $this->said($unread, (string) stream_get_contents($pipes[2]));
             $stop = match (true) {
                 $cancellation?->isCancelled() === true => 'cancelled',
                 $this->alive !== null && !($this->alive)() => 'cancelled',
@@ -110,7 +113,7 @@ final readonly class ProcessScanner
             }
         } while ($status['running']);
         $stdout .= (string) stream_get_contents($pipes[1]);
-        $stderr .= (string) stream_get_contents($pipes[2]);
+        $stderr .= $this->said($unread, (string) stream_get_contents($pipes[2])) . $unread;
         fclose($pipes[1]);
         fclose($pipes[2]);
         proc_close($process);
@@ -127,6 +130,31 @@ final readonly class ProcessScanner
             is_array($result['warnings'] ?? null) ? $result['warnings'] : [],
             ($result['truncated'] ?? false) === true,
         );
+    }
+
+    /**
+     * What `$text`, after the unfinished line `$unread`, says besides progress:
+     * each progress event is handed on, and any other line is the scan's own
+     * account of a failure. The line it ends in the middle of stays `$unread`.
+     */
+    private function said(string &$unread, string $text): string
+    {
+        if ($this->progress === null || $text === '') {
+            return $text;
+        }
+        $lines = explode("\n", $unread . $text);
+        $unread = (string) array_pop($lines);
+        $other = '';
+        foreach ($lines as $line) {
+            $event = str_starts_with($line, '{"event":"progress"') ? json_decode($line, true) : null;
+            if (is_array($event)) {
+                ($this->progress)($event);
+            } else {
+                $other .= $line . "\n";
+            }
+        }
+
+        return $other;
     }
 
     /**

@@ -1,6 +1,6 @@
 /**
- * The pane's scan read as a stream: the wrapper's `scan --stream` through the
- * port's spawn, which has no time limit, read line by line. Each progress line
+ * The pane's scan, and its dashboard read, as a stream: the wrapper's
+ * `scan --stream` or `dashboard --stream` through the port's spawn, which has no time limit, read line by line. Each progress line
  * is handed on as it comes; the last other line is the scan's answer, read as
  * a plain scan's stdout is. A scan that goes quiet is stopped by a watchdog,
  * not a clock: a cold scan of a large project may well take longer than any
@@ -14,6 +14,9 @@ import type { Port } from './port'
 /** How long a scan may say nothing at all before the pane stops it: the binary says it is alive every 5 s. */
 export const STALL_MS = 90_000
 
+/** The same for a dashboard read, which speaks only as a step begins; the wrapper stops a step at 4 minutes. */
+export const READ_STALL_MS = 270_000
+
 /** The least time between two header updates for counts that moved within the same stage. */
 export const PROGRESS_EVERY_MS = 500
 
@@ -21,7 +24,7 @@ export const PROGRESS_EVERY_MS = 500
 export const STREAM_ARGS = ['--stream']
 
 /**
- * How a streamed scan ended: the answer's line ('' for none, or a call the
+ * How a streamed run ended: the answer's line ('' for none, or a call the
  * wrapper refused), and, when the watchdog stopped it, the progress it was
  * last heard at (`null` inside when it never said where it was); `last`, the
  * progress it had reported when it ended, for a wrapper's own stall answer.
@@ -35,19 +38,20 @@ export const canStream = (io: Port): boolean => typeof (io.process as Partial<Po
 const QUIET = Symbol('quiet')
 
 /**
- * Runs `scan` with `args` (and `--stream`) in `dir` (the session's root by
+ * Runs `sub` with `args` (which ask for the stream) in `dir` (the session's root by
  * default) and reads it to its end, calling `onProgress` with each progress,
  * a heartbeat only keeping the watchdog quiet. Never throws: a child that
  * could not start, or a stream torn down under the loop, is no answer.
  */
-export async function streamScan(io: Port, args: string[], dir: string | undefined, onProgress: (p: ScanProgress) => Promise<void>): Promise<StreamAnswer> {
+export async function streamRun(io: Port, sub: 'scan' | 'dashboard', args: string[], dir: string | undefined, onProgress: (p: ScanProgress) => Promise<void>): Promise<StreamAnswer> {
   let stream: AsyncGenerator<{ stream: string; text: string }, unknown>
   try {
     const root = dir ?? (await io.session.root())
-    stream = io.process.spawn({ argv: ['sh', `${io.plugin.root}/hooks/scripts/knossos-run.sh`, 'scan', root, ...args, ...STREAM_ARGS] })
+    stream = io.process.spawn({ argv: ['sh', `${io.plugin.root}/hooks/scripts/knossos-run.sh`, sub, root, ...args] })
   } catch {
     return { stdout: '', stalled: null }
   }
+  const stallMs = sub === 'scan' ? STALL_MS : READ_STALL_MS
   let heardAt = await io.clock.now()
   let quiet: () => void = () => undefined
   const stalled = new Promise<typeof QUIET>(resolve => (quiet = () => resolve(QUIET)))
@@ -58,12 +62,12 @@ export async function streamScan(io: Port, args: string[], dir: string | undefin
     timer = io.clock.after(ms, () => {
       void io.clock.now().then((now: number) => {
         if (ended) return
-        if (now - heardAt >= STALL_MS) quiet()
-        else arm(STALL_MS - (now - heardAt))
+        if (now - heardAt >= stallMs) quiet()
+        else arm(stallMs - (now - heardAt))
       })
     })
   }
-  arm(STALL_MS)
+  arm(stallMs)
   let rest = ''
   let answer = ''
   let progress: ScanProgress | null = null
@@ -106,7 +110,7 @@ export async function streamScan(io: Port, args: string[], dir: string | undefin
   }
   const refused = wrapperRefusal(answer)
   if (refused === null) return { stdout: answer, stalled: null, last: progress }
-  await io.ui.log(`knossos: the wrapper refused scan (${refused}); read as no data`, { to: 'debug' })
+  await io.ui.log(`knossos: the wrapper refused ${sub} (${refused}); read as no data`, { to: 'debug' })
   return { stdout: '', stalled: null }
 }
 
@@ -119,7 +123,7 @@ function withoutProgress(r: RescanState): RescanState {
 }
 
 /**
- * The pane's scan streamed ({@link streamScan}), its progress shown in the
+ * The pane's scan streamed ({@link streamRun}), its progress shown in the
  * rescan state while that says `scanning`: a new stage or language at once,
  * counts that moved within one at most every {@link PROGRESS_EVERY_MS}. Each
  * update is written before the next line is read, so none lands after the
@@ -129,7 +133,7 @@ export async function streamRescan(io: Port, args: string[], dir: string | undef
   await io.state.rescan.update(withoutProgress)
   let shown: ScanProgress | null = null
   let shownAt = 0
-  return streamScan(io, args, dir, async p => {
+  return streamRun(io, 'scan', [...args, ...STREAM_ARGS], dir, async p => {
     const now = await io.clock.now()
     if (shown !== null && shown.stage === p.stage && shown.language === p.language && now - shownAt < PROGRESS_EVERY_MS) return
     shown = p

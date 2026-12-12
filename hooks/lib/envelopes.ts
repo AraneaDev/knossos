@@ -29,6 +29,7 @@ const LEDGER_OBJECTS = ['files']
 const RESCAN = new Set(['ok', 'not-allowed', 'missing', 'unscanned', 'scan-failed', 'killed', 'timed-out', 'crashed', 'error', 'no-binary'])
 // `session-head`: a commit, or no git to read one from.
 const HEAD = new Set(['ok', 'no-git'])
+const STORED = new Set(['ok', 'none', 'unscanned', 'no-binary'])
 const ACTIVE = new Set(['ok', 'none', 'error', 'no-binary'])
 
 const isObject = (v: unknown): boolean => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -85,6 +86,15 @@ export function parseSessionLedger(stdout: string): SessionLedger | null {
 /** A dashboard from the wrapper's stdout; null for silence or anything unexpected. */
 export function parseDashboard(stdout: string): Dashboard | null {
   return parse(stdout, DASH, DASH_ARRAYS, DASH_OBJECTS) as Dashboard | null
+}
+
+/**
+ * The stored dashboard from `dashboard-stored`: an `ok` one to open on, or
+ * `none` with the project's root; null for silence or anything unexpected
+ * (a knossos too old to keep one answers an error).
+ */
+export function parseStoredDashboard(stdout: string): Dashboard | null {
+  return parse(stdout, STORED, DASH_ARRAYS, DASH_OBJECTS) as Dashboard | null
 }
 
 /** The bounds that stop a cycle search before it has seen the whole graph, rather than cut what it found. */
@@ -167,7 +177,7 @@ export function parseRescan(stdout: string): Rescan | null {
   return parse(stdout, RESCAN, [], []) as Rescan | null
 }
 
-const STAGES = new Set(['discover', 'plan', 'parse', 'reconcile', 'commit', 'heartbeat', 'done'])
+const STAGES = new Set(['discover', 'plan', 'parse', 'reconcile', 'commit', 'heartbeat', 'done', 'read'])
 const count = (v: unknown): boolean => v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 0)
 
 /**
@@ -177,14 +187,19 @@ const count = (v: unknown): boolean => v === null || (typeof v === 'number' && N
  */
 export function parseProgress(line: string): ScanProgress | null {
   try {
-    const v = printableDeep(JSON.parse(line)) as Record<string, unknown> | null
-    if (!isObject(v) || v!.event !== 'progress' || typeof v!.stage !== 'string' || !STAGES.has(v!.stage)) return null
-    const { stage, language, done, total, elapsed_ms } = v!
-    if (!(language === null || typeof language === 'string') || !count(done) || !count(total) || typeof elapsed_ms !== 'number' || !(elapsed_ms >= 0)) return null
-    return { stage, language, done, total, elapsed_ms } as ScanProgress
+    return progressOf(printableDeep(JSON.parse(line)))
   } catch {
     return null
   }
+}
+
+/** The progress in a parsed line: a stream's own, or the live watcher's `scan_progress`; null when it holds none. */
+export function progressOf(value: unknown): ScanProgress | null {
+  const v = value as Record<string, unknown> | null
+  if (!isObject(v) || (v!.event !== 'progress' && v!.event !== 'scan_progress') || typeof v!.stage !== 'string' || !STAGES.has(v!.stage)) return null
+  const { stage, language, done, total, elapsed_ms } = v!
+  if (!(language === null || typeof language === 'string') || !count(done) || !count(total) || typeof elapsed_ms !== 'number' || !(elapsed_ms >= 0)) return null
+  return { stage, language, done, total, elapsed_ms, ...(typeof v!.step === 'string' ? { step: v!.step } : {}) } as ScanProgress
 }
 
 const DIFF = new Set(['ok', 'no-git', 'unknown-rev', 'error', 'no-binary'])

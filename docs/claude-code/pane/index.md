@@ -51,8 +51,10 @@ Right after a reload of the plugin, Claude Code can refuse to register the
 command until a session is bound. The mod retries for about a minute, then at
 the end of each turn.
 
-Every time the pane opens it reloads the dashboard, so it never shows old
-figures as current.
+The pane opens on the last dashboard read for the project, with its real age
+and drift, and replaces it once a new read lands. The header says where that
+read is (`stale 4h · reading fan-in 2/5`), so it never shows old figures as
+current.
 
 The same pane also runs outside Claude Code: `knossos` opens it fullscreen in
 a terminal (a tmux split works well) and `knossos web` serves it in a browser
@@ -286,7 +288,7 @@ files under `watch/` beside the database.
 Two writes need your confirmation first: allowing a root writes the roots
 file, and a note writes one row of annotations. The dashboard keeps its
 computed figures for each retained snapshot in a cache table, as every caller
-of the trend query does. None of them ever creates a database.
+of the trend query does, and each project's last dashboard in another. None of them ever creates a database.
 
 ## When it stays silent
 
@@ -315,8 +317,11 @@ Paths are compared after symbolic links are resolved, so a checkout you open
 through a linked directory is still recognised as the project.
 
 Each call through the wrapper is bounded: 60 seconds for `turn-brief` and the
-rescan, 30 for `dashboard` and `branch-diff`, and 15 for the rest. The watcher
-is not bounded; it lives as long as the session.
+rescan, 30 for `branch-diff`, 10 for the stored dashboard, and 15 for the rest.
+The scan and the dashboard read the pane streams have no bound of their own:
+they are stopped when they go quiet, a scan after a minute, a dashboard when
+one step takes four. The watcher is not bounded; it lives as long as the
+session.
 
 How the mod is built, from the port it reaches Claude Code through to the
 tests that keep the pane within the engine's limits, is in

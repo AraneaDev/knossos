@@ -5,7 +5,7 @@
  * the child process and feeds these the lines it writes.
  */
 import type { LiveState, WatchEvent } from '../../types'
-import { wrapperRefusal } from './envelopes'
+import { progressOf, wrapperRefusal } from './envelopes'
 import { printableDeep } from './printable'
 
 export const LIVE_OFF: LiveState = { phase: 'off' }
@@ -63,6 +63,7 @@ export function phaseAfter(event: WatchEvent, current: LiveState['phase']): Live
       // This process's own earlier watcher (one a /clear or resume just stopped) is no other session's.
       return event.same_process === true ? 'live' : 'following'
     case 'scan_started':
+    case 'scan_progress':
       return 'scanning'
     case 'refused':
     case 'stopped':
@@ -93,12 +94,14 @@ export function liveAfter(event: WatchEvent, current: LiveState): LiveState {
             ...(typeof event.holder_host === 'string' && event.holder_host !== '' ? { host: event.holder_host } : {}),
           }
         : current.external
-  return { phase, ...(stale ? { stale: true as const } : {}), ...(external === undefined ? {} : { external }) }
+  // Where the scan is, until it is done; a heartbeat in between says nothing new.
+  const progress = phase !== 'scanning' ? null : event.event === 'scan_progress' ? progressOf(event) : event.event === 'scan_started' ? null : (current.progress ?? null)
+  return { phase, ...(progress === null ? {} : { progress }), ...(stale ? { stale: true as const } : {}), ...(external === undefined ? {} : { external }) }
 }
 
-/** Whether the header has anything new to show: the phase, a stuck leader, or who else scans changed. */
+/** Whether the header has anything new to show: the phase, where its scan is, a stuck leader, or who else scans changed. */
 export function liveChanged(before: LiveState, after: LiveState): boolean {
-  return after.phase !== before.phase || after.stale !== before.stale || after.external?.pid !== before.external?.pid || after.external?.host !== before.external?.host || (after.external === undefined) !== (before.external === undefined)
+  return after.phase !== before.phase || after.progress !== before.progress || after.stale !== before.stale || after.external?.pid !== before.external?.pid || after.external?.host !== before.external?.host || (after.external === undefined) !== (before.external === undefined)
 }
 
 /** The snapshot an event says the graph is at, or null when it says none. */

@@ -6,6 +6,7 @@ namespace Knossos\Tests\Phpunit\Watch;
 
 use Knossos\Cancellation\CancellationToken;
 use Knossos\Cancellation\ScanCancelledException;
+use Knossos\Scan\ScanProcessException;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use Knossos\Watch\ProcessScanner;
 use Knossos\Watch\ScanTimeoutException;
@@ -82,6 +83,37 @@ final class ProcessScannerTest extends KnossosTestCase
         } finally {
             $this->removeTempTree($installation);
         }
+    }
+
+    /** Progress lines are handed on whole, however the pipe cuts them, and never reach the account of a failure. */
+    #[Group('watch')]
+    public function testAScansProgressIsHandedOnAndKeptOutOfItsError(): void
+    {
+        $installation = self::scratchPath('knossos-stale-progress');
+        mkdir($installation . '/bin', 0o777, true);
+        $body = <<<'PHP'
+            <?php
+            $say = static function (string $text): void { fwrite(STDERR, $text); usleep(60_000); };
+            $say('{"event":"progress","stage":"discover"}' . "\n" . '{"event":"prog');
+            $say('ress","stage":"parse","done":3}' . "\nPHP Warning: odd\n");
+            $say(in_array('--progress', $argv, true) ? 'asked for progress' : 'not asked');
+            exit(1);
+            PHP;
+        file_put_contents($installation . '/bin/knossos', $body);
+        $events = [];
+        $progress = static function (array $event) use (&$events): void {
+            $events[] = $event;
+        };
+        try {
+            (new ProcessScanner($installation, $this->pidFile, 10_000, progress: $progress))->scan('/nowhere');
+            self::fail('The failed scan returned.');
+        } catch (ScanProcessException $failed) {
+            assertStringContainsString('asked for progress', $failed->getMessage());
+            assertSame(false, str_contains($failed->getMessage(), 'event'), $failed->getMessage());
+        } finally {
+            $this->removeTempTree($installation);
+        }
+        assertSame([['event' => 'progress', 'stage' => 'discover'], ['event' => 'progress', 'stage' => 'parse', 'done' => 3]], $events);
     }
 
     #[Group('watch')]
