@@ -363,12 +363,12 @@ final class SqliteGraphWriter
         }
         $upsert = $this->statements->prepare(
             'INSERT INTO contribution_cache(project_id, owner_key, file_path, content_hash, scanner_id, scanner_version, ' .
-            'configuration_hash, payload_json, updated_at, read_attribution, read_group) VALUES (:project, :owner, :path, :hash, ' .
-            ':scanner, :version, :config, :payload, :updated, :attributed, :group) ON CONFLICT(project_id, owner_key) DO UPDATE SET ' .
+            'configuration_hash, payload_json, updated_at, read_attribution, read_group, surface) VALUES (:project, :owner, :path, :hash, ' .
+            ':scanner, :version, :config, :payload, :updated, :attributed, :group, :surface) ON CONFLICT(project_id, owner_key) DO UPDATE SET ' .
             'file_path = excluded.file_path, content_hash = excluded.content_hash, scanner_id = excluded.scanner_id, ' .
             'scanner_version = excluded.scanner_version, configuration_hash = excluded.configuration_hash, ' .
             'payload_json = excluded.payload_json, updated_at = excluded.updated_at, ' .
-            'read_attribution = excluded.read_attribution, read_group = excluded.read_group',
+            'read_attribution = excluded.read_attribution, read_group = excluded.read_group, surface = excluded.surface',
         );
         $insertRead = $this->statements->prepare(
             'INSERT INTO contribution_reads(project_id, owner_key, read_path, read_hash) VALUES (:project, :owner, :path, :hash)',
@@ -392,6 +392,8 @@ final class SqliteGraphWriter
                 // (ContributionCacheEntry::$readsIncomplete).
                 'attributed' => $entry->readAttribution ? ($entry->readsIncomplete ? 2 : 1) : 0,
                 'group' => $entry->readGroup,
+                // A file whose reads are incomplete cannot say what it passes on.
+                'surface' => $entry->readAttribution && !$entry->readsIncomplete ? $entry->contribution->surface : null,
             ]);
             $deleteReads->execute(['project' => $projectId, 'owner' => $owner]);
             foreach ($entry->reads as $path => $hash) {
@@ -404,12 +406,12 @@ final class SqliteGraphWriter
     /**
      * The stored form of a cached contribution: its wire shape without the
      * reads, which contribution_reads already holds and which a reused entry
-     * takes from there.
+     * takes from there, and the surface, which has a column of its own.
      */
     private static function cachePayload(\Knossos\Scanner\Protocol\ScanContribution $contribution): string
     {
         $payload = $contribution->jsonSerialize();
-        unset($payload['reads']);
+        unset($payload['reads'], $payload['surface']);
 
         return json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
     }

@@ -16,7 +16,7 @@ use PDO;
 final readonly class CachedReads
 {
     /**
-     * @param array<string, array{scanner_id: string, file_path: string, content_hash: string, scanner_version: string, configuration_hash: string, read_attribution: bool, read_group: ?string, reads_incomplete?: bool}> $rows keyed by owner key
+     * @param array<string, array{scanner_id: string, file_path: string, content_hash: string, scanner_version: string, configuration_hash: string, read_attribution: bool, read_group: ?string, reads_incomplete?: bool, surface?: ?string}> $rows keyed by owner key
      * @param array<string, array<string, ?string>> $ownerReads owner key to its own reads
      * @param array<string, array<string, ?string>> $groupReads group id to its reads
      */
@@ -33,7 +33,7 @@ final readonly class CachedReads
     public static function load(PDO $pdo, string $projectId, bool $withReads = true): self
     {
         $statement = $pdo->prepare(
-            'SELECT owner_key, scanner_id, file_path, content_hash, scanner_version, configuration_hash, read_attribution, read_group '
+            'SELECT owner_key, scanner_id, file_path, content_hash, scanner_version, configuration_hash, read_attribution, read_group, surface '
             . 'FROM contribution_cache WHERE project_id = :project',
         );
         $statement->execute(['project' => $projectId]);
@@ -49,6 +49,7 @@ final readonly class CachedReads
                 'read_group' => $row['read_group'] === null ? null : (string) $row['read_group'],
                 // Stored as 2 ({@see \Knossos\Store\ContributionCacheEntry::$readsIncomplete}).
                 'reads_incomplete' => (int) $row['read_attribution'] === 2,
+                'surface' => $row['surface'] === null ? null : (string) $row['surface'],
             ];
         }
         if (!$withReads) {

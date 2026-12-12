@@ -149,13 +149,15 @@ final class ProgramEnvironments
     }
 
     /**
-     * The plan with those owners, and everything that read them, invalidated.
+     * The plan with those owners, and everything that read them or a file
+     * whose surface changed, invalidated.
      *
-     * @param array<string, true> $stale
+     * @param array<string, true> $stale owners
+     * @param array<string, true> $surfaces paths ({@see SurfaceChanges})
      */
-    public static function widened(ScanPlan $plan, array $stale): ScanPlan
+    public static function widened(ScanPlan $plan, array $stale, array $surfaces = []): ScanPlan
     {
-        if ($stale === [] || $plan->cachedReads === null) {
+        if (($stale === [] && $surfaces === []) || $plan->cachedReads === null) {
             return $plan;
         }
 
@@ -165,7 +167,7 @@ final class ProgramEnvironments
             $plan->effectiveMode,
             $plan->cacheByScannerPath,
             $plan->deletedFiles,
-            ScanPlanner::reachedOwners($plan->preparation, $plan->cachedReads, [], $stale) + $plan->invalidatedOwners,
+            ScanPlanner::reachedOwners($plan->preparation, $plan->cachedReads, [], $stale, $surfaces) + $plan->invalidatedOwners,
             $plan->hadActiveScan,
             $plan->cachedReads,
         );
