@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.67.1](https://github.com/AraneaDev/knossos/compare/v0.67.0...v0.67.1) (2026-12-12)
+
+
+### Fixes
+
+* show the watcher's first scan, and let a rescan wait for a scan that already runs ([#610](https://github.com/AraneaDev/knossos/issues/610)) ([809c760](https://github.com/AraneaDev/knossos/commit/809c7602fc7993d6c98f6cbaa74f01cca6915524))
+
+
+### Performance
+
+* rescan only the Python files an edit can affect ([#613](https://github.com/AraneaDev/knossos/issues/613)) ([e1272dd](https://github.com/AraneaDev/knossos/commit/e1272dd566d868a3bf79bac3d223b4430073fea6))
+* scan a large Python project with several workers at once ([#612](https://github.com/AraneaDev/knossos/issues/612)) ([ac7ad63](https://github.com/AraneaDev/knossos/commit/ac7ad63a76d13230825b2e397b9cd00d45b06235))
+
 ## [0.67.0](https://github.com/AraneaDev/knossos/compare/v0.66.1...v0.67.0) (2026-12-12)
 
 
