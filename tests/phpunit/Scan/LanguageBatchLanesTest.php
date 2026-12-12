@@ -27,12 +27,14 @@ use function PHPUnit\Framework\assertCount;
 use function PHPUnit\Framework\assertLessThan;
 use function PHPUnit\Framework\assertSame;
 
+use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
  * One language's batches over several workers: the same facts as one worker
  * gives, sooner, and never fewer when an extra worker is lost.
  */
+#[AllowMockObjectsWithoutExpectations]
 #[Group('scan-runner')]
 final class LanguageBatchLanesTest extends KnossosTestCase
 {
@@ -50,7 +52,7 @@ final class LanguageBatchLanesTest extends KnossosTestCase
         assertSame(WorkerHeadroom::MAX_WORKERS - 1, $this->extra);
         assertCount(self::FILES, $several['result']->contributions);
         assertSame(self::owners($one['result']), self::owners($several['result']));
-        assertSame($one['result']->scannerMetadata, $several['result']->scannerMetadata);
+        assertSame(self::metadata($one['result']), self::metadata($several['result']));
         assertSame($one['result']->batchBudgets, $several['result']->batchBudgets);
         // Four batches of 300 ms: one after another against all at once.
         assertLessThan($one['wall'] - 300.0, $several['wall'], 'The batches did not overlap.');
@@ -101,6 +103,17 @@ final class LanguageBatchLanesTest extends KnossosTestCase
     }
 
     /**
+     * What the worker said of its requests, without the label the fake gives
+     * each: the last answer's is kept, and batches at once end in any order.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function metadata(LanguageScanResult $result): array
+    {
+        return array_map(static fn(array $metadata): array => array_diff_key($metadata, ['parser' => true]), $result->scannerMetadata);
+    }
+
+    /**
      * Scan {@see FILES} Python files, two to a batch, with a fake worker on a
      * machine with this much free memory (none at all: one that does not say).
      *
@@ -118,18 +131,14 @@ final class LanguageBatchLanesTest extends KnossosTestCase
             parallelWorkerMb: 100,
         );
         $this->extra = 0;
-        $pool = new class (function (): void {
+        // The real pool, counting the workers it starts beside its own.
+        $real = new LanguageWorkerPool();
+        $pool = $this->createPartialMock(LanguageWorkerPool::class, ['extra']);
+        $pool->method('extra')->willReturnCallback(function (LanguageDescriptor $descriptor, WorkerExecutionPolicy $policy) use ($real): ProcessScannerClient {
             ++$this->extra;
-        }) extends LanguageWorkerPool {
-            public function __construct(private readonly \Closure $started) {}
 
-            public function extra(LanguageDescriptor $descriptor, WorkerExecutionPolicy $policy): ProcessScannerClient
-            {
-                ($this->started)();
-
-                return parent::extra($descriptor, $policy);
-            }
-        };
+            return $real->extra($descriptor, $policy);
+        });
         $machine = $freeMb === 0 ? self::scratchPath('knossos-no-machine') : FakeMachine::with($freeMb);
         $runner = new LanguageScanRunner([$descriptor], $pool, new ContributionCacheService(), headroom: new WorkerHeadroom($machine));
         $started = hrtime(true);
