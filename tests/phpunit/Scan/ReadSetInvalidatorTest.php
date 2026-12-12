@@ -389,6 +389,23 @@ final class ReadSetInvalidatorTest extends KnossosTestCase
     }
 
     #[Group('scan')]
+    public function testAnOwnerWithASurfaceReachesItsReadersOnlyOnceItChanged(): void
+    {
+        $rows = [
+            'base' => self::row('base.py', [], surface: self::hash('surface of base.py')),
+            'middle' => self::row('middle.py', ['base.py' => self::hash('base.py')], surface: self::hash('surface of middle.py')),
+            'top' => self::row('top.py', ['middle.py' => self::hash('middle.py')], surface: self::hash('surface of top.py')),
+            'far' => self::row('far.py', ['top.py' => self::hash('top.py')], surface: self::hash('surface of far.py')),
+        ];
+        $discovered = ['base.py' => self::hash('edited')] + self::discovered(['middle.py', 'top.py', 'far.py']);
+
+        assertSame(['base', 'middle'], self::sortedKeys(ReadSetInvalidator::invalidated(self::cached($rows), $discovered, self::noProbe())));
+        assertSame(
+            ['base', 'middle', 'top'],
+            self::sortedKeys(ReadSetInvalidator::invalidated(self::cached($rows), $discovered, self::noProbe(), surfaces: ['middle.py' => true])),
+        );
+    }
+
     public function testNothingChangedInvalidatesNothing(): void
     {
         $cached = self::cached([
@@ -421,9 +438,9 @@ final class ReadSetInvalidatorTest extends KnossosTestCase
     public function testLoadRoundTripsOneRowOfEachTable(): void
     {
         [$pdo, , $ids] = $this->storeFixture();
-        $pdo->exec("INSERT INTO contribution_cache (project_id, owner_key, file_path, content_hash, scanner_id, scanner_version, configuration_hash, payload_json, updated_at, read_attribution, read_group)
-            VALUES ('{$ids['project']}', 'a.ts', 'a.ts', '" . self::hash('a') . "', 'knossos.typescript', '1', 'c', '{}', 'now', 1, 'G'),
-            ('{$ids['project']}', 'm.py', 'm.py', '" . self::hash('m') . "', 'knossos.python', '1', 'c', '{}', 'now', 2, NULL)");
+        $pdo->exec("INSERT INTO contribution_cache (project_id, owner_key, file_path, content_hash, scanner_id, scanner_version, configuration_hash, payload_json, updated_at, read_attribution, read_group, surface)
+            VALUES ('{$ids['project']}', 'a.ts', 'a.ts', '" . self::hash('a') . "', 'knossos.typescript', '1', 'c', '{}', 'now', 1, 'G', NULL),
+            ('{$ids['project']}', 'm.py', 'm.py', '" . self::hash('m') . "', 'knossos.python', '1', 'c', '{}', 'now', 2, NULL, '" . self::hash('s') . "')");
         $pdo->exec("INSERT INTO contribution_reads (project_id, owner_key, read_path, read_hash) VALUES ('{$ids['project']}', 'a.ts', 'b.ts', NULL)");
         $pdo->exec("INSERT INTO contribution_read_groups (project_id, group_id, read_path, read_hash) VALUES ('{$ids['project']}', 'G', 'tsconfig.json', '" . self::hash('t') . "')");
 
@@ -434,9 +451,9 @@ final class ReadSetInvalidatorTest extends KnossosTestCase
         ksort($byScannerPath);
 
         assertSame([
-            'a.ts' => ['scanner_id' => 'knossos.typescript', 'file_path' => 'a.ts', 'content_hash' => self::hash('a'), 'scanner_version' => '1', 'configuration_hash' => 'c', 'read_attribution' => true, 'read_group' => 'G', 'reads_incomplete' => false],
+            'a.ts' => ['scanner_id' => 'knossos.typescript', 'file_path' => 'a.ts', 'content_hash' => self::hash('a'), 'scanner_version' => '1', 'configuration_hash' => 'c', 'read_attribution' => true, 'read_group' => 'G', 'reads_incomplete' => false, 'surface' => null],
             // 2: attributed, with reads that cannot cover the file.
-            'm.py' => ['scanner_id' => 'knossos.python', 'file_path' => 'm.py', 'content_hash' => self::hash('m'), 'scanner_version' => '1', 'configuration_hash' => 'c', 'read_attribution' => true, 'read_group' => null, 'reads_incomplete' => true],
+            'm.py' => ['scanner_id' => 'knossos.python', 'file_path' => 'm.py', 'content_hash' => self::hash('m'), 'scanner_version' => '1', 'configuration_hash' => 'c', 'read_attribution' => true, 'read_group' => null, 'reads_incomplete' => true, 'surface' => self::hash('s')],
         ], $rows);
         assertSame(['a.ts' => ['b.ts' => null]], $loaded->ownerReads);
         assertSame(['G' => ['tsconfig.json' => self::hash('t')]], $loaded->groupReads);
@@ -448,7 +465,7 @@ final class ReadSetInvalidatorTest extends KnossosTestCase
         assertSame(["knossos.python\0m.py" => ['owner_key' => 'm.py'] + $loaded->rows['m.py'], "knossos.typescript\0a.ts" => ['owner_key' => 'a.ts'] + $loaded->rows['a.ts']], $byScannerPath);
     }
 
-    /** @param array<string, array{scanner_id: string, file_path: string, content_hash: string, scanner_version: string, configuration_hash: string, read_attribution: bool, read_group: ?string, reads: array<string, ?string>}> $rows */
+    /** @param array<string, array{scanner_id: string, file_path: string, content_hash: string, scanner_version: string, configuration_hash: string, read_attribution: bool, read_group: ?string, surface: ?string, reads: array<string, ?string>}> $rows */
     private static function cached(array $rows): CachedReads
     {
         return new CachedReads(
@@ -460,18 +477,18 @@ final class ReadSetInvalidatorTest extends KnossosTestCase
 
     /**
      * @param array<string, ?string> $reads
-     * @return array{scanner_id: string, file_path: string, content_hash: string, scanner_version: string, configuration_hash: string, read_attribution: bool, read_group: ?string, reads: array<string, ?string>}
+     * @return array{scanner_id: string, file_path: string, content_hash: string, scanner_version: string, configuration_hash: string, read_attribution: bool, read_group: ?string, surface: ?string, reads: array<string, ?string>}
      */
-    private static function row(string $path, array $reads, string $scanner = 'knossos.php', bool $attributed = true, ?string $group = null): array
+    private static function row(string $path, array $reads, string $scanner = 'knossos.php', bool $attributed = true, ?string $group = null, ?string $surface = null): array
     {
-        return ['scanner_id' => $scanner, 'file_path' => $path, 'content_hash' => self::hash($path), 'scanner_version' => '1', 'configuration_hash' => 'c', 'read_attribution' => $attributed, 'read_group' => $group, 'reads' => $reads];
+        return ['scanner_id' => $scanner, 'file_path' => $path, 'content_hash' => self::hash($path), 'scanner_version' => '1', 'configuration_hash' => 'c', 'read_attribution' => $attributed, 'read_group' => $group, 'surface' => $surface, 'reads' => $reads];
     }
 
     /**
      * A row as the cache holds it, its reads stored apart.
      *
-     * @param array{scanner_id: string, file_path: string, content_hash: string, scanner_version: string, configuration_hash: string, read_attribution: bool, read_group: ?string, reads: array<string, ?string>} $row
-     * @return array{scanner_id: string, file_path: string, content_hash: string, scanner_version: string, configuration_hash: string, read_attribution: bool, read_group: ?string}
+     * @param array{scanner_id: string, file_path: string, content_hash: string, scanner_version: string, configuration_hash: string, read_attribution: bool, read_group: ?string, surface: ?string, reads: array<string, ?string>} $row
+     * @return array{scanner_id: string, file_path: string, content_hash: string, scanner_version: string, configuration_hash: string, read_attribution: bool, read_group: ?string, surface: ?string}
      */
     private static function entry(array $row): array
     {

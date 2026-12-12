@@ -536,6 +536,7 @@ php	src/Scan/ScanSnapshotValidator.php
 php	src/Scan/ScanTarget.php
 php	src/Scan/StageClock.php
 php	src/Scan/StaleWorkerBinaries.php
+php	src/Scan/SurfaceChanges.php
 php	src/Scan/TreeFingerprint.php
 php	src/Scan/UndiscoveredInputVerifier.php
 php	src/Scan/UndiscoveredInputs.php
@@ -1320,6 +1321,7 @@ php	tests/phpunit/Scan/ScanSnapshotValidationTest.php
 php	tests/phpunit/Scan/ShebangScanTest.php
 php	tests/phpunit/Scan/ShellScriptNodesTest.php
 php	tests/phpunit/Scan/StaleWorkerBinariesTest.php
+php	tests/phpunit/Scan/SurfaceChangesTest.php
 php	tests/phpunit/Scan/TreeFingerprintTest.php
 php	tests/phpunit/Scan/TypescriptInputHashesPartsCoverageTest.php
 php	tests/phpunit/Scan/TypescriptNodeModulesVerificationTest.php
@@ -1371,6 +1373,7 @@ php	tests/phpunit/Scanner/PythonAuditFixturesTest.php
 php	tests/phpunit/Scanner/PythonModuleIdentityTest.php
 php	tests/phpunit/Scanner/PythonReadAttributionTest.php
 php	tests/phpunit/Scanner/PythonScannerTest.php
+php	tests/phpunit/Scanner/PythonSurfaceCutoffTest.php
 php	tests/phpunit/Scanner/PythonTestFactsSchemaTest.php
 php	tests/phpunit/Scanner/PythonWorkerReadsTest.php
 php	tests/phpunit/Scanner/ReturnedReceiverTest.php
@@ -1480,6 +1483,7 @@ php	tests/phpunit/Support/EnricherFlowScans.php
 php	tests/phpunit/Support/FakeMachine.php
 php	tests/phpunit/Support/FakeWorker.php
 php	tests/phpunit/Support/Fixtures.php
+php	tests/phpunit/Support/IncrementalPythonScans.php
 php	tests/phpunit/Support/PaneAgreementGraph.php
 php	tests/phpunit/Support/PhpFacts.php
 php	tests/phpunit/Support/PinsContainer.php

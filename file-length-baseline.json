@@ -43,7 +43,6 @@
     "tests/phpunit/Scan/LanguageScanRunnerTest.php": 2018,
     "tests/phpunit/Scanner/PhpScannerReceiverFactsTest.php": 602,
     "tests/phpunit/Scanner/PhpScannerTest.php": 1926,
-    "tests/phpunit/Scanner/PythonReadAttributionTest.php": 605,
     "tests/phpunit/Scanner/PythonScannerTest.php": 3009,
     "tests/phpunit/Scanner/TypescriptScannerTest.php": 1116,
     "tests/phpunit/Scanner/Worker/NdjsonRpcChannelTest.php": 1473,

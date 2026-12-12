@@ -2,25 +2,30 @@
 
 import ast
 import hashlib
+import json
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
 from .ast_helpers import (
+    WrittenClass,
     absolute_import,
-    annotated_name,
     assigned_declaration,
-    constructor_assignments,
+    declared_initialisers,
+    declared_members,
     declared_protocols,
     dotted,
     module_statements,
-    optional_inner,
     reexports,
     ref,
     router_constructors,
     top_level_declarations,
+    written_classes,
+    written_return,
 )
 from .class_members import rebinding_names
 from .conftest_index import ConftestIndex
 from .exclusions import Exclusions
+from .import_cycles import Declared, ImportCycles
 from .module_layout import QUALIFIED, ModuleLayout
 from .reads import ReadRecorder
 from .safe_io import read_bounded, walk_path
@@ -72,21 +77,13 @@ class ProjectModuleIndex(ReadRecorder):
         self._class_bases: dict[str, list[str]] = {}
         # Each module's classes as written, until one is asked about, and
         # then what resolving them read (:meth:`_class_attribute_reads`).
-        self._class_sources: dict[
-            str,
-            tuple[
-                list[tuple[str, list[tuple[str, str | None]], list[str | None]]],
-                dict[str, str],
-                dict[str, str],
-                list[ast.Import | ast.ImportFrom],
-                str,
-                bool,
-            ],
-        ] = {}
+        self._class_sources: dict[str, tuple[list[WrittenClass], list[ast.Import | ast.ImportFrom], Declared]] = {}
         self._class_reads: dict[str, set[str]] = {}
         # The modules a discovered file's own scan declares, which names what
         # resolving their classes reads.
         self._self_scanned: set[str] = set()
+        # The modules being declared, and those of their import cycles (:mod:`import_cycles`).
+        self._cycles = ImportCycles()
 
     def module_declarations(self, module: str) -> dict[str, str]:
         """The top-level declarations of ``module``, memoised, named as read by whatever asked.
@@ -104,6 +101,8 @@ class ProjectModuleIndex(ReadRecorder):
         if cached is None and QUALIFIED in module:
             spelled = self.layout.spelling(module)
             return {} if spelled is None else self.module_declarations(spelled)
+        if cached is not None:
+            self._cycles.reach(module)
         if cached is None:
             self.open_scope()
             try:
@@ -205,29 +204,65 @@ class ProjectModuleIndex(ReadRecorder):
         importing each other resolve without recursing.
         """
         location = location or name
-        declarations = top_level_declarations(tree, name)
+        key = key or name
         self._protocols |= declared_protocols(tree, name)
-        self._initialised |= {
-            ref("class", f"{name}.{child.name}")
-            for child in module_statements(tree)
-            if isinstance(child, ast.ClassDef)
-            and any(
-                isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == "__init__"
-                for item in child.body
-            )
-        }
-        self._cache[key or name] = declarations
+        self._initialised |= declared_initialisers(tree, name)
+        module = Declared(key, tree, name, is_package, location)
+        self._cycles.enter(module)
         try:
-            self._add_reexports(tree, location, is_package, declarations)
-            imported = self._add_instances(tree, location, is_package, declarations, name)
-            self._add_returns(tree, name, declarations, imported)
-            self._add_class_attributes(tree, name, declarations, imported, location, is_package)
+            self._derive(module)
+            self._add_class_attributes(module)
         except BaseException:
             # Left in place, the partial entry would answer every later
             # importer in the request with whatever was added before the failure.
-            self._cache.pop(key or name, None)
+            # What imports it in a cycle was declared from that entry as well.
+            for unfinished in self._cycles.abandon(module):
+                self._cache.pop(unfinished.key, None)
             raise
-        return declarations
+        cycle = self._cycles.leave(module)
+        if len(cycle) > 1:
+            self._settle(cycle)
+        return module.declarations
+
+    def _derive(self, module: Declared) -> None:
+        """Fill in what ``module`` declares, from its tree and what the modules it imports from declare now."""
+        module.declarations.clear()
+        module.declarations.update(top_level_declarations(module.tree, module.name))
+        self._cache[module.key] = module.declarations
+        self._add_reexports(module.tree, module.location, module.is_package, module.declarations)
+        imported = self._add_instances(
+            module.tree, module.location, module.is_package, module.declarations, module.name
+        )
+        module.imported.clear()
+        module.imported.update(imported)
+        self._add_returns(module.tree, module.name, module.declarations, module.imported)
+
+    def _settle(self, cycle: list[Declared]) -> None:
+        """Declare the modules of an import cycle again, together, until none of them changes.
+
+        The first one asked for was declared last, so the others saw only part
+        of it, and which one is first follows from what the request scans.
+        Each round derives every module from what the round before gave the
+        others, starting from what each declares itself, so the answer is the
+        same whichever was first. Their reads were named when they were first
+        declared, so none is named here.
+        """
+        settled = {module.key: top_level_declarations(module.tree, module.name) for module in cycle}
+        self.open_scope()
+        try:
+            for _ in range(2 * len(cycle) + 2):
+                derived: dict[str, dict[str, str]] = {}
+                for module in cycle:
+                    self._cache.update(settled)
+                    self._derive(module)
+                    derived[module.key] = dict(module.declarations)
+                if derived == settled:
+                    break
+                settled = derived
+        finally:
+            self.close_scope()
+            for module in cycle:
+                self._cache[module.key] = module.declarations
 
     def is_protocol(self, owner: str) -> bool:
         """Whether ``owner`` is a structural protocol a project module declares."""
@@ -274,38 +309,23 @@ class ProjectModuleIndex(ReadRecorder):
         class this module declares or imports counts.
         """
 
-        def returned(function: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:
-            annotation = optional_inner(function.returns)
-            if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
-                try:
-                    annotation = ast.parse(annotation.value, mode="eval").body
-                except SyntaxError:
-                    return None
-            named = dotted(annotation) if annotation is not None else None
+        def record(function: str, declared: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+            named = written_return(declared)
             target = None if named is None else declarations.get(named) or imported.get(named)
-            return target.removeprefix("py:class:") if target is not None and target.startswith("py:class:") else None
+            if target is not None and target.startswith("py:class:"):
+                self._returns[function] = target.removeprefix("py:class:")
+            else:
+                self._returns.pop(function, None)
 
         for child in module_statements(tree):
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                held = returned(child)
-                if held is not None:
-                    self._returns[ref("function", f"{name}.{child.name}")] = held
+                record(ref("function", f"{name}.{child.name}"), child)
             elif isinstance(child, ast.ClassDef):
                 for member in child.body:
                     if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        held = returned(member)
-                        if held is not None:
-                            self._returns[ref("method", f"{name}.{child.name}::{member.name}")] = held
+                        record(ref("method", f"{name}.{child.name}::{member.name}"), member)
 
-    def _add_class_attributes(
-        self,
-        tree: ast.Module,
-        name: str,
-        declarations: dict[str, str],
-        imported: dict[str, str],
-        location: str,
-        is_package: bool,
-    ) -> None:
+    def _add_class_attributes(self, module: Declared) -> None:
         """Keep what each top-level class declares its attributes as, and the classes it derives from, as written.
 
         They are resolved when the module's own scan adopts it, or when a
@@ -314,26 +334,12 @@ class ProjectModuleIndex(ReadRecorder):
         declared would make declaring a module recurse through every module
         its classes name.
         """
-        classes = [
-            (
-                f"{name}.{child.name}",
-                [
-                    *(
-                        (item.target.id, annotated_name(item.annotation))
-                        for item in child.body
-                        if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name)
-                    ),
-                    *constructor_assignments(child),
-                ],
-                [dotted(base) for base in child.bases],
-            )
-            for child in module_statements(tree)
-            if isinstance(child, ast.ClassDef)
-        ]
+        classes = written_classes(module.tree, module.name)
         if not classes:
             return
-        imports = [child for child in module_statements(tree) if isinstance(child, (ast.Import, ast.ImportFrom))]
-        self._class_sources[name] = (classes, declarations, imported, imports, location, is_package)
+        imports = [child for child in module_statements(module.tree) if isinstance(child, (ast.Import, ast.ImportFrom))]
+        # Without its tree, which would otherwise be held for as long as the request runs.
+        self._class_sources[module.name] = (classes, imports, replace(module, tree=ast.Module([], [])))
 
     def _class_attribute_reads(self, module: str) -> set[str]:
         """Resolve the classes :meth:`_add_class_attributes` kept for ``module``, once, and return what that read.
@@ -348,7 +354,7 @@ class ProjectModuleIndex(ReadRecorder):
         source = self._class_sources.get(module)
         if source is None:
             return set()
-        classes, declarations, imported, imports, location, is_package = source
+        classes, imports, declared = source
         self.open_scope()
         try:
             # Only the names a dotted base or annotation starts with are looked
@@ -359,10 +365,10 @@ class ProjectModuleIndex(ReadRecorder):
                 for named in [*(named for _, named in attributes), *bases]
                 if named is not None and "." in named
             }
-            modules = self._module_aliases(imports, location, is_package, heads) if heads else {}
+            modules = self._module_aliases(imports, declared.location, declared.is_package, heads) if heads else {}
 
             def named_class(named: str | None) -> str | None:
-                target = None if named is None else declarations.get(named) or imported.get(named)
+                target = None if named is None else declared.declarations.get(named) or declared.imported.get(named)
                 if target is None and named is not None and "." in named:
                     target = self._module_qualified(named, modules)
                 return (
@@ -447,14 +453,53 @@ class ProjectModuleIndex(ReadRecorder):
         return self._class_attributes.get(held, {}), self._class_bases.get(held, [])
 
     def initialiser(self, target: str) -> str | None:
-        """The ``__init__`` a call of the class ``target`` runs, when its module was read and the class declares one."""
+        """The ``__init__`` a call of the class ``target`` runs, when the class declares one; its module is read."""
+        self._read_module_of(target)
         if target not in self._initialised:
             return None
         return ref("method", f"{target.removeprefix('py:class:')}::__init__")
 
     def return_type(self, target: str) -> str | None:
-        """The project class the function or method ``target`` returns, once its module was read."""
+        """The project class the function or method ``target`` returns, as its annotation says; its module is read."""
+        self._read_module_of(target)
         return self._returns.get(target)
+
+    def _read_module_of(self, target: str) -> None:
+        """Name the module that declares ``target`` as read by whatever asks about it.
+
+        An importer may reach ``target`` through a file that only passes it
+        on, and that file's :meth:`surface` says nothing about what the
+        declaring file says of it.
+        """
+        self.module_declarations(target.split(":", 2)[-1].partition("::")[0].rpartition(".")[0])
+
+    def surface(self, name: str, tree: ast.Module) -> str:
+        """The digest of everything another file can learn from the module ``name`` without reading its bytes.
+
+        What :meth:`module_declarations` gives for it, re-exports included,
+        and what this index says of its own functions and classes: what they
+        return (:meth:`return_type`), whether a class declares its
+        ``__init__`` (:meth:`initialiser`) or is a protocol
+        (:meth:`is_protocol`), and its attributes and bases
+        (:meth:`class_attributes`). What it passes on is named only: whoever
+        asks about a declaration names the file that declares it. The core
+        scans the file's importers again only when this changes, so a lookup
+        added here that reads another fact of a module belongs in it too.
+
+        Asked once the file's own scan has declared it (:meth:`adopt_parsed`).
+        """
+        members = declared_members(tree, name)
+        offered = [
+            name,
+            self._cache.get(name, {}),
+            {member: self._returns[member] for member in members if member in self._returns},
+            sorted(self._initialised.intersection(members)),
+            [
+                [held, held in self._protocols, self._class_attributes.get(held, {}), self._class_bases.get(held, [])]
+                for held in (member.removeprefix("py:class:") for member in members if member.startswith("py:class:"))
+            ],
+        ]
+        return hashlib.sha256(json.dumps(offered, sort_keys=True).encode("utf-8")).hexdigest()
 
     def _add_instances(
         self, tree: ast.Module, module: str, is_package: bool, declarations: dict[str, str], name: str

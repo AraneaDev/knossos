@@ -263,14 +263,16 @@ final readonly class ScanPlanner
 
     /**
      * Every cached owner a change reached, with the given files counted as
-     * added to their scanners and the given owners as stale
+     * added to their scanners, the given owners as stale and the given
+     * paths as offering their readers something else
      * ({@see ReadSetInvalidator::invalidated()}).
      *
      * @param array<string, list<string>> $addedByScanner scanner id to the files added to it
      * @param array<string, true> $forced owners already known to be stale
+     * @param array<string, true> $surfaces paths whose surface this scan found changed ({@see SurfaceChanges})
      * @return array<string, true>
      */
-    public static function reachedOwners(ScanPreparation $preparation, CachedReads $cached, array $addedByScanner, array $forced = []): array
+    public static function reachedOwners(ScanPreparation $preparation, CachedReads $cached, array $addedByScanner, array $forced = [], array $surfaces = []): array
     {
         $discovered = array_map(static fn($hashed): string => $hashed->contentHash, $preparation->discovery->hashedPaths());
         $root = rtrim($preparation->discovery->rootRealpath, '/');
@@ -288,6 +290,7 @@ final readonly class ScanPlanner
             $forced,
             LanguageDescriptor::layoutMarkersByScanner(),
             LanguageDescriptor::scannersWithDirectReads(),
+            $surfaces,
         );
     }
 

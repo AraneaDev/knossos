@@ -37,6 +37,9 @@ final readonly class ScanContribution implements JsonSerializable
      * @param bool $readsPartial whether the worker failed on the file after
      *        naming some of what it read, so `reads` may miss what the file
      *        re-exports; false when the worker does not say
+     * @param ?string $surface lowercase SHA-256 hex digest of everything
+     *        another file can learn from this one without reading its bytes;
+     *        null when the worker does not report it
      */
     public function __construct(
         public string $ownerKey,
@@ -49,6 +52,7 @@ final readonly class ScanContribution implements JsonSerializable
         public ?string $environment = null,
         public bool $listed = true,
         public bool $readsPartial = false,
+        public ?string $surface = null,
     ) {
         if ($ownerKey === '') {
             throw new InvalidArgumentException('Contribution owner key must not be empty.');
@@ -61,6 +65,9 @@ final readonly class ScanContribution implements JsonSerializable
         }
         if ($environment !== null && preg_match('/\A[0-9a-f]{64}\z/', $environment) !== 1) {
             throw new InvalidArgumentException('Contribution environment must be lowercase SHA-256 hex.');
+        }
+        if ($surface !== null && preg_match('/\A[0-9a-f]{64}\z/', $surface) !== 1) {
+            throw new InvalidArgumentException('Contribution surface must be lowercase SHA-256 hex.');
         }
     }
 
@@ -101,6 +108,9 @@ final readonly class ScanContribution implements JsonSerializable
         }
         if ($this->readsPartial) {
             $wire['reads_partial'] = true;
+        }
+        if ($this->surface !== null) {
+            $wire['surface'] = $this->surface;
         }
 
         return $wire;

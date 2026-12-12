@@ -42,7 +42,8 @@ final class ScanPlannerTest extends \Knossos\Tests\Phpunit\KnossosTestCase
             payload_json TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             read_attribution INTEGER NOT NULL DEFAULT 0,
-            read_group TEXT
+            read_group TEXT,
+            surface TEXT
         )');
         $pdo->exec('CREATE TABLE contribution_reads (project_id TEXT NOT NULL, owner_key TEXT NOT NULL, read_path TEXT NOT NULL, read_hash TEXT)');
         $pdo->exec('CREATE TABLE contribution_read_groups (project_id TEXT NOT NULL, group_id TEXT NOT NULL, read_path TEXT NOT NULL, read_hash TEXT)');

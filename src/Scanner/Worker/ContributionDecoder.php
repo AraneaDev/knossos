@@ -54,6 +54,7 @@ final class ContributionDecoder
             $environment = array_key_exists('environment', $data) ? self::string($data, 'environment') : null;
             $listed = !array_key_exists('listed', $data) || self::bool($data, 'listed');
             $readsPartial = array_key_exists('reads_partial', $data) && self::bool($data, 'reads_partial');
+            $surface = array_key_exists('surface', $data) ? self::string($data, 'surface') : null;
             try {
                 $facts = [
                     array_map(self::node(...), $nodes),
@@ -65,9 +66,10 @@ final class ContributionDecoder
                     throw $error;
                 }
                 $facts = [[], [], [self::malformedFacts($owner, $error)]];
+                $surface = null;
             }
 
-            return new ScanContribution($owner, ...$facts, ...[$contentHash, $reads, $program, $environment, $listed, $readsPartial]);
+            return new ScanContribution($owner, ...$facts, ...[$contentHash, $reads, $program, $environment, $listed, $readsPartial, $surface]);
         } catch (WorkerException $error) {
             throw $error;
         } catch (Throwable $error) {
