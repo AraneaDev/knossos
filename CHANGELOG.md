@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.66.1](https://github.com/AraneaDev/knossos/compare/v0.66.0...v0.66.1) (2026-12-12)
+
+
+### Fixes
+
+* run the server's scans in their own process, and keep a release that is still in use ([#605](https://github.com/AraneaDev/knossos/issues/605)) ([d9dcfb7](https://github.com/AraneaDev/knossos/commit/d9dcfb70286fcb9db6c37a891496f77f94281e8d))
+
 ## [0.66.0](https://github.com/AraneaDev/knossos/compare/v0.65.1...v0.66.0) (2026-12-11)
 
 
