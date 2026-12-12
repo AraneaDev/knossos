@@ -59,7 +59,8 @@ it emits a non-retryable `error` and then `stopped` with reason `error`.
 
 The initial scan follows the same rules. A transient failure there is retried
 the same way, and `ready` follows the first scan that succeeds; a terminal one
-emits `error` and `stopped` without a `ready`.
+emits `error` and `stopped` without a `ready`. Each try, the first included,
+says `scan_started` before it runs.
 
 A shared watcher's scan that runs past its time limit (see
 [shared mode](#shared-mode)) is retried too, and its `error` event carries

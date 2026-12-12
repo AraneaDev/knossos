@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AllowState, RescanState } from '../../types'
+import { LIVE_OFF } from '../lib/live'
 import { allowInput, allowRows } from '../lib/empty-state'
 import { PRESSES } from './actions'
 import type { Port } from './port'
@@ -20,7 +21,7 @@ const ALLOWED = JSON.stringify({ path: ROOT, added: true, roots_file: '/data/roo
  * allow state's update throw for a phase, as a torn-down session would.
  */
 function allowPort(init: { allow?: AllowState; rescan?: RescanState; brief?: unknown; stdout?: string; scan?: string; refuse?: AllowState['phase'] } = {}) {
-    const values = new Map<string, unknown>(Object.entries({ allow: init.allow ?? IDLE, rescan: init.rescan ?? { phase: 'idle', reason: null }, brief: init.brief ?? null }))
+    const values = new Map<string, unknown>(Object.entries({ allow: init.allow ?? IDLE, rescan: init.rescan ?? { phase: 'idle', reason: null }, brief: init.brief ?? null, live: LIVE_OFF }))
     const runs: string[][] = []
     const timers: (() => void)[] = []
     const state = new Proxy(

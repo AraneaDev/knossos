@@ -82,7 +82,8 @@ final class WatchServiceScanOutcomeTest extends KnossosTestCase
     {
         [$result, $events] = $this->watch(['fail', 'ok+change', 'ok'], maxPolls: 200);
 
-        assertSame(['error', true, 1], [$events[0]['event'], $events[0]['retryable'], $events[0]['attempt']]);
+        assertSame(['event' => 'scan_started', 'mode' => 'auto', 'changes' => 0], $events[0]);
+        assertSame(['error', true, 1], [$events[1]['event'], $events[1]['retryable'], $events[1]['attempt']]);
         $names = array_column($events, 'event');
         $ready = array_search('ready', $names, true);
         assertSame(true, is_int($ready));
@@ -91,8 +92,8 @@ final class WatchServiceScanOutcomeTest extends KnossosTestCase
         assertSame('watch-project', $events[$ready]['project_id']);
         assertSame('scan_completed', $names[$ready + 1]);
         assertSame(1, count(array_keys($names, 'ready', true)));
-        // The retry announces itself only by `ready`, as the first attempt does: no scan_started before it.
-        assertSame(false, in_array('scan_started', array_slice($names, 0, $ready), true));
+        // The retry says it starts, as the first attempt does: the pane shows a scan for as long as one runs.
+        assertSame(2, count(array_keys(array_slice($names, 0, $ready), 'scan_started', true)));
         // Once ready, the edit the initial scan made is scanned as any later change: announced, incremental, no second `ready`.
         $later = array_slice($events, $ready + 2);
         assertSame([['scan_started', 'incremental'], ['scan_completed', 'incremental']], array_map(static fn(array $e): array => [$e['event'], $e['mode'] ?? null], array_values(array_filter($later, static fn(array $e): bool => str_starts_with($e['event'], 'scan_')))));
@@ -104,9 +105,9 @@ final class WatchServiceScanOutcomeTest extends KnossosTestCase
     {
         [$result, $events] = $this->watch(['error'], maxPolls: 200);
 
-        assertSame(['error', false], [$events[0]['event'], $events[0]['retryable']]);
-        assertSame(['event' => 'stopped', 'reason' => 'error'], $events[1]);
-        assertSame(2, count($events));
+        assertSame(['scan_started', 'error', 'stopped'], array_column($events, 'event'));
+        assertSame(false, $events[1]['retryable']);
+        assertSame('error', $events[2]['reason']);
         assertSame(['error', 0, 0], [$result->data['stopped_reason'], $result->data['polls'], $result->data['scans']]);
     }
 
@@ -164,7 +165,8 @@ final class WatchServiceScanOutcomeTest extends KnossosTestCase
             }),
         );
 
-        assertSame([['event' => 'stopped', 'reason' => 'orphaned']], $events);
+        assertSame(['scan_started', 'stopped'], array_column($events, 'event'));
+        assertSame('orphaned', $events[1]['reason']);
         assertSame('orphaned', $result->data['stopped_reason']);
     }
 
@@ -212,7 +214,7 @@ final class WatchServiceScanOutcomeTest extends KnossosTestCase
             $events[] = $event;
         }, maxPolls: 2, hooks: $hooks);
 
-        assertSame(['external_scan', '(initial scan)', 'ready', 'external_scan_ended', 'stopped'], array_column($events, 'event'));
+        assertSame(['external_scan', 'scan_started', '(initial scan)', 'ready', 'external_scan_ended', 'stopped'], array_column($events, 'event'));
         assertSame(4242, $events[0]['holder_pid']);
     }
 
