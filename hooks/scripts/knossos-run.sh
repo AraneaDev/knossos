@@ -1,7 +1,8 @@
 #!/bin/sh
 # Runs one Knossos brief command for the Claude Code mod.
 #
-# Usage: knossos-run.sh <turn-brief|dashboard> <project-dir> [options...]
+# Usage: knossos-run.sh <turn-brief|dashboard|dashboard-stored> <project-dir> [options...]
+#        knossos-run.sh dashboard <project-dir> --stream [options...]
 #        knossos-run.sh component-detail <project-dir> <name>
 #        knossos-run.sh file-detail <project-dir> <file>
 #        knossos-run.sh scan <project-dir> [--first] [--stream]
@@ -45,6 +46,7 @@
 # `scan --stream` prints the scan's progress lines first, each as the binary
 # writes it, then the same one line a plain scan prints. It runs with no bound
 # unless KNOSSOS_RUN_TIMEOUT sets one: the mod stops it once it goes quiet.
+# `dashboard --stream` does the same for the read.
 #
 # `watch` is the one that does not end on its own: it becomes the live
 # watcher (`knossos watch --shared`), which prints one JSON event per line
@@ -115,7 +117,9 @@ if [ -n "$STREAM" ]; then
     OUTPUT=$KNOSSOS_STREAM_OUTPUT
     STATUS=$KNOSSOS_STREAM_STATUS
     # Stopped for going quiet: a timeout of its own kind, said as one, with the bound it ran into.
+    # A dashboard that did is silence, like any read that failed.
     if [ -n "$KNOSSOS_STREAM_STALLED" ]; then
+        [ "$SUBCOMMAND" = scan ] || exit 0
         printf '{"status":"timed-out","limit_s":%s,"stalled":true}\n' "$STALL"
         record_scan_failure "$TARGET" timed-out "" pane
         exit 0

@@ -7,4 +7,6 @@
 here=$(cd "$(dirname "$0")" && pwd)
 answer="$here/$1.json"
 [ -f "$answer" ] || exit 0
-sed "s#@ROOT@#$2#g" "$answer"
+# One line, as the binary prints it: the mod reads a streamed answer line by line.
+sed "s#@ROOT@#$2#g" "$answer" | tr -d '\n'
+echo

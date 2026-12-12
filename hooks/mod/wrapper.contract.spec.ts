@@ -23,6 +23,7 @@ import type { Ask } from './loaders'
 import { argsOf, importArgs } from './notes-actions'
 import { wrapper } from './port'
 import type { Port } from './port'
+import { STREAM_ARGS } from './scan-stream'
 import { mod, reset } from './state'
 import { briefArgs, FIRST_SCAN_ARGS, ledgerArgs, watchArgs } from './watcher'
 
@@ -105,6 +106,8 @@ const note = (q: Partial<NotesAsk> & Pick<NotesAsk, 'action'>): Ask => {
  * here as a plain run: the wrapper execs the binary either way.
  */
 const CALLS: { name: string; ask: (io: Port) => Promise<Ask> | Ask; binary: string }[] = [
+  { name: 'dashboard, streamed', ask: () => asked('dashboard', [...STREAM_ARGS, ...dashboardArgs()]), binary: `dashboard @ ${dashboardArgs().join(' ')} --progress --json` },
+  { name: 'dashboard-stored', ask: () => asked('dashboard-stored', dashboardArgs()), binary: `dashboard-stored @ ${dashboardArgs().join(' ')} --json` },
   { name: 'dashboard', ask: () => asked('dashboard', dashboardArgs()), binary: `dashboard @ --fan-in-threshold=20 ${dashboardArgs()[1]} --json` },
   { name: 'turn-brief', ask: () => asked('turn-brief', briefArgs(['src/A b.php'], 's1', true, true)), binary: 'turn-brief @ --files=src/A b.php --since=s1 --reuse-scan --json' },
   { name: 'turn-brief without policies', ask: () => asked('turn-brief', briefArgs([], null, false, false)), binary: 'turn-brief @ --no-policies --json' },
@@ -324,6 +327,10 @@ describe('the local and the container wrapper accept and refuse the same argumen
 
   it.each([
     ['dashboard', '--db=/x'],
+    ['dashboard', '--progress'],
+    ['dashboard', '--fan-in-threshold=20', '--stream'],
+    ['dashboard-stored', '--stream'],
+    ['dashboard-stored', '--db=/x'],
     ['dashboard', '--fan-in-threshold=20', '--boundaries=100', '--db=/x'],
     ['turn-brief', '--db=/x'],
     ['turn-brief', '--files=src/A.php', '--no-policies', '--db=/x'],

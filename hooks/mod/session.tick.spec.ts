@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { streamsDashboard } from '../__tests__/streamed'
 import type { Dashboard, KnossosView } from '../../types'
 import { bandModel } from '../lib/band'
 import { NO_CHANGES } from '../lib/session-changes'
@@ -127,7 +128,7 @@ function tickPort() {
             }),
         },
     )
-    const io = {
+    const io: Port = {
         clock: {
             now: async () => env.now,
             after: (ms: number, run: () => void) => {
@@ -163,9 +164,7 @@ function tickPort() {
                 const stdout = argv[2] === 'dashboard' ? JSON.stringify(dashboard) : argv[2] === 'session-head' ? JSON.stringify({ status: 'ok', rev: 'abcdef1234567', branch: 'main' }) : ''
                 return { exitCode: 0, stdout, stderr: '' }
             },
-            spawn: () => {
-                throw new Error('no watcher in this test')
-            },
+            spawn: streamsDashboard(argv => io.process.run(argv, { timeoutMs: 0 })),
         },
         state,
     } as unknown as Port

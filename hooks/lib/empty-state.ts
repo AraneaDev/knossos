@@ -108,7 +108,7 @@ export function noGraphOf(d: Dashboard | null, refresh: RefreshState): NoGraph {
 
 const NO_GRAPH: Record<NoGraph, { head: string; why: string; busy?: true }> = {
   loading: { head: 'Reading the graph…', why: 'Knossos is loading the architecture graph of this project.', busy: true },
-  retrying: { head: 'Reading the graph…', why: 'Knossos did not answer the last read; asking again.', busy: true },
+  retrying: { head: 'Reading the graph…', why: 'The last read did not finish; reading again.', busy: true },
   unreadable: { head: 'Could not read the graph', why: 'Knossos did not answer, or answered with an error; the pane asks again shortly.' },
   unscanned: { head: 'No architecture graph yet', why: 'Knossos has not scanned this project, so there is nothing to draw.' },
   'no-binary': { head: 'Knossos is not installed', why: 'No knossos binary was found, so there is no graph to read. Install Knossos, then start the pane again.' },
@@ -133,7 +133,7 @@ export function emptyRows(state: NoGraph, allow: AllowInput | null, columns: num
   return onMargin(emptyBody(state, allow, Math.max(1, Math.min(CONTENT_MAX, columns - 2 * marginOf(tier))), host, scanning, failure, progress), tier)
 }
 
-/** {@link emptyRows} before the margin, `width` wide; `progress`, where a streamed scan is, or ''. */
+/** {@link emptyRows} before the margin, `width` wide; `progress`, where a streamed scan or read is, or ''. */
 function emptyBody(state: NoGraph, allow: AllowInput | null, width: number, host: 'web' | undefined, scanning: boolean, failure: string | null, progress: string): Row[] {
   if (scanning) {
     return [
@@ -142,11 +142,12 @@ function emptyBody(state: NoGraph, allow: AllowInput | null, width: number, host
     ]
   }
   const named = NO_GRAPH[state]
+  const reading = progress !== '' && named.busy === true
   // A scan that failed is the answer to "why is there no graph", better than the state it left behind.
   const { head: heading, why, busy: spins } = failure === null || allow !== null ? named : { head: 'The scan failed', why: failure, busy: undefined }
   const head: Row[] = [
     { key: 'empty-head', segments: [{ text: fit(spins === true ? busy(heading) : heading, width), bold: true, color: HEADING }] },
-    ...bodyText('empty', why, width),
+    ...bodyText('empty', reading ? `${why} Now: ${progress}.` : why, width),
   ]
   if (allow !== null) return [...head, blank('gap-empty'), ...allowBody(allow, width)]
   if (state !== 'unscanned') return head

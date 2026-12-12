@@ -3,6 +3,7 @@
  * plain values with a clock the test advances (`fakePort`). Test code only,
  * kept out of the mod's coverage with the other `__tests__` helpers.
  */
+import { streamsDashboard } from './streamed'
 import type { Dashboard } from '../../types'
 import { LIVE_OFF } from '../lib/live'
 import { NO_CHANGES } from '../lib/session-changes'
@@ -84,7 +85,7 @@ export function fakePort(initial: Record<string, unknown> = {}, answers: Record<
         },
     )
     const everies: number[] = []
-    const io = {
+    const io: Port = {
         clock: {
             now: async () => now,
             after: (ms: number, run: () => void) => {
@@ -107,6 +108,8 @@ export function fakePort(initial: Record<string, unknown> = {}, answers: Record<
                 return { exitCode: 0, stdout: typeof answer === 'function' ? answer() : (answer ?? ''), stderr: '' }
             },
             spawn: ({ argv }: { argv: string[] }) => {
+                // The pane's streamed dashboard read: the wrapper's answer as its one line, counted as a run.
+                if (argv[2] === 'dashboard') return streamsDashboard(a => io.process.run(a, { timeoutMs: 0 }))({ argv })
                 spawned.push(argv)
                 const next = streams.shift()
                 if (next === undefined || next instanceof Error) throw next ?? new Error('no stream')

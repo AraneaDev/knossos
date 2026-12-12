@@ -65,6 +65,7 @@ export function world(
     /** What `autostart` answers (the project's pane setting): off, by default. */
     autostart?: Answer[]
     /** What `session-changes` answers: the scan ledger's changes since the session began. */
+    stored?: Answer[]
     ledger?: Answer[]
     /** What `session-head` answers (the commit the session begins at), and `session-diff` (a file's change since it). */
     head?: Answer[]
@@ -148,6 +149,7 @@ export function world(
     allow: answers.allow ?? [{ stdout: '{"path":"/repo","roots_file":"/data/roots.json","added":true}' }],
     claim: answers.claim ?? [{ stdout: '{"status":"present","root":"/repo","reason":null}' }],
     autostart: answers.autostart ?? [{ stdout: '{"status":"ok","autostart":false,"root":"/repo"}' }],
+    stored: answers.stored ?? [{ stdout: '' }],
     ledger: answers.ledger ?? [{ stdout: '' }],
     head: answers.head ?? [{ stdout: '' }],
     activeScan: answers.activeScan ?? [{ stdout: '' }],
@@ -169,6 +171,7 @@ export function world(
   const wrapped = new Map<string, Answer[]>([
     ['turn-brief', queues.brief],
     ['dashboard', queues.dashboard],
+    ['dashboard-stored', queues.stored],
     ['component-detail', queues.detail],
     ['file-detail', queues.file],
     ['scan', queues.scan],
@@ -275,10 +278,11 @@ export function world(
    */
   const watcher = { starts: [] as string[][], ended: 0, queue: [] as string[], stopped: false }
   on('process.spawn', async function* (_$, e) {
-    // The pane's streamed scan: the scan queue's answer as its one line, after the answer's hold.
-    if (e.argv[2] === 'scan') {
+    // The pane's streamed scan or dashboard read: its queue's answer as its one line, after the answer's hold.
+    if (e.argv[2] === 'scan' || e.argv[2] === 'dashboard') {
       calls.push([...e.argv])
-      const answer = (queues.scan.length > 1 ? queues.scan.shift() : queues.scan[0]) ?? { stdout: '' }
+      const queue = e.argv[2] === 'scan' ? queues.scan : queues.dashboard
+      const answer = (queue.length > 1 ? queue.shift() : queue[0]) ?? { stdout: '' }
       if (answer.hold !== undefined) await clock.sleep(answer.hold)
       if (answer.stdout !== '') yield { stream: 'stdout' as const, text: `${answer.stdout}\n` }
       return { value: { code: 0, signal: null } }

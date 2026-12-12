@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { AllowState, Dashboard, RescanState } from '../../types'
+import type { AllowState, Dashboard, RescanState, ScanProgress } from '../../types'
 import { channel, dashboard, fakePort, ROOT } from '../__tests__/watcher-port'
 import { allowInput, allowRows, emptyRows } from '../lib/empty-state'
+import { parseProgress } from '../lib/envelopes'
+import { paneStatus } from '../lib/pane-status'
+import { progressLabel } from '../lib/scan-progress'
 import { paneInput } from '../lib/pane-input'
 import { paneRows } from '../lib/__tests__/pane'
 import { findRow, plainText } from '../lib/__tests__/plain-text'
@@ -370,6 +373,26 @@ describe("the stream's last line ends the scan as a plain scan's answer does", (
     ch.end()
     await port.advance(0)
     expect(rescan(port)).toEqual({ phase: 'failed', reason: 'knossos said nothing', refusedRoot: null })
+  })
+})
+
+describe('a dashboard read as a stream', () => {
+  const read = (step: string, done: number) => ({ stage: 'read', step, language: null, done, total: 5, elapsed_ms: 1 }) as ScanProgress
+
+  it('is named step by step, beside the age of the stored picture it will replace', () => {
+    expect(progressLabel(read('health', 1))).toBe('hubs and cycles 1/5')
+    expect(progressLabel(read('new-step', 2))).toBe('step 2/5')
+    expect(parseProgress(JSON.stringify({ event: 'progress', ...read('trend', 5) }))).toEqual(read('trend', 5))
+    const d = { ...STALE, stored: true as const }
+    const status = (loading: boolean, progress?: ScanProgress) => paneStatus(d, { fetchedAt: 0, failed: false, loading, ...(progress === undefined ? {} : { progress }) }, { phase: 'idle', reason: null }, 0)
+    expect(status(true).text).toBe('stale 10m · reading…')
+    expect(status(true, read('fan-in', 2)).text).toBe('stale 10m · reading fan-in 2/5')
+    expect(status(false).text).toBe('stale 10m')
+  })
+
+  it('says in an empty pane where the read is', () => {
+    expect(emptyRows('loading', null, 100, undefined, false, null, 'fan-in 2/5').map(plainText).join(' ')).toContain('Now: fan-in 2/5.')
+    expect(emptyRows('unreadable', null, 100, undefined, false, null, 'fan-in 2/5').map(plainText).join(' ')).not.toContain('Now:')
   })
 })
 

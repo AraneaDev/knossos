@@ -26,6 +26,9 @@ final class PaneStatus
     /** The dashboard, and the envelopes shaped like it (couplings, search). */
     public const DASH = ['ok', 'unscanned', 'error', 'no-binary'];
 
+    /** The stored dashboard the pane opens on (`dashboard-stored`); `none` for a scanned project without one. */
+    public const STORED = ['ok', 'none', 'unscanned', 'no-binary'];
+
     /** A component's detail and its blast radius. */
     public const DETAIL = ['ok', 'unscanned', 'not-found', 'ambiguous', 'error', 'no-binary'];
 
@@ -62,8 +65,8 @@ final class PaneStatus
     /** A note's preview, record or write. */
     public const NOTE = ['ok', 'refused', 'unscanned', 'error', 'no-binary'];
 
-    /** The `stage` of a scan's progress line (`--progress`, {@see \Knossos\Scan\ScanProgress}), which the pane shows while the scan runs. */
-    public const STAGES = ['discover', 'plan', 'parse', 'reconcile', 'commit', 'heartbeat', 'done'];
+    /** The `stage` of a scan's progress line (`--progress`, {@see \Knossos\Scan\ScanProgress}), and `read` of a dashboard's ({@see \Knossos\Query\ReadProgress}). */
+    public const STAGES = ['discover', 'plan', 'parse', 'reconcile', 'commit', 'heartbeat', 'done', 'read'];
 
     /**
      * The `status` of a policy verdict inside an envelope: the turn brief's

@@ -24,6 +24,18 @@ describe('the watcher lines', () => {
 })
 
 describe('the watcher phase', () => {
+  it('keeps where its scan is until the scan is done, the first scan before `ready` included', () => {
+    const at = (done: number) => ({ event: 'scan_progress', stage: 'parse', language: 'python', done, total: 9, elapsed_ms: 5 }) as never
+    const progress = (done: number) => ({ stage: 'parse', language: 'python', done, total: 9, elapsed_ms: 5 })
+    const first = liveAfter(at(1), { phase: 'starting' })
+    expect(first).toEqual({ phase: 'scanning', progress: progress(1) })
+    expect(liveChanged(first, liveAfter(at(2), first))).toBe(true)
+    const beat = liveAfter({ event: 'heartbeat' } as never, first)
+    expect(beat).toEqual(first)
+    expect(liveChanged(first, beat)).toBe(false)
+    expect(liveAfter({ event: 'scan_started' }, first)).toEqual({ phase: 'scanning' })
+    expect(liveAfter({ event: 'ready' }, first)).toEqual({ phase: 'live' })
+  })
   it('follows the events: ready and done scans are live, a scan is scanning, another leader is following', () => {
     expect(phaseAfter({ event: 'ready' }, 'starting')).toBe('live')
     expect(phaseAfter({ event: 'scan_started' }, 'live')).toBe('scanning')

@@ -229,7 +229,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         if ($maxNodes < 1 || $maxNodes > QueryBounds::MAX_NODES) {
             throw new InvalidArgumentException(sprintf('max_nodes must be between 1 and %d.', QueryBounds::MAX_NODES));
         }
-        $confidenceRank = $this->confidenceQueryBounds($maxEdges, $timeoutMs, $minConfidence);
+        $confidenceRank = $this->confidenceQueryBounds($maxEdges, $timeoutMs, $minConfidence, GraphSizedBudget::MAX_MS);
 
         return [$confidenceRank, self::selectedEdgeKinds($edgeKinds, self::IMPACT_EDGE_KINDS, 'dependency')];
     }
@@ -240,7 +240,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
      * search, for any listing that shares it.
      *
      * `$graph` holds the rows the degree walk read (one read, where the check used to read them again with what the
-     * walk left of the deadline), and is searched with what is left, at most five seconds. With nothing left it is not
+     * walk left of the deadline), and is searched with what is left. With nothing left it is not
      * searched, reported as `time_limit`; either way a cut check is reported as `cycle_scan`, because hotspots
      * without their full cycle signal are a cut ranking too, and so is a graph the walk cut. The caller holds the
      * read transaction, so the cycles' details are loaded from the snapshot the search ran over.
@@ -254,7 +254,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         $cycleMembers = [];
         $cycleScanTruncated = false;
         if ($this->now() <= $deadline) {
-            $remainingMs = max(1, min(5000, (int) (($deadline - $this->now()) / 1_000_000)));
+            $remainingMs = max(1, min(GraphSizedBudget::MAX_MS, (int) (($deadline - $this->now()) / 1_000_000)));
             $graph = $this->cycles->searched($graph, $this->now() + ($remainingMs * 1_000_000));
             $cycleResult = $this->cycles->listing($projectId, new CycleListing($edgeKinds, $minConfidence, 100, $graph['read']['max_nodes'], $graph['read']['max_edges'], $remainingMs), $graph);
             $cycleScanTruncated = $cycleResult->truncated;
