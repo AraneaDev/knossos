@@ -66,10 +66,7 @@ final class ScanProgress
      */
     public static function toStream($stream): self
     {
-        return new self(static function (string $line) use ($stream): void {
-            fwrite($stream, $line . "\n");
-            fflush($stream);
-        });
+        return new self(ProgressLines::to($stream));
     }
 
     /** Says the scan entered `$stage`, with the language and counts it is about, if any. */

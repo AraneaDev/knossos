@@ -505,6 +505,7 @@ php	src/Scan/OversizedBatch.php
 php	src/Scan/ParseCounter.php
 php	src/Scan/PartitionContext.php
 php	src/Scan/ProgramEnvironments.php
+php	src/Scan/ProgressLines.php
 php	src/Scan/ProjectScanService.php
 php	src/Scan/ProjectScanner.php
 php	src/Scan/ProjectWriterLease.php

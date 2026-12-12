@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use Closure;
+use Knossos\Scan\ProgressLines;
 
 /**
  * Where a dashboard read is, as `knossos dashboard --progress` writes it to
@@ -35,10 +36,7 @@ final class ReadProgress
      */
     public static function toStream($stream): self
     {
-        return new self(static function (string $line) use ($stream): void {
-            fwrite($stream, $line . "\n");
-            fflush($stream);
-        });
+        return new self(ProgressLines::to($stream));
     }
 
     /**
