@@ -36,7 +36,8 @@ Usage:
                       [--max-files=N] [--max-file-bytes=N]
                       [--worker-timeout-ms=N]
                       [--worker-memory-mb=N] [--language-concurrency=N]
-                      [--no-enrichers] [--progress] [--db=PATH] [--json]
+                      [--no-enrichers] [--progress] [--boundaries-json=JSON]
+                      [--started-by=cli|mcp|refresh] [--db=PATH] [--json]
   knossos watch <path> [--poll-ms=N] [--debounce-ms=N] [--max-queue=N]
                        [--shared] [--db=PATH] [--json]
   knossos export-bundle <project-id> --output=FILE
@@ -188,7 +189,7 @@ Usage:
                  against its SHA256SUMS, switches to it and keeps the previous one
                  for --rollback; --check says whether a newer one exists and exits
                  10 when it does; --quiet prints nothing and only refreshes the cached
-                 answer, at most once a day; a source checkout is updated with git pull)
+                 answer, at most once every four hours; a source checkout is updated with git pull)
   knossos enricher list [--db=FILE] [--json]
   knossos enricher add <name> [--timeout=N] [--env=NAME=VALUE]... [--kinds=a,b]
                        [--replace] [--db=FILE] [--json] -- <command> [args...]

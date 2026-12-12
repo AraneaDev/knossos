@@ -217,9 +217,8 @@ Some deliberate patterns need no entry. `VISIBILITY_BREACH` does not report a
 double of a private member whose replacement only raises (a tripwire, such as
 `side_effect=AssertionError(...)` or a function whose body only raises or
 throws) or calls the original (a spy: `wraps=`, `mocker.spy`, a function that
-calls the saved original), since neither stubs the member. Where the test also
-calls another private member on the receiver it patches, the warning says the
-double may be a seam of the unit under test and names that member in `seam`.
+calls the saved original), since neither stubs the member. A double of a
+Python `_x` is not reported at all: the underscore is only a convention.
 
 ## In the gate, the history and SARIF
 

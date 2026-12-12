@@ -363,17 +363,17 @@ with Python's own semantics. Python enforces no annotation at run time, so a
 type a double breaks is never more than a warning, while a name or a call the
 runtime would refuse is definite.
 
-| Category                                                | Python construct                                                                                                           | Confidence                                                                  |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `GHOST_MEMBER`                                          | a stubbed or patched name the class or module no longer has                                                                | definite, against a complete list; silent where the list is open            |
-| `ARITY_MISMATCH/call_arity`                             | a call matcher the signature cannot bind: too many positional arguments, an unknown keyword, a required parameter left out | definite, with or without `autospec`                                        |
-| `ARITY_MISMATCH/signature`                              | a `side_effect` lambda or function whose parameters do not fit the member's                                                | warning                                                                     |
-| `RETURN_DRIFT`                                          | a pin whose type the declared return annotation refuses                                                                    | warning                                                                     |
-| `VISIBILITY_BREACH`                                     | a double of `_x`; of `__x` (not a dunder), which a double cannot replace under that name                                   | `_x` a warning; `__x` definite where every ancestor is seen, else a warning |
-| `TAUTOLOGY/self_comparison`                             | `x is x`; `x == x` where both sides trace to a literal                                                                     | definite                                                                    |
-| `TAUTOLOGY/constant`                                    | an assertion on constants only, a local bound once to a constant comparing as that constant                                | definite                                                                    |
-| `TAUTOLOGY/mock_echo`                                   | a stub's pinned value compared with itself                                                                                 | definite                                                                    |
-| `TAUTOLOGY/mock_only`, `unconfigured_spy`, `zero_reach` | a test that checks only doubles, a spy (`Mock(wraps=…)`, `mocker.spy`) nothing stubs or calls, a double nothing reaches    | warning                                                                     |
+| Category                                                | Python construct                                                                                                           | Confidence                                                       |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `GHOST_MEMBER`                                          | a stubbed or patched name the class or module no longer has                                                                | definite, against a complete list; silent where the list is open |
+| `ARITY_MISMATCH/call_arity`                             | a call matcher the signature cannot bind: too many positional arguments, an unknown keyword, a required parameter left out | definite, with or without `autospec`                             |
+| `ARITY_MISMATCH/signature`                              | a `side_effect` lambda or function whose parameters do not fit the member's                                                | warning                                                          |
+| `RETURN_DRIFT`                                          | a pin whose type the declared return annotation refuses                                                                    | warning                                                          |
+| `VISIBILITY_BREACH`                                     | a double of `__x` (not a dunder), which a double cannot replace under that name                                            | definite where every ancestor is seen, else a warning            |
+| `TAUTOLOGY/self_comparison`                             | `x is x`; `x == x` where both sides trace to a literal                                                                     | definite                                                         |
+| `TAUTOLOGY/constant`                                    | an assertion on constants only, a local bound once to a constant comparing as that constant                                | definite                                                         |
+| `TAUTOLOGY/mock_echo`                                   | a stub's pinned value compared with itself                                                                                 | definite                                                         |
+| `TAUTOLOGY/mock_only`, `unconfigured_spy`, `zero_reach` | a test that checks only doubles, a spy (`Mock(wraps=…)`, `mocker.spy`) nothing stubs or calls, a double nothing reaches    | warning                                                          |
 
 Three of these follow decisions taken for Python:
 
@@ -386,14 +386,10 @@ Three of these follow decisions taken for Python:
 - A `side_effect` lambda or function of the wrong arity is a warning: it
   raises only when something calls it.
 
-A double of `_x` is no `VISIBILITY_BREACH` when what replaces the member only
-raises (a tripwire: `side_effect=AssertionError(...)`, or a function whose
-body is only `raise` or `pytest.fail(...)`) or calls the original (a spy:
-`wraps=`, `mocker.spy`, or a function that calls a name bound to
-`owner._x` before the patch). When the test also calls another private member
-on the receiver it patches (`patch.object(manager, "_deliver")` around
-`manager._consume()`), the warning says the double may be a seam of the unit
-under test. A double of `__x` stays definite whatever replaces it.
+A double of `_x` is never a `VISIBILITY_BREACH`: the single underscore is a
+convention Python does not enforce, and a test that patches one step of the
+unit it tests does so on purpose. A double of `__x` is reported whatever
+replaces it.
 
 A test that checks only doubles includes one that only checks a double exists:
 `assert client is not None` (or `assertIsNot(client, None)`), beside
