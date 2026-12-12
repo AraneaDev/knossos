@@ -46,14 +46,23 @@ final readonly class McpServerAssembly
         );
         $environment = new ServerEnvironment($allowedRoots, $databasePath, $installationRoot, $pdo);
         $this->tools = new ToolService(
-            // Recorded in the scan ledger, so a turn whose edits the model scanned still reports them.
-            (new ScannerFactory($pdo, $installationRoot, $databasePath))->ledgered($allowedRoots),
+            // In a process of its own, which records the scan in the ledger itself: the server never holds a
+            // scan's memory. A database only this connection can see has to be scanned in this process.
+            self::shared($databasePath)
+                ? new ChildProcessScanner($installationRoot, $databasePath, $allowedRoots)
+                : (new ScannerFactory($pdo, $installationRoot, $databasePath))->ledgered($allowedRoots),
             $this->queries,
             $maintenance ?? new DatabaseMaintenanceService($pdo, $databasePath),
             // Confined: the probe reads files and runs git, so it stays inside the allowed roots.
             new ResultEnricher(new StalenessProbe($pdo, rootAdmitted: $environment->admitsRoot(...)), new NextStepPlanner()),
             $environment,
         );
+    }
+
+    /** Whether another process can open the database: an in-memory one it cannot. */
+    private static function shared(string $databasePath): bool
+    {
+        return $databasePath !== '' && $databasePath !== ':memory:';
     }
 
     /** Per-project orientation resources, reading through the same query facade as the tools. */

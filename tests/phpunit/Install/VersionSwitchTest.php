@@ -116,6 +116,29 @@ final class VersionSwitchTest extends KnossosTestCase
         assertSame(['2.0.0', '3.0.0', $mine], array_map('basename', glob($data . '/versions/*')));
     }
 
+    /** A server loads classes from its version's directory for as long as it lives. */
+    #[Group('install')]
+    public function testPruneKeepsAVersionAProcessRunsFromUntilItEnds(): void
+    {
+        $data = $this->installed('d', '3.0.0', '2.0.0', '1.0.0');
+        $script = sprintf(
+            'require %s; Knossos\\Install\\VersionLease::hold(%s); echo "held"; fgets(STDIN);',
+            var_export(self::repositoryRoot() . '/vendor/autoload.php', true),
+            var_export($data . '/versions/1.0.0', true),
+        );
+        $process = proc_open([PHP_BINARY, '-r', $script], [0 => ['pipe', 'r'], 1 => ['pipe', 'w']], $pipes);
+        self::assertNotFalse($process);
+        assertSame('held', fread($pipes[1], 4));
+
+        (new VersionSwitch($data))->prune(['3.0.0']);
+        assertSame(['1.0.0', '3.0.0'], array_map('basename', glob($data . '/versions/*')));
+
+        fclose($pipes[0]);
+        proc_close($process);
+        (new VersionSwitch($data))->prune(['3.0.0']);
+        assertSame(['3.0.0'], array_map('basename', glob($data . '/versions/*')));
+    }
+
     #[Group('install')]
     public function testAnArchiveIsUnpackedIntoAPartialAndAdopted(): void
     {

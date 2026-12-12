@@ -312,7 +312,7 @@ final class VersionSwitch
     }
 
     /**
-     * Delete every version except the ones named, and the partial unpacks of runs that are gone.
+     * Delete every version except the ones named and those a process still runs from, and the partial unpacks of runs that are gone.
      *
      * @param list<string> $keep
      */
@@ -325,7 +325,7 @@ final class VersionSwitch
                 if (!self::alive((int) $match[1])) {
                     $this->remove($directory);
                 }
-            } elseif (!in_array($name, $keep, true)) {
+            } elseif (!in_array($name, $keep, true) && !VersionLease::isHeld($directory)) {
                 $this->remove($directory);
             }
         }

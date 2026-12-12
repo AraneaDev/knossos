@@ -199,7 +199,6 @@ final class PythonHealthyIdiomsTest extends KnossosTestCase
             'TAUTOLOGY/mock_only/warning@tests/test_existence.py:11',
             'TAUTOLOGY/mock_only/warning@tests/test_existence.py:16',
             'VISIBILITY_BREACH/visibility/definite@tests/test_planted.py:25',
-            'VISIBILITY_BREACH/visibility/warning@tests/test_planted.py:74',
         ], $findings);
     }
 

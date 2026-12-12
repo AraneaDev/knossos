@@ -8,11 +8,12 @@ use Closure;
 use Knossos\Cancellation\CancellationToken;
 use Knossos\Cancellation\ScanCancelledException;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Scan\ScanProcessException;
 use RuntimeException;
 
 /**
- * Runs each scan as a `knossos scan` process of its own, for a watcher that
- * lives for hours.
+ * Runs each scan as a `knossos scan` process of its own, for a watcher or an
+ * MCP server that lives for hours.
  *
  * A scan of a real project peaks at a couple of hundred megabytes. In one
  * long-lived PHP process most of that stays allocated after the scan ends:
@@ -57,10 +58,17 @@ final readonly class ProcessScanner
     public function scan(string $root, ?string $mode = null, ?CancellationToken $cancellation = null): ResultEnvelope
     {
         // A watcher's scan is a background scan: it carries enricher facts over rather than running enrichers.
-        $argv = [PHP_BINARY, $this->installationRoot . '/bin/knossos', 'scan', $root, '--db=' . $this->databasePath, '--json', '--no-enrichers'];
-        if ($mode !== null) {
-            $argv[] = '--mode=' . $mode;
-        }
+        return $this->run($root, $mode === null ? ['--no-enrichers'] : ['--no-enrichers', '--mode=' . $mode], $cancellation);
+    }
+
+    /**
+     * Runs one `knossos scan` of `$root` with `$arguments` and reads back its result.
+     *
+     * @param list<string> $arguments the scan's options, besides the database and the output format
+     */
+    public function run(string $root, array $arguments, ?CancellationToken $cancellation = null): ResultEnvelope
+    {
+        $argv = [PHP_BINARY, $this->installationRoot . '/bin/knossos', 'scan', $root, '--db=' . $this->databasePath, '--json', ...$arguments];
         $setsid = self::setsid();
         $process = proc_open($setsid === null ? $argv : [$setsid, ...$argv], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         if (!is_resource($process)) {
@@ -108,9 +116,17 @@ final readonly class ProcessScanner
         proc_close($process);
         $result = json_decode($stdout, true);
         if ($status['exitcode'] !== 0 || !is_array($result) || !is_string($result['project_id'] ?? null) || !is_string($result['snapshot_id'] ?? null)) {
-            throw new RuntimeException(trim($stderr) !== '' ? trim($stderr) : sprintf('The scan process failed (exit %d).', $status['exitcode']));
+            throw $status['signaled'] ? ScanProcessException::killed($status['termsig']) : ScanProcessException::fromOutput($stderr, $status['exitcode']);
         }
-        return new ResultEnvelope($result['project_id'], $result['snapshot_id'], (string) ($result['summary'] ?? ''), is_array($result['data'] ?? null) ? $result['data'] : []);
+        return new ResultEnvelope(
+            $result['project_id'],
+            $result['snapshot_id'],
+            (string) ($result['summary'] ?? ''),
+            is_array($result['data'] ?? null) ? $result['data'] : [],
+            is_array($result['evidence'] ?? null) ? $result['evidence'] : [],
+            is_array($result['warnings'] ?? null) ? $result['warnings'] : [],
+            ($result['truncated'] ?? false) === true,
+        );
     }
 
     /**

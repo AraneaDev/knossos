@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use Knossos\Cancellation\ScanCancelledException;
 use Knossos\Discovery\DiscoveryException;
 use Knossos\Roots\RootException;
+use Knossos\Scan\ScanProcessException;
 use Knossos\Scan\ScanSnapshotChangedException;
 use Knossos\Scanner\Worker\WorkerException;
 use Knossos\Store\ScanBusyException;
@@ -46,6 +47,7 @@ final class ErrorCode
             $error instanceof ScanCancelledException => 'KNOSSOS_SCAN_CANCELLED',
             // Before the busy check: it wraps the busy driver error it gave up on.
             $error instanceof ScanBusyException => 'KNOSSOS_SCAN_BUSY',
+            $error instanceof ScanProcessException => $error->diagnosticCode ?? self::UNEXPECTED,
             SqliteBusy::anywhere($error) => SqliteBusy::CODE,
             // Its own code rather than the runtime default: a tree that moved
             // under a scan is an expected, retryable condition an automated
@@ -71,7 +73,7 @@ final class ErrorCode
             SqliteBusy::CODE => SqliteBusy::MESSAGE,
             self::STORAGE => self::STORAGE_MESSAGE,
             self::UNEXPECTED => self::GENERIC_MESSAGE,
-            default => $error->getMessage(),
+            default => $error instanceof ScanProcessException ? $error->detail : $error->getMessage(),
         };
     }
 

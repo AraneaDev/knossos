@@ -27,7 +27,7 @@ use Knossos\Runtime\Version;
  * `knossos self-update` itself (tools/launcher/container-update), because the
  * code in a container cannot replace its own image. `--check --quiet` is what
  * the session-start hook runs in the background: it prints nothing, fails
- * silently, and touches the network at most once a day.
+ * silently, and touches the network at most once every four hours.
  */
 final class SelfUpdateCommand implements CliCommand
 {

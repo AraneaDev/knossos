@@ -49,6 +49,9 @@ difference as a warning on the migrations check.
 Restart Claude Code after an update. The MCP server and a running watcher keep
 the code they started with, and so does a running session.
 
+An update leaves a release in place while a server or watcher still runs from it.
+The next update removes it once nothing does.
+
 ### In container mode
 
 Container mode is [experimental](container-mode.md#experimental), and a real
@@ -142,11 +145,11 @@ The brief never waits for the network. It reads a small cached answer,
 after the brief is out. In container mode the container reads it there through
 the read-only mount of the install directory. A checkout never shows the line.
 
-### What the daily check sends
+### What the update check sends
 
 The background call is `knossos self-update --check --quiet`, started by the
 session hook, detached, bounded in time and silent on every failure. It looks
-at most once a day. The attempt is recorded before the request is made, so an
+at most once every four hours. The attempt is recorded before the request is made, so an
 offline host does not try again at every session start.
 
 A look is one GET request to GitHub's releases API,

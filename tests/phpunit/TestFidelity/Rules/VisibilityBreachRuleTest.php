@@ -176,9 +176,9 @@ final class VisibilityBreachRuleTest extends KnossosTestCase
         return array_map(static fn($finding): string => $finding->confidence->value . ' ' . $finding->message, [...(new VisibilityBreachRule())->findings($graph)]);
     }
 
-    public function testPythonSingleUnderscoreIsAWarning(): void
+    public function testPythonSingleUnderscoreIsNotReported(): void
     {
-        assertSame(['warning _guard is protected; the double bypasses the public interface'], self::python(['_guard']));
+        assertSame([], self::python(['_guard']));
         assertSame([], self::python(['run']));
     }
 
@@ -201,7 +201,7 @@ final class VisibilityBreachRuleTest extends KnossosTestCase
     }
 
     /**
-     * Each finding on a Python double of `Repo._guard` or `Repo.__secret` whose stub carries `$extra` (the worker's `replacement` and `seam`).
+     * Each finding on a Python double of `Repo.__secret` whose stub carries `$extra` (the worker's `replacement`).
      *
      * @param array<string, mixed> $extra
      * @return list<string>
@@ -216,19 +216,9 @@ final class VisibilityBreachRuleTest extends KnossosTestCase
         return array_map(static fn($finding): string => $finding->confidence->value . ' ' . $finding->message, [...(new VisibilityBreachRule())->findings($graph)]);
     }
 
-    public function testAPythonTripwireOrSpyOfAProtectedMemberIsNoBreach(): void
+    public function testAPythonMangledNameIsReportedWhateverReplacesIt(): void
     {
-        assertSame([], self::pythonStub('_guard', ['replacement' => 'raises']));
-        assertSame([], self::pythonStub('_guard', ['replacement' => 'wraps']));
         // A mangled name still fails under its plain spelling, whatever replaces it.
         assertSame(['definite __secret is name-mangled; a double cannot replace it under that name'], self::pythonStub('__secret', ['replacement' => 'raises']));
-    }
-
-    public function testAPythonSeamOfTheUnitUnderTestSaysSo(): void
-    {
-        assertSame(
-            ['warning _guard is protected; the test also calls _check directly, so the double may be a seam of the unit under test'],
-            self::pythonStub('_guard', ['seam' => '_check']),
-        );
     }
 }

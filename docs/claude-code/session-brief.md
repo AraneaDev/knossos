@@ -151,9 +151,9 @@ exists.
 
 **The update notice**: one more line at the end,
 `knossos <new> is available (you have <old>): run knossos self-update`, when the
-last daily check found a newer release. The brief only reads that cached answer
+last update check found a newer release. The brief only reads that cached answer
 and never asks the network itself; the hook refreshes it in the background
-after the brief is out, at most once a day. `KNOSSOS_NO_UPDATE_CHECK=1` in the
+after the brief is out, at most once every four hours. `KNOSSOS_NO_UPDATE_CHECK=1` in the
 environment Claude Code runs the hooks in turns the check and the line off. See
 [the update notice](../operate/updating.md#the-update-notice).
 

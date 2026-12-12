@@ -70,7 +70,7 @@ def test_a_public_member():
         Repo()
 
 
-def test_a_planted_protected_member():
+def test_a_single_underscore_member():
     with mock.patch.object(Repo, "_protected"):
         Repo()
 
