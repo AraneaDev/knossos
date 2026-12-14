@@ -8,13 +8,13 @@ export const SITE_URL = "https://araneadev.github.io/knossos/";
 
 export const SITE_NAME = "Knossos";
 
-// The social card, rendered by og-image.mjs into public/ and served from the
+// The social card, synced from Aranea into public/ and served from the
 // site's root.
 export const OG_IMAGE = {
     path: "og-image.png",
     width: 1200,
     height: 630,
-    alt: "The Knossos sigil and name beside the Knossos pane in Claude Code, open on its Overview tab with the project's counts, composition and dependency concentration.",
+    alt: "Knossos — Know what depends on your code.",
 };
 
 /**
