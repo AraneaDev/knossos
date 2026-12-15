@@ -48,7 +48,7 @@ Nothing was installed. Two ways out:
   - install what is listed above and run the installer again
   - run the installer with --mode=container, which is experimental and needs
     Docker or Podman with its daemon running; see
-    https://araneadev.github.io/knossos/operate/container-mode
+    https://knossos.aranea.dev/operate/container-mode
 error: native mode cannot run on this host. docker answers here, so --mode=container can run now.
 ```
 

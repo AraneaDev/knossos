@@ -6,7 +6,7 @@
 
 **Know what depends on your code.**
 
-[Install](#install) · [Documentation](https://araneadev.github.io/knossos/) · [Tool page](https://aranea.dev/tools/knossos)
+[Install](#install) · [Documentation](https://knossos.aranea.dev/) · [Tool page](https://aranea.dev/tools/knossos)
 
 [![Release](https://img.shields.io/github/v/release/AraneaDev/knossos?label=release)](https://github.com/AraneaDev/knossos/releases)
 [![Tool page](https://img.shields.io/badge/tool%20page-aranea.dev-0b7285)](https://aranea.dev/tools/knossos)
@@ -35,7 +35,7 @@ installs the Claude Code plugin and registers the MCP server at user scope.
 
 The native installer checks for PHP 8.3+ with mbstring, PDO, PDO SQLite, tokenizer and FFI,
 Node 24+, Python 3.11+, Git, `tar` and either `sha256sum` or `shasum`.
-See [installation](https://araneadev.github.io/knossos/get-started/installation) for the
+See [installation](https://knossos.aranea.dev/get-started/installation) for the
 experimental container option and help with missing dependencies.
 
 ```sh
@@ -60,10 +60,10 @@ The scanner reads source without running project code or tests. Inferred relatio
 carry confidence and origin labels. A path from a test to a component tells you the test
 reaches it. Check the assertions to see what the test actually verifies.
 
-- [Follow a worked scan](https://araneadev.github.io/knossos/get-started/first-scan)
-- [Find stale mocks and weak assertions](https://araneadev.github.io/knossos/guides/test-fidelity)
-- [Connect Codex or another MCP client](https://araneadev.github.io/knossos/agents/clients)
-- [Browse the CLI](https://araneadev.github.io/knossos/reference/cli) or [MCP tools](https://araneadev.github.io/knossos/reference/mcp-tools)
-- [Update Knossos](https://araneadev.github.io/knossos/operate/updating)
+- [Follow a worked scan](https://knossos.aranea.dev/get-started/first-scan)
+- [Find stale mocks and weak assertions](https://knossos.aranea.dev/guides/test-fidelity)
+- [Connect Codex or another MCP client](https://knossos.aranea.dev/agents/clients)
+- [Browse the CLI](https://knossos.aranea.dev/reference/cli) or [MCP tools](https://knossos.aranea.dev/reference/mcp-tools)
+- [Update Knossos](https://knossos.aranea.dev/operate/updating)
 
 [License](LICENSE) · [Changelog](CHANGELOG.md)

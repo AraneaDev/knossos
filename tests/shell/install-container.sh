@@ -395,7 +395,7 @@ else
 fi
 
 # The experimental notice: once per run of --mode=container, the dry run included.
-NOTICE='Container mode is experimental: https://araneadev.github.io/knossos/operate/container-mode says what has been tested and what has not.'
+NOTICE='Container mode is experimental: https://knossos.aranea.dev/operate/container-mode says what has been tested and what has not.'
 reset_docker
 out=$(ci "$WORK/notice" --version=1.0.0 --no-plugin --no-roots); status=$?
 if [ "$status" -eq 0 ] && [ "$(printf '%s\n' "$out" | grep -cxF "$NOTICE")" -eq 1 ] && [ "$(printf '%s\n' "$out" | head -n 1)" = "$NOTICE" ]; then
@@ -844,7 +844,7 @@ WAYS_OUT='Nothing was installed. Two ways out:
   - install what is listed above and run the installer again
   - run the installer with --mode=container, which is experimental and needs
     Docker or Podman with its daemon running; see
-    https://araneadev.github.io/knossos/operate/container-mode'
+    https://knossos.aranea.dev/operate/container-mode'
 RUNTIME_ANSWERS='error: native mode cannot run on this host. docker answers here, so --mode=container can run now.'
 NO_RUNTIME='error: native mode cannot run on this host. Neither Docker nor Podman answers here, so --mode=container needs one installed, with its daemon running, first.'
 STOPPED_RUNTIME='error: native mode cannot run on this host. docker is installed, but its daemon is not running (docker info failed), so start it before you use --mode=container.'
