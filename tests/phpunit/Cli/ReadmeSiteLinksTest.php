@@ -16,7 +16,7 @@ use PHPUnit\Framework\Attributes\Group;
 final class ReadmeSiteLinksTest extends KnossosTestCase
 {
     /** Where the documentation site is published. */
-    private const SITE = 'https://araneadev.github.io/knossos/';
+    private const SITE = 'https://knossos.aranea.dev/';
 
     /** The site's own page for docs/README.md (website/.vitepress/config.mjs). */
     private const INDEX_PAGE = 'all-pages';

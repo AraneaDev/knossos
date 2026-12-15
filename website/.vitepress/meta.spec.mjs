@@ -14,7 +14,7 @@ import {
 describe("constants", () => {
     it("names the site and its social card", () => {
         expect(SITE_NAME).toBe("Knossos");
-        expect(SITE_URL).toBe("https://araneadev.github.io/knossos/");
+        expect(SITE_URL).toBe("https://knossos.aranea.dev/");
         expect(OG_IMAGE).toMatchObject({
             path: "og-image.png",
             width: 1200,
@@ -31,7 +31,7 @@ describe("constants", () => {
 describe("absoluteUrl", () => {
     it("builds from the site URL, with or without a leading slash", () => {
         expect(absoluteUrl("guides/web-pane")).toBe(
-            "https://araneadev.github.io/knossos/guides/web-pane",
+            "https://knossos.aranea.dev/guides/web-pane",
         );
         expect(absoluteUrl("/guides/web-pane")).toBe(
             absoluteUrl("guides/web-pane"),
