@@ -40,7 +40,7 @@ const distArgument = process.argv.find((argument) =>
 const dist = distArgument
     ? path.resolve(distArgument.slice(7))
     : path.join(here, ".vitepress/dist");
-const BASE = "/knossos/";
+const BASE = "/";
 
 const failures = [];
 const fail = (message) => failures.push(message);

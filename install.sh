@@ -70,7 +70,7 @@
 set -eu
 
 # What container mode has and has not been tested on.
-CONTAINER_MODE_DOCS='https://araneadev.github.io/knossos/operate/container-mode'
+CONTAINER_MODE_DOCS='https://knossos.aranea.dev/operate/container-mode'
 
 say() { printf '%s\n' "${1-}"; }
 log() { printf '  %s\n' "$1"; }

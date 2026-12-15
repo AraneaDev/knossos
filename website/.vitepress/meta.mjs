@@ -4,7 +4,7 @@
 
 // Where the site is published. Every absolute URL is built from this, so a move
 // changes this line and nothing else.
-export const SITE_URL = "https://araneadev.github.io/knossos/";
+export const SITE_URL = "https://knossos.aranea.dev/";
 
 export const SITE_NAME = "Knossos";
 
