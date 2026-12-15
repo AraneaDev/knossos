@@ -41,6 +41,43 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' }}
 
 jobs:
+  # Only nonempty pull requests confined to the listed docs paths qualify.
+  # Both sides of a rename count. Pushes and release evidence stay unchanged.
+  docs-scope:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - name: Keep full checks outside pull requests
+        if: github.event_name != 'pull_request'
+        run: echo "Full checks requested."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check every path in the proposed merge
+        id: classify
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          paths=$(mktemp)
+          trap 'rm -f "$paths"' EXIT
+          git diff --no-ext-diff --no-textconv --name-only --no-renames -z HEAD^1 HEAD > "$paths"
+          [[ -s "$paths" ]] || exit 0
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              website/.vitepress/* | website/public/* | docs/index.md | docs/images/*) ;;
+              *) exit 0 ;;
+            esac
+          done < "$paths"
+          echo "docs_only=true" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/docs-site
+        if: steps.classify.outputs.docs_only == 'true'
+
   # The image's dependency stages (runtime_deps and quality_tools in the
   # Dockerfile) hold everything slow and large, and change only when their
   # inputs do. They are published to the registry under a key: a hash of those
@@ -53,8 +90,8 @@ jobs:
   # and exporting to the Actions cache layers a source change had invalidated.
   image:
     # A release-please pull request runs no lane, so it needs no image.
-    needs: [release-pr]
-    if: needs.release-pr.outputs.release != 'true'
+    needs: [release-pr, docs-scope]
+    if: needs.release-pr.outputs.release != 'true' && needs.docs-scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -236,8 +273,8 @@ jobs:
           esac
 
   lane:
-    needs: [image, release-pr]
-    if: needs.release-pr.outputs.release != 'true'
+    needs: [docs-scope, image, release-pr]
+    if: needs.release-pr.outputs.release != 'true' && needs.docs-scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -399,8 +436,8 @@ jobs:
   # count is the matrix's length: tools/coverage reads it from
   # strategy.job-total, and the merge reads it from the shards' markers.
   coverage-shard:
-    needs: [image, release-pr]
-    if: needs.release-pr.outputs.release != 'true'
+    needs: [docs-scope, image, release-pr]
+    if: needs.release-pr.outputs.release != 'true' && needs.docs-scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -448,8 +485,8 @@ jobs:
   # when every shard succeeded; if any did not, it is skipped, and the
   # quality job treats a skipped merge as a failure.
   coverage:
-    needs: [image, release-pr, coverage-shard]
-    if: needs.release-pr.outputs.release != 'true'
+    needs: [docs-scope, image, release-pr, coverage-shard]
+    if: needs.release-pr.outputs.release != 'true' && needs.docs-scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -509,7 +546,7 @@ jobs:
   # gets a strict inline compare. The inline pre-check before it depends on
   # no script at all.
   quality:
-    needs: [release-pr, lane, coverage-shard, coverage]
+    needs: [docs-scope, release-pr, lane, coverage-shard, coverage]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -529,6 +566,9 @@ jobs:
           persist-credentials: false
       - name: Require every lane, shard and the merge to have passed
         env:
+          DOCS: ${{ needs.docs-scope.outputs.docs_only }}
+          SCOPE: ${{ needs.docs-scope.result }}
+          RELEASE_CHECK: ${{ needs.release-pr.result }}
           LANES: ${{ needs.lane.result }}
           SHARDS: ${{ needs.coverage-shard.result }}
           MERGE: ${{ needs.coverage.result }}
@@ -538,6 +578,11 @@ jobs:
         # workflow's own floor, which no script a pull request can edit decides.
         # The script then runs from the base commit on a pull request.
         run: |
+          test "$SCOPE $RELEASE_CHECK" = "success success"
+          if [ "$DOCS" = true ]; then
+            test "$LANES $SHARDS $MERGE" = 'skipped skipped skipped'
+            exit
+          fi
           case "$RELEASE_PR|$LANES $SHARDS $MERGE" in
             'true|skipped skipped skipped' | 'false|success success success' | '|success success success') ;;
             *)
