@@ -6,14 +6,14 @@ at the two places to use it.
 
 ## Scan a project
 
-Point `knossos scan` at the project's directory. If you registered the server
+From the project directory, run the installed `knossos` command. If you are working from a Knossos checkout instead, use its `bin/knossos` launcher. If you registered the server
 through `tools/install`, export the same data directory first, so the CLI and
 the server read one graph (see
 [one data directory](installation.md#one-data-directory)):
 
 ```sh
 export KNOSSOS_DATA_DIR="$HOME/.knossos"
-bin/knossos scan /absolute/path/to/your-project
+knossos scan .
 ```
 
 The scan reads source files only. It never installs dependencies, runs your
@@ -44,7 +44,7 @@ impact.
 List the projects in the data directory:
 
 ```sh
-bin/knossos list-projects
+knossos list-projects
 ```
 
 ```text
@@ -57,12 +57,12 @@ project_5a21f82c...  your-project  ready  files=212 nodes=1480 edges=3105
 `export-agent-brief` renders the same orientation as markdown:
 
 ```sh
-bin/knossos architecture-summary project_5a21f82c...
-bin/knossos export-agent-brief project_5a21f82c...
+knossos architecture-summary project_5a21f82c...
+knossos export-agent-brief project_5a21f82c...
 ```
 
 If the brief lists the boundaries and hubs you expect, the scan worked. If it is
-empty or the language mix is wrong, run `bin/knossos doctor` to check that every
+empty or the language mix is wrong, run `knossos doctor` to check that every
 worker starts, and check [the ignore list](project-configuration.md#settings) in
 case a directory you care about is excluded by default.
 
@@ -72,7 +72,7 @@ when it is unset, the nearest `.knossos/knossos.sqlite` at or above the path:
 
 ```sh
 cd /absolute/path/to/your-project
-bin/knossos session-brief
+knossos session-brief
 ```
 
 To look at the graph yourself, run `knossos` in the project: it opens the pane
@@ -85,7 +85,7 @@ The output below is real, from a scan of the Knossos repository itself, abridged
 with `…`. The scan reports what each language worker read:
 
 ```console
-$ bin/knossos scan . --json
+$ knossos scan . --json
 {"summary":"Scanned 743 files into 11054 nodes and 65870 relationships.",
  "data":{"files":743,"nodes":11054,"edges":65870,"diagnostics":0,"mode":"full",
  "scanner_metadata":{"knossos.php":{"files_scanned":621},
@@ -97,7 +97,7 @@ $ bin/knossos scan . --json
 Orient yourself in a codebase you have never opened:
 
 ```console
-$ bin/knossos architecture-summary project_1b4f41… --json
+$ knossos architecture-summary project_1b4f41… --json
 {"summary":"Knossos-MCP contains 11054 nodes and 65870 relationships.",
  "data":{"node_kinds":[{"kind":"method","count":6379},{"kind":"function","count":1391},
    {"kind":"property","count":849},{"kind":"class","count":726}, …],
@@ -109,7 +109,7 @@ Ask what breaks if you change an interface. Each of its dependents carries the e
 justifies it and the exact source line, so you can check the answer:
 
 ```console
-$ bin/knossos impact-analysis project_1b4f41… 'Knossos\Scanner\ScannerClient' --json
+$ knossos impact-analysis project_1b4f41… 'Knossos\Scanner\ScannerClient' --json
 {"summary":"Found 100 potential static dependants within depth 4.",
  "data":{"target":{"kind":"interface","canonical_name":"Knossos\\Scanner\\ScannerClient", …},
    "dependants":[{"node":{"canonical_name":"Knossos\\Scanner\\Worker\\ProcessScannerClient", …},
@@ -125,7 +125,7 @@ $ bin/knossos impact-analysis project_1b4f41… 'Knossos\Scanner\ScannerClient' 
 Find refactor targets without `wc` and `find`:
 
 ```console
-$ bin/knossos file-metrics project_1b4f41… --limit=3 --json
+$ knossos file-metrics project_1b4f41… --limit=3 --json
 {"summary":"3 of 743 files by line_count desc.",
  "data":{"files":[{"path":"workers/typescript/src/scanner.js","language":"javascript","line_count":5077},
    {"path":"src/Discovery/ProjectDiscoverer.php","language":"php","line_count":2835},
@@ -146,7 +146,7 @@ on it until you add it. Starting Knossos in the folder does that for you: run
 by hand, for a locked-down setup or a container:
 
 ```sh
-bin/knossos allow-root /absolute/path/to/your-project --execute
+knossos allow-root /absolute/path/to/your-project --execute
 ```
 
 Without `--execute` the command previews the change. The server re-reads the
