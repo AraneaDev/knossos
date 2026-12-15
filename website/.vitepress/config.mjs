@@ -238,7 +238,8 @@ export default defineConfig({
     themeConfig: {
         logo: { light: logoOnLight, dark: logoOnDark, alt: "" },
         nav: [
-            ...nav,
+            nav[0],
+            { text: "Explore", items: nav.slice(1) },
             { text: "All pages", link: "/all-pages" },
             {
                 text: `v${version}`,
