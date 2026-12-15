@@ -82,12 +82,11 @@ final class ReleaseWorkflowTest extends KnossosTestCase
     }
 
     /**
-     * Only a pull request tools/ci/release-pr calls a release skips the heavy
-     * lanes and the coverage jobs. The branch name decided it before, and any
-     * branch of that shape, a fork's included, skipped them.
+     * The release verdict and the documentation path check are the only
+     * reasons to skip heavy lanes. Neither depends on the branch name.
      */
     #[Group('packaging')]
-    public function testOnlyTheReleasePrVerdictSkipsTheHeavyLanes(): void
+    public function testOnlyReleaseAndDocumentationPullRequestsSkipTheHeavyLanes(): void
     {
         $quality = (string) file_get_contents(self::repositoryRoot() . '/.github/workflows/quality.yml');
 
@@ -118,9 +117,14 @@ final class ReleaseWorkflowTest extends KnossosTestCase
         foreach (['image', 'lane', 'coverage-shard', 'coverage', 'quality'] as $job) {
             self::assertMatchesRegularExpression('/^    needs: \[[^\]]*\brelease-pr\b/m', self::job($quality, $job), $job . ' must read the release-pr verdict.');
         }
-        // A release pull request runs none of them; the nightly run runs all.
+        $notDocs = "needs.docs-scope.outputs.docs_only != 'true'";
+        $scope = self::job($quality, 'docs-scope');
+        self::assertStringContainsString('git diff --no-ext-diff --no-textconv --name-only --no-renames -z HEAD^1 HEAD', $scope);
+        self::assertStringContainsString('uses: ./.github/actions/docs-site', $scope);
+        self::assertStringContainsString('test "$SCOPE $RELEASE_CHECK" = "success success"', self::job($quality, 'quality'));
+        // A release or docs pull request runs none of them. The nightly run runs all.
         foreach (['image', 'lane', 'coverage-shard', 'coverage'] as $job) {
-            self::assertStringContainsString('    if: ' . $notRelease . "\n", self::job($quality, $job));
+            self::assertStringContainsString('    if: ' . $notRelease . ' && ' . $notDocs . "\n", self::job($quality, $job));
             self::assertStringNotContainsString("'schedule'", self::job($quality, $job), $job . ' runs on the nightly run too.');
         }
     }
