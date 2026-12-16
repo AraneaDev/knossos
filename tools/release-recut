@@ -1,0 +1,113 @@
+#!/bin/sh
+# Re-cuts a release whose gate failed on something only a later commit can fix,
+# such as a finding that needs an allowlist entry or a dependency bump.
+#
+#   tools/release-recut --repo OWNER/NAME [--remote NAME] [--dry-run]
+#
+# Run it from an up-to-date checkout of main once the fix is merged. The release
+# commit never passed its gate, so its version has no tag, and release-please
+# then diffs the next release against that missing tag: it opens a Release PR
+# for the same version that lists the whole history. tools/ci/release-rollback
+# puts the release pull request back to `autorelease: pending`, which only
+# helps when the failure was a fluke, because the next run cuts the release
+# from the same commit again.
+#
+# This does what the 0.44.2 and 1.0.0 recoveries did by hand:
+#
+#   - checks that the version in .release-please-manifest.json has no tag, and
+#     that the last commit to change version.txt is its release commit;
+#   - reverts that commit on a branch `chore/recut-VERSION`, which puts the
+#     version files and the changelog back to the previous release, pushes it
+#     and opens a pull request. A `Release-As` footer that asked for the
+#     version still follows the previous tag, so release-please proposes the
+#     same version again, from the real tag;
+#   - labels the release commit's pull request `autorelease: abandoned`
+#     instead of pending, so no run releases that commit again.
+#
+# --dry-run checks everything and prints each change instead of making it.
+# Exit 0 when done, 1 when the state is not a failed release, 2 when called
+# wrong.
+set -eu
+
+usage() {
+    printf 'usage: release-recut --repo OWNER/NAME [--remote NAME] [--dry-run]\n' >&2
+    exit 2
+}
+
+repo='' remote=origin dry=0
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --dry-run)
+            dry=1
+            shift
+            continue
+            ;;
+    esac
+    [ "$#" -ge 2 ] || usage
+    case "$1" in
+        --repo) repo=$2 ;;
+        --remote) remote=$2 ;;
+        *) usage ;;
+    esac
+    shift 2
+done
+[ -n "$repo" ] || usage
+
+stop() {
+    printf 'release-recut: %s\n' "$1" >&2
+    exit 1
+}
+
+# Runs a change, or only names it in a dry run.
+change() {
+    if [ "$dry" -eq 1 ]; then
+        printf 'dry run: %s\n' "$*"
+    else
+        "$@"
+    fi
+}
+
+[ "$(git symbolic-ref --quiet --short HEAD || true)" = main ] || stop 'run it on main, with the fix merged'
+[ -z "$(git status --porcelain --untracked-files=no)" ] || stop 'the working tree has uncommitted changes'
+
+version=$(sed -n 's/^[[:space:]]*"\."[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' .release-please-manifest.json)
+[ -n "$version" ] || stop 'no version for "." in .release-please-manifest.json'
+[ "$(cat version.txt)" = "$version" ] || stop "version.txt does not say $version"
+
+tag="v$version"
+if git ls-remote --exit-code --tags "$remote" "refs/tags/$tag" >/dev/null 2>&1; then
+    stop "$tag is tagged; that release went out, there is nothing to re-cut"
+fi
+
+release=$(git log -1 --format=%H -- version.txt)
+subject=$(git log -1 --format=%s "$release")
+case "$subject" in
+    "chore(main): release $version"*) ;;
+    *) stop "the last commit to change version.txt is not the $version release commit: $subject" ;;
+esac
+previous=$(git show "$release^:version.txt")
+printf 'release-recut: %s was never tagged; reverting %s back to %s\n' "$version" "$(git rev-parse --short "$release")" "$previous"
+
+branch="chore/recut-$version"
+title="chore: put the version files back to $previous until $version is released"
+message="$title
+
+The $version release commit ($(git rev-parse --short "$release")) never passed its release gate, so no $tag tag exists, and release-please diffed the next release against that missing tag. With the files at $previous it diffs from v$previous again."
+
+change git switch -c "$branch"
+change git revert --no-commit "$release"
+change git commit -m "$message"
+change git push -u "$remote" "$branch"
+change gh pr create --repo "$repo" --base main --head "$branch" --title "$title" --body "$message"
+
+pr=$(gh api "repos/$repo/commits/$release/pulls" --jq '.[0].number') || pr=''
+if [ -z "$pr" ] || [ "$pr" = null ]; then
+    printf "::error::No pull request found for %s; label the Release PR 'autorelease: abandoned' by hand.\n" "$release"
+    exit 1
+fi
+printf 'label PR %s abandoned\n' "$pr"
+# Only one of these is on it; removing the other fails, and that is fine.
+for old in pending tagged; do
+    change gh api -X DELETE "repos/$repo/issues/$pr/labels/autorelease:%20$old" || true
+done
+change gh api -X POST "repos/$repo/issues/$pr/labels" -f 'labels[]=autorelease: abandoned'

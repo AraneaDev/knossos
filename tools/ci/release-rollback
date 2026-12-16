@@ -17,7 +17,10 @@
 #     release-please only releases a merged pull request that is still
 #     pending, so without this no later run would produce this version again.
 #     The pull request is found from the release commit, which is the commit
-#     it merged as.
+#     it merged as;
+#   - a notice names the two ways on: re-run the workflow when the failure was
+#     a fluke, or merge the fix and run tools/release-recut, which re-cuts the
+#     version from a later commit.
 #
 # Each action is printed as it is taken. --dry-run prints them and changes
 # nothing; the pull request lookup, which only reads, still runs. Exit 0 when
@@ -85,3 +88,7 @@ fi
 printf 'relabel PR %s\n' "$pr"
 change api -X DELETE "repos/$repo/issues/$pr/labels/autorelease:%20tagged"
 change api -X POST "repos/$repo/issues/$pr/labels" -f 'labels[]=autorelease: pending'
+# Pending only helps when the gate failed on a fluke: the next run cuts the
+# release from the same commit. A failure that needs a later commit, such as an
+# allowlist entry or a dependency bump, can never pass from it.
+printf '::notice::%s was not released. A fluke: re-run this workflow. A failure that needs a fix: merge the fix, then run tools/release-recut --repo %s on main.\n' "$tag" "$repo"

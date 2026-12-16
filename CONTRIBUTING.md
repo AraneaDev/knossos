@@ -155,6 +155,15 @@ released tree.
 The version lives in `version.txt` and is mirrored into `src/Runtime/Version.php`
 and the `Dockerfile` image label by release-please. Do not bump those by hand.
 
+A release whose gate fails is rolled back: the draft is deleted and the Release
+PR goes back to `autorelease: pending`, so re-running the workflow retries it.
+When the failure needs a fix in a later commit, such as an allowlist entry or a
+dependency bump, the release commit can never pass. Merge the fix, then run
+`tools/release-recut --repo AraneaDev/knossos` on `main` (`--dry-run` first).
+It opens a pull request that puts the version files back to the previous
+release and labels the old Release PR `autorelease: abandoned`; once that is
+merged, release-please proposes the same version again from the real tag.
+
 ## Adding a Language Scanner
 
 Scanners are out-of-process workers that speak a versioned NDJSON protocol; they
