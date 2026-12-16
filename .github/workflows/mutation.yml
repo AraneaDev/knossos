@@ -14,8 +14,10 @@ name: Mutation
 # infrastructure flake rather than as a signal, so one job is not a safe place
 # to put this.
 #
-# Four shards of ~39 files each land near 1h30m, which absorbs a shard running
-# twice as slow as average without approaching the limit.
+# Four shards were sized to land near 1h30m each. The tree outgrew that: on
+# 2026-12-16 (run 49761967472) every shard took 5.5 hours or more, and shards
+# 2 and 3 were killed at the limit after more than 11,000 mutants each. Eight
+# shards bring each one back to roughly half the limit.
 on:
   workflow_dispatch:
   schedule:
@@ -26,10 +28,16 @@ permissions:
   contents: read
 
 env:
-  # Stated once: the matrix below, the awk stride that assigns files to shards,
-  # and the gate's completeness check all have to agree, and a mismatch would
-  # silently drop a slice of src from the measurement.
-  SHARD_COUNT: 4
+  # Stated once per tool: each matrix below, the stride that assigns work to
+  # shards, and the gate's completeness check all have to agree, and a mismatch
+  # would silently drop a slice of src from the measurement.
+  #
+  # Infection runs eight shards. At four, the 2026-11-02 run's slowest shard
+  # took 5h49m, and by 2026-12-16 two shards hit the 360-minute job limit,
+  # which is also the ceiling a GitHub-hosted runner allows, so raising
+  # timeout-minutes is not an option.
+  INFECTION_SHARD_COUNT: 8
+  CARGO_MUTANTS_SHARD_COUNT: 4
 
 # One run per branch. A second push cancels the first, because whoever pushed
 # again has already answered the question the running job was asked. The runs
@@ -49,7 +57,7 @@ jobs:
       # leave the rest reported.
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build pinned quality image
@@ -63,7 +71,7 @@ jobs:
           # directory: per-file mutant counts vary by an order of magnitude, and
           # contiguous slices put whole subsystems -- and their heaviest files --
           # into one shard.
-          files=$(find src -name '*.php' | sort | awk -v s="$SHARD" -v n="$SHARD_COUNT" 'NR % n == s' | paste -sd,)
+          files=$(find src -name '*.php' | sort | awk -v s="$SHARD" -v n="$INFECTION_SHARD_COUNT" 'NR % n == s' | paste -sd,)
           if [ -z "$files" ]; then
             echo "Shard $SHARD matched no files -- the stride and the matrix disagree." >&2
             exit 1
@@ -144,7 +152,7 @@ jobs:
         # apart), and a tested or ignored mutant count that moved past the
         # tolerance in tools/mutation-population.json. The runner's own PHP is
         # enough: the script needs no vendor directory.
-        run: php tools/mutation-gate --shards=shards --expected="$SHARD_COUNT"
+        run: php tools/mutation-gate --shards=shards --expected="$INFECTION_SHARD_COUNT"
 
   # PropertyTest runs one seed of its incremental-scan edit sequences by
   # default, the one that reaches every kind of edit, so a local run stays
@@ -198,7 +206,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           status=0
-          cargo mutants --sharding=round-robin --shard "$SHARD/$SHARD_COUNT" --output "$RUNNER_TEMP/cargo-mutants-$SHARD" || status=$?
+          cargo mutants --sharding=round-robin --shard "$SHARD/$CARGO_MUTANTS_SHARD_COUNT" --output "$RUNNER_TEMP/cargo-mutants-$SHARD" || status=$?
           case "$status" in
             0 | 2 | 3) exit 0 ;;
             *) exit "$status" ;;
