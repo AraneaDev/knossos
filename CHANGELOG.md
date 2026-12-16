@@ -1,12 +1,5 @@
 # Changelog
 
-## [1.0.0](https://github.com/AraneaDev/knossos/compare/v0.67.1...v1.0.0) (2026-12-16)
-
-
-### Documentation
-
-* explain how to preview and verify a Knossos installation ([#620](https://github.com/AraneaDev/knossos/issues/620)) ([43e0e55](https://github.com/AraneaDev/knossos/commit/43e0e5523a19248737807bc1390bf381a863fea3))
-
 ## [0.67.1](https://github.com/AraneaDev/knossos/compare/v0.67.0...v0.67.1) (2026-12-12)
 
 
