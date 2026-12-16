@@ -63,6 +63,12 @@ if run 0 362 --release-created true --gate-result failure &&
     ok "$label"
 else bad "$label"; fi
 
+label='after the relabel, a notice names the re-run and tools/release-recut'
+if run 0 362 --release-created true --gate-result failure --dry-run &&
+    says '::notice::v0.33.0 was not released. A fluke: re-run this workflow. A failure that needs a fix: merge the fix, then run tools/release-recut --repo AraneaDev/knossos on main.'; then
+    ok "$label"
+else bad "$label"; fi
+
 label='no pull request for the release commit: exits 1 and says to relabel by hand'
 if run 1 '' --release-created true --gate-result failure --dry-run &&
     grep -qF "No pull request found for abc123; relabel the Release PR to 'autorelease: pending' by hand." "$work/out" &&
