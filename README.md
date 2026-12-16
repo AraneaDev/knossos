@@ -17,7 +17,6 @@
 [![Last commit](https://img.shields.io/github/last-commit/AraneaDev/knossos?label=last%20commit)](https://github.com/AraneaDev/knossos/commits/main)
 [![Conventional Commits](https://img.shields.io/badge/commits-conventional-fe5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/)
 [![MCP Observatory](https://mcpobservatory.com/servers/github:AraneaDev/knossos/badge.svg)](https://mcpobservatory.com/servers/github:AraneaDev/knossos/security)
-[![Status](https://img.shields.io/badge/status-in%20development-orange)](#install)
 
 </div>
 
@@ -29,7 +28,7 @@ agent to find tests that still stub a method you removed.
 
 ## Install
 
-**Pre-release.** Run the [release installer](https://github.com/AraneaDev/knossos/releases)
+Run the [release installer](https://github.com/AraneaDev/knossos/releases/latest)
 from the project you want to scan. It adds a launcher to `~/.local/bin`, allows this project,
 installs the Claude Code plugin and registers the MCP server at user scope.
 
@@ -41,6 +40,11 @@ experimental container option and help with missing dependencies.
 ```sh
 curl -fsSL https://github.com/AraneaDev/knossos/releases/latest/download/install.sh | sh
 ```
+
+Run `knossos version` to check the installed version and `knossos doctor` to
+verify the runtime. To preview the installation first, replace `| sh` above
+with `| sh -s -- --dry-run`. For a CLI-only installation without Claude Code
+or MCP registration, use `| sh -s -- --no-plugin`.
 
 ## Trace a change
 

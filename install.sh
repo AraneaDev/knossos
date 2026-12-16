@@ -94,6 +94,8 @@ usage: install.sh [--mode=native|container] [--version=V] [--data-dir=DIR]
                  plugin, the roots list and the settings go (default:
                  ${XDG_DATA_HOME:-~/.local/share}/knossos); run the installer
                  again with the same one to repair an installation
+  --version=V    install a specific release, for example --version=1.0.0
+  --dry-run      preview the installation without installing Knossos
   --no-plugin    skip the Claude Code plugin and the MCP server registration
                  with it: no plugin is written and claude is never called
   --no-roots     do not add the directory the installer runs from to the roots file
