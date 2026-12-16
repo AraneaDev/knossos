@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.0.0](https://github.com/AraneaDev/knossos/compare/v0.67.1...v1.0.0) (2026-12-16)
+
+
+### Fixes
+
+* **ci:** accept the Go CVEs of 2026-12-10 in the quality image ([#626](https://github.com/AraneaDev/knossos/issues/626)) ([3f07b57](https://github.com/AraneaDev/knossos/commit/3f07b57855d699d75a09a5fcf5fc29d61b750fb5))
+* **deps:** update vite to 8.4.4 for GHSA-p4f5-76q4-ffq7 ([#624](https://github.com/AraneaDev/knossos/issues/624)) ([99cf8ef](https://github.com/AraneaDev/knossos/commit/99cf8ef4866b62c347d712eb1d8aa3e0f0970c2f))
+
+
+### Documentation
+
+* explain how to preview and verify a Knossos installation ([#620](https://github.com/AraneaDev/knossos/issues/620)) ([43e0e55](https://github.com/AraneaDev/knossos/commit/43e0e5523a19248737807bc1390bf381a863fea3))
+
 ## [0.67.1](https://github.com/AraneaDev/knossos/compare/v0.67.0...v0.67.1) (2026-12-12)
 
 
