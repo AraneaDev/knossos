@@ -92,8 +92,11 @@ jobs:
           # invocations that keep the image defaults, which is what keeps the
           # initial test run quiet on stderr. Their memory limit is the
           # suite's own, set in phpunit.xml, so a local run gets the same one.
+          # Match tools/quality. Root can write to the read-only project
+          # fixture, so the notes export test fails before mutation starts.
           status=0
-          docker run --name "infection-$SHARD" -e KNOSSOS_QUALITY_CONTAINER=1 --entrypoint sh knossos:quality \
+          docker run --name "infection-$SHARD" --user knossos -e HOME=/home/knossos \
+            -e KNOSSOS_QUALITY_CONTAINER=1 --entrypoint sh knossos:quality \
             -c "php -d pcov.enabled=1 -d memory_limit=4G -d display_errors=stderr vendor/bin/infection \
                   --no-interaction --no-progress --threads=4 \
                   --min-msi=0 --min-covered-msi=0 \
