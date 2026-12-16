@@ -53,3 +53,16 @@ CVE-2026-140252	tar
 # cosign 3.1.6, the latest release, is still built with 1.20.1 (cosign's main is on
 # 1.20.5). Prune this line once a cosign release carries 1.20.2 or later.
 CVE-2026-116591	github.com/klauspost/compress
+# First reported by the v1.0.0 release gate on 2026-12-16 (published 2026-12-10):
+# Go stdlib, fixed in 1.26.12 and 1.27.5, and golang.org/x/net, fixed in 0.64.0.
+# All three pinned Go tools carry them: Trivy 0.77.0 (stdlib 1.27.4, x/net 0.62.0),
+# cosign 3.1.6 (1.27.3, 0.62.0) and docker compose 5.8.1 (1.27.4, 0.60.0). These
+# are the latest releases of each, and none is built with the fixed versions yet.
+# Prune these lines once a release of each tool is, and the image installs it.
+CVE-2026-97044	golang.org/x/net
+CVE-2026-97047	golang.org/x/net
+CVE-2026-97044	stdlib
+CVE-2026-97047	stdlib
+CVE-2026-97048	stdlib
+CVE-2026-97049	stdlib
+CVE-2026-97053	stdlib
