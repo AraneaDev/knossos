@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://knossos.local/schemas/analytical-result-v2.schema.json",
+  "title": "Knossos analytical result v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "project_id", "snapshot_id", "summary", "answer",
+    "freshness", "presentation", "data", "evidence", "actions"
+  ],
+  "properties": {
+    "schema_version": { "enum": [2] },
+    "project_id": { "type": "string" },
+    "snapshot_id": { "type": "string" },
+    "summary": { "type": "string" },
+    "answer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "reasons"],
+      "properties": {
+        "state": { "enum": ["complete", "partial", "inconclusive"] },
+        "reasons": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      },
+      "oneOf": [
+        { "properties": { "state": { "enum": ["complete"] }, "reasons": { "maxItems": 0 } } },
+        { "properties": { "state": { "enum": ["partial", "inconclusive"] }, "reasons": { "minItems": 1 } } }
+      ]
+    },
+    "freshness": {
+      "type": "object",
+      "required": ["state"],
+      "properties": {
+        "state": { "enum": ["fresh", "stale", "unverified", "not_applicable"] }
+      }
+    },
+    "presentation": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["found", "shown", "more"],
+        "properties": {
+          "found": { "type": "integer", "minimum": 0 },
+          "shown": { "type": "integer", "minimum": 0 },
+          "more": { "type": "boolean" }
+        }
+      }
+    },
+    "data": { "type": "object" },
+    "evidence": { "type": "array", "items": { "type": "object" } },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind"],
+        "properties": {
+          "kind": { "type": "string" },
+          "tool": { "type": "string", "minLength": 1 },
+          "args": { "type": "object" },
+          "command": { "type": "string", "minLength": 1 },
+          "why": { "type": "string" }
+        },
+        "oneOf": [
+          { "properties": { "kind": { "enum": ["query"] } }, "required": ["tool", "args"] },
+          { "properties": { "kind": { "enum": ["cli"] } }, "required": ["command"] }
+        ]
+      }
+    },
+    "bounds": { "type": "object" },
+    "warnings": { "type": "array", "items": { "type": "string" } },
+    "meta": { "type": "object" }
+  }
+}

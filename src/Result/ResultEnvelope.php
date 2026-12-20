@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Knossos\Result;
 
+use InvalidArgumentException;
 use JsonSerializable;
+use LogicException;
 
 /**
  * The uniform shape every query returns.
@@ -23,6 +25,8 @@ final readonly class ResultEnvelope implements JsonSerializable
      * @param array<string, mixed>|null $staleness
      * @param list<array<string, mixed>> $nextSteps
      * @param array<string, mixed>|null $meta
+     * @param array<string, array{found: int, shown: int, more: bool}> $presentation
+     * @param array<string, mixed> $bounds
      */
     public function __construct(
         public string $projectId,
@@ -35,7 +39,17 @@ final readonly class ResultEnvelope implements JsonSerializable
         public ?array $staleness = null,
         public array $nextSteps = [],
         public ?array $meta = null,
-    ) {}
+        public ?Answer $answer = null,
+        public array $presentation = [],
+        public array $bounds = [],
+    ) {
+        foreach ($presentation as $counts) {
+            $expected = Presentation::list($counts['found'], $counts['shown']);
+            if ($counts['more'] !== $expected['more']) {
+                throw new InvalidArgumentException('Presentation must identify known omitted rows.');
+            }
+        }
+    }
 
     /**
      * A copy carrying staleness, next steps, or meta.
@@ -57,6 +71,9 @@ final readonly class ResultEnvelope implements JsonSerializable
             $staleness ?? $this->staleness,
             $nextSteps ?? $this->nextSteps,
             $meta ?? $this->meta,
+            $this->answer,
+            $this->presentation,
+            $this->bounds,
         );
     }
 
@@ -78,6 +95,9 @@ final readonly class ResultEnvelope implements JsonSerializable
             $this->staleness,
             $this->nextSteps,
             $this->meta,
+            $this->answer,
+            $this->presentation,
+            $this->bounds,
         );
     }
 
@@ -99,7 +119,52 @@ final readonly class ResultEnvelope implements JsonSerializable
             $this->staleness,
             $this->nextSteps,
             $this->meta,
+            $this->answer,
+            $this->presentation,
+            $this->bounds,
         );
+    }
+
+    /**
+     * Project an analytical result with the renderer’s freshness and typed actions.
+     * Legacy envelopes must acquire an explicit verdict before cutover.
+     *
+     * @param array<string, mixed> $freshness
+     * @param list<array<string, mixed>> $actions
+     * @return array<string, mixed>
+     */
+    public function v2(array $freshness, array $actions): array
+    {
+        if ($this->answer === null || $this->answer->state === 'not_evaluated') {
+            throw new LogicException('An analytical result requires a search verdict.');
+        }
+        foreach ($actions as $index => $action) {
+            if (($action['args'] ?? null) === []) {
+                $actions[$index]['args'] = (object) [];
+            }
+        }
+        $out = [
+            'schema_version' => 2,
+            'project_id' => $this->projectId,
+            'snapshot_id' => $this->snapshotId,
+            'summary' => $this->summary,
+            'answer' => $this->answer->jsonSerialize(),
+            'freshness' => $freshness,
+            'presentation' => $this->presentation ?: (object) [],
+            'data' => $this->data ?: (object) [],
+            'evidence' => $this->evidence,
+            'actions' => $actions,
+        ];
+        if ($this->bounds !== []) {
+            $out['bounds'] = $this->bounds;
+        }
+        if ($this->warnings !== []) {
+            $out['warnings'] = $this->warnings;
+        }
+        if ($this->meta !== null) {
+            $out['meta'] = $this->meta ?: (object) [];
+        }
+        return $out;
     }
 
     /**
