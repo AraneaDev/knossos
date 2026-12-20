@@ -110,13 +110,17 @@ final readonly class ToolService
         // so a malformed request cannot trigger a refresh it will never use.
         self::validateKeys($arguments, $schema);
         $cancellation?->throwIfCancelled();
-        $this->assertWithinRoots($name, $arguments);
         $refresh = $refreshRequested && in_array('refresh_if_stale', $declared, true);
-        // Every value is validated here too, before the refresh below, so a
-        // call that is going to be refused costs no rescan.
-        [$run, $scope, $budget] = $this->prepare($name, $arguments, $cancellation, $admitted, $refresh);
-        $dispatch = fn(): ResultEnvelope => $this->dispatch($name, $arguments, $scope + $refreshOption, $response, $run, $refresh, $cancellation, $budget);
-        return $budget === null ? $dispatch() : $budget->run($this->queries->services()->pdo, $dispatch);
+        $services = $this->queries->services();
+        $timeout = is_int($arguments['timeout_ms'] ?? null) ? $arguments['timeout_ms'] : null;
+        $early = QueryAdmission::early($name, $timeout, $admitted, $services->clock);
+        $dispatch = function () use ($name, $arguments, $cancellation, $admitted, $refresh, $refreshOption, $response, $services): ResultEnvelope {
+            $this->assertWithinRoots($name, $arguments);
+            [$run, $scope, $budget] = $this->prepare($name, $arguments, $cancellation, $admitted, $refresh);
+            $budget?->clampWait($services->pdo);
+            return $this->dispatch($name, $arguments, $scope + $refreshOption, $response, $run, $refresh, $cancellation, $budget);
+        };
+        return $early === null ? $dispatch() : $early->run($services->pdo, $dispatch, ToolArguments::normalized($arguments['project_id'] ?? null));
     }
 
     /**

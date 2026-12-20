@@ -27,14 +27,14 @@ final class RuntimeFactory
      * @param string|null $path defaults to {@see defaultDatabasePath()}
      * @throws \RuntimeException when the data directory cannot be created
      */
-    public function database(?string $path = null): PDO
+    public function database(?string $path = null, int $busyTimeoutMs = SqliteConnection::BUSY_TIMEOUT_MS): PDO
     {
         $path ??= $this->defaultDatabasePath();
         $directory = dirname($path);
         if (!is_dir($directory) && !@mkdir($directory, 0700, true) && !is_dir($directory)) {
             throw new RuntimeException(sprintf('Unable to create data directory: %s', $directory));
         }
-        $pdo = SqliteConnection::open($path);
+        $pdo = SqliteConnection::open($path, $busyTimeoutMs);
         $lockPath = $path === ':memory:' ? null : $path . '.migrate.lock';
         (new MigrationRunner($pdo, $this->installationRoot . '/migrations', $lockPath))->migrate();
 

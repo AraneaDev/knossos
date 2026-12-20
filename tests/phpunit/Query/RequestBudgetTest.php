@@ -121,6 +121,8 @@ final class RequestBudgetTest extends KnossosTestCase
         $queries->services()->changeQueries->testImpact($ids['project'], workingTree: true);
         $now = 19_000_000;
         $late = $queries->services()->changeQueries->testImpact($ids['project'], workingTree: true);
+        $audit = $queries->services()->testFidelityQueries->auditTests($ids['project'], scope: 'git-diff');
+        self::assertSame(['time_limit'], $audit->answer?->reasons);
         self::assertSame([4], $git->waits);
         self::assertContains('time_limit', $late->answer->reasons ?? []);
     }
@@ -138,5 +140,98 @@ final class RequestBudgetTest extends KnossosTestCase
         });
         (new GitDriftOracle($pdo, $runner, $budget))->drift($ids['project'], $ids['scan'], '/workspace/fixture-shop', null);
         self::assertSame([18, 17, 16, 15], $runner->timeouts);
+    }
+
+    public function testAnExpiredContextStartsNoMoreSections(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $repository->completeScan($ids['project'], $ids['scan']);
+        $clock = static fn(): int => 10_000_000;
+        $budget = RequestBudget::start(5, $clock, 0);
+        $result = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->forRequest($budget)
+            ->services()->contextQueries->architectureContext($ids['project'], 'checkout', ['src/Checkout.php']);
+        self::assertSame(['time_limit'], $result->answer?->reasons);
+        self::assertSame('inconclusive', $result->data['sections']['change_impact']['state']);
+        self::assertSame(0, $result->data['budget']['dossiers_included']);
+    }
+
+    public function testExpiredDirectoryEnumerationCannotCertifyFreshness(): void
+    {
+        [$pdo, $project, $root] = $this->seedProjectWithFiles(['src/a.php']);
+        try {
+            $scan = $pdo->query('SELECT active_scan_id FROM projects')->fetchColumn();
+            $reads = 0;
+            $budget = RequestBudget::start(5, static function () use (&$reads): int {
+                return ++$reads > 3 ? 10_000_000 : 0;
+            });
+            $oracle = new \Knossos\Query\Drift\WalkDriftOracle($pdo, budget: $budget);
+            self::assertNull($oracle->drift($project, $scan, $root, '2020-01-01'));
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    public function testCliContentionIsBoundedWhileOpeningTheDatabase(): void
+    {
+        $path = self::scratchPath('locked.sqlite');
+        $owner = new \PDO('sqlite:' . $path);
+        $owner->exec('CREATE TABLE present (id INTEGER); BEGIN EXCLUSIVE');
+        $context = new \Knossos\Cli\CliCommandContext(new \Knossos\Cli\CliOptionParser(), new \Knossos\Cli\CliInputLoader(), new \Knossos\Runtime\RuntimeFactory(self::repositoryRoot()), $path);
+        $start = hrtime(true);
+        ob_start();
+        try {
+            (new \Knossos\Cli\Command\QueryCommand())->run('test-impact', ['p', 'src/a.php'], ['json' => [''], 'timeout-ms' => ['10']], $context);
+        } finally {
+            $output = ob_get_clean();
+            $owner->exec('ROLLBACK');
+        }
+        self::assertLessThan(500_000_000, hrtime(true) - $start);
+        self::assertSame(['time_limit'], json_decode($output, true)['answer']['reasons']);
+    }
+
+    public function testMcpBoundsRootLookupAndRestoresTheWaitAfterContention(): void
+    {
+        $path = self::scratchPath('locked-mcp.sqlite');
+        $owner = new \PDO('sqlite:' . $path);
+        $owner->exec('CREATE TABLE projects (id TEXT, root_realpath TEXT)');
+        $pdo = new \PDO('sqlite:' . $path);
+        $pdo->exec('PRAGMA busy_timeout = 1000');
+        $tools = new ToolService(
+            new ProjectScanService($pdo, self::repositoryRoot(), [self::repositoryRoot()]),
+            ArchitectureQueryService::forDatabase($pdo),
+            new DatabaseMaintenanceService($pdo, $path),
+            new ResultEnricher(new StalenessProbe($pdo)),
+            new \Knossos\Runtime\ServerEnvironment(new \Knossos\Roots\AllowedRoots([self::repositoryRoot()]), $path, self::repositoryRoot(), $pdo),
+        );
+        $owner->exec('BEGIN EXCLUSIVE');
+        $start = hrtime(true);
+        try {
+            $result = $tools->call('test_impact', ['project_id' => 'p', 'files' => ['a.php'], 'timeout_ms' => 10]);
+        } finally {
+            $owner->exec('ROLLBACK');
+        }
+        self::assertLessThan(500_000_000, hrtime(true) - $start);
+        self::assertSame(['time_limit'], $result->answer?->reasons);
+        self::assertSame(1000, (int) $pdo->query('PRAGMA busy_timeout')->fetchColumn());
+    }
+
+    public function testDriftCannotCertifyFreshnessAfterGitSpendsTheAllowance(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $repository->completeScan($ids['project'], $ids['scan']);
+        $pdo->prepare('UPDATE scans SET git_head = ?, dirty_paths_json = ? WHERE id = ?')
+            ->execute([str_repeat('a', 40), DirtyPathSet::of([])->encode(), $ids['scan']]);
+        $now = 0;
+        $budget = RequestBudget::start(20, static function () use (&$now): int {
+            return $now;
+        });
+        $runner = new \Knossos\Tests\Phpunit\Git\RecordingGitRunner(static function (array $command) use (&$now): string {
+            if (in_array('--cached', $command, true)) {
+                $now = 20_000_000;
+            }
+            return "src/Checkout.php\0";
+        });
+        $drift = (new GitDriftOracle($pdo, $runner, $budget))->drift($ids['project'], $ids['scan'], '/workspace/fixture-shop', null);
+        self::assertNull($drift);
     }
 }

@@ -6,6 +6,7 @@ namespace Knossos\Query;
 
 use Closure;
 use InvalidArgumentException;
+use Knossos\Git\GitTimeout;
 use Knossos\Git\GitWorkingTreeProvider;
 use Knossos\Query\TestFidelity\{FixtureCheckService, OnRequestFindings, ScanTierItems};
 use Knossos\Result\Answer;
@@ -90,7 +91,11 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
         $tier = self::validated($limit, $offset, $confidence, $category, $tier, $scope, $baseRef, $timeoutMs);
         $deadline = $this->deadline($timeoutMs);
         $ref = $baseRef ?? self::DEFAULT_REF;
-        [$changed, $born] = $scope === 'git-diff' ? $this->changed((string) $project['root_realpath'], $baseRef, $deadline) : [null, true];
+        try {
+            [$changed, $born] = $scope === 'git-diff' ? $this->changed((string) $project['root_realpath'], $baseRef, $deadline) : [null, true];
+        } catch (GitTimeout) {
+            return new ResultEnvelope($projectId, $project['active_scan_id'], 'Git timed out before the changed files could be determined.', [], truncated: true, answer: Answer::inconclusive('time_limit'));
+        }
         $suppressions = ActiveTestFindings::suppressionsOf((string) $project['root_realpath']);
         $filters = ['path_prefix' => $pathPrefix, 'confidence' => $confidence, 'category' => $category];
         $scan = $tier !== TestRuleCatalog::ON_REQUEST;
@@ -201,9 +206,11 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
         if ($this->gitWorkingTree === null) {
             throw new InvalidArgumentException('scope git-diff is unavailable: this server reads no git working tree.');
         }
-        $remaining = intdiv($deadline - $this->now(), 1_000_000);
+        $remaining = GitTimeout::remaining($deadline, $this->now());
         try {
-            $changes = $this->gitWorkingTree->changes($root, $baseRef, self::MAX_CHANGED, max(1, min(self::GIT_TIMEOUT_MS, $remaining)));
+            $changes = $this->gitWorkingTree->changes($root, $baseRef, self::MAX_CHANGED, min(self::GIT_TIMEOUT_MS, $remaining));
+        } catch (GitTimeout $timeout) {
+            throw $timeout;
         } catch (Throwable $error) {
             throw new InvalidArgumentException(sprintf('git-diff scope failed against %s: %s', $baseRef ?? self::DEFAULT_REF, substr($error->getMessage(), 0, 500)), previous: $error);
         }

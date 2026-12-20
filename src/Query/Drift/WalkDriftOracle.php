@@ -163,8 +163,14 @@ final readonly class WalkDriftOracle implements DriftOracle
             $directories[dirname($absolute)][basename($absolute)] = true;
         }
 
+        if ($this->budget?->spent()) {
+            return null;
+        }
         $additions = $this->addedSince($directories, self::withAncestors($holders, $root), $finishedAt, $this->paths ?? ScannedPaths::forProject($this->pdo, $projectId), $root);
 
+        if ($additions === null) {
+            return null;
+        }
         foreach ($additions['paths'] as $path) {
             $named = DriftCounts::name($named, $path, 'added');
         }
@@ -222,9 +228,9 @@ final readonly class WalkDriftOracle implements DriftOracle
      * @param array<string, array<string, true>> $directories directory => tracked basenames within it
      * @param array<string, true> $holders every directory below the root that held a tracked file when the scan ran
      * @param ?string $finishedAt when the active scan finished
-     * @return array{added: int, truncated: bool, paths: list<string>} `paths` names the first additions, at most {@see DriftCounts::NAMED}
+     * @return array{added: int, truncated: bool, paths: list<string>}|null `paths` names the first additions, at most {@see DriftCounts::NAMED}
      */
-    private function addedSince(array $directories, array $holders, ?string $finishedAt, TrackedPathPredicate $scanned, string $root): array
+    private function addedSince(array $directories, array $holders, ?string $finishedAt, TrackedPathPredicate $scanned, string $root): ?array
     {
         if ($finishedAt === null) {
             return ['added' => 0, 'truncated' => false, 'paths' => []];
@@ -236,6 +242,9 @@ final readonly class WalkDriftOracle implements DriftOracle
         $added = 0;
         $paths = [];
         foreach ($directories as $directory => $tracked) {
+            if ($this->budget?->spent()) {
+                return null;
+            }
             $mtime = @filemtime($directory);
             // Inclusive: equal means "within the same second as the scan
             // finished", which is exactly where a same-second addition hides.
@@ -255,7 +264,14 @@ final readonly class WalkDriftOracle implements DriftOracle
             }
             try {
                 $examined = 0;
-                while ($examined < self::MAX_ADDITION_ENTRIES && ($entry = readdir($handle)) !== false) {
+                while ($examined < self::MAX_ADDITION_ENTRIES) {
+                    if ($this->budget?->spent()) {
+                        return null;
+                    }
+                    $entry = readdir($handle);
+                    if ($entry === false) {
+                        break;
+                    }
                     if ($entry === '.' || $entry === '..' || isset($tracked[$entry]) || isset($holders[$directory . '/' . $entry])) {
                         continue;
                     }

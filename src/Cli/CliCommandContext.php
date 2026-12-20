@@ -7,7 +7,9 @@ namespace Knossos\Cli;
 use Knossos\Cancellation\CancellationToken;
 use Knossos\Maintenance\DatabaseMaintenanceService;
 use Knossos\Mcp\JsonRpc;
+use Knossos\Query\RequestBudget;
 use Knossos\Runtime\RuntimeFactory;
+use Knossos\Store\SqliteConnection;
 use PDO;
 
 /**
@@ -37,12 +39,12 @@ final class CliCommandContext
      *
      * @param array<string, list<string>> $options
      */
-    public function forTarget(string $target, array $options): self
+    public function forTarget(string $target, array $options, ?RequestBudget $budget = null): self
     {
         if ($this->databasePath !== null) {
             return $this;
         }
-        $located = (new ProjectDatabaseLocator())->locate($target, $options, $this);
+        $located = (new ProjectDatabaseLocator())->locate($target, $options, $this, $budget);
         if (!is_file($located)) {
             throw new \InvalidArgumentException(sprintf('Project not found: %s (database: %s)', $target, $located));
         }
@@ -51,9 +53,16 @@ final class CliCommandContext
     }
 
     /** The graph connection, opened and migrated on first call. */
-    public function database(): PDO
+    public function database(?RequestBudget $budget = null): PDO
     {
-        return $this->pdo ??= $this->runtime->database($this->databasePath);
+        if ($this->pdo === null) {
+            $wait = min(SqliteConnection::BUSY_TIMEOUT_MS, $budget?->waitMs() ?? PHP_INT_MAX);
+            $this->pdo = $this->runtime->database($this->databasePath, $wait);
+            if ($wait !== SqliteConnection::BUSY_TIMEOUT_MS) {
+                $this->pdo->exec('PRAGMA busy_timeout = ' . SqliteConnection::BUSY_TIMEOUT_MS);
+            }
+        }
+        return $this->pdo;
     }
 
     /** Maintenance operations bound to this invocation's database path. */

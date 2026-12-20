@@ -310,4 +310,18 @@ final class ReviewDiffBudgetTest extends KnossosTestCase
         // The loop cut each section at some point.
         assertSame(true, $cut['policy_check'] > 0 && $cut['cycles_touching_change'] > 0, json_encode($cut, JSON_THROW_ON_ERROR));
     }
+
+    #[Group('query')]
+    public function testColdGateStopsAtSharedEdgeLimitWithoutCachingFigures(): void
+    {
+        [$pdo, $ids, $policies] = $this->gated(true);
+        $clock = static fn(): int => 0;
+        $budget = \Knossos\Query\RequestBudget::start(500, $clock);
+        $budget->charge('edges', \Knossos\Query\QueryBounds::MAX_EDGES - 1);
+        $gate = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->forRequest($budget)
+            ->services()->gateQueries->qualityGate($ids['project'], $ids['scan'], self::BUDGETS, $policies);
+        self::assertSame('inconclusive', $gate->answer?->state);
+        self::assertSame('edge_limit', $gate->data['reason']);
+        self::assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM snapshot_gate_figures')->fetchColumn());
+    }
 }

@@ -190,7 +190,7 @@ final readonly class GitDriftOracle implements DriftOracle
         }
         $crossCheck = $this->trackedFileCount($projectId, $activeScanId) <= self::MAX_CROSS_CHECKED_FILES;
         $listings = $this->gitListings($root, $head, $crossCheck);
-        if ($listings === null) {
+        if ($listings === null || $this->budget?->spent()) {
             return null;
         }
 
@@ -369,7 +369,7 @@ final readonly class GitDriftOracle implements DriftOracle
      * @param list<string> $candidates paths relative to $root
      * @param array<string, string> $hashes relative path => content hash as scanned
      */
-    private function decide(string $projectId, string $root, array $candidates, array $hashes): DriftCounts
+    private function decide(string $projectId, string $root, array $candidates, array $hashes): ?DriftCounts
     {
         $changed = 0;
         $added = 0;
@@ -377,6 +377,9 @@ final readonly class GitDriftOracle implements DriftOracle
         $scanned = null;
         $named = [];
         foreach ($candidates as $path) {
+            if ($this->budget?->spent()) {
+                return null;
+            }
             $absolute = $root . '/' . $path;
             if (array_key_exists($path, $hashes)) {
                 // Not a plain hash_file(): a tracked path that became a named

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Cli;
 
+use Knossos\Query\RequestBudget;
 use Knossos\Runtime\DataDirectory;
 use Knossos\Runtime\RuntimeFactory;
 use Knossos\Store\SqliteConnection;
@@ -50,7 +51,7 @@ final readonly class ProjectDatabaseLocator
      *
      * @param array<string, list<string>> $options
      */
-    public function locate(string $target, array $options, CliCommandContext $context): string
+    public function locate(string $target, array $options, CliCommandContext $context, ?RequestBudget $budget = null): string
     {
         if ($context->options->single($options, 'db') !== null || DataDirectory::resolve() !== null) {
             return $context->databasePath();
@@ -59,7 +60,7 @@ final readonly class ProjectDatabaseLocator
         $isId = !str_contains($target, '/') && !file_exists($target);
         $nearest = $this->nearestDatabase($isId ? (getcwd() ?: $target) : $target);
         $home = RuntimeFactory::homeDatabasePath();
-        if ($home !== null && (!is_file($nearest) || self::holds($home, $target))) {
+        if ($home !== null && (!is_file($nearest) || self::holds($home, $target, $budget))) {
             return $home;
         }
 
@@ -89,11 +90,14 @@ final readonly class ProjectDatabaseLocator
      * Whether the graph at `$database` knows the project `$target` names.
      * Read only, and false for a file that is no graph at all.
      */
-    private static function holds(string $database, string $target): bool
+    private static function holds(string $database, string $target, ?RequestBudget $budget): bool
     {
         try {
-            return (new ProjectReference(SqliteConnection::open($database), $database))->find($target) !== null;
-        } catch (Throwable) {
+            return (new ProjectReference(SqliteConnection::open($database, min(SqliteConnection::BUSY_TIMEOUT_MS, $budget?->waitMs() ?? PHP_INT_MAX)), $database))->find($target) !== null;
+        } catch (Throwable $error) {
+            if ($budget !== null && $error instanceof \PDOException && in_array($error->errorInfo[1] ?? null, [5, 6], true)) {
+                throw $error;
+            }
             return false;
         }
     }

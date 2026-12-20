@@ -78,14 +78,15 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
      * @param array{cycle_of: array<string, int>, cycle_kin: array<string, list<string>>}|null $base the baseline's figures, for the active graph
      * @return array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>, new_cycles: list<array{size: int, members: list<array<string, mixed>>}>}
      */
-    public function gateFigures(array $facts, ?array $base = null): array
+    public function gateFigures(array $facts, ?array $base = null, ?int $deadline = null): array
     {
-        $analysis = $this->snapshotAnalysis($facts);
+        $analysis = $this->snapshotAnalysis($facts, $deadline);
         $keys = self::identityKeys($facts);
         $cycleOf = self::cycleIndex($analysis['sccs'], $keys);
         $new = $base === null ? [] : NewCycles::of($base['cycle_of'], $analysis['sccs'], $keys, $base['cycle_kin']);
         $nodes = $new === [] ? [] : self::placedNodes($facts);
 
+        $this->checkTime($deadline);
         return [
             'metrics' => self::qualityMetrics($analysis), 'surface' => self::surfaceIds($facts),
             'cycle_of' => $cycleOf, 'cycle_kin' => NewCycles::kin($cycleOf, $keys),
@@ -102,11 +103,19 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
      * @param array<string, list<array<string, mixed>>> $facts
      * @return array{reportable: array<string, true>, degree: array<string, int>, adjacency: array<string, list<string>>, reverse: array<string, list<string>>, sccs: list<list<string>>, errors: int, warnings: int, unreferenced: list<string>}
      */
-    public function snapshotAnalysis(array $facts): array
+    public function snapshotAnalysis(array $facts, ?int $deadline = null): array
     {
+        $deadline ??= $this->budget?->deadline(GraphSizedBudget::MAX_MS);
+        $this->checkTime($deadline);
+        if ($this->budget?->charge('nodes', count($facts['nodes'] ?? [])) === false) {
+            throw new MetricsLimit('node_limit');
+        }
+        if ($this->budget?->charge('edges', count($facts['edges'] ?? [])) === false) {
+            throw new MetricsLimit('edge_limit');
+        }
         $roles = $this->snapshotRoles($facts);
-        $reportable = self::reportable($facts, $roles);
-        $graph = self::graphIndex($facts, $reportable);
+        $reportable = $this->reportable($facts, $roles, $deadline);
+        $graph = $this->graphIndex($facts, $reportable, $deadline);
         $errors = $warnings = 0;
         foreach ($facts['diagnostics'] ?? [] as $diagnostic) {
             $errors += $diagnostic['severity'] === 'error' ? 1 : 0;
@@ -114,7 +123,7 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
         }
 
         return ['reportable' => $reportable, 'degree' => $graph['degree'], 'adjacency' => $graph['adjacency'], 'reverse' => $graph['reverse'],
-            'sccs' => $this->cycles($facts, $graph), 'errors' => $errors, 'warnings' => $warnings,
+            'sccs' => $this->cycles($facts, $graph, $deadline), 'errors' => $errors, 'warnings' => $warnings,
             'unreferenced' => $this->unreferenced($facts, $roles, $reportable, $graph)];
     }
 
@@ -126,10 +135,13 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
      * @param array<string, list<string>> $roles
      * @return array<string, true>
      */
-    private static function reportable(array $facts, array $roles): array
+    private function reportable(array $facts, array $roles, ?int $deadline): array
     {
         $reportable = [];
-        foreach ($facts['nodes'] ?? [] as $node) {
+        foreach ($facts['nodes'] ?? [] as $index => $node) {
+            if ($index % 256 === 0) {
+                $this->checkTime($deadline);
+            }
             if (!ReportableComponent::isExternal((string) $node['kind'], $node['origin'] ?? null)
                 && !ReportableComponent::isTest($roles[$node['id']] ?? [])) {
                 $reportable[$node['id']] = true;
@@ -149,7 +161,7 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
      * @param array<string, true> $reportable
      * @return array{adjacency: array<string, list<string>>, reverse: array<string, list<string>>, degree: array<string, int>, members: array<string, list<string>>, contracts: array<string, list<string>>, inheritance_in_degree: array<string, int>, erased: array<string, array<string, int>>, declaring_type: array<string, string>}
      */
-    private static function graphIndex(array $facts, array $reportable): array
+    private function graphIndex(array $facts, array $reportable, ?int $deadline): array
     {
         $nodes = array_fill_keys(array_column($facts['nodes'] ?? [], 'id'), true);
         $adjacency = $reverse = [];
@@ -167,7 +179,10 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
         // dependency_cycles by default.
         $erased = [];
         $facades = ReExportFacades::fromFacts($facts);
-        foreach ($facts['edges'] ?? [] as $edge) {
+        foreach ($facts['edges'] ?? [] as $index => $edge) {
+            if ($index % 256 === 0) {
+                $this->checkTime($deadline);
+            }
             if (!isset($nodes[$edge['source_id']], $nodes[$edge['target_id']])) {
                 continue;
             }
@@ -222,13 +237,20 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
      * @param array{adjacency: array<string, list<string>>, reverse: array<string, list<string>>, erased: array<string, array<string, int>>, declaring_type: array<string, string>} $graph
      * @return list<list<string>>
      */
-    private function cycles(array $facts, array $graph): array
+    private function cycles(array $facts, array $graph, ?int $deadline): array
     {
         // Self-loops are ordinary recursion, not architectural cycles;
         // dependency_cycles excludes them by default, so mirror that here.
-        $sccs = $graph['erased'] === []
-            ? $this->stronglyConnectedComponents($graph['adjacency'], $graph['reverse'])['components']
-            : $this->stronglyConnectedComponents(...self::withoutErased($graph['adjacency'], $graph['erased']))['components'];
+        $this->checkTime($deadline);
+        [$forward, $reverse] = $graph['erased'] === []
+            ? [$graph['adjacency'], $graph['reverse']]
+            : self::withoutErased($graph['adjacency'], $graph['erased']);
+        $scan = $this->stronglyConnectedComponents($forward, $reverse, $deadline);
+        if ($scan['timed_out']) {
+            throw new MetricsLimit('time_limit');
+        }
+        $this->checkTime($deadline);
+        $sccs = $scan['components'];
         // Recursion inside one type is not an architectural cycle either; as in dependency_cycles.
         $kinds = array_column($facts['nodes'] ?? [], 'kind', 'id');
         $typeOf = array_filter($graph['declaring_type'], static fn(string $type): bool => in_array($kinds[$type] ?? null, OneTypeCycles::TYPE_KINDS, true));
@@ -534,5 +556,13 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
         }
 
         return $ids;
+    }
+
+    /** Never treat a prefix of the graph as a complete snapshot. */
+    private function checkTime(?int $deadline): void
+    {
+        if ($deadline !== null && $this->now() >= $deadline) {
+            throw new MetricsLimit('time_limit');
+        }
     }
 }

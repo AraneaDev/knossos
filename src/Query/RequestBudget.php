@@ -57,15 +57,26 @@ final class RequestBudget
     }
 
     /** Keep the connection's own tighter limit and restore it even on cancellation. */
-    public function run(PDO $pdo, Closure $work): ResultEnvelope
+    public function run(PDO $pdo, Closure $work, string $projectId = ''): ResultEnvelope
     {
         $previous = (int) $pdo->query('PRAGMA busy_timeout')->fetchColumn();
         try {
             $this->clampWait($pdo, $previous);
             return $work();
+        } catch (\PDOException $error) {
+            return $this->contention($error, $projectId);
         } finally {
             $pdo->exec('PRAGMA busy_timeout = ' . $previous);
         }
+    }
+
+    /** Convert a bounded lock wait to an inconclusive answer. Preserve unrelated SQL errors. */
+    public function contention(\PDOException $error, string $projectId = ''): ResultEnvelope
+    {
+        if (!in_array($error->errorInfo[1] ?? null, [5, 6], true)) {
+            throw $error;
+        }
+        return $this->exhausted($projectId);
     }
 
     /** Shorten the SQLite lock wait after preflight or a refresh. */

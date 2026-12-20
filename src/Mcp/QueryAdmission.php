@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Mcp;
 
+use Closure;
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\GraphSizedBudget;
 use Knossos\Query\RequestBudget;
@@ -12,6 +13,18 @@ use Knossos\Result\OperationKinds;
 /** Resolve one analytical deadline for the CLI and MCP before dispatch. */
 final class QueryAdmission
 {
+    /** Limit initial SQLite reads before the project default can be resolved. */
+    public static function early(string $tool, ?int $timeout, int $admitted, Closure $clock): ?RequestBudget
+    {
+        if (OperationKinds::for('tool', $tool) !== 'analytical') {
+            return null;
+        }
+        if (isset(ToolBindings::arguments($tool)['timeout_ms'])) {
+            $timeout = ToolArgumentSpec::for($tool)->read($timeout === null ? [] : ['timeout_ms' => $timeout], 'timeout_ms') ?? GraphSizedBudget::FLOOR_MS;
+        }
+        return RequestBudget::start($timeout ?? GraphSizedBudget::MAX_MS, $clock, $admitted);
+    }
+
     /**
      * Resolve the declared default once, charging preflight and graph sizing to admission.
      * Operations without a timeout option use the longest supported graph deadline.

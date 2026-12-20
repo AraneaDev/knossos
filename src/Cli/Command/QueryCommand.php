@@ -95,25 +95,38 @@ final class QueryCommand implements CliCommand
     {
         $admitted = hrtime(true);
         $tool = self::tool($command);
-        // Every command but list-projects names its project first: read the graph that holds it.
-        if (isset(ToolBindings::arguments($tool)['project_id'], $positionals[0])) {
-            $context = $context->forTarget($positionals[0], $options);
+        $timeout = isset($options['timeout-ms']) ? $this->option(ToolArgumentSpec::for($tool), 'timeout_ms', 'timeout-ms', $options, $context) : null;
+        $early = QueryAdmission::early($tool, $timeout, $admitted, static fn(): int => hrtime(true));
+        try {
+            if (isset(ToolBindings::arguments($tool)['project_id'], $positionals[0])) {
+                $context = $context->forTarget($positionals[0], $options, $early);
+            }
+            $work = fn(): ResultEnvelope => $this->query($command, $tool, $positionals, $options, $context, $admitted);
+            $result = $early === null ? $work() : $early->run($context->database($early), $work);
+        } catch (\PDOException $error) {
+            $result = $early?->contention($error) ?? throw $error;
         }
+        return $this->render($command, $result, $options, $context);
+    }
+
+    /**
+     * Resolve the project and apply the graph-sized deadline under the admission lock wait.
+     * @param list<string> $positionals
+     * @param array<string, list<string>> $options
+     */
+    private function query(string $command, string $tool, array $positionals, array $options, CliCommandContext $context, int $admitted): ResultEnvelope
+    {
         $arguments = $this->arguments($tool, $positionals, $options, $context);
         $values = ToolBindings::read($tool, $arguments);
         ToolArgumentPreflight::check($tool, $arguments);
         $queries = $this->queries($command, $context);
         $budget = QueryAdmission::budget($tool, $queries, $values, $admitted);
-        $dispatch = static function () use ($tool, $queries, $values, $budget, $arguments): ResultEnvelope {
-            $result = ToolBindings::call($tool, $queries, $values, $budget);
-            if ($result->answer === null) {
-                return $result;
-            }
-            $enricher = new ResultEnricher($queries->services()->stalenessProbe);
-            return $enricher->enrich($result, $tool, 'full', arguments: array_intersect_key($values, $arguments), budget: $budget);
-        };
-        $result = $budget === null ? $dispatch() : $budget->run($queries->services()->pdo, $dispatch);
-        return $this->render($command, $result, $options, $context);
+        $result = ToolBindings::call($tool, $queries, $values, $budget);
+        if ($result->answer === null) {
+            return $result;
+        }
+        $enricher = new ResultEnricher($queries->services()->stalenessProbe);
+        return $enricher->enrich($result, $tool, 'full', arguments: array_intersect_key($values, $arguments), budget: $budget);
     }
 
     /**

@@ -7,6 +7,7 @@ namespace Knossos\Query;
 use Closure;
 use InvalidArgumentException;
 use Knossos\Git\GitHistoryProvider;
+use Knossos\Git\GitTimeout;
 use Knossos\Git\GitWorkingTreeProvider;
 use Knossos\Result\Answer;
 use Knossos\Result\Presentation;
@@ -99,7 +100,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                     'commits_examined' => $history['commits_examined'], 'truncated' => $history['truncated'],
                 ];
             } catch (Throwable $error) {
-                $gitMetadata['reason'] = substr($error->getMessage(), 0, self::MAX_REASON_BYTES);
+                $gitMetadata['reason'] = $error instanceof GitTimeout ? 'time_limit' : substr($error->getMessage(), 0, self::MAX_REASON_BYTES);
             }
         }
         if (!$gitMetadata['available']) {
@@ -516,13 +517,11 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             if ($this->gitWorkingTree === null) {
                 throw new InvalidArgumentException('Working-tree change discovery is unavailable.');
             }
-            $remaining = $deadline - $this->now();
-            $gitMs = $this->budget === null ? max(1, (int) ceil($remaining / 1_000_000)) : intdiv($remaining, 1_000_000);
-            if ($gitMs < 1) {
-                return ['project' => $project, 'files' => [], 'git' => $git, 'direct' => [], 'unresolved' => [], 'direct_found' => 0, 'truncation_reasons' => ['time_limit']];
-            }
             try {
+                $gitMs = GitTimeout::remaining($deadline, $this->now());
                 $changes = $this->gitWorkingTree->changes($project['root_realpath'], $baseRef, self::MAX_FILES, $gitMs);
+            } catch (GitTimeout) {
+                return ['project' => $project, 'files' => [], 'git' => $git, 'direct' => [], 'unresolved' => [], 'direct_found' => 0, 'truncation_reasons' => ['time_limit']];
             } catch (Throwable $error) {
                 throw new InvalidArgumentException('Working-tree change discovery failed: ' . substr($error->getMessage(), 0, self::MAX_REASON_BYTES), previous: $error);
             }

@@ -61,10 +61,8 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
      * `$timeoutMs` bounds the whole call. The change's impact has a fifth of
      * it (at least 1,000 ms, at most 5,000), the policy checks and the cycle scan what is
      * left (5,000 ms each at most), and the quality gate, which runs last,
-     * the rest: it stops between its phases once that is spent (`status`
-     * `truncated`, `reason` `time_limit`) rather than pass on a part. A gate
-     * phase is never cut short, so a call can overrun `$timeoutMs` by up to
-     * one phase (about 2 s on this repository's graph). The change's impact
+     * the rest. The gate checks its deadline between phases and during graph
+     * walks. Snapshot decoding can finish after the deadline. The change's impact
      * is one walk from all its direct components at once
      * ({@see ChangeImpactQueryService::changeReach()}), every dependant within
      * `$maxDepth` and every edge of each, until its share is spent; past it,
