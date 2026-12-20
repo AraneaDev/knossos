@@ -21,7 +21,7 @@ import { boundaryLabel, FAINT } from './palette'
 import type { Hues } from './palette'
 import { baseName, placeText } from './paths'
 import { blank, button, clip, rowsHeight, rowWidth, inList } from './rows'
-import { bodyLine, bodyRow } from './spacing'
+import { apart, bodyLine, bodyRow, PART_GAP } from './spacing'
 import { dependentsTitle, numberWidth, tableHead, tableRow, tableSpec, tierOf, withDependents } from './table'
 import { cells, grouped } from './text'
 import type { Loc, Row, Segment } from './types'
@@ -337,12 +337,12 @@ export function paneLayout(input: PaneInput, columns: number, height: number = D
     // Keep the action whole even when the explanation needs to be cut.
     const id = input.recovery
     const action = id === 'find' ? button(id, 'Correct input', 'f') : id ? button(id, id === 'refresh' ? 'Refresh' : 'Retry') : null
-    const prefix = action ? cells(action.text) + 2 : 0
+    const prefix = action ? cells(action.text) + PART_GAP : 0
     const room = inner - prefix
     // Wrap at a caption separator so provenance such as “previous graph” stays together.
     const split = action && cells(input.coverage) > room ? input.coverage.lastIndexOf(' · ') : -1
     const text = split < 0 ? input.coverage : input.coverage.slice(0, split)
-    const segments = action ? [action, { text: '  ' }, { text }] : [{ text }]
+    const segments = action ? [action, apart(), { text }] : [{ text }]
     rows.push(padded({ key: 'coverage', segments: clip(segments, inner) }, pad, width))
     if (split >= 0 && room > 0) rows.push(padded({ key: 'coverage-more', segments: clip([{ text: input.coverage.slice(split + 3) }], room) }, pad + prefix, width))
   }
