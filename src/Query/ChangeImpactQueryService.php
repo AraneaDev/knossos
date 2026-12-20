@@ -247,10 +247,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         $truncated = $truncated || $cut;
         $reasons[] = $cut ? 'result_limit' : null;
         ksort($entryPoints, SORT_STRING);
-        $evidence = array_map(static fn(array $node): array => [
-            'component_id' => $node['id'], 'path' => $node['relative_path'],
-            'start_line' => $node['start_line'], 'end_line' => $node['end_line'],
-        ], array_slice($direct, 0, self::MAX_EVIDENCE));
+        $evidence = self::citations($changeSet['observed']);
 
         return new ResultEnvelope(
             $projectId,
@@ -261,15 +258,28 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 'impacted_components' => $impacted, 'entry_points' => array_values($entryPoints), 'git' => $git,
                 'bounds' => ['max_files' => self::MAX_FILES, 'max_direct_components' => self::MAX_DIRECT_COMPONENTS, 'limit' => $limit, 'max_depth' => $maxDepth, 'timeout_ms' => $timeoutMs,
                     'truncation_reasons' => array_values(array_unique(array_filter($reasons, static fn(?string $reason): bool => $reason !== null)))]],
-            $evidence,
+            array_slice($evidence, 0, self::MAX_EVIDENCE),
             array_values(array_unique($warnings)),
             $truncated,
             answer: $answer,
             presentation: QueryCoverage::lists($data, ['impacted_components' => $found, 'direct_components' => $changeSet['direct_found']])
                 + ['evidence' => Presentation::list($changeSet['direct_found'], min(count($direct), self::MAX_EVIDENCE))],
             bounds: ChangeImpactReport::bounds($data['bounds']),
-            ranked: ['impacted_components' => $allImpacted, 'direct_components' => $changeSet['observed']],
+            ranked: ['impacted_components' => $allImpacted, 'direct_components' => $changeSet['observed'], 'evidence' => $evidence],
         );
+    }
+
+    /**
+     * Cite each observed component in producer order before the display cut.
+     * @param list<array<string, mixed>> $nodes
+     * @return list<array<string, mixed>>
+     */
+    private static function citations(array $nodes): array
+    {
+        return array_map(static fn(array $node): array => [
+            'component_id' => $node['id'], 'path' => $node['relative_path'],
+            'start_line' => $node['start_line'], 'end_line' => $node['end_line'],
+        ], $nodes);
     }
 
     /**
@@ -300,6 +310,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         }
 
         $answer = ChangeImpactReport::answer($reasons, $changeSet['unresolved'], $impacted !== [] || ($direct !== [] && $reach['truncation_reasons'] === []));
+        $evidence = self::citations($changeSet['observed']);
         return [new ResultEnvelope(
             $projectId,
             $changeSet['project']['active_scan_id'],
@@ -307,17 +318,14 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $data = [...ChangeImpactReport::recovery($reach, $answer), 'changed_files' => $changeSet['files'], 'unresolved_files' => $changeSet['unresolved'], 'direct_components' => $direct,
                 'impacted_components' => array_slice($impacted, 0, $limit), 'git' => $changeSet['git'],
                 'bounds' => ['max_files' => self::MAX_FILES, 'max_direct_components' => self::MAX_DIRECT_COMPONENTS, 'limit' => $limit, 'max_depth' => $maxDepth, 'timeout_ms' => $timeoutMs, 'truncation_reasons' => $reasons]],
-            array_map(static fn(array $node): array => [
-                'component_id' => $node['id'], 'path' => $node['relative_path'],
-                'start_line' => $node['start_line'], 'end_line' => $node['end_line'],
-            ], array_slice($direct, 0, self::MAX_EVIDENCE)),
+            array_slice($evidence, 0, self::MAX_EVIDENCE),
             $warnings,
             $reasons !== [],
             answer: $answer,
             presentation: QueryCoverage::lists($data, ['impacted_components' => count($impacted), 'direct_components' => $changeSet['direct_found']])
                 + ['evidence' => Presentation::list($changeSet['direct_found'], min(count($direct), self::MAX_EVIDENCE))],
             bounds: ChangeImpactReport::bounds($data['bounds']),
-            ranked: ['impacted_components' => $impacted, 'direct_components' => $changeSet['observed']],
+            ranked: ['impacted_components' => $impacted, 'direct_components' => $changeSet['observed'], 'evidence' => $evidence],
         ), array_map(static fn(array $record): string => (string) $record['node']['id'], $impacted)];
     }
 

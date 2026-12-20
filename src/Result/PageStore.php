@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Result;
 
 use Closure;
+use Knossos\Query\RequestBudget;
 use PDO;
 use Throwable;
 
@@ -45,7 +46,7 @@ final readonly class PageStore
      * @param list<mixed> $rows
      * @param array<string, array<string, array<string, mixed>>> $legends
      */
-    public function put(PageScope $scope, array $rows, int $offset, array $legends = [], ?Closure $projectRow = null): ?string
+    public function put(PageScope $scope, array $rows, int $offset, array $legends = [], ?Closure $projectRow = null, ?RequestBudget $budget = null): ?string
     {
         $total = count($rows);
         if ($this->path === null || !array_is_list($rows) || $offset < 0 || $offset >= $total || $total - $offset > self::MAX_ROWS) {
@@ -66,6 +67,9 @@ final readonly class PageStore
             $section = end($parts);
             $encoded = [];
             for ($i = $offset; $i < $total; ++$i) {
+                if ($budget?->spent()) {
+                    return null;
+                }
                 $remaining = self::UNIT_LIMIT;
                 $row = $projectRow === null ? $rows[$i] : $projectRow($rows[$i], $section);
                 if (!self::hasHeadroom($memoryLimit) || !self::fitsUnit($row, $remaining) || !self::safeRow($row, $section)) {
@@ -86,7 +90,7 @@ final readonly class PageStore
             }
             $legend = self::json(self::referencedLegends($legends, $refs));
             $bytes += strlen($legend);
-            if ($bytes > self::QUOTA) {
+            if ($bytes > self::QUOTA || $budget?->spent()) {
                 return null;
             }
             $db = $this->open();
@@ -99,9 +103,12 @@ final readonly class PageStore
             $id = (int) $db->lastInsertId();
             $insert = $db->prepare('INSERT INTO ranked VALUES(?,?,?)');
             foreach ($encoded as $position => $row) {
+                if ($budget?->spent()) {
+                    return null;
+                }
                 $insert->execute([$id, $position, $row]);
             }
-            return self::commitHandle($db, $id, $offset);
+            return $budget?->spent() ? null : self::commitHandle($db, $id, $offset);
         } catch (Throwable) {
             // Closing the dedicated connection rolls back an unfinished write.
             return null;

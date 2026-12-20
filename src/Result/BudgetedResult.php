@@ -37,15 +37,19 @@ final class BudgetedResult
      * fit a primary result cursor even when auxiliary citations cannot fit.
      * @param Closure(ResultEnvelope): ResultEnvelope $fit
      */
-    public static function reserve(ResultEnvelope $original, ResultEnvelope $preview, ResultEnvelope $first, Closure $fit, int $bytes): ?ResultEnvelope
+    public static function reserve(ResultEnvelope $original, ResultEnvelope $preview, ResultEnvelope $first, Closure $fit, int $bytes, ?RequestBudget $budget = null): ?ResultEnvelope
     {
         $reserved = [];
         $candidate = $first;
+        $attempted = [];
         $maximum = intdiv($bytes, 160);
         if ($bytes <= 2000 && isset($preview->data['bounds']) && $preview->bounds === array_diff_key($preview->data['bounds'], ['truncation_reasons' => true])) {
             $preview = $preview->withData(array_diff_key($preview->data, ['bounds' => true]));
         }
         do {
+            if ($budget?->spent()) {
+                return null;
+            }
             $before = count($reserved);
             $counts = $candidate->presentation;
             $priority = static fn(string $name): int => match (true) {
@@ -59,7 +63,8 @@ final class BudgetedResult
                 if (count($reserved) >= $maximum) {
                     break;
                 }
-                if ($count['more'] && !isset($reserved[$name]) && count(PageRows::list($original, $name)) > $count['shown']) {
+                if ($count['more'] && !isset($attempted[$name]) && count(PageRows::list($original, $name)) > $count['shown']) {
+                    $attempted[$name] = true;
                     $reserved[$name] = NextStepPlanner::page($original->projectId, $name, str_repeat('0', 64));
                 }
             }
@@ -67,7 +72,7 @@ final class BudgetedResult
                 return $before === 0 ? null : $candidate;
             }
             do {
-                $next = $fit($preview->with(nextSteps: [...$preview->nextSteps, ...array_values($reserved)]));
+                $next = self::reachable($preview, $reserved, $fit, $budget);
                 if ($next->answer?->reasons !== ['response_budget'] && (count($reserved) === 1 || $first->evidence === [] || $next->evidence !== [])) {
                     $candidate = $next;
                     break;
@@ -79,6 +84,26 @@ final class BudgetedResult
                 $reserved = array_slice($reserved, 0, $maximum, true);
             } while (true);
         } while (true);
+    }
+
+    /**
+     * A nested cursor can itself displace the parent it addresses. Remove
+     * those reservations and spend their bytes on rows from the same preview.
+     * Each retry removes at least one cursor and never reintroduces it here.
+     * @param array<string, array<string, mixed>> $reserved
+     * @param Closure(ResultEnvelope): ResultEnvelope $fit
+     */
+    private static function reachable(ResultEnvelope $preview, array &$reserved, Closure $fit, ?RequestBudget $budget): ResultEnvelope
+    {
+        do {
+            $count = count($reserved);
+            $result = $fit($preview->with(nextSteps: [...$preview->nextSteps, ...array_values($reserved)]));
+            if ($result->answer?->reasons === ['response_budget'] || $budget?->spent()) {
+                return $result;
+            }
+            $reserved = array_filter($reserved, static fn(array $action): bool => $result->presentation[$action['section']]['more'] ?? false);
+        } while (count($reserved) < $count);
+        return $result;
     }
 
     /** Keep the heading and closing pointer together. Admit whole sections in priority order. */

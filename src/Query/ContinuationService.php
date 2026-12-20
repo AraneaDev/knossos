@@ -32,7 +32,7 @@ final readonly class ContinuationService
      * @param array<string, mixed> $arguments
      * @param Closure(ResultEnvelope): ResultEnvelope $fit
      */
-    public function retain(string $tool, array $arguments, ResultEnvelope $original, ResultEnvelope $preview, ResultEnvelope $first, Closure $fit, int $bytes): ResultEnvelope
+    public function retain(string $tool, array $arguments, ResultEnvelope $original, ResultEnvelope $preview, ResultEnvelope $first, Closure $fit, int $bytes, ?RequestBudget $budget = null): ResultEnvelope
     {
         if ($original->answer === null || !array_filter(array_column($first->presentation, 'more'))) {
             return $first;
@@ -45,7 +45,10 @@ final readonly class ContinuationService
             unset($arguments['response_profile'], $arguments['max_bytes'], $arguments['refresh_if_stale']);
             $digest = PageScope::digest($tool, $arguments);
             $store = RuntimeFactory::pageStore($this->pdo);
-            $candidate = BudgetedResult::reserve($original, $preview, $first, $fit, $bytes);
+            $candidate = BudgetedResult::reserve($original, $preview, $first, $fit, $bytes, $budget);
+            if ($budget?->spent()) {
+                return $first;
+            }
             if ($candidate === null) {
                 return $this->fallback($first, $preview, $fit);
             }
@@ -64,7 +67,10 @@ final readonly class ContinuationService
                 $rows = PageRows::list($original, $name);
                 $shown = $candidate->presentation[$name]['shown'];
                 $scope = new PageScope($project['root_realpath'], $original->projectId, $original->snapshotId, $digest, $name, $original->answer, $project['generation'], $tool, PageRows::answer($original, $name));
-                $cursor = $store->put($scope, $rows, $shown, projectRow: PageRows::project(...));
+                $cursor = $store->put($scope, $rows, $shown, projectRow: PageRows::project(...), budget: $budget);
+                if ($budget?->spent()) {
+                    return $first;
+                }
                 if ($cursor === null) {
                     $rerun = true;
                     continue;

@@ -140,7 +140,7 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
         }
         $answer = Answer::aggregate([$scope, $policyAnswer, $qualityGate->answer, $cycleAnswer]);
         $sectionEvidence = array_merge(...array_map(static fn(ReviewSection $section): array => $section->evidence, $sections));
-        $evidence = array_slice([...$change->evidence, ...$sectionEvidence], 0, 100);
+        $evidence = [...$change->ranked['evidence'], ...$sectionEvidence];
         return new ResultEnvelope(
             $projectId,
             $project['active_scan_id'],
@@ -160,7 +160,7 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
                 // not the change's truncation reasons, which its section carries.
                 'bounds' => ['timeout_ms' => $timeoutMs] + array_diff_key($change->data['bounds'], ['truncation_reasons' => true]) + ['cycle_scan_limit' => 100],
             ],
-            $evidence,
+            array_slice($evidence, 0, 100),
             array_values(array_unique([...$change->warnings, ...array_merge(...array_map(static fn(ReviewSection $section): array => $section->warnings, $sections))])),
             $changeReasons !== [] || $policyCheck->truncated || $qualityGate->truncated || $cycles->truncated,
             answer: $answer,
@@ -168,9 +168,9 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
                 + QueryCoverage::lists($policyCheck->data, ['violations_touching_change' => $policyCheck->data['touching_violation_count'] ?? 0], 'policy_check.')
                 + QueryCoverage::lists($qualityGate->data, prefix: 'quality_gate.')
                 + $cycles->presentation
-                + ['evidence' => Presentation::list($change->evidenceTotal() + count($sectionEvidence), count($evidence))],
+                + ['evidence' => Presentation::list(count($evidence), min(100, count($evidence)))],
             bounds: $data['bounds'],
-            ranked: $cycles->ranked + $policyCheck->ranked + ['change.direct_components' => $change->ranked['direct_components'], 'change.impacted_components' => $change->ranked['impacted_components'], 'evidence' => [...$change->evidence, ...$sectionEvidence]],
+            ranked: $cycles->ranked + $policyCheck->ranked + ['change.direct_components' => $change->ranked['direct_components'], 'change.impacted_components' => $change->ranked['impacted_components'], 'evidence' => $evidence],
         );
     }
 

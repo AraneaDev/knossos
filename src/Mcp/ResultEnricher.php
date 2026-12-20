@@ -79,7 +79,7 @@ final readonly class ResultEnricher
                 return $result;
             }
             $scope = $effective ?? $arguments;
-            return $this->probe->continuations()->retain($toolName, $scope, $envelope, $enriched, $result, $fit, $maxBytes);
+            return $this->probe->continuations()->retain($toolName, $scope, $envelope, $enriched, $result, $fit, $maxBytes, $budget);
         }
         $format = new ResultBudget($profile, $total, $maxBytes, $budget, $this->measurer);
         return $format->fit($enriched, $toolName, $arguments);

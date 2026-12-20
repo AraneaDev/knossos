@@ -6,9 +6,17 @@ namespace Knossos\Tests\Phpunit\Mcp;
 
 use Knossos\Mcp\JsonRpc;
 use Knossos\Mcp\McpServerAssembly;
+use Knossos\Mcp\ResultEnricher;
 use Knossos\Mcp\ToolService;
+use Knossos\Query\ContinuationService;
+use Knossos\Query\RequestBudget;
+use Knossos\Query\StalenessProbe;
+use Knossos\Query\StalenessSnapshot;
 use Knossos\Result\Answer;
+use Knossos\Result\BudgetedResult;
 use Knossos\Result\PageScope;
+use Knossos\Result\Presentation;
+use Knossos\Result\ResultEnvelope;
 use Knossos\Roots\AllowedRoots;
 use Knossos\Roots\RootException;
 use Knossos\Runtime\RuntimeFactory;
@@ -101,6 +109,83 @@ final class ContinuationTest extends KnossosTestCase
             self::assertSame($expected, $found);
             self::assertNotContains('continue_result', array_column($page['actions'], 'tool'));
         }
+    }
+
+    public function testNestedActionsLeaveRoomForTheirParents(): void
+    {
+        $scan = $this->pdo->query('SELECT active_scan_id FROM projects')->fetchColumn();
+        $ranked = $data = $presentation = [];
+        foreach (['test_files', 'test_files_via_wiring'] as $name) {
+            $presentation[$name] = Presentation::list(30, 30);
+            for ($i = 0; $i < 30; ++$i) {
+                $row = ['path' => "tests/Example$i.php", 'distance' => 1, 'via' => array_fill(0, 6, 'via')];
+                $ranked[$name][] = $row;
+                $row['via'] = array_slice($row['via'], 0, 3);
+                $data[$name][] = $row;
+                $presentation["$name.$i.via"] = Presentation::list(6, 3);
+            }
+        }
+        $original = new ResultEnvelope($this->id, $scan, 'Test files', $data, answer: Answer::complete(), presentation: $presentation, ranked: $ranked);
+        $fit = static fn(ResultEnvelope $input): ResultEnvelope => BudgetedResult::fit($input, 6000, 'standard');
+        $page = (new ContinuationService($this->pdo))->retain('test_impact', [], $original, $original, $fit($original), $fit, 6000);
+        self::assertGreaterThan(5000, $page->meta['result_bytes']);
+        foreach (array_keys($data) as $name) {
+            self::assertNotEmpty($page->data[$name]);
+            $cursor = $this->cursor($page->jsonSerialize(), $name);
+            $next = $this->tools->call('continue_result', ['project_id' => $this->id, 'cursor' => $cursor]);
+            self::assertSame(count($page->data[$name]), $next->data['offset']);
+        }
+        foreach ($page->nextSteps as $step) {
+            self::assertTrue($page->presentation[$step['section']]['more']);
+        }
+    }
+
+    public function testChangeAndReviewCitationsIncludeTheEntireObservedRanking(): void
+    {
+        $methods = array_map(static fn(int $i): string => "public function m$i(): void {}\n", range(1, 142));
+        file_put_contents($this->root . '/Large.php', '<?php class Large {' . implode('', $methods) . '}');
+        (new ProjectScanService($this->pdo, self::repositoryRoot(), [$this->root]))->scan($this->root);
+        $expected = $this->pdo->query("SELECT n.id AS component_id, f.relative_path AS path, n.start_line, n.end_line FROM nodes n JOIN files f ON f.id=n.file_id WHERE f.relative_path='Large.php' AND n.kind IN ('class','method') ORDER BY n.canonical_name,n.id")->fetchAll(PDO::FETCH_ASSOC);
+        self::assertGreaterThan(100, count($expected));
+        foreach (['changed_files_impact', 'review_diff'] as $tool) {
+            $first = $this->tools->call($tool, ['project_id' => $this->id, 'files' => ['Large.php'], 'max_depth' => 1, 'limit' => 2, 'response_profile' => 'full', 'refresh_if_stale' => false])->jsonSerialize();
+            self::assertSame(count($expected), $first['presentation']['evidence']['found']);
+            $rows = $first['evidence'];
+            $page = $first;
+            while (count($rows) < count($expected)) {
+                $cursor = $this->cursor($page, 'evidence');
+                $page = $this->tools->call('continue_result', ['project_id' => $this->id, 'cursor' => $cursor])->jsonSerialize();
+                self::assertSame(count($rows), $page['data']['offset']);
+                self::assertSame($first['answer'], $page['answer']);
+                array_push($rows, ...$page['data']['rows']);
+            }
+            self::assertSame($expected, $rows);
+        }
+    }
+
+    public function testDeadlineStopsCacheProjectionAndInsertionWithoutLosingFirstAnswer(): void
+    {
+        $scan = $this->pdo->query('SELECT active_scan_id FROM projects')->fetchColumn();
+        $ranked = array_fill(0, 500, ['path' => 'example.php']);
+        $original = new ResultEnvelope($this->id, $scan, 'Files', ['files' => [$ranked[0]]], answer: Answer::complete(), presentation: ['files' => Presentation::list(500, 1)], ranked: ['files' => $ranked]);
+        $enricher = new ResultEnricher(new StalenessProbe($this->pdo));
+        $probed = new StalenessSnapshot($this->id, ['state' => 'fresh'], $scan);
+        // The first deadline lands during projection, the second inside the insert transaction.
+        foreach ([25, 650] as $at) {
+            $ticks = 0;
+            $budget = RequestBudget::start(1000, static function () use (&$ticks, $at): int {
+                return ++$ticks >= $at ? 1_000_000_000 : 0;
+            });
+            $page = $enricher->enrich($original, 'file_metrics', 'standard', 6000, $probed, budget: $budget);
+            self::assertSame($original->data, $page->data);
+            self::assertSame($original->answer, $page->answer);
+            self::assertSame([], $page->nextSteps);
+            self::assertSame($at === 650, is_file($this->db . '.pages.sqlite'));
+            self::assertGreaterThanOrEqual($at, $ticks);
+            self::assertLessThan($at + 5, $ticks);
+        }
+        $sidecar = new PDO('sqlite:' . $this->db . '.pages.sqlite');
+        self::assertSame(0, (int) $sidecar->query("SELECT count(*) FROM sqlite_master WHERE name='lists'")->fetchColumn());
     }
 
     public function testFileContextRetainsTheNestedTestRanking(): void

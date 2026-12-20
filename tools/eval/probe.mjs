@@ -221,14 +221,10 @@ async function replay(call, project_id, name, version, self) {
         !action.args.to
     )
         throw new Error("Missing flow suggestion for " + name);
-    await call(name + ":suggested", action.tool, {
-        ...action.args,
-        ...profile,
-    });
+    await call(name + ":suggested", action.tool, action.args);
     const { from, to } = action.args;
     await call(name + ":swapped", action.tool, {
         ...action.args,
-        ...profile,
         from: to,
         to: from,
     });
