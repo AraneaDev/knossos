@@ -11,7 +11,7 @@ import { openRow } from './navigate-actions'
 import { missingMarked, startMove } from './notes-actions'
 import { disable, wrapper } from './port'
 import type { Port } from './port'
-import { evidence, missed, projectOf, retryOnce, worktree } from './recovery'
+import { evidence, missed, projectOf, readScope, retryOnce } from './recovery'
 import { mod } from './state'
 
 /** How long the finder waits after a keystroke before it asks: a word typed fast is one search. */
@@ -113,10 +113,21 @@ async function loadSearch(io: Port): Promise<void> {
     await io.state.search.update((f): SearchState => ({ ...f, for: '', phase: 'idle', answer: null }))
     return
   }
-  const tree = await worktree(io)
+  const scope = await readScope(io)
   await io.state.search.update((f): SearchState => ({ ...f, phase: 'searching' }))
   const parsed = parseGraphSearch(await wrapper(io, 'graph-search', searchArgs(query), SEARCH_TIMEOUT_MS))
-  if (tree !== await worktree(io)) return
+  const current = await readScope(io)
+  if (scope.project !== current.project) return
+  if (scope.tree !== current.tree) {
+    // Keep an interrupted query retryable, but never open a match from the obsolete snapshot.
+    const search = await io.state.search.update((f): SearchState => {
+      if (f.phase !== 'searching' || f.query.trim() !== query) return f
+      const previous = f.for === query ? f : { query: f.query, answer: null }
+      return { ...previous, for: query, phase: 'idle', failed: true }
+    })
+    if (search.query.trim() === query) mod.search.openWhenFound = false
+    return
+  }
   if (parsed?.status === 'no-binary') return disable(io)
   const stamp = parsed?.status === 'ok' ? evidence(await io.state.dashboard.read(), await io.clock.now()) : {}
   await io.state.search.update((f): SearchState => ({ query: f.query, for: query, phase: 'idle', answer: parsed, ...stamp }))

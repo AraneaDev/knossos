@@ -7,16 +7,25 @@ export const projectOf = (d: Dashboard | null): string => JSON.stringify([d?.pro
 
 /** A replacement can restore a previous ID. Its old work must stay invalid. */
 export function graphChanged(before: Dashboard | null, after: Dashboard): void {
-  if (projectOf(before) === projectOf(after) && before?.snapshot_id === after.snapshot_id) return
+  const switched = projectOf(before) !== projectOf(after)
+  if (!switched && before?.snapshot_id === after.snapshot_id) return
+  if (switched) mod.loads.projectGeneration++
   mod.loads.graphGeneration++
   mod.loads.previousGraph = before?.status === 'ok' ? { project: projectOf(before), snapshot: before.snapshot_id } : null
 }
 
+/** A newer snapshot retires a reply, but its owner may still settle a pending indicator within this project. */
+export async function readScope(io: Port, graph?: Dashboard | null) {
+  const { graphGeneration, projectGeneration } = mod.loads
+  const session = mod.generations.register
+  const [d, root] = await Promise.all([graph === undefined ? io.state.dashboard.read() : graph, io.session.root().catch(() => null)])
+  const project = JSON.stringify([session, projectGeneration, root, projectOf(d)])
+  return { project, tree: JSON.stringify([project, graphGeneration, d?.snapshot_id]) }
+}
+
 /** The host can switch working trees before the dashboard for the new project arrives. */
 export async function worktree(io: Port, graph?: Dashboard | null): Promise<string> {
-  const generation = [mod.generations.register, mod.loads.graphGeneration]
-  const [d, root] = await Promise.all([graph === undefined ? io.state.dashboard.read() : graph, io.session.root().catch(() => null)])
-  return JSON.stringify([generation, root, projectOf(d), d?.snapshot_id])
+  return (await readScope(io, graph)).tree
 }
 
 export type Current = () => Promise<boolean>

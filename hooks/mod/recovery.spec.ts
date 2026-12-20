@@ -356,4 +356,27 @@ describe('pane recovery', () => {
     await settle()
     expect(mod.session.disabled).toBe(false)
   })
+
+  it('lets the finder retry after a real dashboard advance interrupts its current search', async () => {
+    const p = pane({ dashboard: JSON.stringify({ ...graph, snapshot_id: 's1' }), 'graph-search': JSON.stringify({ ...paneFacts, status: 'ok', results: [] }) })
+    p.values.set('view', { ...view, finding: true, inspect: null })
+    p.values.set('search', { phase: 'idle', query: '', for: null, answer: null })
+    const run = p.io.process.run
+    const release = delay(p, '{"status":"no-binary"}')
+    handlersOf(p.io).type('find', 'Foo')
+    await settle()
+    await p.advance(200)
+    expect(p.values.get('search')).toMatchObject({ phase: 'searching' })
+    p.io.process.run = run
+    expect(await refreshDashboard(p.io)).toBe(true)
+    release()
+    await settle()
+    expect(mod.session.disabled).toBe(false)
+    expect(p.values.get('search')).toMatchObject({ phase: 'idle', for: 'Foo', failed: true })
+    p.press('retry:search')
+    await settle()
+    await p.advance()
+    expect(p.values.get('search')).toMatchObject({ phase: 'idle', for: 'Foo', evidenceSnapshot: 's1', answer: { status: 'ok' } })
+    expect(p.ran('graph-search')).toHaveLength(2)
+  })
 })

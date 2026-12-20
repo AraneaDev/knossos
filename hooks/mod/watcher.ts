@@ -17,7 +17,7 @@ import { cdFor } from '../lib/test-commands'
 import { isWatching, LIVE_OFF, liveAfter, liveChanged, snapshotOf, watchLines } from '../lib/live'
 import { SingleFlight } from '../lib/scheduler'
 import { deliverNote, turnEndNote } from './agent'
-import { projectOf, worktree } from './recovery'
+import { projectOf, readScope, worktree } from './recovery'
 import { refreshDashboard } from './loaders'
 import { readHeadRev } from './session-baseline'
 import { disable, keepScan, light, presentPythons, shownChanges, sleep, wrapper } from './port'
@@ -321,11 +321,22 @@ export type ScanScope = { tree: string }
 
 /** One rescan; a run that throws leaves the header saying it failed rather than scanning forever. */
 async function rescanSafely(io: Port, scope: ScanScope, root?: string): Promise<void> {
+  const initial = await readScope(io)
   try {
     await runRescan(io, scope, root)
   } catch {
     if (scope.tree !== await worktree(io)) return
     await io.state.rescan.update((): RescanState => ({ phase: 'failed', reason: null })).catch(() => undefined)
+  } finally {
+    // The watcher may already have reloaded the dashboard before outwaitOther wakes up.
+    if (mod.scans.rescanOwner === scope) {
+      const current = await readScope(io).catch(() => null)
+      if (current?.project === initial.project && current.tree !== scope.tree) {
+        await io.state.rescan.update((r): RescanState =>
+          mod.scans.rescanOwner === scope && r.phase === 'scanning' ? { phase: 'idle', reason: null } : r).catch(() => undefined)
+      }
+    }
+    if (mod.scans.rescanOwner === scope) mod.scans.rescanOwner = null
   }
 }
 
@@ -352,6 +363,7 @@ type Landed = { kind: 'ok'; degraded: string | null; retry: boolean } | { kind: 
  */
 async function runRescan(io: Port, scope: ScanScope, root?: string): Promise<void> {
   if (mod.session.disabled || scope.tree !== await worktree(io)) return
+  mod.scans.rescanOwner = scope
   await io.state.rescan.update((): RescanState => ({ phase: 'scanning', reason: null }))
   await startMotion(io, null)
   const otherScan = await outwaitOther(io)
