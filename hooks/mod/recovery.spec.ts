@@ -364,6 +364,38 @@ describe('pane recovery', () => {
     expect(mod.session.disabled).toBe(false)
   })
 
+  it.each([true, false])('keeps completed finder and churn rows inside their project (refresh %s)', async refresh => {
+    const other = { ...graph, project_id: 'p2', project_root: '/other' }
+    const match = { type: 'component', name: 'Foo', canonical_name: 'OldFoo', kind: 'class', path: 'Foo.php', line: 1, boundary: null }
+    const notes = [{ canonical_name: 'OldFoo', author: 'user', text: 'Old note' }]
+    const p = pane({ dashboard: JSON.stringify(other), 'graph-search': JSON.stringify({ ...paneFacts, status: 'ok', results: [match], notes }) })
+    p.values.set('view', { ...view, finding: true, inspect: null })
+    p.values.set('search', { phase: 'idle', query: '', for: null, answer: null })
+    const actions = handlersOf(p.io)
+    actions.type('find', 'Foo')
+    await settle()
+    await p.advance(200)
+    expect((await currentInput(p.io, true))?.finder?.results).toHaveLength(1)
+    expect((await currentInput(p.io, true))?.finder?.notes).toHaveLength(1)
+    const project = (await p.io.state.search.read()).project
+    p.values.set('churn', { project, phase: 'done', answer: { status: 'ok', files: [{ path: 'Foo.php' }] } })
+    if (refresh) {
+      actions.submit('find', 'Next')
+      await settle()
+      expect(mod.search.openWhenFound).toBe(true)
+      await refreshDashboard(p.io)
+      expect(mod.search.openWhenFound).toBe(false)
+      expect(p.values.get('search')).toMatchObject({ query: '', for: null, answer: null })
+    } else p.values.set('dashboard', other)
+    const input = await currentInput(p.io, true)
+    expect(input?.finder?.results).toEqual([])
+    expect(input?.finder?.notes).toEqual([])
+    expect(input?.churn.files).toEqual([])
+    actions.submit('find', 'Foo')
+    await settle()
+    expect(p.values.get('view')).toMatchObject({ inspect: null })
+  })
+
   it('lets the finder retry after a real dashboard advance interrupts its current search', async () => {
     const p = pane({ dashboard: JSON.stringify({ ...graph, snapshot_id: 's1' }), 'graph-search': JSON.stringify({ ...paneFacts, status: 'ok', results: [] }) })
     p.values.set('view', { ...view, finding: true, inspect: null })

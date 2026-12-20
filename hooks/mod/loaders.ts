@@ -6,7 +6,7 @@
  * runs on a timer, never inside a render, and stores its answer only while
  * it is still the one wanted.
  */
-import { evidence, graphChanged, missed, projectOf, retryOnce, viewKey, worktree } from './recovery'
+import { evidence, graphChanged, missed, projectOf, resetFinder, retryOnce, viewKey, worktree } from './recovery'
 import type { Current } from './recovery'
 import type { Evidence, RetrySource, BranchState, ChurnState, ComponentDetail, NotesFilter, NotesState, CouplingState, Dashboard, DetailState, DiffState, FileDetail, Inspected, KnossosView, RefreshState, RescanState, RingsState, RouteState } from '../../types'
 import { UPGRADE } from '../lib/coverage'
@@ -147,6 +147,7 @@ async function readDashboard(io: Port, current?: Current): Promise<void> {
   const before = shown?.stored === true ? null : shown
   // The rows the new snapshot changed light up for a moment once it lands, and the pane's motion plays.
   await light(io, flashKeys(before, parsed as Dashboard), now)
+  if (shown && projectOf(shown) !== projectOf(parsed)) await resetFinder(io)
   graphChanged(shown, parsed)
   await io.state.dashboard.update(() => parsed)
   if (parsed.status === 'ok' && before?.status === 'ok' && before.snapshot_id !== parsed.snapshot_id) {

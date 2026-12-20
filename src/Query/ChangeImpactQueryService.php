@@ -13,8 +13,6 @@ use Knossos\Result\Answer;
 use Knossos\Result\Presentation;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Scanner\Protocol\RelativePath;
-use Knossos\Store\ChunkedInQuery;
-use Knossos\Store\NodeQueries;
 use Knossos\Store\SharedNodeKinds;
 use PDO;
 use Throwable;
@@ -63,7 +61,8 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             throw new InvalidArgumentException('max_commits must be between 1 and 5000.');
         }
         $project = $this->project($projectId);
-        $impact = $this->impactQueries->impactAnalysis($projectId, $symbol, $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs);
+        $paths = [];
+        $impact = $this->impactQueries->impactAnalysis($projectId, $symbol, $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, paths: $paths);
         $target = $impact->data['target'] ?? null;
         if (!is_array($target)) {
             $unmatched = ($impact->data['candidates'] ?? null) === [];
@@ -85,7 +84,6 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 'node' => $record['node'], 'distance' => $record['distance'], 'path_confidence' => $record['path_confidence'],
             ];
         }
-        $paths = $this->nodePaths(array_keys($components));
         $gitMetadata = ['available' => false, 'reason' => 'provider_unavailable', 'since_days' => $sinceDays, 'max_commits' => $maxCommits];
         $history = ['files' => [], 'truncated' => false];
         $warnings = $impact->warnings;
@@ -342,10 +340,10 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             ->search($projectId, array_column($changeSet['direct'], 'id'), $maxDepth, $edgeKinds, $minimumRank, $deadline, budget: $this->budget);
         // A file holding any test that reaches the change by a call is a direct one;
         // the rest reach it only because they build the application.
-        $testFiles = $this->testFiles(array_diff_key($search['tests'], $search['wired']));
+        $testFiles = $this->testFiles(array_diff_key($search['tests'], $search['wired']), $search['details']);
         $direct = array_flip(array_column($testFiles, 'path'));
         $wiredFiles = array_values(array_filter(
-            $this->testFiles(array_intersect_key($search['tests'], $search['wired'])),
+            $this->testFiles(array_intersect_key($search['tests'], $search['wired']), $search['details']),
             static fn(array $entry): bool => !isset($direct[$entry['path']]),
         ));
         $reasons = [...$changeSet['truncation_reasons'], ...$search['truncation_reasons']];
@@ -431,22 +429,20 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
      * Group test components by file: nearest distance first, then path.
      *
      * @param array<string, int> $tests test node id => shortest distance
+     * @param array<string, array{?string, string}> $details test id => declaration path and display name
      * @return list<array{path: string, distance: int, via: list<string>}>
      */
-    private function testFiles(array $tests): array
+    private function testFiles(array $tests, array $details): array
     {
-        $ids = array_map('strval', array_keys($tests));
-        $paths = $this->nodePaths($ids);
-        $names = $this->displayNames($ids);
         $byPath = [];
         foreach ($tests as $id => $distance) {
-            $path = $paths[$id] ?? null;
+            [$path, $name] = $details[$id];
             if ($path === null) {
                 continue;
             }
             $byPath[$path] ??= ['path' => $path, 'distance' => PHP_INT_MAX, 'via' => []];
             $byPath[$path]['distance'] = min($byPath[$path]['distance'], $distance);
-            $byPath[$path]['via'][] = $names[$id] ?? '';
+            $byPath[$path]['via'][] = $name;
         }
         $testFiles = [];
         foreach ($byPath as $entry) {
@@ -456,20 +452,6 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         }
         usort($testFiles, static fn(array $a, array $b): int => ($a['distance'] <=> $b['distance']) ?: ($a['path'] <=> $b['path']));
         return $testFiles;
-    }
-
-    /**
-     * Display names for a node set, one query per 500 ids.
-     *
-     * @param list<string> $nodeIds @return array<string, string>
-     */
-    private function displayNames(array $nodeIds): array
-    {
-        $names = [];
-        foreach (ChunkedInQuery::rows($this->pdo, 'SELECT id, display_name FROM nodes WHERE id IN (%s)', $nodeIds) as $row) {
-            $names[(string) $row['id']] = (string) $row['display_name'];
-        }
-        return $names;
     }
 
     /**
@@ -568,15 +550,5 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         return $candidate['distance'] < $kept['distance']
             || ($candidate['distance'] === $kept['distance']
                 && self::CONFIDENCE_RANK[$candidate['path_confidence']] > self::CONFIDENCE_RANK[$kept['path_confidence']]);
-    }
-
-    /**
-     * Evidence paths for a node set, used to map files back to components.
-     *
-     * @param list<string> $nodeIds @return array<string, string>
-     */
-    private function nodePaths(array $nodeIds): array
-    {
-        return NodeQueries::paths($this->pdo, $nodeIds);
     }
 }

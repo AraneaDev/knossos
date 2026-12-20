@@ -1,5 +1,7 @@
 import type { Dashboard, PaneAnswer, PaneFacts, PaneList, PaneTab } from '../../types'
 
+export const projectOf = (d: Dashboard | null): string => JSON.stringify([d?.project_id, d?.project_root])
+
 export const UPGRADE = 'Upgrade Knossos and its pane together (pane format 2 required).'
 
 /** One shared caption for the prompt, the Claude pane and the terminal and browser frames. */

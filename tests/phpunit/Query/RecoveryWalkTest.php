@@ -28,6 +28,68 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('query')]
 final class RecoveryWalkTest extends KnossosTestCase
 {
+    public function testPublicReportsRetainEvidenceWithoutReadsAfterExpiry(): void
+    {
+        $readsAfter = [];
+        foreach (['rings', 'tests', 'change'] as $report) {
+            [$pdo, $project, $reads, $checkout] = $this->graph();
+            $clock = static fn(): int => $reads->count === 0 ? 0 : 100_000_000;
+            $queries = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->forRequest(RequestBudget::start(100, $clock));
+            $result = match ($report) {
+                'rings' => $queries->impactAnalysis($project, $checkout, edgeKinds: ['calls'], minConfidence: 'probable', rings: true),
+                'tests' => $queries->services()->changeQueries->testImpact($project, ['src/Checkout.php'], edgeKinds: ['calls'], minConfidence: 'probable'),
+                'change' => $queries->services()->changeQueries->changeImpact($project, $checkout, 30, 50, 4, 10, ['calls'], 'probable', 100),
+            };
+            self::assertSame('partial', $result->answer?->state);
+            self::assertSame(1, $reads->count);
+            match ($report) {
+                'rings' => self::assertSame(1, $result->data['rings'][0]['tests']),
+                'tests' => self::assertSame([['path' => 'Direct.php', 'distance' => 1, 'via' => ['Direct']]], $result->data['test_files']),
+                'change' => self::assertSame(['src/Checkout.php', 'Direct.php'], array_column($result->data['risk_ranking'], 'relative_path')),
+            };
+            $readsAfter[$report] = $reads->afterEdge;
+        }
+        self::assertSame(['rings' => [], 'tests' => [], 'change' => []], $readsAfter);
+    }
+
+    public function testChangeReachFetchesOnlyTheRemainingEdgeAllowance(): void
+    {
+        [$pdo, $project, $reads, $checkout] = $this->graph();
+        $pdo->exec("WITH RECURSIVE copies(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM copies WHERE i<1001)
+            INSERT INTO edges (id, project_id, kind, source_id, target_id, origin, confidence, owner_key, last_scan_id)
+            SELECT 'copy-'||i, project_id, kind, source_id, target_id, origin, confidence, owner_key, last_scan_id
+            FROM edges, copies WHERE kind='calls' AND confidence='probable'");
+        $clock = static fn(): int => 0;
+        $budget = RequestBudget::start(100, $clock);
+        $budget->charge('edges', $budget->allowance('edges') - 1);
+        $queries = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->forRequest($budget);
+        $result = $queries->services()->impactQueries->changeReach($project, [['id' => $checkout, 'kind' => 'class']], 4, ['calls'], 'probable', $budget->deadline(100));
+        self::assertSame(['edge_limit'], $result['truncation_reasons']);
+        self::assertCount(1, $result['dependants']);
+        self::assertSame([1], $reads->pages);
+
+        // A capped impact page also debits the row that proves it overflowed.
+        $budget = RequestBudget::start(100, static fn(): int => 91_000_000, 0);
+        $budget->charge('edges', $budget->allowance('edges') - 501);
+        $queries = ArchitectureQueryService::forDatabase($pdo, static fn(): int => 91_000_000)->services()->forRequest($budget);
+        $queries->impactAnalysis($project, $checkout, edgeKinds: ['calls'], minConfidence: 'probable');
+        self::assertSame(0, $budget->allowance('edges'));
+    }
+
+    public function testLateRecoveryCannotReadThroughAPropertyOwner(): void
+    {
+        [$pdo, $project, $reads, $checkout] = $this->graph();
+        $property = StableId::symbol($project, 'php', 'class', 'Weak');
+        $pdo->prepare("UPDATE nodes SET kind='property' WHERE id=?")->execute([$property]);
+        $pdo->prepare("UPDATE edges SET kind='contains', source_id=?, target_id=? WHERE source_id=? AND kind='calls'")->execute([$checkout, $property, $property]);
+        $pdo->prepare("UPDATE edges SET confidence='certain' WHERE target_id=? AND kind='calls'")->execute([$checkout]);
+        $clock = static fn(): int => isset($reads->roots) ? 91_000_000 : 0;
+        $budget = RequestBudget::start(100, $clock);
+        $result = (new TestReachSearch($pdo, $clock))->search($project, [$property], 4, ['calls'], 3, $budget->deadline(100), budget: $budget);
+        self::assertSame('direct_only', $result['recovery']['strategy']);
+        self::assertSame([$property => 0], $result['tests']);
+    }
+
     public function testRustTraitLookupCannotDisplaceTheDirectPage(): void
     {
         [$pdo, $project, $reads, $checkout] = $this->graph();
@@ -330,9 +392,21 @@ final class RecoveryReadCounter extends PDOStatement
 {
     protected function __construct(private object $reads) {}
 
+    public function fetchAll(int $mode = PDO::FETCH_DEFAULT, mixed ...$args): array
+    {
+        $rows = parent::fetchAll($mode, ...$args);
+        if (str_contains($this->queryString, 'AS page_key')) {
+            $this->reads->pages[] = count($rows);
+        }
+        return $rows;
+    }
+
     public function execute(?array $params = null): bool
     {
         ++$this->reads->total;
+        if (str_contains($this->queryString, 'HAVING COUNT(DISTINCT CASE')) {
+            $this->reads->roots = true;
+        }
         if (str_contains($this->queryString, '$.impl_trait')) {
             $this->reads->traitLookup ??= $this->reads->total;
         }

@@ -38,10 +38,19 @@ final class PluginHarness
     /** Ids per seeded read, well under SQLite's 999-variable floor. */
     private const CHUNK = 500;
 
-    /** @var array<string, list<array{0: string, 1: string}>> project id => [test module id, its path], for the tests importing the engine */
+    /** @var array<string, array<string, array{string, string}>> project id => test module id => [path, name], for the tests importing the engine */
     private array $harnessTests = [];
 
     public function __construct(private readonly PDO $pdo) {}
+
+    /**
+     * The declaration path and display name of a returned harness test.
+     * @return array{string, string}
+     */
+    public function details(string $projectId, string $test): array
+    {
+        return $this->harnessTests[$projectId][$test];
+    }
 
     /**
      * Every hooks entry of the project that a harness test loads: for the
@@ -110,7 +119,7 @@ final class PluginHarness
                 }
                 $this->harnessTests[$projectId] = $read;
             }
-            foreach ($this->harnessTests[$projectId] as [$test, $path]) {
+            foreach ($this->harnessTests[$projectId] as $test => [$path]) {
                 if (str_starts_with($path, $prefix)) {
                     $tests[] = $test;
                 }
@@ -128,7 +137,7 @@ final class PluginHarness
      * The test modules that import the engine's package at run time, with
      * their paths, sorted by id. Sought from the package's one node.
      *
-     * @return list<array{0: string, 1: string}>
+     * @return array<string, array{string, string}>
      */
     private function readHarnessTests(string $projectId, ?RequestBudget $budget): array
     {
@@ -137,7 +146,7 @@ final class PluginHarness
         $package = $this->pdo->prepare("SELECT id FROM nodes INDEXED BY nodes_project_canonical_idx WHERE project_id = ? AND canonical_name = ? AND kind = 'package' ORDER BY id");
         $package->execute([$projectId, self::PACKAGE]);
         $importers = $this->pdo->prepare(
-            'SELECT e.source_id, e.kind, e.attributes_json, f.relative_path FROM edges e INDEXED BY edges_project_target_idx '
+            'SELECT e.source_id, e.kind, e.attributes_json, f.relative_path, s.display_name FROM edges e INDEXED BY edges_project_target_idx '
             . 'JOIN nodes s ON s.id = e.source_id JOIN files f ON f.id = s.file_id '
             . 'WHERE e.project_id = ? AND e.target_id = ? AND e.kind = ? '
             . 'AND EXISTS (SELECT 1 FROM classifications c WHERE c.project_id = e.project_id AND c.node_id = e.source_id AND c.role = ?) '
@@ -151,12 +160,12 @@ final class PluginHarness
             $importers->execute([$projectId, (string) $id, 'imports', ReportableComponent::TEST_ROLE]);
             foreach ($importers->fetchAll(PDO::FETCH_ASSOC) as $row) {
                 if (!ErasedTypeEdge::matches($row)) {
-                    $tests[(string) $row['source_id']] = [(string) $row['source_id'], (string) $row['relative_path']];
+                    $tests[(string) $row['source_id']] = [(string) $row['relative_path'], (string) $row['display_name']];
                 }
             }
         }
         ksort($tests, SORT_STRING);
 
-        return array_values($tests);
+        return $tests;
     }
 }

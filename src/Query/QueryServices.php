@@ -53,6 +53,7 @@ final readonly class QueryServices
         public RefreshPolicy $refreshPolicy,
         public Closure $clock,
         private Closure $forRequest,
+        public ?RequestBudget $budget = null,
     ) {}
 
     /**
@@ -122,6 +123,7 @@ final readonly class QueryServices
             mockSynthesis: new MockSynthesisService($pdo, $clock, $symbols),
             refreshPolicy: $refreshPolicy,
             clock: $clock ?? static fn(): int => hrtime(true),
+            budget: $budget,
             forRequest: static fn(RequestBudget $request): self => self::wire($pdo, $clock, $semanticRanker, $gitHistory, $gitWorkingTree, $driftOracle, $request),
         );
     }

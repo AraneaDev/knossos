@@ -179,6 +179,9 @@ final readonly class ArchitectureQueryService
      */
     private function withNotes(ResultEnvelope $result, array $alsoNamed = []): ResultEnvelope
     {
+        if ($this->services->budget?->spent()) {
+            return $result;
+        }
         return (new AnnotationNotes($this->services->pdo))->attach($result, $alsoNamed);
     }
 }

@@ -70,6 +70,7 @@ async function openFinderOn(io: Port, query: string): Promise<void> {
 export async function submitQuery(io: Port, text: string): Promise<void> {
   if (text.trim() === '') return closeFinder(io)
   const found = await io.state.search.read()
+  if (found.project && found.project !== projectOf(await io.state.dashboard.read())) return
   if (found.query !== text) await io.state.search.update((f): SearchState => ({ ...f, query: text }))
   if (found.for === text.trim() && found.phase === 'idle') return openRow(io)
   mod.search.openWhenFound = true

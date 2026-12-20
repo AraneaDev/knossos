@@ -6,7 +6,7 @@
 import type { AllowState, BranchState, ChurnState, CouplingState, Dashboard, Feedback, GitHead, KnossosView, LiveState, NotesState, NoteState, RefreshState, RescanState, RingsState, RouteState, SearchState, SessionChanges, TurnBrief } from '../../types'
 import { boundariesInput, couplingView, markedCell } from './boundaries'
 import type { BoundariesInput, CouplingView } from './boundaries'
-import { paneCaption, paneCoverage } from './coverage'
+import { paneCaption, paneCoverage, projectOf } from './coverage'
 import { recoveryAction } from './envelopes'
 import { changesInput, lookAtOf } from './changes'
 import { NO_CHANGES } from './session-changes'
@@ -85,6 +85,10 @@ export type PaneInputArgs = {
 /** Everything the pane draws, from state (see {@link PaneInputArgs}). */
 export function paneInput(args: PaneInputArgs): PaneInput {
   const { dashboard: d, brief, refresh, rescan, view, now, terminal, detail = null, allow = null, session = NO_CHANGES, sessionRoot = null, pythons = new Set<string>(), live = LIVE_OFF, extras = {}, peek = null } = args
+  const project = projectOf(d)
+  const search = extras.search?.project && extras.search.project !== project
+    ? { query: '', for: null, phase: 'idle' as const, answer: null } : extras.search
+  const churn = extras.churn?.project && extras.churn.project !== project ? null : extras.churn
   const items = mergeRanked(d)
   const summary = summaryParts(d, items.length)
   const briefPolicy = brief?.status === 'ok' ? brief.policy : null
@@ -153,10 +157,10 @@ export function paneInput(args: PaneInputArgs): PaneInput {
     target: view.target ?? null,
     couplings: shownCouplings(boundaries, view, d.snapshot_id ?? null, extras.couplings ?? null),
     lit,
-    finder: view.finding === true && extras.search !== undefined && extras.search !== null ? finderInput(extras.search, d.project_root, view.picking?.label ?? null, (view.moving ?? null) !== null) : null,
+    finder: view.finding === true && search ? finderInput(search, d.project_root, view.picking?.label ?? null, (view.moving ?? null) !== null) : null,
     branch: branchInput(extras.branch ?? null, d.project_root, view.folds ?? []),
     peek,
-    churn: churnInput(extras.churn ?? null, d.project_root),
+    churn: churnInput(churn ?? null, d.project_root),
     notes: notesInput(extras.notes ?? null, view.notesFilter ?? 'all', view.notesText ?? '', view.tab === 'notes' && (view.filtering ?? false), view.notesAsk ?? null, view.folds ?? [], view.notesImport ?? null),
     route: route === null ? null : routeInput(extras.route ?? null, route.from, route.to, route.index, d.project_root),
   }

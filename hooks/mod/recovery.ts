@@ -2,8 +2,17 @@ import type { Dashboard, Evidence, KnossosView, PaneFacts, RetrySource } from '.
 import { SingleFlight } from '../lib/scheduler'
 import type { Port } from './port'
 import { mod } from './state'
+import { projectOf } from '../lib/coverage'
 
-export const projectOf = (d: Dashboard | null): string => JSON.stringify([d?.project_id, d?.project_root])
+export { projectOf }
+
+/** Discard a completed search and any queued Enter when a different project replaces it. */
+export async function resetFinder(io: Port): Promise<void> {
+  mod.search.timer?.cancel()
+  mod.search.timer = null
+  mod.search.openWhenFound = false
+  await io.state.search.update(() => ({ query: '', for: null, phase: 'idle', answer: null }))
+}
 
 /** A replacement can restore a previous ID. Its old work must stay invalid. */
 export function graphChanged(before: Dashboard | null, after: Dashboard): void {

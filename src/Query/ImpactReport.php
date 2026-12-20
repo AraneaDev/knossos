@@ -17,18 +17,18 @@ final readonly class ImpactReport extends AbstractArchitectureQueryService
      * of their path.
      *
      * @param list<array<string, mixed>> $dependants
+     * @param array<string, true> $tests classified sources saved on the incoming page
      * @return list<array{hop: int, count: int, tests: int, by_confidence: array{certain: int, probable: int, possible: int}}>
      */
-    public function rings(array $dependants): array
+    public function rings(array $dependants, array $tests): array
     {
-        $roles = $this->roles(array_map(static fn(array $row): string => (string) $row['node']['id'], $dependants));
         $rings = [];
         foreach ([1, 2, 3] as $hop) {
             $rings[$hop] = ['hop' => $hop, 'count' => 0, 'tests' => 0, 'by_confidence' => ['certain' => 0, 'probable' => 0, 'possible' => 0]];
         }
         foreach ($dependants as $row) {
             $hop = min(3, (int) $row['distance']);
-            if (ReportableComponent::isTest(array_column($roles[(string) $row['node']['id']] ?? [], 'role'))) {
+            if (isset($tests[$row['node']['id']])) {
                 ++$rings[$hop]['tests'];
                 continue;
             }

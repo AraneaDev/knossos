@@ -9,6 +9,7 @@ use Generator;
 use InvalidArgumentException;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Scanner\Protocol\ConfidenceRank;
+use Knossos\Store\NodeQueries;
 
 /**
  * What depends on a component: `impact_analysis`'s conservative static blast radius.
@@ -32,12 +33,13 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
      * @param bool $frameworkHooks count what uses a class as depending on the framework hooks it declares
      *                             ({@see FrameworkHookMethods}): the framework calls them whenever the class is used
      * @param bool $rings add `rings`: the dependants counted one hop out, two, and further, tests apart
+     * @param array<string, string>|null $paths collect declaration paths for change ranking when requested
      * @param-out ?string $overflowId the additional observed dependant for deduplication across walks
      * @param bool $links add `links`: every edge the walk read, as `[source id, target id]`, rediscoveries included
      */
-    public function impactAnalysis(string $projectId, string $symbol, int $maxDepth = 6, int $limit = 100, array $edgeKinds = [], string $minConfidence = 'possible', int $timeoutMs = 1000, ?int $deadline = null, bool $seedMembers = true, bool $frameworkHooks = true, bool $rings = false, bool $links = false, ?string &$overflowId = null): ResultEnvelope
+    public function impactAnalysis(string $projectId, string $symbol, int $maxDepth = 6, int $limit = 100, array $edgeKinds = [], string $minConfidence = 'possible', int $timeoutMs = 1000, ?int $deadline = null, bool $seedMembers = true, bool $frameworkHooks = true, bool $rings = false, bool $links = false, ?string &$overflowId = null, ?array &$paths = null): ResultEnvelope
     {
-        $walk = $this->impactWalk($projectId, $symbol, $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, $deadline, $seedMembers, $frameworkHooks, $rings, $links);
+        $walk = $this->impactWalk($projectId, $symbol, $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, $deadline, $seedMembers, $frameworkHooks, $rings, $links, $paths);
         $walk->next();
         [$result, $overflowId] = $walk->getReturn();
         return $result;
@@ -46,9 +48,10 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
     /**
      * Pause once before deeper work so sibling components can read their direct edges first.
      * @param list<string> $edgeKinds
+     * @param array<string, string>|null $paths
      * @return Generator<int, null, void, array{ResultEnvelope, ?string}>
      */
-    public function impactWalk(string $projectId, string $symbol, int $maxDepth, int $limit, array $edgeKinds, string $minConfidence, int $timeoutMs, ?int $deadline, bool $seedMembers = true, bool $frameworkHooks = true, bool $rings = false, bool $links = false): Generator
+    public function impactWalk(string $projectId, string $symbol, int $maxDepth, int $limit, array $edgeKinds, string $minConfidence, int $timeoutMs, ?int $deadline, bool $seedMembers = true, bool $frameworkHooks = true, bool $rings = false, bool $links = false, ?array &$paths = null): Generator
     {
         $overflowId = null;
         $project = $this->project($projectId);
@@ -65,6 +68,9 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
             return [ImpactReport::unresolved($project, $symbol, $candidates), null];
         }
         $target = $candidates[0];
+        if ($paths !== null && !$this->budget?->spent()) {
+            $paths = NodeQueries::paths($this->pdo, [(string) $target['id']]);
+        }
         // A caller (e.g. changed_files_impact fanning out over many components)
         // can pass one shared deadline so the whole request is bounded, instead
         // of each analysis resetting its own timeout.
@@ -74,6 +80,9 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
 
         if (count($search['dependants']) > $limit) {
             $overflowId = (string) array_pop($search['dependants'])['node']['id'];
+        }
+        if ($paths !== null) {
+            $paths += $search['paths'];
         }
         $report = new ImpactReport($this->pdo, $this->clock, $this->budget);
         $envelope = $report->envelope(
@@ -91,7 +100,7 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
             $data['recovery'] = $search['recovery'];
         }
         if ($rings) {
-            $data['rings'] = $report->rings($data['dependants']);
+            $data['rings'] = $report->rings($data['dependants'], $search['tests']);
         }
         if ($links) {
             $data['links'] = $search['links'];
@@ -140,9 +149,9 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
      *
      * @param non-empty-list<array<string, mixed>> $targets the walk's sources, all at distance 0
      * @param list<string> $edgeKinds
-     * @param bool $wholePages read every edge into a node ({@see EdgePage::fetchAll()}), only the deadline
-     *                         cutting them, rather than a page of {@see EdgePage::LIMIT}
-     * @return Generator<int, null, void, array{dependants: list<array<string, mixed>>, visited: int, links: list<array{0: string, 1: string}>, recovery?: array<string, mixed>}>
+     * @param bool $wholePages read every edge into a node ({@see EdgePage::fetchAll()}), up to the deadline
+     *                         and remaining allowance, rather than a page of {@see EdgePage::LIMIT}
+     * @return Generator<int, null, void, array{dependants: list<array<string, mixed>>, visited: int, paths: array<string, string>, tests: array<string, true>, links: list<array{0: string, 1: string}>, recovery?: array<string, mixed>}>
      */
     private function searchDependants(string $projectId, array $targets, int $maxDepth, ?int $limit, array $edgeKinds, int $minimumRank, int $deadline, Truncation $truncation, bool $seedMembers, bool $frameworkHooks, bool $wholePages = false): Generator
     {
@@ -153,7 +162,7 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
         $traitImpls = new ExternalTraitImpls($this->pdo);
         $head = 0;
         $dependants = [];
-        $recordIndex = [];
+        $recordIndex = $paths = $tests = [];
         // Kept apart so a per-node cut is reported after whatever stopped the walk.
         $edgePageTruncation = new Truncation();
         $visited = 0;
@@ -198,10 +207,6 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
                 $edges = $this->dependantEdges($projectId, $current, $edgeKinds, $minimumRank, $frameworkHooks, $traitImpls, $edgePageTruncation, $expired);
             }
             foreach ($edges as $edge) {
-                if ($this->budget?->charge('edges', 1) === false) {
-                    $truncation->add('edge_limit');
-                    break 2;
-                }
                 if ($distance >= $maxDepth) {
                     if (!isset($seen[$edge['source_id']])) {
                         $truncation->add('depth_horizon');
@@ -229,6 +234,12 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
                     break 2;
                 }
                 $seen[$node['id']] = true;
+                if ($edge['source_test']) {
+                    $tests[$node['id']] = true;
+                }
+                if ($edge['source_path'] !== null) {
+                    $paths[$node['id']] = (string) $edge['source_path'];
+                }
                 $dependants[] = $this->recordDependant($node, $edge, $current, $distance, $pathConfidence, $bestRank, $throughMember);
                 // Keep the overflow row until the caller records its identity.
                 if ($limit !== null && count($dependants) > $limit) {
@@ -242,7 +253,7 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
         // Preserve any per-node edge cut alongside the global stop reason.
         $truncation->add(...$edgePageTruncation->reasons());
 
-        $result = ['dependants' => $dependants, 'visited' => $visited, 'links' => array_values($links)];
+        $result = ['dependants' => $dependants, 'visited' => $visited, 'paths' => $paths, 'tests' => $tests, 'links' => array_values($links)];
         if ($beforeRecovery !== null) {
             $result['recovery'] = ['strategy' => 'direct_only', 'recovered_dependants' => count($dependants) - $beforeRecovery, 'remaining_reasons' => $truncation->reasons()];
         }
@@ -506,11 +517,13 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
             $truncation->add('time_limit');
             return [];
         }
-        if ($expired !== null) {
-            return EdgePage::fetchAll($this->pdo, $projectId, $targetId, $edgeKinds, $minimumConfidence, $expired, $truncation, $withMembers);
+        if ($this->budget?->allowance('edges') === 0) {
+            $truncation->add('edge_limit');
+            return [];
         }
-
-        return EdgePage::fetch($this->pdo, $projectId, Direction::Incoming, $targetId, $edgeKinds, $minimumConfidence, $truncation, $withMembers);
+        return $expired !== null
+            ? EdgePage::fetchAll($this->pdo, $projectId, $targetId, $edgeKinds, $minimumConfidence, $expired, $truncation, $withMembers, $this->budget)
+            : EdgePage::fetch($this->pdo, $projectId, Direction::Incoming, $targetId, $edgeKinds, $minimumConfidence, $truncation, $withMembers, $this->budget);
     }
 
     /**
