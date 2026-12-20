@@ -42,7 +42,7 @@ final readonly class NextStepPlanner
             if (in_array('missing_graph', $reasons, true)) {
                 return [StaleScanRefresher::scanGuidance($arguments, true)];
             }
-            $result = $this->recovery($toolName, $arguments, $reasons, $envelope->bounds);
+            $result = $this->recovery($toolName, $arguments, $reasons, $envelope);
             if (($freshness['state'] ?? null) === 'stale') {
                 $result[] = StaleScanRefresher::scanGuidance($arguments, false);
             }
@@ -65,7 +65,7 @@ final readonly class NextStepPlanner
                     continue;
                 }
                 $step['args'] = $scope + $step['args'];
-                if (!ToolArgumentPreflight::acceptsQuery($step['tool'], $step['args'])) {
+                if (ToolArgumentPreflight::queryProblem($step['tool'], $step['args']) !== null) {
                     continue;
                 }
                 $step['kind'] = 'query';
@@ -79,10 +79,9 @@ final readonly class NextStepPlanner
     /**
      * @param array<string, mixed> $arguments
      * @param list<string> $reasons
-     * @param array<string, mixed> $bounds
      * @return list<array<string, mixed>>
      */
-    private function recovery(string $tool, array $arguments, array $reasons, array $bounds): array
+    private function recovery(string $tool, array $arguments, array $reasons, ResultEnvelope $envelope): array
     {
         $result = [];
         if (array_intersect($reasons, ['ambiguous_target', 'unmatched_target'])) {
@@ -95,9 +94,9 @@ final readonly class NextStepPlanner
             $result[] = ['kind' => 'input', 'args' => $arguments, 'why' => 'Check unresolved paths against the project root and correct the file selection.'];
         }
         if (in_array('time_limit', $reasons, true)) {
-            $result[] = $this->retry($tool, $arguments, $bounds, 'timeout_ms');
+            $result[] = $this->retry($tool, $arguments, $envelope, 'timeout_ms');
         } elseif (in_array('depth_horizon', $reasons, true)) {
-            $result[] = $this->retry($tool, $arguments, $bounds, 'max_depth');
+            $result[] = $this->retry($tool, $arguments, $envelope, 'max_depth');
         }
         return $result;
     }
@@ -105,22 +104,37 @@ final readonly class NextStepPlanner
     /**
      * Increase one exhausted bound only on a deliberate new call.
      * @param array<string, mixed> $arguments
-     * @param array<string, mixed> $bounds
      * @return array<string, mixed>
      */
-    private function retry(string $tool, array $arguments, array $bounds, string $key): array
+    private function retry(string $tool, array $arguments, ResultEnvelope $envelope, string $key): array
     {
+        $problem = ToolArgumentPreflight::queryProblem($tool, $arguments);
+        if ($problem !== null) {
+            return ['kind' => 'input', 'args' => $arguments, 'why' => $problem];
+        }
         $narrow = ['kind' => 'guidance', 'args' => $arguments, 'why' => "Cannot increase $key further. Narrow the selection or inspect individual components."];
         if (!in_array($key, ToolCatalog::schemaFor($tool)['properties'] ?? [], true)) {
             return $narrow;
         }
         $spec = ToolArgumentSpec::for($tool);
         $maximum = $spec->range($key)['maximum'];
-        $current = $arguments[$key] ?? $bounds[$key] ?? $spec->read([], $key) ?? GraphSizedBudget::FLOOR_MS;
-        if (!is_int($current) || $current >= $maximum || !ToolArgumentPreflight::acceptsQuery($tool, $arguments)) {
+        $current = $arguments[$key] ?? $envelope->bounds[$key] ?? $spec->read([], $key) ?? GraphSizedBudget::FLOOR_MS;
+        // A pre-dispatch timeout has no snapshot and never started candidate work.
+        if ($tool === 'architecture_health' && $envelope->snapshotId !== '' && $key === 'timeout_ms'
+            && (($arguments['candidates_only'] ?? false) || in_array('time_limit', $envelope->data['sections']['dead_code_candidates']['reasons'] ?? [], true))) {
+            $candidate = $arguments['candidate_timeout_ms'] ?? $envelope->bounds['candidate_timeout_ms'] ?? $spec->read([], 'candidate_timeout_ms');
+            if ($candidate < $current) {
+                $key = 'candidate_timeout_ms';
+                $maximum = min($current, $spec->range($key)['maximum']);
+                $current = $candidate;
+            } elseif ($candidate === $current) {
+                return ['kind' => 'guidance', 'args' => $arguments, 'why' => 'The candidate and request time limits are equal. Narrow the scope or review both candidate_timeout_ms and timeout_ms.'];
+            }
+        }
+        if (!is_int($current) || $current >= $maximum) {
             return $narrow;
         }
-        $next = $key === 'timeout_ms' ? max(GraphSizedBudget::FLOOR_MS, 2 * $current) : $current + 2;
+        $next = $key === 'max_depth' ? $current + 2 : max(GraphSizedBudget::FLOOR_MS, 2 * $current);
         $arguments[$key] = min($maximum, $next);
         return ['kind' => 'query', 'tool' => $tool, 'args' => $arguments, 'why' => "Retry with $key raised from $current to {$arguments[$key]}."];
     }

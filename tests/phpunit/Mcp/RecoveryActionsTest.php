@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 namespace Knossos\Tests\Phpunit\Mcp;
 
+use Knossos\Maintenance\DatabaseMaintenanceService;
 use Knossos\Mcp\NextStepPlanner;
 use Knossos\Mcp\ResultEnricher;
 use Knossos\Mcp\ToolArgumentSpec;
+use Knossos\Mcp\ToolService;
+use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\RequestBudget;
 use Knossos\Query\StalenessProbe;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Scan\ProjectScanService;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use Knossos\Tests\Phpunit\Support\CountingDriftOracle;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -23,6 +27,11 @@ final class RecoveryActionsTest extends KnossosTestCase
         $scope = ['working_tree' => true, 'base_ref' => 'main', 'min_confidence' => 'certain', 'edge_kinds' => ['calls'], 'refresh_if_stale' => false];
         $timeout = Answer::inconclusive('time_limit');
         $depth = Answer::partial('depth_horizon');
+        yield 'invalid review' => ['review_diff', $timeout, ['files' => ['A.php'], 'base_ref' => 'main'], 'unverified', 'input', null];
+        yield 'oversized full health page' => ['architecture_health', $timeout, ['candidate_limit' => 101], 'unverified', 'input', null];
+        yield 'matching candidate and parent caps' => ['architecture_health', $timeout, ['candidates_only' => true, 'timeout_ms' => 5000], 'fresh', 'guidance', null];
+        yield 'empty context' => ['architecture_context', $timeout, [], 'unverified', 'input', null];
+        yield 'context with task' => ['architecture_context', $timeout, ['task_description' => 'A', 'timeout_ms' => 4999, 'max_chars' => 9000], 'unverified', 'query', 'timeout_ms'];
         yield 'timeout maximum' => ['test_impact', $timeout, $scope + ['timeout_ms' => 5000], 'fresh', 'guidance', null];
         yield 'timeout' => ['test_impact', $timeout, $scope + ['timeout_ms' => 4999], 'fresh', 'query', 'timeout_ms'];
         yield 'ambiguous symbol' => ['impact_analysis', Answer::inconclusive('ambiguous_target'), ['symbol' => 'run'], 'fresh', 'input', null];
@@ -84,6 +93,59 @@ final class RecoveryActionsTest extends KnossosTestCase
         self::assertSame(['guidance'], array_column($response->jsonSerialize()['actions'], 'kind'));
         self::assertSame(0, $oracle->calls);
         self::assertSame($before, $pdo->query('SELECT total_changes()')->fetchColumn());
+    }
+
+    public function testCandidateDeadlineStaysWithinTheOriginalParentBudget(): void
+    {
+        $scope = ['project_id' => 'p', 'timeout_ms' => 1000, 'candidate_timeout_ms' => 1, 'candidate_offset' => 25, 'refresh_if_stale' => false];
+        $candidate = Answer::inconclusive('time_limit');
+        foreach ([true, false] as $only) {
+            $args = $scope + ['candidates_only' => $only];
+            $data = $only ? ['dead_code_candidates' => []] : ['sections' => ['dead_code_candidates' => $candidate->jsonSerialize()]];
+            $result = new ResultEnvelope('p', 's', 'summary', $data, answer: $candidate, bounds: $args);
+            [$action] = (new NextStepPlanner())->plan('architecture_health', $result, $args);
+            self::assertSame('query', $action['kind']);
+            self::assertGreaterThan(1, $action['args']['candidate_timeout_ms']);
+            self::assertLessThanOrEqual(1000, $action['args']['candidate_timeout_ms']);
+            $args['candidate_timeout_ms'] = $action['args']['candidate_timeout_ms'];
+            self::assertSame($args, $action['args']);
+        }
+    }
+
+    public function testCandidateRetryCompletesOnRealToolWithTheSameResponseOptions(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $repository->completeScan($ids['project'], $ids['scan']);
+        $now = 0;
+        $clock = static function () use (&$now): int {
+            return $now += 2_000_000;
+        };
+        $tools = new ToolService(
+            new ProjectScanService($pdo, self::repositoryRoot(), []),
+            ArchitectureQueryService::forDatabase($pdo, $clock),
+            new DatabaseMaintenanceService($pdo, ':memory:'),
+            new ResultEnricher(new StalenessProbe($pdo)),
+        );
+        $args = ['project_id' => $ids['project'], 'candidates_only' => true, 'timeout_ms' => 1000, 'candidate_timeout_ms' => 1,
+            'max_chars' => 4500, 'verbosity' => 'full', 'refresh_if_stale' => false];
+        $first = $tools->call('architecture_health', $args);
+        self::assertSame(['time_limit'], $first->answer?->reasons);
+        self::assertNotSame('', $first->snapshotId);
+        $retry = $first->jsonSerialize()['actions'][0];
+        self::assertSame('query', $retry['kind']);
+        self::assertGreaterThan(1, $retry['args']['candidate_timeout_ms']);
+        $args['candidate_timeout_ms'] = $retry['args']['candidate_timeout_ms'];
+        self::assertEquals($args, $retry['args']);
+        self::assertSame('complete', $tools->call($retry['tool'], $retry['args'])->answer?->state);
+    }
+
+    public function testExpiredAdmissionRaisesParentBeforeCandidateSearchStarts(): void
+    {
+        $result = RequestBudget::start(1, static fn(): int => 0)->exhausted('p');
+        $args = ['timeout_ms' => 1, 'candidates_only' => true, 'candidate_timeout_ms' => 1];
+        [$action] = (new NextStepPlanner())->plan('architecture_health', $result, $args);
+        self::assertGreaterThan(1, $action['args']['timeout_ms']);
+        self::assertSame(1, $action['args']['candidate_timeout_ms']);
     }
 
     public function testInvalidOrMutatingCallsCannotBecomeRetries(): void

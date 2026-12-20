@@ -95,7 +95,7 @@ final readonly class ToolService
         // Consistency between the two operator switches is worth more than
         // accommodating spellings nobody has asked for; if that ever changes,
         // change both switches together, not just one.
-        $refreshOption = array_intersect_key($arguments, ['refresh_if_stale' => true]);
+        $retryOptions = $response->explicit + array_intersect_key($arguments, ['refresh_if_stale' => true]);
         $refreshRequested = getenv('KNOSSOS_AUTO_REFRESH') !== '0';
         if (in_array('refresh_if_stale', $declared, true) && array_key_exists('refresh_if_stale', $arguments)) {
             $refresh = $arguments['refresh_if_stale'];
@@ -114,11 +114,11 @@ final readonly class ToolService
         $services = $this->queries->services();
         $timeout = is_int($arguments['timeout_ms'] ?? null) ? $arguments['timeout_ms'] : null;
         $early = QueryAdmission::early($name, $timeout, $admitted, $services->clock);
-        $dispatch = function () use ($name, $arguments, $cancellation, $admitted, $refresh, $refreshOption, $response, $services): ResultEnvelope {
+        $dispatch = function () use ($name, $arguments, $cancellation, $admitted, $refresh, $retryOptions, $response, $services): ResultEnvelope {
             $this->assertWithinRoots($name, $arguments);
             [$run, $scope, $budget] = $this->prepare($name, $arguments, $cancellation, $admitted, $refresh);
             $budget?->clampWait($services->pdo);
-            return $this->dispatch($name, $arguments, $scope + $refreshOption, $response, $run, $refresh, $cancellation, $budget);
+            return $this->dispatch($name, $arguments, $scope + $retryOptions, $response, $run, $refresh, $cancellation, $budget);
         };
         if ($early === null) {
             return $dispatch();
@@ -127,7 +127,7 @@ final readonly class ToolService
         // A lock wait during root lookup can expire before dispatch and enrichment.
         // Plan from the admitted arguments without touching the locked database again.
         if ($result->nextSteps === [] && $result->answer?->reasons === ['time_limit']) {
-            return $result->with(nextSteps: (new NextStepPlanner())->plan($name, $result, $arguments + $refreshOption));
+            return $result->with(nextSteps: (new NextStepPlanner())->plan($name, $result, $arguments + $retryOptions));
         }
         return $result;
     }

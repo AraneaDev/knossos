@@ -86,12 +86,7 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
      */
     public function reviewDiff(string $projectId, ?string $baseRef = null, array $files = [], ?array $policies = null, ?array $budgets = null, ?string $baselineSnapshot = null, int $maxDepth = 4, int $limit = 100, string $minConfidence = 'possible', int $timeoutMs = self::DEFAULT_TIMEOUT_MS): ResultEnvelope
     {
-        if ($files !== [] && $baseRef !== null) {
-            throw new InvalidArgumentException('Provide either files or base_ref, not both.');
-        }
-        if ($timeoutMs < 1 || $timeoutMs > self::MAX_TIMEOUT_MS) {
-            throw new InvalidArgumentException(sprintf('timeout_ms must be between 1 and %d.', self::MAX_TIMEOUT_MS));
-        }
+        self::assertReviewRequest($files, $baseRef, $timeoutMs);
         $deadline = $this->deadline($timeoutMs);
         $project = $this->project($projectId);
         [$change, $impactedIds] = $this->changeQueries->changeReach(
@@ -176,6 +171,17 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
                 + ['evidence' => Presentation::list($change->evidenceTotal() + count($sectionEvidence), count($evidence))],
             bounds: $data['bounds'],
         );
+    }
+
+    /** @param list<string> $files */
+    public static function assertReviewRequest(array $files, ?string $baseRef, int $timeoutMs): void
+    {
+        if ($files !== [] && $baseRef !== null) {
+            throw new InvalidArgumentException('Provide either files or base_ref, not both.');
+        }
+        if ($timeoutMs < 1 || $timeoutMs > self::MAX_TIMEOUT_MS) {
+            throw new InvalidArgumentException(sprintf('timeout_ms must be between 1 and %d.', self::MAX_TIMEOUT_MS));
+        }
     }
 
     /** Scope a touching check to the part of the change that could be resolved. */

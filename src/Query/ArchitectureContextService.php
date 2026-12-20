@@ -129,7 +129,7 @@ final readonly class ArchitectureContextService extends AbstractArchitectureQuer
      *
      * @param list<string> $files
      */
-    private static function assertContextRequest(string $taskDescription, array $files, int $maxChars, int $timeoutMs): void
+    public static function assertContextRequest(string $taskDescription, array $files, int $maxChars, int $timeoutMs): void
     {
         if ($taskDescription === '' && $files === []) {
             throw new InvalidArgumentException('Provide task_description, files, or both.');

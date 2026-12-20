@@ -74,10 +74,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         // candidates does not also page the hubs and hotspots; 0 is `limit`.
         // A candidates-only page carries a few fields per candidate and
         // nothing else, so it may be ten times as long.
-        $maxCandidates = $candidatesOnly ? self::MAX_COMPACT_CANDIDATES : 100;
-        if ($candidateLimit < 0 || $candidateLimit > $maxCandidates) {
-            throw new InvalidArgumentException(sprintf('candidate_limit must be between 0 and %d.', $maxCandidates));
-        }
+        self::assertCandidateLimit($candidateLimit, $candidatesOnly);
         $candidateLimit = $candidateLimit === 0 ? $limit : $candidateLimit;
         [$confidenceRank, $edgeKinds] = $this->healthArguments($edgeKinds, $minConfidence, $limit, $maxNodes, $maxEdges, $timeoutMs, $candidateConfidence, $candidateOffset, $candidateTimeoutMs);
         $minimumRank = $confidenceRank[$minConfidence];
@@ -206,6 +203,15 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         $degrees->closeCursor();
 
         return $hubs;
+    }
+
+    /** A full report has a smaller candidate page than a candidates-only report. */
+    public static function assertCandidateLimit(int $candidateLimit, bool $candidatesOnly): void
+    {
+        $maxCandidates = $candidatesOnly ? self::MAX_COMPACT_CANDIDATES : 100;
+        if ($candidateLimit < 0 || $candidateLimit > $maxCandidates) {
+            throw new InvalidArgumentException(sprintf('candidate_limit must be between 0 and %d.', $maxCandidates));
+        }
     }
 
     /**

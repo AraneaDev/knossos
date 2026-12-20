@@ -24,11 +24,13 @@ final readonly class ResponseOptions
 
     /**
      * @param string $verbosity `compact` or `full`
+     * @param array<string, mixed> $explicit Normalized options to preserve on same-tool retries.
      * @param int|null $maxChars the budget the enricher trims to; null for a tool that budgets itself or takes none
      */
     public function __construct(
         public string $verbosity,
         public ?int $maxChars,
+        public array $explicit = [],
     ) {}
 
     /**
@@ -40,12 +42,14 @@ final readonly class ResponseOptions
      */
     public static function take(string $tool, array $declared, array $arguments): array
     {
+        $explicit = [];
         $verbosity = 'compact';
         if (in_array('verbosity', $declared, true) && array_key_exists('verbosity', $arguments)) {
             // Through the same normalisation every other literal string
             // argument gets: whitespace is invisible in a JSON payload, and
             // this value is then matched literally against the allowed set.
             $verbosity = ToolArguments::normalized($arguments['verbosity']);
+            $explicit['verbosity'] = $verbosity;
             unset($arguments['verbosity']);
             if ($verbosity !== 'compact' && $verbosity !== 'full') {
                 throw new ToolInputException('verbosity must be "compact" or "full".');
@@ -64,6 +68,7 @@ final readonly class ResponseOptions
             ['default' => $maxChars, 'minimum' => $minimum, 'maximum' => $maximum] = ToolArgumentSpec::for($tool)->bounds('max_chars');
             if (array_key_exists('max_chars', $arguments)) {
                 $maxChars = $arguments['max_chars'];
+                $explicit['max_chars'] = $maxChars;
                 unset($arguments['max_chars']);
                 if (!is_int($maxChars) || $maxChars < $minimum || $maxChars > $maximum) {
                     throw new ToolInputException(sprintf('max_chars must be an integer between %d and %d.', $minimum, $maximum));
@@ -71,6 +76,6 @@ final readonly class ResponseOptions
             }
         }
 
-        return [new self($verbosity, $maxChars), $arguments];
+        return [new self($verbosity, $maxChars, $explicit), $arguments];
     }
 }
