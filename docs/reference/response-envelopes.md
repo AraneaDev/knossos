@@ -120,6 +120,26 @@ When required fields exceed the cap, the result is inconclusive with reason
 narrow the request. MCP omits oversized SARIF as a whole, flags it in
 `meta.omitted_artifacts` and supplies the CLI export command.
 
+## Continuation
+
+For each retained list, use the `query` action with `tool: continue_result`
+and the matching `section`. Send its `args` (`project_id` and opaque `cursor`)
+to MCP, or run `knossos continue-result <project> <cursor> --json`.
+Each call can choose its own response profile and byte limit.
+
+Append `data.rows` at the zero-based `data.offset` for `data.section`.
+Follow the returned action for that section until it ends. Retrying the
+same cursor starts at the same offset. `data.total` counts materialized rows,
+including the original prefix. Some rows carry just the stable identifiers
+or citation fields needed to inspect a result. The original `answer` and
+any `data.section_answer` still apply. A deeper search requires a new query.
+
+Pages recheck project access and drift without refreshing the graph. The
+local cache keeps up to 32 MiB per project for ten minutes and evicts the
+oldest lists first. If storage fails, follow the bounded rerun guidance.
+Restart the original query if a handle expires, the active scan changes or
+the retained snapshot history changes.
+
 ## Staleness
 
 `freshness.state` is one of four values:
@@ -223,7 +243,7 @@ makes a particular call read-only.
 ## Next steps
 
 Only a `query` action can be replayed as a tool call. It names the `tool`,
-the scoped `args` and a reason in `why`. A higher timeout or depth requires
+the scoped `args` and either a page `section` or a reason in `why`. A higher timeout or depth requires
 a new call. At the maximum, narrow the selection or inspect a component.
 
 An `input` action asks for a correction, a `refresh` action suggests a

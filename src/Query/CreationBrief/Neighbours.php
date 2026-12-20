@@ -37,6 +37,16 @@ final class Neighbours
      */
     public static function rank(string $name, array $candidates): array
     {
+        return array_slice(self::ordered($name, $candidates), 0, self::MAX);
+    }
+
+    /**
+     * All observed neighbours in the order used by the brief.
+     * @param list<array{path: string, uses: list<string>}> $candidates
+     * @return list<string>
+     */
+    public static function ordered(string $name, array $candidates): array
+    {
         $word = NameWords::last($name);
         $usual = self::usual($candidates);
         $scored = [];
@@ -54,7 +64,7 @@ final class Neighbours
             ?: ($b['common'] * max($a['union'], 1)) <=> ($a['common'] * max($b['union'], 1))
             ?: strcmp($a['path'], $b['path']));
 
-        return array_slice(array_column($scored, 'path'), 0, self::MAX);
+        return array_column($scored, 'path');
     }
 
     /**

@@ -197,7 +197,8 @@ function observations(envelope) {
     return result;
 }
 
-async function replay(call, project_id, name, version) {
+async function replay(call, project_id, name, version, self) {
+    const profile = self && version === 2 ? { response_profile: "full" } : {};
     const found = await call(name + ":resolve", "find_component", {
         project_id,
         name,
@@ -210,6 +211,7 @@ async function replay(call, project_id, name, version) {
     const impact = await call(name + ":impact", "impact_analysis", {
         project_id,
         symbol: component.id,
+        ...profile,
     });
     const action = observations(impact).action;
     if (
@@ -219,10 +221,14 @@ async function replay(call, project_id, name, version) {
         !action.args.to
     )
         throw new Error("Missing flow suggestion for " + name);
-    await call(name + ":suggested", action.tool, action.args);
+    await call(name + ":suggested", action.tool, {
+        ...action.args,
+        ...profile,
+    });
     const { from, to } = action.args;
     await call(name + ":swapped", action.tool, {
         ...action.args,
+        ...profile,
         from: to,
         to: from,
     });
@@ -329,6 +335,7 @@ async function execute(ctx) {
                     project_id,
                     name,
                     rows.at(-1).observations.schema_version,
+                    ctx.self,
                 );
         }
     }

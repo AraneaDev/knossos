@@ -25,6 +25,8 @@ final class OperationKindsTest extends KnossosTestCase
 {
     // Surface, producer, reader, exercising PHPUnit fixture, contract, names.
     private const MATRIX = [
+        ['cli', 'QueryCommand', 'CLI JSON and text', 'Mcp/Continuation', 'analytical', 'continue-result'],
+        ['tool', 'ToolService', 'MCP client', 'Mcp/Continuation', 'analytical', 'continue_result'],
         ['cli', 'MetaCommand', 'terminal', 'Cli/Commands', 'administration', 'help --help -h version --version'],
         ['cli', 'MetaCommand', 'terminal', 'Cli/CommandRouter', 'administration', 'usage'],
         ['cli', 'ScanCommand', 'terminal', 'Cli/ScanCommand', 'lifecycle', 'scan'],
@@ -216,7 +218,7 @@ final class OperationKindsTest extends KnossosTestCase
             'log_truncated' => 'DatabaseMaintenanceService',
         ],
         'command state' => [
-            'status' => 'GraphBundleService PortableGraphImporter ActiveScanCommand AutostartCommand BriefCommand ClaimCommand SelfUpdateCommand SessionDiffCommand WarmMetricsCommand WatchCommand SelfUpdater HttpEndpoint BlastRadiusService BoundaryCouplingsService BranchDiffService ChurnService ComponentDetailService DashboardService FileContextService FileDetailService GraphSearchService NotesService PaneCommands PaneProject PathBetweenService ProjectCatalogQueryService RescanService SessionChangesService SessionDiffService SnapshotResolver TurnBriefService DoctorService ScanTarget SqliteScanLifecycle SqliteSnapshotArchive SharedWatch',
+            'status' => 'GraphBundleService PortableGraphImporter ActiveScanCommand AutostartCommand BriefCommand ClaimCommand SelfUpdateCommand SessionDiffCommand WarmMetricsCommand WatchCommand SelfUpdater HttpEndpoint BlastRadiusService BoundaryCouplingsService BranchDiffService ChurnService ComponentDetailService DashboardService FileContextService FileDetailService GraphSearchService NotesService PaneCommands PaneProject PathBetweenService ProjectCatalogQueryService PageRows RescanService SessionChangesService SessionDiffService SnapshotResolver TurnBriefService DoctorService ScanTarget SqliteScanLifecycle SqliteSnapshotArchive SharedWatch',
             'component_status' => 'GraphSearchService NotesService',
         ],
     ];

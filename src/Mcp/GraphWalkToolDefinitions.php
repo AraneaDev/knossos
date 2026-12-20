@@ -16,6 +16,29 @@ use Knossos\Scanner\Protocol\ConfidenceRank;
  */
 final readonly class GraphWalkToolDefinitions
 {
+    /** The read-only counterpart to a ranked graph query.
+     * @return array<string, mixed>
+     */
+    public static function continuation(): array
+    {
+        return [
+            'name' => 'continue_result',
+            'title' => 'Continue result',
+            'description' => 'Read the next retained rows for one section of the original snapshot. Use a cursor from its actions within ten minutes. Does not rescan or extend a search.',
+            'inputSchema' => [
+                'type' => 'object',
+                'properties' => [
+                    ...ToolCatalog::commonReadProperties(false),
+                    'project_id' => ['type' => 'string', 'minLength' => 1],
+                    'cursor' => ['type' => 'string', 'minLength' => 1],
+                ],
+                'required' => ['project_id', 'cursor'],
+                'additionalProperties' => false,
+            ],
+            'annotations' => ['readOnlyHint' => true, 'destructiveHint' => false, 'idempotentHint' => true, 'openWorldHint' => false],
+        ];
+    }
+
     /** The behavioural annotations every walk shares, as the catalogue declares a read tool's. */
     private const ANNOTATIONS = ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => true, 'openWorldHint' => false];
 

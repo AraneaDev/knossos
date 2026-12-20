@@ -37,7 +37,7 @@ use Knossos\Result\ResultEnvelope;
 final class QueryCommand implements CliCommand
 {
     private const COMMANDS = [
-        'list-projects', 'list-snapshots', 'snapshot-diff', 'quality-gate', 'architecture-trends',
+        'continue-result', 'list-projects', 'list-snapshots', 'snapshot-diff', 'quality-gate', 'architecture-trends',
         'find-component', 'inspect-component', 'list-usages', 'architecture-summary', 'file-metrics', 'untested-code', 'explain-flow', 'impact-analysis',
         'dependency-cycles', 'architecture-health', 'check-architecture', 'suggest-location', 'change-impact',
         'changed-files-impact', 'test-impact', 'review-diff', 'architecture-context', 'export-diagram', 'export-agent-brief', 'list-boundaries',
@@ -125,7 +125,10 @@ final class QueryCommand implements CliCommand
         ToolArgumentPreflight::check($tool, $arguments);
         $queries = $context->queries($command);
         $budget = QueryAdmission::budget($tool, $queries, $values, $admitted);
-        $result = ToolBindings::call($tool, $queries, $values, $budget);
+        $result = ToolBindings::call($tool, $queries, $values, $budget, $response);
+        if ($tool === 'continue_result') {
+            return $result;
+        }
         if ($tool === 'export_agent_brief' && !$context->options->flag($options, 'json')) {
             return BudgetedResult::fit($result, $response->maxBytes ?? ResponseOptions::DEFAULT_BYTES, $response->profile);
         }
@@ -138,7 +141,7 @@ final class QueryCommand implements CliCommand
         if (!$context->options->flag($options, 'json') || isset($result->data['sarif'])) {
             return $enricher->enrich($result, $tool, 'full', arguments: $scope, budget: $budget);
         }
-        return $enricher->enrich($result, $tool, $response->profile, $response->maxBytes, arguments: $scope, budget: $budget);
+        return $enricher->enrich($result, $tool, $response->profile, $response->maxBytes, arguments: $scope, budget: $budget, effective: $values);
     }
 
     /**
@@ -221,12 +224,13 @@ final class QueryCommand implements CliCommand
     private function render(string $command, ResultEnvelope $result, array $options, CliCommandContext $context): int
     {
         $json = $context->options->flag($options, 'json');
-        if ($result->answer?->reasons === ['response_budget'] || $result->answer?->reasons === ['missing_graph'] || ($result->data === [] && $result->answer?->reasons === ['time_limit'])) {
+        if ($result->answer?->reasons === ['continuation_unavailable'] || $result->answer?->reasons === ['response_budget'] || $result->answer?->reasons === ['missing_graph'] || ($result->data === [] && $result->answer?->reasons === ['time_limit'])) {
             $context->output($result->jsonSerialize(), $json, $result->summary);
             return $result->answer->reasons === ['time_limit'] && !in_array($command, ['check-architecture', 'quality-gate'], true)
                 ? CliCommand::EXIT_OK : CliCommand::EXIT_ERROR;
         }
         $text = match ($command) {
+            'continue-result' => $result->summary . PHP_EOL . json_encode($result->data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
             'list-projects' => self::projectLines($result),
             'untested-code' => self::untestedLines($result),
             'audit-tests' => self::auditLines($result),

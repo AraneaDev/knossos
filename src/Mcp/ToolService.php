@@ -34,7 +34,7 @@ final readonly class ToolService
      * on the machine, so these are confined to the server's allowed roots the
      * same way a scan is. Graph-only tools answer for every project.
      */
-    private const DISK_TOOLS = ['file_context', 'creation_brief', 'change_impact', 'changed_files_impact', 'test_impact', 'review_diff'];
+    private const DISK_TOOLS = ['continue_result', 'file_context', 'creation_brief', 'change_impact', 'changed_files_impact', 'test_impact', 'review_diff'];
 
     /** What repairs a stale graph before a read tool answers. */
     private StaleScanRefresher $refresher;
@@ -117,9 +117,9 @@ final readonly class ToolService
         $early = QueryAdmission::early($name, $timeout, $admitted, $services->clock);
         $dispatch = function () use ($name, $arguments, $cancellation, $admitted, $refresh, $retryOptions, $response, $services): ResultEnvelope {
             $this->assertWithinRoots($name, $arguments);
-            [$run, $scope, $budget] = $this->prepare($name, $arguments, $response, $cancellation, $admitted, $refresh);
+            [$run, $scope, $budget, $effective] = $this->prepare($name, $arguments, $response, $cancellation, $admitted, $refresh);
             $budget?->clampWait($services->pdo);
-            return $this->dispatch($name, $arguments, $scope + $retryOptions, $response, $run, $refresh, $cancellation, $budget);
+            return $this->dispatch($name, $arguments, $scope + $retryOptions, $response, $run, $refresh, $cancellation, $budget, $effective);
         };
         if ($early === null) {
             return $dispatch();
@@ -138,8 +138,9 @@ final readonly class ToolService
      * Run refresh, query and enrichment inside the admitted request.
      * @param array<string, mixed> $arguments
      * @param array<string, mixed> $scope
+     * @param array<string, mixed> $effective
      */
-    private function dispatch(string $name, array $arguments, array $scope, ResponseOptions $response, \Closure $run, bool $refresh, ?CancellationToken $cancellation, ?RequestBudget $budget): ResultEnvelope
+    private function dispatch(string $name, array $arguments, array $scope, ResponseOptions $response, \Closure $run, bool $refresh, ?CancellationToken $cancellation, ?RequestBudget $budget, array $effective): ResultEnvelope
     {
         $refreshWarnings = [];
         $probed = null;
@@ -159,13 +160,16 @@ final readonly class ToolService
         }
         $envelope = $run();
         $cancellation?->throwIfCancelled();
+        if ($name === 'continue_result') {
+            return $envelope;
+        }
         if ($refreshWarnings !== []) {
             $envelope = $envelope->withWarnings($refreshWarnings);
         }
         // The verdict this call already reached is handed to the enricher
         // rather than derived a second time. It is withheld whenever a rescan
         // ran, because a repaired graph is no longer the graph that was probed.
-        return $this->enricher->enrich($envelope, $name, $response->profile, $response->maxBytes, $probed, $scope, $budget);
+        return $this->enricher->enrich($envelope, $name, $response->profile, $response->maxBytes, $probed, $scope, $budget, $effective);
     }
 
     /**
@@ -226,7 +230,7 @@ final readonly class ToolService
      * tools it lists as hand-written have an adapter here.
      *
      * @param array<string, mixed> $arguments
-     * @return array{(\Closure(): ResultEnvelope), array<string, mixed>, ?RequestBudget} Work and explicitly supplied, normalized query arguments.
+     * @return array{(\Closure(): ResultEnvelope), array<string, mixed>, ?RequestBudget, array<string, mixed>} Work, supplied arguments, budget and effective scope.
      */
     private function prepare(string $name, array $arguments, ResponseOptions $response, ?CancellationToken $cancellation, int $admitted, bool $refresh): array
     {
@@ -237,8 +241,8 @@ final readonly class ToolService
                 ? $this->refresher->configuredBudget($values['project_id'] ?? '')
                 : null;
             $budget = QueryAdmission::budget($name, $this->queries, $values, $admitted, $refreshMs);
-            $run = fn(): ResultEnvelope => ToolBindings::call($name, $this->queries, $values, $budget);
-            return [$run, array_intersect_key($values, $arguments), $budget];
+            $run = fn(): ResultEnvelope => ToolBindings::call($name, $this->queries, $values, $budget, $response, $this->environment === null ? null : $this->environment->admitsRoot(...));
+            return [$run, array_intersect_key($values, $arguments), $budget, $values];
         } else {
             $spec = ToolArgumentSpec::for($name);
             $run = match ($name) {
@@ -259,7 +263,7 @@ final readonly class ToolService
         // a call that is going to be refused fails before any rescan.
         ToolArgumentPreflight::check($name, $arguments);
 
-        return [$run, [], null];
+        return [$run, [], null, []];
     }
 
     /**

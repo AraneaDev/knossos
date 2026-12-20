@@ -71,9 +71,10 @@ final readonly class ImpactReport extends AbstractArchitectureQueryService
      * @param array<string, mixed> $project
      * @param array<string, mixed> $target
      * @param list<array<string, mixed>> $dependants
+     * @param array<string, mixed>|null $overflow Last observed row when the walk reached its bound.
      * @param array{max_depth: int, limit: int, timeout_ms: int, visited_states: int} $bounds
      */
-    public function envelope(array $project, array $target, array $dependants, array $bounds, Truncation $truncation): ResultEnvelope
+    public function envelope(array $project, array $target, array $dependants, array $bounds, Truncation $truncation, ?array $overflow = null): ResultEnvelope
     {
         // A saved hop already has its source and proof. Enrich it only
         // while time remains, one bounded group of dependants at a time.
@@ -141,6 +142,7 @@ final readonly class ImpactReport extends AbstractArchitectureQueryService
             answer: $answer,
             presentation: QueryCoverage::lists(['dependants' => $dependants, 'entry_points' => $entryPoints], ['dependants' => $found]),
             bounds: $bounds,
+            ranked: $overflow === null ? [] : ['dependants' => [...$dependants, $overflow]],
         );
     }
 

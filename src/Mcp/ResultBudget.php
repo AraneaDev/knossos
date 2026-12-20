@@ -428,7 +428,9 @@ final readonly class ResultBudget
                         $victimCount = $count;
                     }
                 }
-                $walk($value, $keyPath, $valueTier);
+                if ($keyPath !== ['rows']) {
+                    $walk($value, $keyPath, $valueTier);
+                }
             }
         };
         $walk($root, [], 'payload');

@@ -526,7 +526,7 @@ final readonly class AnnotationService extends AbstractArchitectureQueryService
         $statement->bindValue(':offset', $offset, \PDO::PARAM_INT);
         $statement->execute();
         $rows = $statement->fetchAll();
-        [$rows, $truncated] = Page::cut($rows, $limit);
+        [$rows, $truncated] = Page::cut($observed = $rows, $limit);
         $reasons = (new AnnotationNotes($this->pdo))->staleness($projectId, $rows);
         $missingNames = array_values(array_map(static fn(array $row): string => (string) $row['canonical_name'], array_filter($rows, static fn(array $row): bool => $row['component_status'] === 'missing')));
         $suggested = (new NoteMoveSuggestions($this->pdo))->forMissing($projectId, $missingNames);
@@ -548,6 +548,7 @@ final readonly class AnnotationService extends AbstractArchitectureQueryService
             [],
             $truncated,
             answer: Answer::complete(),
+            ranked: ['annotations' => $observed],
             presentation: QueryCoverage::lists(['annotations' => $rows], ['annotations' => count($rows) + (int) $truncated]),
             bounds: ['limit' => $limit, 'offset' => $offset],
         );

@@ -501,12 +501,16 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
             $series[$at] = $point + $findings->counts((string) $point['scan_id']);
         }
         $presentation = QueryCoverage::lists(['series' => $series], ['series' => $listed->presentation['snapshots']['found']]);
+        $ranked = [];
         $releaseNotes = null;
         if ($releaseFrom !== null) {
             $diff = $this->diffs->snapshotDiff($projectId, $releaseFrom, 'active', 100);
             foreach ($diff->presentation as $name => $counts) {
                 if (str_starts_with($name, 'changes.')) {
                     $presentation['release_notes.' . $name] = $counts;
+                    if (isset($diff->ranked[$name])) {
+                        $ranked['release_notes.' . $name] = $diff->ranked[$name];
+                    }
                 }
             }
             $components = $diff->data['changes']['components']['counts'];
@@ -549,6 +553,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
             truncated: $listed->truncated || $timeLimited || ($releaseNotes['truncated'] ?? false),
             answer: $answers === [] ? Answer::complete() : Answer::aggregate($answers),
             presentation: $presentation,
+            ranked: $ranked,
             bounds: ['limit' => $limit],
         ), $computed];
     }

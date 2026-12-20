@@ -274,12 +274,14 @@ final class ProjectListCommand implements CliCommand
      */
     private function output(CliCommandContext $context, array $options, array $lines, ResultEnvelope $result, string $command, ResponseOptions $response): void
     {
-        $freshness = $context->queries($command)->services()->stalenessProbe->snapshot($result->projectId)->forScan($result->snapshotId);
+        $probe = $context->queries($command)->services()->stalenessProbe;
+        $freshness = $probe->snapshot($result->projectId)->forScan($result->snapshotId);
         $text = AnalyticalProjection::prefix($freshness['state'] ?? null) . implode("\n", $lines);
         $json = $context->options->flag($options, 'json');
         $result = $result->with(staleness: $freshness);
         if ($json) {
-            $result = $response->fit($result);
+            $scope = array_diff_key($options, array_flip(['db', 'json', 'max-bytes', 'response-profile']));
+            $result = $probe->continuations()->retain(str_replace('-', '_', $command), $scope, $result, $result, $response->fit($result), $response->fit(...), $response->maxBytes ?? ResponseOptions::DEFAULT_BYTES);
         }
         $context->output($result->jsonSerialize(), $json, $text);
     }

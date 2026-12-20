@@ -73,8 +73,7 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
                 $take($section, $table, 'moved');
             }
         }
-        // A component in another file is a move, reported under `moved` after
-        // every section with every field that changed, and not under `changed`.
+        // Component moves follow every other section.
         $take('components', 'nodes', 'moved');
 
         $whole = $this->wholeRows($from['each'], $to['each'], $picked);
@@ -103,15 +102,17 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
         $sections['components']['rename_candidates'] = array_slice($renameCandidates, 0, $taken);
         $sections['components']['counts']['rename_candidates'] = $renameCount;
         $truncated = $truncated || $taken < $renameCount;
-        // The graph's own overflow, apart from the findings': a reader that prints only the changes asks this one.
         $changesTruncated = $truncated;
 
-        // What is left of the budget after the graph's changes; findings are not graph facts, so they stay out of the totals above.
         $findings = TestFindingsDiff::of($this->pdo, $project, $from['metadata']['scan_id'], $to['metadata']['scan_id'], max(0, $remaining - $taken));
         $truncated = $truncated || $findings['truncated'];
 
+        $ranked = ['changes.components.rename_candidates' => $renameCandidates] + ($findings['ranked'] ?? []);
         $presentation = [];
         foreach ($sections as $name => $section) {
+            foreach ($rawDiffs[$name]['observed'] ?? [] as $kind => $ids) {
+                $ranked["changes.$name.$kind"] = $ids;
+            }
             $presentation += QueryCoverage::lists($section, $section['counts'], "changes.$name.");
         }
         $testFindings = $findings['section'];
@@ -129,13 +130,12 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
             truncated: $truncated,
             answer: Answer::aggregate([Answer::complete(), $testAnswer]),
             presentation: $presentation,
+            ranked: $ranked,
             bounds: ['max_changes' => $maxChanges],
         );
     }
 
-    /**
-     * The sections a diff reports, each with its table and the column that identifies a row (none for a membership, which is its pair).
-     */
+    /** Each section names its table and row identifier, or null for a membership pair. */
     private const TABLE_MAP = [
         'components' => ['nodes', 'id'],
         'boundaries' => ['boundaries', 'id'],
@@ -302,14 +302,17 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
     }
 
     /**
-     * Count one change of `$kind`, and keep it while fewer than `$limit` are kept.
-     *
+     * Retain ranked identities up to the page quota and hydrate only displayed changes.
      * @param array<string, mixed> $diff
      * @param array<string, mixed> $entry
      */
     private static function keep(array &$diff, string $kind, array $entry, int $limit): void
     {
-        ++$diff['counts'][$kind];
+        if (++$diff['counts'][$kind] <= 100000) {
+            $diff['observed'][$kind][] = $entry['id'];
+        } else {
+            unset($diff['observed'][$kind]);
+        }
         if (count($diff[$kind]) < $limit) {
             $diff[$kind][] = $entry;
         }

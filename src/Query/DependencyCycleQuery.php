@@ -201,7 +201,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      * summary when it was cut.
      *
      * @param array<string, mixed> $project
-     * @param array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_total: int, within_type_truncated: bool, facade_edges_ignored: int, include_deferred_imports: bool, deferred_imports_ignored: int, touching_total: int|null, total: int, next_offset: int|null} $search
+     * @param array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_total: int, within_type_truncated: bool, facade_edges_ignored: int, include_deferred_imports: bool, deferred_imports_ignored: int, touching_total: int|null, total: int, next_offset: int|null, ranked: list<list<string>>} $search
      * @param array{limit: int, max_nodes: int, max_edges: int, timeout_ms: int} $bounds the caller's bounds, reported first and in this order
      * @param array{0: list<string>, 1: int, 2: int} $read the edge kinds and confidence rank the search read, and the page's offset
      */
@@ -249,13 +249,14 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             presentation: $presentation,
             bounds: $bounds + ['offset' => $offset],
             searchSummary: $searchSummary,
+            ranked: ['cycles' => $search['ranked']],
         );
     }
 
     /**
      * Lead with unfinished work, then describe the page and its detail counts.
      *
-     * @param array{edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, total: int, next_offset: int|null} $search
+     * @param array{edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, total: int, next_offset: int|null, ranked: list<list<string>>} $search
      * @param array{0: list<string>, 1: int, 2: int} $read
      * @return array{string, string} The page summary and the search facts without display counts.
      */
@@ -299,7 +300,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      * @phpstan-param CycleGraph $graph
      * @param array<string, int> $confidenceRank
      * @param list<string> $touchingIds
-     * @return array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_total: int, within_type_truncated: bool, facade_edges_ignored: int, include_deferred_imports: bool, deferred_imports_ignored: int, touching_total: int|null, total: int, next_offset: int|null}
+     * @return array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_total: int, within_type_truncated: bool, facade_edges_ignored: int, include_deferred_imports: bool, deferred_imports_ignored: int, touching_total: int|null, total: int, next_offset: int|null, ranked: list<list<string>>}
      */
     private function cycleSearch(array $graph, array $confidenceRank, int $limit, int $deadline, bool $includeSelfLoops, array $touchingIds, bool $withinType = false, int $offset = 0): array
     {
@@ -365,6 +366,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
         $withinTotal = count($inside);
         $total = count($components) + $withinTotal;
         $touchingTotal = $touchingIds === [] ? null : $total;
+        $tail = [...array_slice($components, $offset + $limit), ...array_slice($inside, $offset + $limit)];
         [$components, $cut] = Page::cut(array_slice($components, $offset), $limit);
         if ($cut) {
             $truncation->add('result_limit');
@@ -381,6 +383,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
         return [
             'nodes_examined' => count($nodeIds), 'edges_examined' => count($graph['edge_ids']),
             'truncation_reasons' => $truncation->reasons(),
+            'ranked' => [...$listed, ...$tail],
             'cycles' => $detail['cycles'], 'evidence' => $detail['evidence'],
             'within_type_total' => $withinTotal, 'within_type_truncated' => $insideCut, 'facade_edges_ignored' => $graph['facade_edges'],
             'include_deferred_imports' => !$graph['read']['deferred_left_out'], 'deferred_imports_ignored' => $graph['deferred_edges'],

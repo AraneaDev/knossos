@@ -46,9 +46,10 @@ final readonly class ResultEnricher
      * Another scan can finish between probe and dispatch. Reuse requires
      * the same project and snapshot to avoid attributing drift to a newer graph.
      *
+     * @param array<string, mixed>|null $effective Effective search arguments, including defaults, for the page digest.
      * @param array<string, mixed> $arguments Normalized originating scope for follow-up calls.
      */
-    public function enrich(ResultEnvelope $envelope, string $toolName, string $profile, ?int $maxBytes = null, ?StalenessSnapshot $probed = null, array $arguments = [], ?RequestBudget $budget = null): ResultEnvelope
+    public function enrich(ResultEnvelope $envelope, string $toolName, string $profile, ?int $maxBytes = null, ?StalenessSnapshot $probed = null, array $arguments = [], ?RequestBudget $budget = null, ?array $effective = null): ResultEnvelope
     {
         $total = $envelope->evidenceTotal();
         $base = in_array($profile, ['minimal', 'standard'], true) ? $this->compact($toolName === 'dependency_cycles' ? self::namedCycles($envelope) : $envelope) : $envelope;
@@ -72,7 +73,13 @@ final readonly class ResultEnricher
 
         if ($maxBytes !== null) {
             $enriched = $enriched->with(meta: ['evidence_total' => $total] + ($enriched->meta ?? []));
-            return BudgetedResult::fit($enriched, $maxBytes, $profile, $budget, $toolName, $arguments, $this->measurer);
+            $fit = fn(ResultEnvelope $input): ResultEnvelope => BudgetedResult::fit($input, $maxBytes, $profile, $budget, $toolName, $arguments, $this->measurer);
+            $result = $fit($enriched);
+            if ($envelope->answer === null || $envelope->snapshotId === '' || $budget?->spent() || $this->measurer !== null) {
+                return $result;
+            }
+            $scope = $effective ?? $arguments;
+            return $this->probe->continuations()->retain($toolName, $scope, $envelope, $enriched, $result, $fit, $maxBytes);
         }
         $format = new ResultBudget($profile, $total, $maxBytes, $budget, $this->measurer);
         return $format->fit($enriched, $toolName, $arguments);

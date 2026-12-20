@@ -112,7 +112,7 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
             static fn(OnRequestFinding $finding): array => $finding->toItem(),
             array_values(array_filter($onRequest, static fn(OnRequestFinding $finding): bool => self::matches($finding, $filters))),
         );
-        [$items, $total] = self::page($findings, $filters, $scan, $changed, $matching, $limit, $offset);
+        [$items, $total, $ranked] = self::page($findings, $filters, $scan, $changed, $matching, $limit, $offset);
         $next = $offset + count($items) < $total ? $offset + count($items) : null;
         $sections = $scan ? ['scan' => Answer::complete()] : [];
         if ($tier !== TestRuleCatalog::SCAN) {
@@ -143,6 +143,7 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
             [...self::warnings($input, $tier !== TestRuleCatalog::SCAN, $timeoutMs, $category, $changed), ...($fixtures['partial'] ? [sprintf('FIXTURE_DRIFT was cut short by timeout_ms %d or a bound on the walk; the list holds what was checked by then.', $timeoutMs)] : [])],
             $next !== null,
             answer: $answer,
+            ranked: ['items' => $ranked],
             presentation: QueryCoverage::lists($data, ['items' => $total]),
             bounds: ['limit' => $limit, 'offset' => $offset, 'timeout_ms' => $timeoutMs],
         );
@@ -230,7 +231,7 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
      * @param Filters $filters
      * @param ?list<string> $changed
      * @param list<Item> $matching
-     * @return array{list<Item>, int}
+     * @return array{list<Item>, int, list<Item>}
      */
     private static function page(ActiveTestFindings $findings, array $filters, bool $scan, ?array $changed, array $matching, int $limit, int $offset): array
     {
@@ -243,7 +244,7 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
                 static fn(array $finding): bool => isset($relevant[(string) $finding['file']]) || isset($relevant[(string) $finding['target_file']]),
             )));
         } elseif ($matching === []) {
-            return [ScanTierItems::of($findings->find($filters, $limit, $offset)), $findings->count($filters)];
+            return [$page = ScanTierItems::of($findings->find($filters, $limit, $offset)), $findings->count($filters), $page];
         } else {
             // The stored findings that could fall on this page, merged with every on-request one.
             $stored = ScanTierItems::of($findings->find($filters, $offset + $limit));
@@ -252,7 +253,9 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
         $merged = [...$stored, ...$matching];
         usort($merged, self::order(...));
 
-        return [array_slice($merged, $offset, $limit), $total];
+        // Only a complete merge fixes the order beyond this page.
+        $page = array_slice($merged, $offset, $limit);
+        return [$page, $total, count($merged) === $total ? array_slice($merged, $offset) : $page];
     }
 
     /**

@@ -142,6 +142,7 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
             ['Policy violations are static graph findings; runtime behavior and dynamic dependencies may differ.'],
             $truncation->any(),
             answer: QueryCoverage::search(array_values(array_diff($truncation->reasons(), ['result_limit'])), $violationCount > 0),
+            ranked: ['violations' => $walk['observed'] ?? $violations],
             presentation: QueryCoverage::lists($data, ['violations' => $violationCount]),
             bounds: ['limit' => $limit, 'max_edges' => $maxEdges, 'timeout_ms' => $timeoutMs],
         );
@@ -163,12 +164,14 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
      *
      * @param Closure(): bool $late whether the time budget is spent
      * @param (Closure(array<string, mixed>): bool)|null $include
-     * @return array{listed: list<array{0: string, 1: string, 2: list<array{type: string, targets: list<string>}>}>, violation_count: int, edges_examined: int, truncation: Truncation}
+     * @return array{observed: ?list<array{string, string}>, listed: list<array{0: string, 1: string, 2: list<array{type: string, targets: list<string>}>}>, violation_count: int, edges_examined: int, truncation: Truncation}
      */
     private static function walk(\PDOStatement $statement, PolicyVerdicts $verdicts, int $limit, int $maxEdges, Closure $late, ?Closure $include): array
     {
         $truncation = new Truncation();
         $listed = [];
+        $observed = $limit === PHP_INT_MAX ? null : [];
+        $memoryLimit = ini_parse_quantity((string) ini_get('memory_limit'));
         $violationCount = 0;
         $edgesExamined = 0;
         $stopped = false;
@@ -194,6 +197,13 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
                     // quality_gate) can compare a budget against the true violation
                     // total rather than the capped, collected subset.
                     ++$violationCount;
+                    if ($observed !== null) {
+                        if ($violationCount > 100000 || ($memoryLimit > 0 && memory_get_usage(true) + 32 * 1024 * 1024 > $memoryLimit)) {
+                            $observed = null;
+                        } else {
+                            $observed[] = [$policyId, (string) $edge['id']];
+                        }
+                    }
                     if (count($listed) >= $limit) {
                         $truncation->add('result_limit');
                         continue;
@@ -204,7 +214,7 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
         }
         $statement->closeCursor();
 
-        return ['listed' => $listed, 'violation_count' => $violationCount, 'edges_examined' => $edgesExamined, 'truncation' => $truncation];
+        return ['observed' => $observed, 'listed' => $listed, 'violation_count' => $violationCount, 'edges_examined' => $edgesExamined, 'truncation' => $truncation];
     }
 
     /**

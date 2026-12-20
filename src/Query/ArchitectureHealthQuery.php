@@ -375,6 +375,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
             ],
             $truncation->any(),
             answer: $answer,
+            ranked: ['hubs' => $ranked['hub_ids'], 'static_hotspots' => $ranked['hotspot_ids']],
             presentation: QueryCoverage::lists($data, ['hubs' => $ranked['hub_total'], 'static_hotspots' => $ranked['hotspot_total'], 'dead_code_candidates' => $candidatesTotal]),
             bounds: $bounds,
         );
@@ -749,7 +750,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
      * @param array{ids: list<string>, external: list<bool>, test: array<int, true>} $slice
      * @param array{in: list<int>, out: list<int>, cross: list<int>} $metrics
      * @param array<string, true> $cycleMembers
-     * @return array{hubs: array<int, int>, hotspots: array<int, int>, hub_total: int, hotspot_total: int, excluded_external: int, excluded_tests: int, in_degree: list<array{from: int, to: int|null, components: int}>}
+     * @return array{hubs: array<int, int>, hotspots: array<int, int>, hub_ids: list<string>, hotspot_ids: list<string>, hub_total: int, hotspot_total: int, excluded_external: int, excluded_tests: int, in_degree: list<array{from: int, to: int|null, components: int}>}
      */
     private function rankNodes(array $slice, array $metrics, array $cycleMembers, bool $includeExternal, bool $includeTests, int $limit): array
     {
@@ -781,6 +782,8 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
 
         return [
             'hubs' => array_slice($hubs, 0, $limit, true), 'hotspots' => array_slice($hotspots, 0, $limit, true),
+            'hub_ids' => array_map(static fn(int $i): string => $slice['ids'][$i], array_keys($hubs)),
+            'hotspot_ids' => array_map(static fn(int $i): string => $slice['ids'][$i], array_keys($hotspots)),
             'hub_total' => count($hubs), 'hotspot_total' => count($hotspots),
             'excluded_external' => $excludedExternal, 'excluded_tests' => $excludedTests, 'in_degree' => self::histogram($histogram),
         ];

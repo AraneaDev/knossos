@@ -124,6 +124,7 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
             $reasons !== [] || $offset + count($page) < $total,
             answer: QueryCoverage::search($reasons, $walk['reached'] !== []),
             presentation: QueryCoverage::lists([$granularity => $page], [$granularity => $total]),
+            ranked: [$granularity => $offset === 0 ? $entries : array_slice($entries, $offset)],
             bounds: ['max_nodes' => $maxNodes, 'timeout_ms' => $timeoutMs, 'offset' => $offset, 'limit' => $limit],
         );
     }

@@ -49,7 +49,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
         if ($declaredIn !== null) {
             $rows = $this->declaredRows($projectId, $declaredIn, $limit + 1);
         }
-        [$rows, $truncated] = Page::cut($rows, $limit);
+        [$rows, $truncated] = Page::cut($observed = $rows, $limit);
         $rolesByNode = $this->roles(array_column($rows, 'id'));
         $apart = $this->declaredApart(array_column($rows, 'id'));
         $components = [];
@@ -87,6 +87,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
             [],
             $truncated,
             answer: Answer::complete(),
+            ranked: ['components' => $observed],
             presentation: QueryCoverage::lists(['components' => $components], ['components' => $count]),
             bounds: ['limit' => $limit],
         );
@@ -117,7 +118,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
      * most `$limit`, and whether more do.
      *
      * @param list<string> $terms
-     * @return array{0: list<string>, 1: bool}
+     * @return array{0: list<string>, 1: bool, 2: list<string>}
      */
     private function filesMatching(string $projectId, array $terms, int $limit): array
     {
@@ -131,7 +132,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
         $statement->execute($params);
         $paths = array_map('strval', $statement->fetchAll(PDO::FETCH_COLUMN));
 
-        return Page::cut($paths, $limit);
+        return [...Page::cut($paths, $limit), $paths];
     }
 
     /**
@@ -196,7 +197,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
         $childrenStatement->bindValue(':limit', $maxChildren + 1, PDO::PARAM_INT);
         $childrenStatement->execute();
         $children = $childrenStatement->fetchAll();
-        [$children, $childrenTruncated] = Page::cut($children, $maxChildren);
+        [$children, $childrenTruncated] = Page::cut($allChildren = $children, $maxChildren);
 
         $allowedConfidence = array_keys(array_filter(
             $confidenceRank,
@@ -215,16 +216,16 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
             );
             $statement->execute([$projectId, $nodeId, ...$allowedConfidence, $maxRelationships + 1]);
             $rows = $statement->fetchAll();
-            [$rows, $truncated] = Page::cut($rows, $maxRelationships);
+            [$rows, $truncated] = Page::cut($observed = $rows, $maxRelationships);
             return [array_map(static fn(array $row): array => [
                 'id' => $row['id'], 'kind' => $row['kind'], 'confidence' => $row['confidence'], 'origin' => $row['origin'],
                 'attributes' => self::decode($row['attributes_json']),
                 'component' => ['id' => $row['component_id'], 'kind' => $row['component_kind'], 'canonical_name' => $row['canonical_name'], 'display_name' => $row['display_name']],
                 'evidence' => $row['relative_path'] === null ? null : ['path' => $row['relative_path'], 'start_line' => $row['start_line'], 'end_line' => $row['end_line']],
-            ], $rows), $truncated];
+            ], $rows), $truncated, $observed];
         };
-        [$outgoing, $outgoingTruncated] = $relationships('outgoing');
-        [$incoming, $incomingTruncated] = $relationships('incoming');
+        [$outgoing, $outgoingTruncated, $allOutgoing] = $relationships('outgoing');
+        [$incoming, $incomingTruncated, $allIncoming] = $relationships('incoming');
         $evidence = $node['relative_path'] === null ? [] : [[
             'component_id' => $nodeId, 'path' => $node['relative_path'],
             'start_line' => $node['start_line'], 'end_line' => $node['end_line'],
@@ -263,6 +264,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
                 'outgoing' => count($outgoing) + (int) $outgoingTruncated,
                 'incoming' => count($incoming) + (int) $incomingTruncated,
             ], 'component.'),
+            ranked: ['component.children' => $allChildren, 'component.outgoing' => $allOutgoing, 'component.incoming' => $allIncoming],
             bounds: ['max_children' => $maxChildren, 'max_relationships_per_direction' => $maxRelationships],
         );
     }
@@ -320,7 +322,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
         );
         $statement->execute([ReportableComponent::TEST_ROLE, ...$whereParameters, $limit + 1]);
         $rows = $statement->fetchAll();
-        [$rows, $truncated] = Page::cut($rows, $limit);
+        [$rows, $truncated] = Page::cut($observed = $rows, $limit);
         // Fetching limit + 1 rows proves there are more but not how many, and
         // "Found 5 usage sites" for a symbol used 98 times understates the very
         // thing the caller asked for. Count only when the page did not already
@@ -380,6 +382,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
             ['Usage sites are static occurrences; dynamic dispatch, reflection, and string-based references are not resolved.'],
             $truncated,
             answer: Answer::complete(),
+            ranked: ['usages' => $observed],
             presentation: QueryCoverage::lists(['usages' => $usages], ['usages' => $totalMatched]),
             bounds: ['limit' => $limit],
         );
@@ -424,7 +427,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
             $rows = $this->declaredRows($projectId, $declaredIn, $limit + 1);
             $match = 'declared_in';
         }
-        [$rows, $truncated] = Page::cut($rows, $limit);
+        [$rows, $truncated] = Page::cut($observed = $rows, $limit);
         $rolesByNode = $this->roles(array_column($rows, 'id'));
         $boundariesByNode = $this->boundaryNames(array_column($rows, 'id'));
         $apart = $this->declaredApart(array_column($rows, 'id'));
@@ -454,7 +457,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
             'declared_in' => sprintf('No component matches; %s declares %d.', $declaredIn, count($results)),
             default => sprintf('Found %d architecture search result%s.', count($results), count($results) === 1 ? '' : 's'),
         };
-        [$files, $filesCut] = $includeFiles && $offset === 0 ? $this->filesMatching($projectId, $terms, $limit) : [[], false];
+        [$files, $filesCut, $allFiles] = $includeFiles && $offset === 0 ? $this->filesMatching($projectId, $terms, $limit) : [[], false, []];
         if ($apart !== []) {
             $summary .= sprintf(' %d note%s on names the graph does not hold match too (notes_without_component).', count($apart), count($apart) === 1 ? '' : 's');
         }
@@ -469,6 +472,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
             [],
             $truncated || $filesCut,
             answer: Answer::complete(),
+            ranked: ['results' => $observed, 'files' => $allFiles],
             presentation: QueryCoverage::lists($data, ['results' => count($results) + (int) $truncated, 'files' => count($files) + (int) $filesCut]),
             bounds: ['limit' => $limit, 'offset' => $offset],
         );

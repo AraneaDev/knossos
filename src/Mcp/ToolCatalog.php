@@ -37,6 +37,7 @@ final readonly class ToolCatalog
             // tool list never promises something this wiring cannot do.
             ...($withEnvironment ? self::environmentDefinitions() : []),
             ...self::projectDefinitions(),
+            GraphWalkToolDefinitions::continuation(),
             ...self::componentDefinitions(),
             ...self::analysisDefinitions(),
             ...self::maintenanceDefinitions(),

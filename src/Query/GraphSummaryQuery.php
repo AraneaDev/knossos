@@ -30,30 +30,24 @@ final readonly class GraphSummaryQuery extends AbstractArchitectureQueryService
     {
         self::assertLimit($limit);
         $project = $this->project($projectId);
-        $nodes = $this->counts('nodes', $projectId, $limit);
-        $edges = $this->counts('edges', $projectId, $limit);
-        $files = $this->counts('files', $projectId, $limit, 'language');
-        $roles = $this->counts('classifications', $projectId, $limit, 'role');
+        $ranked = [
+            'node_kinds' => $this->counts('nodes', $projectId),
+            'edge_kinds' => $this->counts('edges', $projectId),
+            'languages' => $this->counts('files', $projectId, 'language'),
+            'roles' => $this->counts('classifications', $projectId, 'role'),
+        ];
         $diagnostics = $this->scalar('SELECT COUNT(*) FROM diagnostics WHERE project_id = :project' . EnrichedFacts::nativeCondition('diagnostics'), $projectId);
         $totalNodes = $this->scalar('SELECT COUNT(*) FROM nodes WHERE project_id = :project' . SnapshotFacts::condition('nodes'), $projectId);
         $totalEdges = $this->scalar('SELECT COUNT(*) FROM edges WHERE project_id = :project' . SnapshotFacts::condition('edges'), $projectId);
 
-        $found = [
-            'node_kinds' => $this->distinctCount('nodes', $projectId),
-            'edge_kinds' => $this->distinctCount('edges', $projectId),
-            'languages' => $this->distinctCount('files', $projectId, 'language'),
-            'roles' => $this->distinctCount('classifications', $projectId, 'role'),
-        ];
+        $found = array_map('count', $ranked);
         return new ResultEnvelope(
             $projectId,
             $project['active_scan_id'],
             sprintf('%s contains %d nodes and %d relationships.', $project['name'], $totalNodes, $totalEdges),
             $data = [
                 'project' => ['name' => $project['name']],
-                'node_kinds' => $nodes,
-                'edge_kinds' => $edges,
-                'languages' => $files,
-                'roles' => $roles,
+                ...array_map(static fn(array $rows): array => array_slice($rows, 0, $limit), $ranked),
                 'diagnostics' => $diagnostics,
             ],
             [],
@@ -62,6 +56,7 @@ final readonly class GraphSummaryQuery extends AbstractArchitectureQueryService
             answer: Answer::complete(),
             presentation: QueryCoverage::lists($data, $found),
             bounds: ['limit' => $limit],
+            ranked: $ranked,
         );
     }
 
@@ -91,7 +86,7 @@ final readonly class GraphSummaryQuery extends AbstractArchitectureQueryService
         $statement->bindValue(':offset', $offset, PDO::PARAM_INT);
         $statement->execute();
         $rows = $statement->fetchAll();
-        [$rows, $truncated] = Page::cut($rows, $limit);
+        [$rows, $truncated] = Page::cut($observed = $rows, $limit);
         $boundaries = [];
         $samples = [];
         $evidence = [];
@@ -124,25 +119,25 @@ final readonly class GraphSummaryQuery extends AbstractArchitectureQueryService
             [],
             $truncated,
             answer: Answer::complete(),
+            ranked: ['boundaries' => $observed],
             presentation: QueryCoverage::lists(['boundaries' => $boundaries], ['boundaries' => count($boundaries) + (int) $truncated]) + $samples,
             bounds: ['limit' => $limit, 'offset' => $offset],
         );
     }
     /**
-     * Rows per kind (or per `$column`) of one table, largest first, at most `$limit` of them.
+     * Rows per kind (or per `$column`) of one table, largest first.
      *
      * @return list<array{kind: string, count: int}>
      */
-    private function counts(string $table, string $projectId, int $limit, string $column = 'kind'): array
+    private function counts(string $table, string $projectId, string $column = 'kind'): array
     {
         $statement = $this->pdo->prepare(sprintf(
-            'SELECT %1$s AS kind, COUNT(*) AS count FROM %2$s WHERE project_id = :project%3$s GROUP BY %1$s ORDER BY count DESC, %1$s LIMIT :limit',
+            'SELECT %1$s AS kind, COUNT(*) AS count FROM %2$s WHERE project_id = :project%3$s GROUP BY %1$s ORDER BY count DESC, %1$s',
             $column,
             $table,
             SnapshotFacts::condition($table),
         ));
         $statement->bindValue(':project', $projectId);
-        $statement->bindValue(':limit', $limit, PDO::PARAM_INT);
         $statement->execute();
 
         return array_map(static fn(array $row): array => ['kind' => $row['kind'], 'count' => (int) $row['count']], $statement->fetchAll());
@@ -154,12 +149,6 @@ final readonly class GraphSummaryQuery extends AbstractArchitectureQueryService
         $statement->execute(['project' => $projectId]);
         return (int) $statement->fetchColumn();
     }
-    /** Count of distinct values, used for the graph-size figures. */
-    private function distinctCount(string $table, string $projectId, string $column = 'kind'): int
-    {
-        return $this->scalar(sprintf('SELECT COUNT(DISTINCT %s) FROM %s WHERE project_id = :project%s', $column, $table, SnapshotFacts::condition($table)), $projectId);
-    }
-
     /**
      * A bounded sample of a boundary's members, since listing every one is unhelpful.
      *

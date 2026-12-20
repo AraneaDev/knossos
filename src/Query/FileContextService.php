@@ -82,7 +82,7 @@ final readonly class FileContextService
 
     /**
      * Keep the test search and boundary count available before the pane preview.
-     * @return array{array<string, mixed>, ?\Knossos\Result\ResultEnvelope, int}
+     * @return array{array<string, mixed>, ?\Knossos\Result\ResultEnvelope, int, array<string, list<mixed>>}
      */
     public function withCoverage(string $path): array
     {
@@ -90,7 +90,7 @@ final readonly class FileContextService
         $base = ['status' => $detail['status'], 'path' => $detail['path'], 'project_id' => $detail['project_id'], 'snapshot_id' => $detail['snapshot_id'], 'file' => null];
         $file = $detail['file'] ?? null;
         if ($detail['status'] !== 'ok' || !is_array($file)) {
-            return [$base, null, 0];
+            return [$base, null, 0, []];
         }
         $projectId = (string) $detail['project_id'];
         $relative = (string) $file['path'];
@@ -116,7 +116,11 @@ final readonly class FileContextService
             'entered_by' => $this->enteredBy($projectId, $relative),
             'tests' => ['items' => $listed, 'more' => $tests->truncated],
             'commits' => $this->commits($root, $relative),
-        ]] + $base, $tests, count($file['dependents']['boundaries'])];
+        ]] + $base, $tests, count($file['dependents']['boundaries']), [
+            'file.dependents.top' => array_column($file['dependents']['items'], 'path'),
+            'file.dependents.boundaries' => $file['dependents']['boundaries'],
+            'file.tests.items' => [...$tests->ranked['test_files'] ?? [], ...$tests->ranked['test_files_via_wiring'] ?? []],
+        ]];
     }
 
     /**

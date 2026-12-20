@@ -188,6 +188,8 @@ TEXT;
                                [--edge-kind=KIND] [--min-confidence=LEVEL]
                                [--timeout-ms=N] [--json]
                                [--response-profile=PROFILE] [--max-bytes=N]
+  knossos continue-result <path|project-id> <cursor> [--json]
+                          [--response-profile=PROFILE] [--max-bytes=N]
   knossos test-impact <path|project-id> [FILE...] [--working-tree]
                       [--base-ref=REF] [--max-depth=N] [--limit=N]
                       [--edge-kind=KIND] [--min-confidence=LEVEL]

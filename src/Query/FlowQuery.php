@@ -91,7 +91,7 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
             ['from' => $source, 'to' => $target, 'paths' => $paths],
             ['max_depth' => $maxDepth, 'max_paths' => $maxPaths, 'timeout_ms' => $timeoutMs, 'visited_states' => $search['visited'], 'queued_states' => $search['queued']],
             $truncation,
-            count($search['paths']),
+            count($paths),
             ['requested' => $profile, 'pruned_branches' => $search['pruned']] + ($forwardPruned === null ? [] : ['forward_pruned_branches' => $forwardPruned]),
         );
     }
@@ -403,10 +403,7 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
     }
 
     /**
-     * The routes found, strongest first, trimmed to the max_paths budget.
-     *
-     * One entry per distinct route already; this only orders them, which
-     * decides which survive the budget.
+     * Order every distinct route before the preview applies max_paths.
      *
      * @param array<string, array<string, mixed>> $paths
      * @return list<array<string, mixed>>
@@ -415,8 +412,7 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
     {
         $paths = array_values($paths);
         usort($paths, static fn(array $left, array $right): int => self::comparePaths($left, $right));
-        [$paths, $cut] = Page::cut($paths, $maxPaths);
-        if ($cut) {
+        if (count($paths) > $maxPaths) {
             // Recorded after any time or visit reason, never in place of one:
             // a timed-out search must not report only path trimming.
             $truncation->add('path_limit');
@@ -437,6 +433,8 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
      */
     private static function flowEnvelope(array $project, array $flow, array $bounds, Truncation $truncation, int $found, array $profileFilter): ResultEnvelope
     {
+        $ranked = $flow['paths'];
+        $flow['paths'] = array_slice($ranked, 0, $bounds['max_paths']);
         $truncationReasons = $truncation->reasons();
         $evidence = [];
         foreach ($flow['paths'] as $pathIndex => $path) {
@@ -474,6 +472,7 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
             presentation: QueryCoverage::lists($flow, ['paths' => $found]),
             bounds: $bounds,
             searchSummary: $summary,
+            ranked: ['paths' => $ranked],
         );
     }
 

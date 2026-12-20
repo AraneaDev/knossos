@@ -84,6 +84,7 @@ final readonly class FixtureCheckService extends AbstractArchitectureQueryServic
             $next !== null,
             answer: $answer,
             presentation: QueryCoverage::lists($data, ['items' => $total, 'unmatched' => count($run['unmatched']), 'unparsable' => count($run['unparsable'])]),
+            ranked: ['items' => array_slice($items, $offset), 'unmatched' => $run['unmatched'], 'unparsable' => $run['unparsable']],
             bounds: ['limit' => $limit, 'offset' => $offset],
         );
     }

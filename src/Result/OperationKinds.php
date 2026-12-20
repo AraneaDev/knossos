@@ -27,7 +27,7 @@ final class OperationKinds
         'pane' => self::PANE,
         'cli' => [
             'analytical' => [
-                'list-projects', 'list-snapshots', 'snapshot-diff', 'quality-gate', 'architecture-trends',
+                'continue-result', 'list-projects', 'list-snapshots', 'snapshot-diff', 'quality-gate', 'architecture-trends',
                 'find-component', 'inspect-component', 'list-usages', 'architecture-summary', 'file-metrics',
                 'untested-code', 'explain-flow', 'impact-analysis', 'dependency-cycles', 'architecture-health',
                 'check-architecture', 'suggest-location', 'change-impact', 'changed-files-impact', 'test-impact',
@@ -50,7 +50,7 @@ final class OperationKinds
         ],
         'tool' => [
             'analytical' => [
-                'list_projects', 'list_snapshots', 'snapshot_diff', 'quality_gate', 'architecture_trends',
+                'continue_result', 'list_projects', 'list_snapshots', 'snapshot_diff', 'quality_gate', 'architecture_trends',
                 'find_component', 'inspect_component', 'list_usages', 'architecture_summary', 'file_metrics',
                 'untested_code', 'creation_brief', 'audit_tests', 'list_test_rules', 'verify_test_doubles',
                 'check_fixtures', 'synthesize_mock', 'file_context', 'list_diagnostics', 'list_annotations',

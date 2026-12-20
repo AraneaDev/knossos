@@ -170,6 +170,7 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
                 + $cycles->presentation
                 + ['evidence' => Presentation::list($change->evidenceTotal() + count($sectionEvidence), count($evidence))],
             bounds: $data['bounds'],
+            ranked: $cycles->ranked + $policyCheck->ranked + ['change.direct_components' => $change->ranked['direct_components'], 'change.impacted_components' => $change->ranked['impacted_components'], 'evidence' => [...$change->evidence, ...$sectionEvidence]],
         );
     }
 
@@ -291,6 +292,7 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
             $touching === null ? $check->evidence : $touching->evidence,
             [...$check->warnings, ...($touching === null ? [] : $touching->warnings)],
             $check->truncated || ($touching !== null && $touching->truncated),
+            ranked: ['policy_check.violations_touching_change' => $touching->ranked['violations'] ?? []],
         ), $check];
     }
 
@@ -425,6 +427,7 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
             $cycleResult->warnings,
             $cycleResult->truncated,
             $presentation,
+            ['cycles_touching_change.cycles' => $cycleResult->ranked['cycles']],
         );
     }
 

@@ -145,7 +145,7 @@ final readonly class ProjectCatalogQueryService extends AbstractArchitectureQuer
         $statement->bindValue(':limit', $limit + 1, PDO::PARAM_INT);
         $statement->bindValue(':offset', $offset, PDO::PARAM_INT);
         $statement->execute();
-        [$rows, $truncated] = Page::cut($statement->fetchAll(), $limit);
+        $rows = $statement->fetchAll();
         $snapshots = array_map(static fn(array $row): array => [
             'scan_id' => $row['id'], 'active' => $row['id'] === $project['active_scan_id'],
             'retained' => $row['captured_at'] !== null, 'complete_archive' => $row['complete'] === null ? null : (bool) $row['complete'],
@@ -154,6 +154,7 @@ final readonly class ProjectCatalogQueryService extends AbstractArchitectureQuer
             'captured_at' => $row['captured_at'], 'fact_count' => $row['fact_count'] === null ? null : (int) $row['fact_count'],
             'byte_size' => $row['byte_size'] === null ? null : (int) $row['byte_size'],
         ], $rows);
+        [$snapshots, $truncated] = Page::cut($observed = $snapshots, $limit);
 
         return new ResultEnvelope(
             $projectId,
@@ -165,6 +166,7 @@ final readonly class ProjectCatalogQueryService extends AbstractArchitectureQuer
             warnings: ['Incomplete archives report metadata but cannot support full fact diffs.'],
             truncated: $truncated,
             answer: Answer::complete(),
+            ranked: ['snapshots' => $observed],
             presentation: QueryCoverage::lists(['snapshots' => $snapshots], ['snapshots' => count($snapshots) + (int) $truncated]),
             bounds: ['limit' => $limit, 'offset' => $offset],
         );

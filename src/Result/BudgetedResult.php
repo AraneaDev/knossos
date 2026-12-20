@@ -6,6 +6,7 @@ namespace Knossos\Result;
 
 use Closure;
 use Knossos\Mcp\JsonRpc;
+use Knossos\Mcp\NextStepPlanner;
 use Knossos\Mcp\ResultBudget;
 use Knossos\Query\RequestBudget;
 
@@ -29,6 +30,55 @@ final class BudgetedResult
         }
 
         return $encoder->fit($result, $tool, $arguments);
+    }
+
+    /**
+     * Reserve page actions before choosing final offsets. A tighter cap can
+     * fit a primary result cursor even when auxiliary citations cannot fit.
+     * @param Closure(ResultEnvelope): ResultEnvelope $fit
+     */
+    public static function reserve(ResultEnvelope $original, ResultEnvelope $preview, ResultEnvelope $first, Closure $fit, int $bytes): ?ResultEnvelope
+    {
+        $reserved = [];
+        $candidate = $first;
+        $maximum = intdiv($bytes, 160);
+        if ($bytes <= 2000 && isset($preview->data['bounds']) && $preview->bounds === array_diff_key($preview->data['bounds'], ['truncation_reasons' => true])) {
+            $preview = $preview->withData(array_diff_key($preview->data, ['bounds' => true]));
+        }
+        do {
+            $before = count($reserved);
+            $counts = $candidate->presentation;
+            $priority = static fn(string $name): int => match (true) {
+                $name === 'evidence' => 2,
+                isset($original->ranked[$name]) => 0,
+                preg_match('/\.\d+\./', $name) === 1 => 3,
+                default => 1,
+            };
+            uksort($counts, static fn(string $a, string $b): int => $priority($a) <=> $priority($b));
+            foreach ($counts as $name => $count) {
+                if (count($reserved) >= $maximum) {
+                    break;
+                }
+                if ($count['more'] && !isset($reserved[$name]) && count(PageRows::list($original, $name)) > $count['shown']) {
+                    $reserved[$name] = NextStepPlanner::page($original->projectId, $name, str_repeat('0', 64));
+                }
+            }
+            if (count($reserved) === $before) {
+                return $before === 0 ? null : $candidate;
+            }
+            do {
+                $next = $fit($preview->with(nextSteps: [...$preview->nextSteps, ...array_values($reserved)]));
+                if ($next->answer?->reasons !== ['response_budget'] && (count($reserved) === 1 || $first->evidence === [] || $next->evidence !== [])) {
+                    $candidate = $next;
+                    break;
+                }
+                $maximum = intdiv(count($reserved), 2);
+                if ($maximum <= $before) {
+                    return $before === 0 ? null : $candidate;
+                }
+                $reserved = array_slice($reserved, 0, $maximum, true);
+            } while (true);
+        } while (true);
     }
 
     /** Keep the heading and closing pointer together. Admit whole sections in priority order. */

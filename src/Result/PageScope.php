@@ -83,7 +83,7 @@ final readonly class PageScope
      * Reconstitute verdicts through the same constructors used by producers.
      * @param array{state: string, reasons: list<string>} $record
      */
-    private static function verdict(array $record): Answer
+    public static function verdict(array $record): Answer
     {
         return match ($record['state']) {
             'complete' => Answer::complete(),

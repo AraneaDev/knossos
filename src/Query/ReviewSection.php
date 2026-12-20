@@ -17,6 +17,7 @@ final readonly class ReviewSection
     /**
      * @param array<string, mixed> $data the section as the review reports it, `status` first
      * @param list<array<string, mixed>> $evidence
+     * @param array<string, list<mixed>> $ranked
      * @param list<string> $warnings
      * @param array<string, array{found: int, shown: int, more: bool}> $presentation
      */
@@ -27,6 +28,7 @@ final readonly class ReviewSection
         public array $warnings = [],
         public bool $truncated = false,
         public array $presentation = [],
+        public array $ranked = [],
     ) {}
 
     /** A section left out, with the reason. */

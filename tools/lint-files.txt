@@ -301,6 +301,7 @@ php	src/Query/ComponentQueryService.php
 php	src/Query/ComponentSpan.php
 php	src/Query/CompositionRoots.php
 php	src/Query/ConstructedClasses.php
+php	src/Query/ContinuationService.php
 php	src/Query/CreationBrief/Conventions.php
 php	src/Query/CreationBrief/CreationBriefQueryService.php
 php	src/Query/CreationBrief/CreationBriefRenderer.php
@@ -474,6 +475,7 @@ php	src/Result/AnalyticalProjection.php
 php	src/Result/Answer.php
 php	src/Result/BudgetedResult.php
 php	src/Result/OperationKinds.php
+php	src/Result/PageRows.php
 php	src/Result/PageScope.php
 php	src/Result/PageStore.php
 php	src/Result/PaneStatus.php
@@ -940,6 +942,7 @@ php	tests/phpunit/Mcp/CompactCyclesTest.php
 php	tests/phpunit/Mcp/ComponentLegendShapeTest.php
 php	tests/phpunit/Mcp/ComponentLegendTest.php
 php	tests/phpunit/Mcp/ConcurrencyTest.php
+php	tests/phpunit/Mcp/ContinuationTest.php
 php	tests/phpunit/Mcp/CreationBriefToolTest.php
 php	tests/phpunit/Mcp/DigQuestionToolsTest.php
 php	tests/phpunit/Mcp/DiskToolRootsTest.php

@@ -27,6 +27,7 @@ final readonly class ResultEnvelope implements JsonSerializable
      * @param array<string, mixed>|null $meta
      * @param array<string, array{found: int, shown: int, more: bool}> $presentation
      * @param array<string, mixed> $bounds
+     * @param array<string, list<mixed>> $ranked Complete materialized rows before display slicing. Never serialized.
      */
     public function __construct(
         public string $projectId,
@@ -44,6 +45,7 @@ final readonly class ResultEnvelope implements JsonSerializable
         public array $bounds = [],
         /** Search facts alone when a renderer replaces the producer's preview. */
         public ?string $searchSummary = null,
+        public array $ranked = [],
     ) {
         foreach ($presentation as $counts) {
             $expected = Presentation::list($counts['found'], $counts['shown']);
@@ -84,6 +86,7 @@ final readonly class ResultEnvelope implements JsonSerializable
             $presentation ?? $this->presentation,
             $this->bounds,
             $this->searchSummary,
+            $this->ranked,
         );
     }
 
@@ -109,6 +112,7 @@ final readonly class ResultEnvelope implements JsonSerializable
             $this->presentation,
             $this->bounds,
             $this->searchSummary,
+            $this->ranked,
         );
     }
 
@@ -134,6 +138,7 @@ final readonly class ResultEnvelope implements JsonSerializable
             $this->presentation,
             $this->bounds,
             $this->searchSummary,
+            $this->ranked,
         );
     }
 

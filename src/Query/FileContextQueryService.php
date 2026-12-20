@@ -24,7 +24,7 @@ final readonly class FileContextQueryService extends AbstractArchitectureQuerySe
         $project = $this->project($projectId);
         $root = rtrim((string) $project['root_realpath'], '/');
         $relative = ProjectRelativePath::of($root, $path);
-        [$context, $tests, $boundaries] = (new FileContextService($this->pdo))->withCoverage($root . '/' . $relative);
+        [$context, $tests, $boundaries, $ranked] = (new FileContextService($this->pdo))->withCoverage($root . '/' . $relative);
         $file = $context['file'];
         // A link to another project's file resolves to that project: it is not this one's to answer.
         if ($context['status'] !== 'ok' && ProjectFile::exists($root, $relative)) {
@@ -77,6 +77,7 @@ final readonly class FileContextQueryService extends AbstractArchitectureQuerySe
             $error === null ? [] : [sprintf('The project\'s knossos.json could not be read, so no declared rules are listed: %s', $error)],
             $file['tests']['more'],
             answer: Answer::aggregate([Answer::complete(), $testAnswer, $policyAnswer]),
+            ranked: $ranked,
             presentation: QueryCoverage::lists(['policies' => $policies]) + QueryCoverage::lists($file, prefix: 'file.')
                 + QueryCoverage::lists($file['dependents'], ['top' => $file['dependents']['count'], 'boundaries' => $boundaries], 'file.dependents.')
                 + QueryCoverage::lists($file['tests'], ['items' => $found], 'file.tests.'),

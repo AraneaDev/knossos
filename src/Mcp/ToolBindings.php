@@ -7,6 +7,7 @@ namespace Knossos\Mcp;
 use Closure;
 use InvalidArgumentException;
 use Knossos\Query\ArchitectureQueryService;
+use Knossos\Query\ContinuationService;
 use Knossos\Query\MissingGraph;
 use Knossos\Query\RequestBudget;
 use Knossos\Result\OperationKinds;
@@ -17,19 +18,8 @@ use LogicException;
  * What each query tool calls, and with which arguments in which order: the one
  * table both front ends build their calls from.
  *
- * {@see ToolService} reads an MCP call's arguments through it, and the CLI's
- * {@see \Knossos\Cli\Command\QueryCommand} builds the same arguments from its
- * positionals and options and then reads them the same way. Before, each tool
- * was written out three times, the schema in {@see ToolCatalog}, an adapter in
- * ToolService and another in QueryCommand, and two of the ToolService adapters'
- * docblocks had already come to describe a different tool.
- *
- * An argument is read as its schema declares it ({@see ToolArgumentSpec::read()}),
- * so a default, a bound, a maxLength or a maxItems lives only in the catalogue.
- * Per argument the table adds only what the schema cannot say: that the CLI
- * takes it as a positional (and the error when it is missing), or under an
- * option whose name is not the argument's in kebab case, or a reader of its
- * own where the tool's contract is not the schema's plain reading.
+ * ToolService and QueryCommand share these positionals and the catalogue's
+ * defaults, bounds and readers. Bindings may override an individual reader.
  *
  * The tools in {@see self::HAND_WRITTEN} keep their own adapters in ToolService:
  * they scan, describe the server, or maintain the database, rather than ask
@@ -135,8 +125,9 @@ final class ToolBindings
     /**
      * Run a validated binding against services scoped to this request.
      * @param array<string, mixed> $values
+     * @param (Closure(string): bool)|null $admit
      */
-    public static function call(string $tool, ArchitectureQueryService $queries, array $values, ?RequestBudget $budget = null): ResultEnvelope
+    public static function call(string $tool, ArchitectureQueryService $queries, array $values, ?RequestBudget $budget = null, ?ResponseOptions $response = null, ?Closure $admit = null): ResultEnvelope
     {
         if ($budget !== null) {
             $budget->clampWait($queries->services()->pdo);
@@ -149,6 +140,10 @@ final class ToolBindings
             $values['timeout_ms'] = $budget->timeoutMs ?? QueryAdmission::timeout($tool, $queries, $values);
         }
 
+        if ($tool === 'continue_result') {
+            $values[] = $response;
+            $values[] = $admit;
+        }
         try {
             return (self::binding($tool)['call'])($queries, array_values($values), $values);
         } catch (MissingGraph $error) {
@@ -224,6 +219,13 @@ final class ToolBindings
             'list_projects' => [
                 'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->catalogQueries->listProjects(...$v),
                 'arguments' => ['limit' => [], 'offset' => [], 'include_roots' => []],
+            ],
+            'continue_result' => [
+                'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => (new ContinuationService($q->services()->pdo, $v[3]))->resume($v[0], $v[1], $v[2], $q->services()->budget),
+                'arguments' => [
+                    'project_id' => self::at('Usage: knossos continue-result <path|project-id> <cursor>'),
+                    'cursor' => self::at('A result cursor is required.'),
+                ],
             ],
             'list_snapshots' => [
                 'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->catalogQueries->listSnapshots(...$v),

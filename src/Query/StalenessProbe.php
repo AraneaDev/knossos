@@ -35,6 +35,12 @@ final readonly class StalenessProbe
         $this->oracle = $oracle;
     }
 
+    /** Use the same graph and root authorization as this probe for retained results. */
+    public function continuations(): ContinuationService
+    {
+        return new ContinuationService($this->pdo, $this->rootAdmitted);
+    }
+
     /**
      * How far a project's graph has drifted from its source, or null when it has none.
      *

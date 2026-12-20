@@ -64,10 +64,7 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
      */
     private function assertArguments(string $featureDescription, int $limit, int $maxMembers, int $maxEdges, int $timeoutMs, string $rankingMode): array
     {
-        // A length guard only. Whitespace-only input is left to the token check
-        // below: trimming here reported "   " as needing "between 1 and 2000
-        // characters", which it already has, where the token check says what
-        // is actually wrong with it. Characters, as the schema counts them.
+        // Leave whitespace-only input to the token check below.
         if ($featureDescription === '' || mb_strlen($featureDescription) > 2000) {
             throw new InvalidArgumentException('feature_description must contain between 1 and 2000 characters.');
         }
@@ -376,7 +373,7 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
                 'internal_edges' => $cohesion['internal'], 'incident_edges' => $incident,
             ],
             'matched_tokens' => array_map(strval(...), array_keys($matchedTokens)),
-            'related_members' => array_slice($related, 0, 5),
+            'related_members' => $related,
             '_semantic_text' => substr($boundary['name'] . ' ' . implode(' ', array_map(
                 static fn(array $member): string => $member['canonical_name'] . ' ' . $member['display_name'],
                 array_slice($members, 0, 100),
@@ -474,7 +471,10 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
             $reasons[] = 'semantic_fallback';
         }
         $answer = QueryCoverage::search($reasons, $found > 0);
-        [$candidates, $cut] = Page::cut($candidates, $limit);
+        [$candidates, $cut] = Page::cut($ranked = $candidates, $limit);
+        foreach ($candidates as $index => $candidate) {
+            $candidates[$index]['related_members'] = array_slice($candidate['related_members'], 0, 5);
+        }
         if ($cut) {
             $truncation->add('result_limit');
         }
@@ -526,6 +526,7 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
             answer: $answer,
             presentation: $presentation,
             bounds: $bounds,
+            ranked: ['candidates' => $ranked],
         );
     }
 

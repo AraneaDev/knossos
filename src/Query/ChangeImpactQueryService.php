@@ -149,6 +149,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $impact->truncated || $history['truncated'],
             answer: $answer,
             presentation: QueryCoverage::lists(['risk_ranking' => $ranking]) + QueryCoverage::lists($impact->data, array_map(static fn(array $counts): int => $counts['found'], $impact->presentation), 'static_impact.'),
+            ranked: ['static_impact.dependants' => $impact->ranked['dependants'] ?? $impact->data['dependants']],
             bounds: $impact->bounds + ['since_days' => $sinceDays, 'max_commits' => $maxCommits],
         );
     }
@@ -210,7 +211,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 $recovery = ['recovery' => $impact->data['recovery']];
             }
             if ($overflowId !== null) {
-                $overflow[$overflowId] = true;
+                $overflow[$overflowId] = $impact->ranked['dependants'][count($impact->data['dependants'])];
             }
             foreach ($impact->data['dependants'] ?? [] as $record) {
                 $id = $record['node']['id'];
@@ -241,6 +242,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         uasort($impacted, static fn(array $a, array $b): int => ($a['distance'] <=> $b['distance']) ?: ($a['node']['canonical_name'] <=> $b['node']['canonical_name']));
         $found = count($impacted) + count(array_diff_key($overflow, $impacted));
         $answer = ChangeImpactReport::answer($searchReasons, $unresolved, $read > 0 || $found > 0);
+        $allImpacted = array_values($impacted + $overflow);
         [$impacted, $cut] = Page::cut(array_values($impacted), $limit);
         $truncated = $truncated || $cut;
         $reasons[] = $cut ? 'result_limit' : null;
@@ -266,6 +268,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             presentation: QueryCoverage::lists($data, ['impacted_components' => $found, 'direct_components' => $changeSet['direct_found']])
                 + ['evidence' => Presentation::list($changeSet['direct_found'], min(count($direct), self::MAX_EVIDENCE))],
             bounds: ChangeImpactReport::bounds($data['bounds']),
+            ranked: ['impacted_components' => $allImpacted, 'direct_components' => $changeSet['observed']],
         );
     }
 
@@ -314,6 +317,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             presentation: QueryCoverage::lists($data, ['impacted_components' => count($impacted), 'direct_components' => $changeSet['direct_found']])
                 + ['evidence' => Presentation::list($changeSet['direct_found'], min(count($direct), self::MAX_EVIDENCE))],
             bounds: ChangeImpactReport::bounds($data['bounds']),
+            ranked: ['impacted_components' => $impacted, 'direct_components' => $changeSet['observed']],
         ), array_map(static fn(array $record): string => (string) $record['node']['id'], $impacted)];
     }
 
@@ -389,6 +393,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 self::MAX_TEST_DEPTH,
             );
         }
+        $ranked = ['test_files' => $testFiles, 'test_files_via_wiring' => $wiredFiles, 'evidence' => $testFiles];
         // One limit for both lists, the direct files first.
         if ($found + $foundWired > $limit) {
             $reasons[] = 'result_limit';
@@ -422,6 +427,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             presentation: QueryCoverage::lists($data, ['test_files' => $found, 'test_files_via_wiring' => $foundWired]) + $routes
                 + ['evidence' => Presentation::list($found, min(count($testFiles), self::MAX_EVIDENCE))],
             bounds: ChangeImpactReport::bounds($data['bounds']),
+            ranked: $ranked,
         );
     }
 
@@ -464,7 +470,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
      * request's `$deadline` as its timeout, not the request's whole budget.
      *
      * @param list<string> $files
-     * @return array{project: array<string, mixed>, files: list<string>, git: array<string, mixed>, direct_found: int, direct: list<array<string, mixed>>, unresolved: list<string>, truncation_reasons: list<string>}
+     * @return array{project: array<string, mixed>, files: list<string>, git: array<string, mixed>, direct_found: int, observed: list<array<string, mixed>>, direct: list<array<string, mixed>>, unresolved: list<string>, truncation_reasons: list<string>}
      */
     private function changeSet(string $projectId, array $files, bool $workingTree, ?string $baseRef, int $deadline): array
     {
@@ -489,7 +495,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 $gitMs = GitTimeout::remaining($deadline, $this->now());
                 $changes = $this->gitWorkingTree->changes($project['root_realpath'], $baseRef, self::MAX_FILES, $gitMs);
             } catch (GitTimeout) {
-                return ['project' => $project, 'files' => [], 'git' => $git, 'direct' => [], 'unresolved' => [], 'direct_found' => 0, 'truncation_reasons' => ['time_limit']];
+                return ['project' => $project, 'files' => [], 'git' => $git, 'direct' => [], 'observed' => [], 'unresolved' => [], 'direct_found' => 0, 'truncation_reasons' => ['time_limit']];
             } catch (Throwable $error) {
                 throw new InvalidArgumentException('Working-tree change discovery failed: ' . substr($error->getMessage(), 0, self::MAX_REASON_BYTES), previous: $error);
             }
@@ -524,12 +530,12 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $reasons[] = 'changed_file_limit';
         }
         $directFound = count($direct);
-        [$direct, $cut] = Page::cut($direct, self::MAX_DIRECT_COMPONENTS);
+        [$direct, $cut] = Page::cut($observed = $direct, self::MAX_DIRECT_COMPONENTS);
         if ($cut) {
             $reasons[] = 'direct_component_limit';
         }
 
-        return ['project' => $project, 'files' => $files, 'git' => $git, 'direct' => $direct, 'unresolved' => $unresolved, 'direct_found' => $directFound, 'truncation_reasons' => $reasons];
+        return ['project' => $project, 'files' => $files, 'git' => $git, 'direct' => $direct, 'observed' => $observed, 'unresolved' => $unresolved, 'direct_found' => $directFound, 'truncation_reasons' => $reasons];
     }
 
     /**

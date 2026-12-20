@@ -23,7 +23,7 @@ final class TestFindingsDiff
      * {@see self::between()} of a project, read with the suppressions of its `knossos.json`.
      *
      * @param array<string, mixed> $project the project row
-     * @return array{section: array<string, mixed>, truncated: bool, suppressions_invalid: ?string}
+     * @return array{section: array<string, mixed>, ranked?: array<string, list<mixed>>, truncated: bool, suppressions_invalid: ?string}
      */
     public static function of(PDO $pdo, array $project, string $fromScan, string $toScan, int $limit): array
     {
@@ -36,7 +36,7 @@ final class TestFindingsDiff
     /**
      * The section, and whether it left changes out for `$limit`.
      *
-     * @return array{section: array<string, mixed>, truncated: bool}
+     * @return array{section: array<string, mixed>, ranked?: array<string, list<mixed>>, truncated: bool}
      */
     public static function between(SnapshotFindingsView $view, string $fromScan, string $toScan, int $limit): array
     {
@@ -55,6 +55,7 @@ final class TestFindingsDiff
         $truncated = count($keptAdded) < count($added) || count($keptRemoved) < count($removed);
 
         return [
+            'ranked' => ['test_findings.added' => $added, 'test_findings.removed' => $removed],
             'section' => [
                 'counts' => ['added' => count($added), 'removed' => count($removed)],
                 'added' => $keptAdded,

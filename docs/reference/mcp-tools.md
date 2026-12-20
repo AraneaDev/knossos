@@ -115,6 +115,19 @@ See how architecture metrics moved over recent scans. Use for release notes or t
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 
+## `continue_result`
+
+Read the next retained rows for one section of the original snapshot. Use a cursor from its actions within ten minutes. Does not rescan or extend a search.
+
+| Input | Type | Required | Constraints/default | Description |
+| --- | --- | --- | --- | --- |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
+| `project_id` | string | yes | minLength=1 | none |
+| `cursor` | string | yes | minLength=1 | none |
+
+Annotations: read-only `yes`; destructive `no`; idempotent `yes`; open-world `no`.
+
 ## `find_component`
 
 Locate a component by name when you are unsure of its exact canonical path, or by the file that declares it. Returns ranked candidates; a function or method comes with `signature`, the line to call it by (parameters, types, return). Use before inspect_component when the name is ambiguous.

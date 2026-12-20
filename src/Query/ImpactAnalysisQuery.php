@@ -79,7 +79,8 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
         $search = yield from $this->searchDependants($projectId, [$target], $maxDepth, $limit, $edgeKinds, $confidenceRank[$minConfidence], $deadline, $truncation, $seedMembers, $frameworkHooks);
 
         if (count($search['dependants']) > $limit) {
-            $overflowId = (string) array_pop($search['dependants'])['node']['id'];
+            $overflow = array_pop($search['dependants']);
+            $overflowId = (string) $overflow['node']['id'];
         }
         if ($paths !== null) {
             $paths += $search['paths'];
@@ -91,6 +92,7 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
             $search['dependants'],
             ['max_depth' => $maxDepth, 'limit' => $limit, 'timeout_ms' => $timeoutMs, 'visited_states' => $search['visited']],
             $truncation,
+            $overflow ?? null,
         );
         if (!$rings && !$links && !isset($search['recovery'])) {
             return [$envelope, $overflowId];

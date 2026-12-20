@@ -29,6 +29,7 @@ final readonly class PageStore
         'source_component_id', 'target_component_id', 'edge_kind', 'relationship', 'direction',
         'rank', 'score', 'distance', 'depth', 'count', 'size', 'weight', 'fan_in', 'fan_out',
         'total', 'changed', 'added', 'removed', 'severity', 'status', 'rule_id', 'category',
+        'line_count', 'bytes', 'no_inbound_edge', 'path_confidence', 'test', 'reachability', 'reason_code', 'code', 'relative_path',
     ];
     private const DESCRIPTOR = ['id', 'kind', 'name', 'canonical_name', 'display_name', 'origin', 'confidence', 'type'];
     private const CITATION = ['path', 'start_line', 'end_line', 'start_column', 'end_column', 'line', 'component_id', 'edge_id', 'file_id', 'source_id', 'target_id', 'kind'];
@@ -40,10 +41,11 @@ final readonly class PageStore
      * Retain only the omitted suffix of a ranked list. Never return a handle
      * until eviction, rows, scope and first offset have committed together.
      *
+     * @param (Closure(mixed, string): mixed)|null $projectRow Optional source-free projection of a producer record.
      * @param list<mixed> $rows
      * @param array<string, array<string, array<string, mixed>>> $legends
      */
-    public function put(PageScope $scope, array $rows, int $offset, array $legends = []): ?string
+    public function put(PageScope $scope, array $rows, int $offset, array $legends = [], ?Closure $projectRow = null): ?string
     {
         $total = count($rows);
         if ($this->path === null || !array_is_list($rows) || $offset < 0 || $offset >= $total || $total - $offset > self::MAX_ROWS) {
@@ -65,7 +67,7 @@ final readonly class PageStore
             $encoded = [];
             for ($i = $offset; $i < $total; ++$i) {
                 $remaining = self::UNIT_LIMIT;
-                $row = $rows[$i];
+                $row = $projectRow === null ? $rows[$i] : $projectRow($rows[$i], $section);
                 if (!self::hasHeadroom($memoryLimit) || !self::fitsUnit($row, $remaining) || !self::safeRow($row, $section)) {
                     return null;
                 }
@@ -135,7 +137,7 @@ final readonly class PageStore
      *
      * @return array{}|array{rows: list<mixed>, legends: array<string, mixed>, offset: int, total: int}
      */
-    public function read(PageScope $scope, string $cursor, int $limit): array
+    public function read(PageScope $scope, string $cursor, int $limit, int $bytes = PHP_INT_MAX): array
     {
         try {
             $record = $this->lookup($cursor, $scope);
@@ -149,8 +151,12 @@ final readonly class PageStore
             $rows = [];
             while (($row = $query->fetchColumn()) !== false) {
                 $rows[] = json_decode($row, true, 32, JSON_THROW_ON_ERROR);
+                $bytes -= strlen($row);
+                if ($bytes <= 0) {
+                    break;
+                }
             }
-            if (count($rows) !== $limit) {
+            if ($bytes > 0 && count($rows) !== $limit) {
                 return [];
             }
             $legend = $db->prepare('SELECT legends FROM lists WHERE id = ?');
@@ -451,7 +457,7 @@ final readonly class PageStore
             return self::citation($row);
         }
         if (!is_array($row)) {
-            return in_array($section, ['files', 'changed_files', 'unresolved_files', 'members', 'via', 'components', 'tests', 'paths', 'items'], true)
+            return in_array($section, ['neighbours', 'files', 'top', 'boundaries', 'members', 'via', 'components', 'tests', 'paths', 'items'], true)
                 && self::label($row);
         }
         if (array_is_list($row)) {
@@ -460,9 +466,10 @@ final readonly class PageStore
         foreach ($row as $key => $value) {
             $valid = match ($key) {
                 'component', 'node', 'target', 'from', 'to' => self::record($value, self::DESCRIPTOR),
+                'components' => is_int($value) || self::collection($key, $value),
                 'location' => self::citation($value),
                 'source' => in_array($value, ['explicit', 'inferred'], true),
-                'roles', 'via', 'members', 'components', 'boundaries', 'files', 'evidence',
+                'roles', 'via', 'members', 'boundaries', 'files', 'evidence',
                 'items', 'nodes', 'edges' => self::collection($key, $value),
                 default => in_array($key, self::FIELDS, true) && self::scalar($key, $value),
             };
