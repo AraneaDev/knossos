@@ -276,9 +276,10 @@ async function runPrepared(
             },
         });
         stage = "client isolation";
+        const clientEnv = { ...env };
         const selected = await adapter(client, deps, {
             cwd,
-            env,
+            env: clientEnv,
             timeout: budget.timeoutMs,
         });
         if (!selected)
@@ -288,23 +289,13 @@ async function runPrepared(
             };
         // Never import a user's credentials or settings from their home.
         await seedConfig(paths, [cwd], { realHome: paths.home });
-        stage = "graph preparation";
-        const graph = enabled
-            ? await (deps.graph ?? prepareGraph)({
-                  checkout: path.resolve(checkout),
-                  project: cwd,
-                  paths,
-                  env,
-                  timeoutMs: budget.timeoutMs,
-              })
-            : null;
         if (client === "claude" && !deps.session) {
             const key = process.env.ANTHROPIC_API_KEY;
             if (!key)
                 return unavailable(
                     "isolated Claude API credential unavailable",
                 );
-            env.ANTHROPIC_API_KEY = key;
+            clientEnv.ANTHROPIC_API_KEY = key;
         }
         const history =
             task === "review"
@@ -321,7 +312,7 @@ async function runPrepared(
         const records = [];
         const metadata = {
             clientVersion: selected.version,
-            build: graph?.build ?? null,
+            build: null,
             graphVersion: null,
         };
         const metrics = {
@@ -345,6 +336,23 @@ async function runPrepared(
                     reason: "trial limit",
                     metrics: null,
                 };
+            // Each prompt reads a pre-scanned graph. Only the harness
+            // may update it after applying the prescribed rename.
+            stage = "graph preparation";
+            const graph = enabled
+                ? await (deps.graph ?? prepareGraph)({
+                      checkout: path.resolve(checkout),
+                      project: cwd,
+                      paths,
+                      env,
+                      timeoutMs: budget.timeoutMs,
+                  })
+                : null;
+            if (graph) {
+                if (index && graph.build !== metadata.build)
+                    return unavailable("graph build changed");
+                metadata.build = graph.build;
+            }
             stage = "session";
             const output = await selected.invoke({
                 cwd,

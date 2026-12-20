@@ -223,3 +223,32 @@ it("refuses bypass permissions even with an ordinary tool inventory", async () =
         status: "contaminated",
     });
 });
+
+it("finishes a clean rescan of the rename before the second enabled prompt", async () => {
+    const { args, deps, session, init } = await setup("rename");
+    args.condition = "original";
+    init.mcp_servers.push({ name: "knossos", status: "connected" });
+    init.tools.push(...GRAPH_TOOLS.map((t) => "mcp__knossos__" + t));
+    const events = [];
+    const prepare = deps.graph;
+    deps.graph = async ({ project, env }) => {
+        expect(env).not.toHaveProperty("ANTHROPIC_API_KEY");
+        const source = await readFile(
+            path.join(project, "src/Price.php"),
+            "utf8",
+        );
+        events.push(source.match(/function (\w+)\(/)[1]);
+        return prepare();
+    };
+    const run = session.getMockImplementation();
+    session.mockImplementation(async ({ env }) => {
+        env.ANTHROPIC_API_KEY = "fake-session-only";
+        events.push("prompt");
+        return run();
+    });
+    expect(await runTrial(args, deps)).toMatchObject({ status: "ok" });
+    expect(events).toEqual(["cost", "prompt", "amount", "prompt"]);
+    expect(GRAPH_TOOLS).toEqual(
+        expect.arrayContaining(["audit_tests", "verify_test_doubles"]),
+    );
+});

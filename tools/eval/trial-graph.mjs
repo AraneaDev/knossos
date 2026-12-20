@@ -15,6 +15,8 @@ export const GRAPH_TOOLS = [
     "change_impact",
     "changed_files_impact",
     "test_impact",
+    "audit_tests",
+    "verify_test_doubles",
     "review_diff",
     "explain_flow",
     "impact_analysis",
