@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Knossos\Result;
 
 use Closure;
+use Knossos\Mcp\JsonRpc;
+use Knossos\Mcp\ResponseOptions;
 use Knossos\Query\RequestBudget;
 use PDO;
 use Throwable;
@@ -61,6 +63,8 @@ final readonly class PageStore
             if ($identity === null || !self::safeLegends($legends)) {
                 return null;
             }
+            // Rows are indivisible. Reserve space for the qualified envelope and next action.
+            $rowLimit = ResponseOptions::CEILINGS['full'] - strlen($identity) - 4096;
             $bytes = strlen($identity);
             $refs = [];
             $parts = explode('.', $scope->section);
@@ -80,7 +84,7 @@ final readonly class PageStore
                 }
                 $encoded[$i] = self::json($row);
                 $bytes += strlen($encoded[$i]);
-                if ($bytes > self::QUOTA) {
+                if ($bytes > self::QUOTA || strlen($encoded[$i]) > $rowLimit) {
                     return null;
                 }
             }
@@ -275,7 +279,7 @@ final readonly class PageStore
     /** Encode once for both byte accounting and storage. */
     private static function json(mixed $value): string
     {
-        return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION, 32);
+        return json_encode($value, JsonRpc::WIRE_FLAGS | JSON_PRESERVE_ZERO_FRACTION, 32);
     }
 
     /**
@@ -475,6 +479,7 @@ final readonly class PageStore
                 'component', 'node', 'target', 'from', 'to' => self::record($value, self::DESCRIPTOR),
                 'components' => is_int($value) || self::collection($key, $value),
                 'location' => self::citation($value),
+                'via_supertype' => $section === 'usages' && self::label($value),
                 'source' => in_array($value, ['explicit', 'inferred'], true),
                 'roles', 'via', 'members', 'boundaries', 'files', 'evidence',
                 'items', 'nodes', 'edges' => self::collection($key, $value),

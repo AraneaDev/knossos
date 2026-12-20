@@ -80,6 +80,65 @@ final class ContinuationTest extends KnossosTestCase
         self::fail("Missing page for $section");
     }
 
+    /** @return array<string, mixed> */
+    private function usages(string $profile): array
+    {
+        $code = '<?php interface Store { public function save(): void; } class SqlStore implements Store { public function save(): void {} }';
+        foreach (range(1, 20) as $i) {
+            $code .= "\nclass Writer$i { public function run(Store \$store): void { \$store->save(); } }";
+        }
+        file_put_contents($this->root . '/Writer.php', $code);
+        (new ProjectScanService($this->pdo, self::repositoryRoot(), [$this->root]))->scan($this->root);
+        return $this->tools->call('list_usages', ['project_id' => $this->id, 'symbol' => 'SqlStore::save', 'limit' => 15, 'response_profile' => $profile, 'refresh_if_stale' => false])->jsonSerialize();
+    }
+
+    public function testUsagesRetainSupertypeQualificationThroughOverflow(): void
+    {
+        $first = $this->usages('full');
+        $cursor = $this->cursor($first, 'usages');
+        $page = $this->tools->call('continue_result', ['project_id' => $this->id, 'cursor' => $cursor]);
+        self::assertSame(15, $page->data['offset']);
+        self::assertSame(16, $page->data['total']);
+        foreach ([...$first['data']['usages'], ...$page->data['rows']] as $row) {
+            self::assertSame('probable', $row['confidence']);
+            self::assertSame('Store::save', $row['via_supertype']);
+        }
+    }
+
+    public function testUsageSummaryReflectsFinalRowsAndSearchLimit(): void
+    {
+        $first = $this->usages('minimal');
+        $shown = count($first['data']['usages']);
+        self::assertSame(20, $first['presentation']['usages']['found']);
+        self::assertSame($shown, $first['presentation']['usages']['shown']);
+        self::assertSame($shown, $first['data']['bounds']['total_shown']);
+        self::assertStringContainsString("showing $shown.", $first['summary']);
+        self::assertStringContainsString('16 observed', $first['summary']);
+        self::assertStringContainsString('rerun', $first['summary']);
+        $cursor = $this->cursor($first, 'usages');
+        $page = $this->tools->call('continue_result', ['project_id' => $this->id, 'cursor' => $cursor, 'response_profile' => 'full']);
+        self::assertSame($shown, $page->data['offset']);
+        self::assertSame('probable', $page->data['rows'][0]['confidence']);
+        self::assertSame('Store::save', $page->data['rows'][0]['via_supertype']);
+    }
+
+    public function testOversizedCycleOffersRerunInsteadOfUnusableCursor(): void
+    {
+        $code = '<?php namespace Application; function first(){second();} function second(){first();}';
+        for ($i = 0; $i < 1500; ++$i) {
+            $code .= sprintf("\nfunction f%d(){ f%d(); }", $i, ($i + 1) % 1500);
+        }
+        file_put_contents($this->root . '/Cycle.php', $code);
+        (new ProjectScanService($this->pdo, self::repositoryRoot(), [$this->root]))->scan($this->root);
+        foreach ([2400, 3800] as $bytes) {
+            $first = $this->tools->call('dependency_cycles', ['project_id' => $this->id, 'max_bytes' => $bytes, 'edge_kinds' => ['calls'], 'refresh_if_stale' => false]);
+            self::assertSame(2, $first->presentation['cycles']['found']);
+            self::assertNotContains('cycles', array_column($first->nextSteps, 'section'));
+            self::assertStringContainsString('Bounded rerun', implode(' ', array_column($first->nextSteps, 'why')));
+            self::assertLessThanOrEqual($bytes, strlen(json_encode($first, JsonRpc::WIRE_FLAGS)));
+        }
+    }
+
     public function testPageUnionMatchesRankedRows(): void
     {
         $reference = $this->query(100, 'full');

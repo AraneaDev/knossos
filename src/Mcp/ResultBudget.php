@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Mcp;
 
 use Closure;
+use Knossos\Query\QueryCoverage;
 use Knossos\Query\RequestBudget;
 use Knossos\Result\BudgetedResult;
 use Knossos\Result\ResultEnvelope;
@@ -275,10 +276,15 @@ final readonly class ResultBudget
             $meta['dropped_items'] = $dropped;
         }
 
+        $summary = $dropped === [] ? $enriched->summary : ($enriched->searchSummary ?? $enriched->summary);
+        if (isset($data['usages'], $data['bounds']['total_shown'])) {
+            $data['bounds']['total_shown'] = count($data['usages']);
+            $summary = QueryCoverage::usageSummary($data['target']['canonical_name'] ?? $data['target'], $data['bounds']);
+        }
         $candidate = new ResultEnvelope(
             $enriched->projectId,
             $enriched->snapshotId,
-            $dropped === [] ? $enriched->summary : ($enriched->searchSummary ?? $enriched->summary),
+            $summary,
             $data,
             $evidence,
             $enriched->warnings,

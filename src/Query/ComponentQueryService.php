@@ -321,8 +321,17 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
             $where . ' ORDER BY relative_path, e.start_line, e.id LIMIT ?',
         );
         $statement->execute([ReportableComponent::TEST_ROLE, ...$whereParameters, $limit + 1]);
-        $rows = $statement->fetchAll();
-        [$rows, $truncated] = Page::cut($observed = $rows, $limit);
+        $observed = $statement->fetchAll();
+        // Dispatch via a supertype is at most probable, including the overflow row.
+        foreach ($observed as $i => $row) {
+            if (isset($supertypes[$row['target_id']])) {
+                $observed[$i]['via_supertype'] = $supertypes[$row['target_id']];
+                if ($row['confidence'] === 'certain') {
+                    $observed[$i]['confidence'] = 'probable';
+                }
+            }
+        }
+        [$rows, $truncated] = Page::cut($observed, $limit);
         // Fetching limit + 1 rows proves there are more but not how many, and
         // "Found 5 usage sites" for a symbol used 98 times understates the very
         // thing the caller asked for. Count only when the page did not already
@@ -340,43 +349,30 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
         $usages = [];
         $evidence = [];
         foreach ($rows as $row) {
-            $via = $supertypes[(string) $row['target_id']] ?? null;
             $usages[] = [
-                // Which implementation a call through a supertype runs is a
-                // guess, so such a row is at most probable, as in impact.
-                'edge_id' => $row['edge_id'], 'kind' => $row['kind'], 'confidence' => $via !== null && $row['confidence'] === 'certain' ? 'probable' : $row['confidence'], 'origin' => $row['origin'],
+                'edge_id' => $row['edge_id'], 'kind' => $row['kind'], 'confidence' => $row['confidence'], 'origin' => $row['origin'],
                 'attributes' => self::decode($row['attributes_json']),
                 'source' => ['id' => $row['source_id'], 'kind' => $row['source_kind'], 'canonical_name' => $row['source_canonical'], 'display_name' => $row['source_display']],
                 'path' => $row['relative_path'], 'start_line' => $row['start_line'], 'end_line' => $row['end_line'],
                 'test' => (int) $row['in_test'] === 1,
-            ] + ($via !== null ? ['via_supertype' => $via] : []);
+            ] + array_intersect_key($row, ['via_supertype' => true]);
             if ($row['relative_path'] !== null && count($evidence) < 100) {
                 $evidence[] = ['edge_id' => $row['edge_id'], 'path' => $row['relative_path'], 'start_line' => $row['start_line'], 'end_line' => $row['end_line']];
             }
         }
 
+        $bounds = [
+            'limit' => $limit, 'total_matched' => $totalMatched, 'outside_tests' => $outsideTests, 'total_shown' => count($usages),
+            'observed' => count($observed), 'edge_kinds' => $edgeKinds, 'truncation_reasons' => $truncated ? ['result_limit'] : [],
+        ];
         return new ResultEnvelope(
             $projectId,
             $project['active_scan_id'],
-            // The summary says what the list covers, so a reader can take it
-            // as the answer: agents that were not told grepped for the symbol
-            // afterwards to find out, in most sessions of the agent eval.
-            sprintf(
-                'Found %d usage site%s of %s, %d outside tests%s. Every static reference the graph resolved is listed; '
-                . 'calls through strings, reflection or dynamic dispatch are not.',
-                $totalMatched,
-                $totalMatched === 1 ? '' : 's',
-                $target['canonical_name'],
-                $outsideTests,
-                $truncated ? sprintf('; showing %d', count($usages)) : '',
-            ),
+            QueryCoverage::usageSummary($target['canonical_name'], $bounds),
             [
                 'target' => ['id' => $target['id'], 'kind' => $target['kind'], 'canonical_name' => $target['canonical_name'], 'display_name' => $target['display_name']],
                 'usages' => $usages,
-                'bounds' => [
-                    'limit' => $limit, 'total_matched' => $totalMatched, 'outside_tests' => $outsideTests, 'total_shown' => count($usages),
-                    'edge_kinds' => $edgeKinds, 'truncation_reasons' => $truncated ? ['result_limit'] : [],
-                ],
+                'bounds' => $bounds,
             ],
             $evidence,
             ['Usage sites are static occurrences; dynamic dispatch, reflection, and string-based references are not resolved.'],

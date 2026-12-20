@@ -114,9 +114,10 @@ export function parsePage(stdout: string, d: Dashboard, section: PageSection, cu
     [r.path, r.boundary].every(s => s == null || typeof s === 'string') &&
     (r.top_dependents === undefined || (Array.isArray(r.top_dependents) && r.top_dependents.every(s => typeof s === 'string'))))) return null
   const freshness = page.freshness as PaneFacts['freshness'] | undefined
+  const warn = freshness?.state === 'stale' || (freshness?.state === 'unverified' && d.freshness.state !== 'stale')
   return {
     ...d, [section]: [...d[section], ...rows],
-    freshness: freshness?.state === 'stale' ? { ...d.freshness, state: 'stale' } : d.freshness,
+    freshness: warn ? { ...d.freshness, state: freshness.state, age_seconds: freshness.age_seconds ?? null } : d.freshness,
     presentation: { ...d.presentation, [section]: { ...counts, shown, more } },
     pages: { ...d.pages, [section]: page.next },
     pageComplete: more ? undefined : section,

@@ -97,14 +97,14 @@ final class PageRows
     {
         unset($row['attributes'], $row['signature'], $row['declared_in']);
         if (array_key_exists('attributes_json', $row) || $name === 'related_members') {
-            return self::descriptor($row) + array_intersect_key($row, array_flip(['component_id', 'source_id', 'target_id', 'edge_id', 'relative_path', 'start_line', 'end_line']));
+            return self::descriptor($row) + array_intersect_key($row, array_flip(['component_id', 'source_id', 'target_id', 'edge_id', 'relative_path', 'start_line', 'end_line', 'via_supertype']));
         }
         if (isset($row['file']) && in_array($name, ['items', 'unmatched', 'unparsable', 'doubles', 'added', 'removed'], true)) {
             return ['path' => $row['file']] + array_intersect_key($row, array_flip(['id', 'line', 'rule_id', 'category', 'confidence']));
         }
         if ($name === 'usages' && isset($row['source']['id'])) {
             $row['source_id'] = $row['source']['id'];
-            unset($row['source'], $row['via_supertype']);
+            unset($row['source']);
         }
         if ($name === 'dead_code_candidates' && is_string($row['component'] ?? null)) {
             return ['canonical_name' => $row['component']] + array_intersect_key($row, array_flip(['kind', 'path', 'line', 'confidence', 'reachability', 'reason_code']));

@@ -1,6 +1,21 @@
 import { paneFacts } from '../__tests__/coverage'
 import { describe, expect, it } from 'vitest'
-import { coverageCaption, parseStoredDashboard, countLabel, detailLines, fileDetailLines, parseAllowRoot, parseBlastRadius, parseBranchDiff, parseComponentDetail, parseCouplings, parseDashboard, parseFileDetail, parseNotesExport, parseNotesImport, parsePathBetween, parseRescan, parseSessionHead, parseTurnBrief, rescanReason, wrapperRefusal } from './envelopes'
+import { dashboard } from '../__tests__/watcher-port'
+import { parsePage, coverageCaption, parseStoredDashboard, countLabel, detailLines, fileDetailLines, parseAllowRoot, parseBlastRadius, parseBranchDiff, parseComponentDetail, parseCouplings, parseDashboard, parseFileDetail, parseNotesExport, parseNotesImport, parsePathBetween, parseRescan, parseSessionHead, parseTurnBrief, rescanReason, wrapperRefusal } from './envelopes'
+
+it.each([
+  ['fresh', 'unverified', 'unverified'],
+  ['unverified', 'fresh', 'unverified'],
+  ['stale', 'unverified', 'stale'],
+  ['unverified', 'stale', 'stale'],
+])('keeps the stronger freshness warning for %s plus %s', (before, after, expected) => {
+  const cursor = 'a'.repeat(64)
+  const d = dashboard({ project_id: 'p1', freshness: { state: before, age_seconds: 1, drift_files: 0 }, hubs: [], presentation: { hubs: { shown: 0, found: 1, more: true } } })
+  const rows = [{ name: 'A', canonical_name: 'A', kind: 'class', in_degree: 1, out_degree: 0, cross_boundary_degree: 0 }]
+  const page = { ...paneFacts, project_id: 'p1', snapshot_id: 's0', status: 'ok', cursor, section: 'hubs', offset: 0, total: 1, rows, next: null }
+  const reply = JSON.stringify({ ...page, freshness: { state: after, age_seconds: 50 } })
+  expect(parsePage(reply, d, 'hubs', cursor)?.freshness.state).toBe(expected)
+})
 
 describe("the wrapper's refusal", () => {
   it('names the reason the wrapper gave', () => expect(wrapperRefusal('{"status":"refused","by":"wrapper","reason":"graph-search does not take these arguments"}\n')).toBe('graph-search does not take these arguments'))

@@ -10,6 +10,26 @@ use Knossos\Result\Presentation;
 /** Producers supply only reasons that prevented reading the requested scope. */
 final class QueryCoverage
 {
+    /**
+     * Separate counted matches from the rows read for this query and its pages.
+     * @param array<string, mixed> $bounds
+     */
+    public static function usageSummary(string $target, array $bounds): string
+    {
+        $total = $bounds['total_matched'];
+        $shown = $bounds['total_shown'];
+        $observed = $bounds['observed'];
+        return sprintf(
+            'Found %d usage site%s of %s, %d outside tests%s.%s Static references only. Indirect calls through strings, reflection or dynamic dispatch are not resolved.',
+            $total,
+            $total === 1 ? '' : 's',
+            $target,
+            $bounds['outside_tests'],
+            $shown < $total ? "; showing $shown" : '',
+            $observed < $total ? " $observed observed. For more, rerun with a larger limit." : '',
+        );
+    }
+
     /** Lead an incomplete summary with the reason the search stopped. */
     public static function cause(Answer $answer): string
     {
