@@ -34,6 +34,35 @@ final class ProjectListCommandTest extends KnossosTestCase
         parent::tearDown();
     }
 
+    public function testAConcurrentRescanCannotChangeTheSnapshotBeingListed(): void
+    {
+        [, $writer, $ids] = $this->storeFixture(null, $this->pdo());
+        $project = $ids['project'];
+        $writer->completeScan($project, $ids['scan']);
+        $next = StableId::scan($project, 'new-scan');
+        $context = new CliCommandContext(new CliOptionParser(), new CliInputLoader(), new RuntimeFactory(self::repositoryRoot()), $this->database);
+        $clock = static function () use ($writer, $project, $next): int {
+            static $called = false;
+            if (!$called) {
+                $called = true;
+                $writer->createScan($next, $project, 'full', hash('sha256', 'scanner-set'));
+                $writer->completeScan($project, $next);
+            }
+            return hrtime(true);
+        };
+        ob_start();
+        try {
+            $status = (new ProjectListCommand($clock))->run('dead-code', [$project], ['json' => ['']], $context);
+        } finally {
+            $json = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+        }
+        self::assertSame(0, $status);
+        self::assertSame($ids['scan'], $json['snapshot_id']);
+        self::assertSame('unverified', $json['freshness']['state']);
+        self::assertStringContainsString('not the active scan', $json['freshness']['guidance']);
+        self::assertFalse($context->database()->inTransaction());
+    }
+
     public function testDeadCodeListsEveryCandidatePastOnePageAndLeavesAnnotatedOnesOut(): void
     {
         [, $repository, $ids] = $this->storeFixture(null, $this->pdo());

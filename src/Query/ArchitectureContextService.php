@@ -88,7 +88,8 @@ final readonly class ArchitectureContextService extends AbstractArchitectureQuer
         $presentation = QueryCoverage::lists(['context.files' => $files, 'context.sections.dossiers.content.items' => $context['sections']['dossiers']['content']['items'] ?? []], ['context.sections.dossiers.content.items' => count($dossierIds)]);
         foreach ($queries as $name => $query) {
             foreach ($query->presentation as $list => $counts) {
-                $presentation["context.sections.$name.content.data.$list"] = isset($context['sections'][$name]['content'])
+                $path = $list === 'evidence' ? $list : "data.$list";
+                $presentation["context.sections.$name.content.$path"] = isset($context['sections'][$name]['content'])
                     ? $counts : \Knossos\Result\Presentation::list($counts['found'], 0);
             }
         }

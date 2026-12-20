@@ -20,6 +20,27 @@ use PHPUnit\Framework\Attributes\Group;
 final class MaxCharsTest extends KnossosTestCase
 {
     #[Group('mcp')]
+    public function testUnresolvedPathsRespectTheBudgetWithoutLosingTheirVerdict(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $repository->completeScan($ids['project'], $ids['scan']);
+        $tools = new ToolService(
+            new ProjectScanService($pdo, self::repositoryRoot(), [self::repositoryRoot() . '/tests/Fixtures/mixed']),
+            ArchitectureQueryService::forDatabase($pdo),
+            new DatabaseMaintenanceService($pdo, ':memory:'),
+            new ResultEnricher(new StalenessProbe($pdo)),
+        );
+        $files = array_map(static fn(int $i): string => sprintf('src/%092d.php', $i), range(1, 50));
+        $result = $tools->call('test_impact', ['project_id' => $ids['project'], 'files' => $files, 'max_chars' => 4000, 'refresh_if_stale' => false])->jsonSerialize();
+        $shown = count($result['data']['unresolved_files']);
+        self::assertLessThanOrEqual(4000, strlen(json_encode($result, \Knossos\Mcp\JsonRpc::WIRE_FLAGS)));
+        assertSame(['state' => 'inconclusive', 'reasons' => ['unresolved_files']], $result['answer']);
+        assertSame(['found' => 50, 'shown' => $shown, 'more' => true], $result['presentation']['unresolved_files']);
+        assertSame(array_slice($files, 0, $shown), $result['data']['unresolved_files']);
+        assertContains('smaller batches', implode(' ', $result['warnings']));
+    }
+
+    #[Group('mcp')]
     public function testEnricherTrimsLargestListToFitBudget(): void
     {
         $pdo = $this->freshTestDatabase();

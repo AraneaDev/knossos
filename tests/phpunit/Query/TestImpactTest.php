@@ -182,7 +182,7 @@ final class TestImpactTest extends KnossosTestCase
             ['max_files', 'max_direct_components', 'limit', 'max_depth', 'timeout_ms', 'max_visited', 'max_edges', 'visited_nodes', 'edges_examined', 'test_files_found', 'test_files_via_wiring_found', 'truncation_reasons'],
             array_keys($result->data['bounds']),
         );
-        self::assertStringContainsString('the test search is bounded; see bounds.truncation_reasons', implode(' ', $result->warnings));
+        self::assertStringContainsString('the test search is bounded; see answer.reasons and presentation', implode(' ', $result->warnings));
     }
 
     #[Group('query')]
@@ -222,6 +222,7 @@ final class TestImpactTest extends KnossosTestCase
         self::assertCount(2, $result->data['test_files']);
         self::assertSame('complete', $result->answer?->state);
         self::assertSame(['found' => 3, 'shown' => 2, 'more' => true], $result->presentation['test_files']);
+        self::assertSame(['found' => 3, 'shown' => 2, 'more' => true], $result->jsonSerialize()['presentation']['evidence']);
         self::assertSame(3, $result->data['bounds']['test_files_found']);
         self::assertSame(['result_limit'], $result->data['bounds']['truncation_reasons']);
         self::assertSame('3 test files statically exercise the change. The list was truncated to the first 2 of 3 test files.', $result->summary);

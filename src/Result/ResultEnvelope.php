@@ -51,6 +51,12 @@ final readonly class ResultEnvelope implements JsonSerializable
         }
     }
 
+    /** All observed citations, including those omitted by a producer or transport preview. */
+    public function evidenceTotal(): int
+    {
+        return $this->presentation['evidence']['found'] ?? $this->meta['evidence_total'] ?? count($this->evidence);
+    }
+
     /**
      * A copy carrying staleness, next steps, or meta.
      *
@@ -187,7 +193,7 @@ final readonly class ResultEnvelope implements JsonSerializable
                 ? ['kind' => 'query'] + $step
                 : ['kind' => 'cli', 'command' => $step['shell'], 'why' => $step['why']], $this->nextSteps);
             $out = $this->v2($freshness, $actions);
-            $out['presentation'] = AnalyticalProjection::presentation($this, $this->meta['dropped_items'] ?? [], $this->meta['evidence_total'] ?? count($this->evidence));
+            $out['presentation'] = AnalyticalProjection::presentation($this, $this->meta['dropped_items'] ?? [], $this->evidenceTotal());
             return $out;
         }
         $out = [

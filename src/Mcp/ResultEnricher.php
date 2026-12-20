@@ -64,7 +64,7 @@ final readonly class ResultEnricher
      */
     public function enrich(ResultEnvelope $envelope, string $toolName, string $verbosity, ?int $maxChars = null, ?StalenessSnapshot $probed = null, array $arguments = []): ResultEnvelope
     {
-        $total = count($envelope->evidence);
+        $total = $envelope->evidenceTotal();
         $base = $verbosity === 'compact' ? $this->compact($toolName === 'dependency_cycles' ? self::namedCycles($envelope) : $envelope) : $envelope;
 
         $snapshot = $probed !== null
@@ -72,10 +72,7 @@ final readonly class ResultEnricher
             && $probed->activeScanId === $envelope->snapshotId
             ? $probed
             : $this->probe->snapshot($envelope->projectId);
-        $staleness = $snapshot->staleness;
-        if ($envelope->answer !== null && $envelope->snapshotId !== '' && $snapshot->activeScanId !== $envelope->snapshotId) {
-            $staleness = ['state' => 'unverified', 'guidance' => 'This snapshot is not the active scan.'];
-        }
+        $staleness = $envelope->answer === null ? $snapshot->staleness : $snapshot->forScan($envelope->snapshotId);
         $steps = $this->planner->plan($toolName, $envelope, $arguments);
         $enriched = $base->with(staleness: $staleness, nextSteps: $steps);
 
@@ -115,6 +112,9 @@ final readonly class ResultEnricher
                 // and changed_files_impact routinely arrives at ~70,000
                 // characters against a 30,000 budget.
                 $label = self::victimLabel($victim);
+                if (end($victim) === 'unresolved_files' && !isset($dropped[$label])) {
+                    $enriched = $enriched->withWarnings(['Some unresolved paths were omitted to fit max_chars. Retry with the input files in smaller batches to see each path.']);
+                }
                 $batch = self::batchSize($size, $maxChars, self::victimCount($data, $evidence, $victim));
                 for ($i = 0; $i < $batch; ++$i) {
                     if (self::victimCount($data, $evidence, $victim) === 0) {
@@ -311,7 +311,7 @@ final readonly class ResultEnricher
      * budget left four names of a 61-member cycle and no way to read the
      * rest, where dropping whole cycles leaves a next_offset to resume at.
      */
-    private const WHOLE_SEQUENCES = ['nodes', 'hops', 'answer', 'sections', 'unresolved_files', 'sarif', 'truncation_reasons', 'candidate_truncation_reasons'];
+    private const WHOLE_SEQUENCES = ['nodes', 'hops', 'answer', 'sections', 'sarif', 'truncation_reasons', 'candidate_truncation_reasons'];
 
     /** The key of a paged record's list that stays whole; see WHOLE_SEQUENCES. */
     private const WHOLE_PAGED_MEMBERS = 'members';

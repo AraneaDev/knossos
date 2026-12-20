@@ -17,6 +17,7 @@ use Knossos\Query\StalenessProbe;
 use Knossos\Result\AnalyticalProjection;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Store\ProjectRepository;
 use Throwable;
 
 /**
@@ -64,20 +65,37 @@ final class ProjectListCommand implements CliCommand
     {
         $argument = $positionals[0] ?? throw new InvalidArgumentException(sprintf('Usage: knossos %s <path|project-id> [options]', $command));
         $context = $context->forTarget($argument, $options);
-        $project = (new ProjectReference($context->database(), $context->databasePath()))->resolve($argument);
+        $pdo = $context->database();
+        $project = (new ProjectReference($pdo, $context->databasePath()))->resolve($argument);
+        if ($command === 'policies') {
+            return $this->policies($project['root'], $project['id'], $options, $context);
+        }
 
+        // Pin both the scan identity and every page to one SQLite read snapshot.
+        $own = !$pdo->inTransaction() && $pdo->beginTransaction();
         try {
-            return match ($command) {
-                'dead-code' => $this->deadCode($project['id'], $options, $context),
+            $snapshot = (new ProjectRepository($pdo))->find($project['id'], ['active_scan_id'])['active_scan_id'] ?? null;
+            if (!is_string($snapshot) || $snapshot === '') {
+                throw new MissingGraph($project['id']);
+            }
+            [$result, $lines, $incomplete] = match ($command) {
+                'dead-code' => $this->deadCode($project['id'], $snapshot, $options, $context),
                 'diagnostics' => $this->diagnostics($project['id'], $options, $context),
-                'policies' => $this->policies($project['root'], $project['id'], $options, $context),
                 default => throw new InvalidArgumentException(sprintf('Unknown command: %s', $command)),
             };
         } catch (MissingGraph $error) {
             $result = $error->result();
             $context->output($result->jsonSerialize(), $context->options->flag($options, 'json'), $result->summary);
             return CliCommand::EXIT_ERROR;
+        } finally {
+            if ($own) {
+                $pdo->commit();
+            }
         }
+
+        // A rescan during the read can only be seen after we release the transaction.
+        $this->output($context, $options, $lines, $result);
+        return $incomplete ? CliCommand::EXIT_INCOMPLETE : CliCommand::EXIT_OK;
     }
 
     /**
@@ -123,8 +141,9 @@ final class ProjectListCommand implements CliCommand
      * Every diagnostic, paged through.
      *
      * @param array<string, list<string>> $options
+     * @return array{ResultEnvelope, list<string>, bool}
      */
-    private function diagnostics(string $projectId, array $options, CliCommandContext $context): int
+    private function diagnostics(string $projectId, array $options, CliCommandContext $context): array
     {
         $diagnostics = QueryServices::wire($context->database())->diagnosticsQueries;
         $severity = $context->options->single($options, 'severity');
@@ -157,17 +176,16 @@ final class ProjectListCommand implements CliCommand
             presentation: QueryCoverage::lists($data, ['diagnostics' => $total]),
             bounds: ['limit' => self::LISTED],
         );
-        $this->output($context, $options, $lines, $result);
-
-        return $incomplete ? CliCommand::EXIT_INCOMPLETE : CliCommand::EXIT_OK;
+        return [$result, $lines, $incomplete];
     }
 
     /**
      * Every candidate, paged through until the total is reached.
      *
      * @param array<string, list<string>> $options
+     * @return array{ResultEnvelope, list<string>, bool}
      */
-    private function deadCode(string $projectId, array $options, CliCommandContext $context): int
+    private function deadCode(string $projectId, string $snapshot, array $options, CliCommandContext $context): array
     {
         $reachability = $context->options->single($options, 'reachability');
         if ($reachability !== null && !in_array($reachability, ['unreferenced', 'test-only'], true)) {
@@ -237,17 +255,14 @@ final class ProjectListCommand implements CliCommand
         $answer = QueryCoverage::search($incomplete ? ['time_limit'] : [], $candidates !== []);
         $result = new ResultEnvelope(
             $projectId,
-            $page->snapshotId ?? '',
+            $snapshot,
             $incomplete ? QueryCoverage::cause($answer) : end($lines),
             $data,
             answer: $answer,
             presentation: QueryCoverage::lists($data),
             bounds: ['candidate_timeout_ms' => $budget],
         );
-        $this->output($context, $options, $lines, $result);
-
-        // Incomplete, not an error: the list it printed is true as far as it goes.
-        return $incomplete ? CliCommand::EXIT_INCOMPLETE : CliCommand::EXIT_OK;
+        return [$result, $lines, $incomplete];
     }
 
     /**
@@ -257,7 +272,7 @@ final class ProjectListCommand implements CliCommand
      */
     private function output(CliCommandContext $context, array $options, array $lines, ResultEnvelope $result): void
     {
-        $freshness = (new StalenessProbe($context->database()))->probe($result->projectId);
+        $freshness = (new StalenessProbe($context->database()))->snapshot($result->projectId)->forScan($result->snapshotId);
         $text = AnalyticalProjection::prefix($freshness['state'] ?? null) . implode("\n", $lines);
         $context->output($result->with(staleness: $freshness)->jsonSerialize(), $context->options->flag($options, 'json'), $text);
     }

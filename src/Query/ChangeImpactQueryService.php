@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use Knossos\Git\GitHistoryProvider;
 use Knossos\Git\GitWorkingTreeProvider;
 use Knossos\Result\Answer;
+use Knossos\Result\Presentation;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Scanner\Protocol\RelativePath;
 use Knossos\Store\ChunkedInQuery;
@@ -249,7 +250,8 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             array_values(array_unique($warnings)),
             $truncated,
             answer: $answer,
-            presentation: QueryCoverage::lists($data, ['impacted_components' => $found, 'direct_components' => $changeSet['direct_found']]),
+            presentation: QueryCoverage::lists($data, ['impacted_components' => $found, 'direct_components' => $changeSet['direct_found']])
+                + ['evidence' => Presentation::list($changeSet['direct_found'], min(count($direct), self::MAX_EVIDENCE))],
             bounds: self::bounds($data['bounds']),
         );
     }
@@ -296,7 +298,8 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $warnings,
             $reasons !== [],
             answer: $answer,
-            presentation: QueryCoverage::lists($data, ['impacted_components' => count($impacted), 'direct_components' => $changeSet['direct_found']]),
+            presentation: QueryCoverage::lists($data, ['impacted_components' => count($impacted), 'direct_components' => $changeSet['direct_found']])
+                + ['evidence' => Presentation::list($changeSet['direct_found'], min(count($direct), self::MAX_EVIDENCE))],
             bounds: self::bounds($data['bounds']),
         ), array_map(static fn(array $record): string => (string) $record['node']['id'], $impacted)];
     }
@@ -386,7 +389,8 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             ['Test impact is a static lower bound: run these first, not only these. Data-driven tests, fixtures, and glob-only discovery are not visible to the graph, and the test search is bounded; see answer.reasons and presentation.'],
             $reasons !== [],
             answer: $answer,
-            presentation: QueryCoverage::lists($data, ['test_files' => $found, 'test_files_via_wiring' => $foundWired]) + $routes,
+            presentation: QueryCoverage::lists($data, ['test_files' => $found, 'test_files_via_wiring' => $foundWired]) + $routes
+                + ['evidence' => Presentation::list($found, min(count($testFiles), self::MAX_EVIDENCE))],
             bounds: self::bounds($data['bounds']),
         );
     }

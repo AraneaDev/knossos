@@ -23,6 +23,9 @@ final class AnalyticalProjection
     public static function data(array $record): array
     {
         unset($record['status'], $record['partial'], $record['complete'], $record['test_findings']['status']);
+        if (isset($record['file']['tests']['more'])) {
+            unset($record['file']['tests']['more']);
+        }
         return self::clean($record);
     }
 
