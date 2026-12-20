@@ -263,6 +263,7 @@ php	src/Mcp/QualityBudgetsSchema.php
 php	src/Mcp/QueryAdmission.php
 php	src/Mcp/ResourceService.php
 php	src/Mcp/ResponseOptions.php
+php	src/Mcp/ResultBudget.php
 php	src/Mcp/ResultEnricher.php
 php	src/Mcp/StaleScanRefresher.php
 php	src/Mcp/StdioServer.php

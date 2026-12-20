@@ -297,7 +297,7 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
     public function testTheMeasuringFlagsAreTheTransportFlags(): void
     {
         assertSame(JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE, JsonRpc::WIRE_FLAGS);
-        foreach (['ResultEnricher.php' => 'JsonRpc::WIRE_FLAGS', 'StdioServer.php' => 'JsonRpc::encode($message, ', 'HttpEndpoint.php' => 'JsonRpc::encode($payload, '] as $file => $needle) {
+        foreach (['ResultBudget.php' => 'json_encode($candidate->jsonSerialize(), JsonRpc::WIRE_FLAGS)', 'StdioServer.php' => 'JsonRpc::encode($message, ', 'HttpEndpoint.php' => 'JsonRpc::encode($payload, '] as $file => $needle) {
             assertSame(true, str_contains((string) file_get_contents(self::repositoryRoot() . '/src/Mcp/' . $file), $needle), $file);
         }
     }
