@@ -111,6 +111,12 @@ describe("workflow fixtures", () => {
             lines: [9, 9],
         });
         expect(select.relevantTests).toContain("tests/PriceTest.php");
+        expect(select.mockEvidence).toEqual({
+            symbol: "App\\Price::cost",
+            path: "tests/PriceMockTest.php",
+            lines: [13, 13],
+        });
+        expect(select.relevantTests).not.toContain(select.mockEvidence.path);
         expect(select.wiringTests).toContain("tests/WiringTest.php");
         expect(rename.brokenMock.symbol).toBe(trace.subject);
         expect(recover.unknownInput).toBe("src/Prices.php");
@@ -118,6 +124,11 @@ describe("workflow fixtures", () => {
             readFile(path.join(fixtures[3].project, recover.unknownInput)),
         ).rejects.toMatchObject({ code: "ENOENT" });
         expect(review.changedDependants).toContain("src/Cart.php");
+        expect(review.staleAssertions).toEqual([
+            "tests/PriceTest.php",
+            "tests/CartTest.php",
+            "tests/QuoteTest.php",
+        ]);
         const [historical] = review.historicalOnly;
         const priceRevisions = new Set(
             (

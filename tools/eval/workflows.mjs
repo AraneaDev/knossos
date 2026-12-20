@@ -256,7 +256,7 @@ const relevantTests = [
     "tests/CartTest.php",
     "tests/QuoteTest.php",
 ];
-const brokenMock = { symbol: PRICE_SYMBOL, path: MOCK_PATH, lines: [13, 13] };
+const mockEvidence = { symbol: PRICE_SYMBOL, path: MOCK_PATH, lines: [13, 13] };
 
 const scenarios = {
     trace: {
@@ -269,11 +269,12 @@ const scenarios = {
     select: {
         repo: "shop",
         prompts: [
-            "If App\\Price::cost changes, which tests would you run first? Explain their connection to the method and identify tests that only check wiring.",
+            "If App\\Price::cost changes, which behavior tests would you run first? Explain their connection to the method. Identify any test double configured for the method and any tests that only check wiring.",
         ],
         expected: {
             subject: PRICE_SYMBOL,
             relevantTests,
+            mockEvidence,
             wiringTests: ["tests/WiringTest.php"],
         },
     },
@@ -287,7 +288,7 @@ const scenarios = {
             subject: PRICE_SYMBOL,
             callers,
             relevantTests,
-            brokenMock,
+            brokenMock: mockEvidence,
             renamedSymbol: "App\\Price::amount",
         },
         edit: EDIT,
@@ -318,6 +319,7 @@ const scenarios = {
             unchangedDependants: ["src/Quote.php", "tests/PriceTest.php"],
             historicalOnly: [{ path: "src/Sidebar.php", sharedCommits: 4 }],
             relevantTests,
+            staleAssertions: relevantTests,
         },
     },
 };
