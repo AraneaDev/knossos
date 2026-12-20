@@ -160,6 +160,21 @@ describe('drawBand: a turn that changed the graph', () => {
         expect(textBox.props.width).toBeLessThanOrEqual(bodyColumns - 21)
     })
 
+    it.each([
+        ['scanning', 'scanning…', 60],
+        ['scanning', 'scanning…', 100],
+        ['failed', 'scan failed', 60],
+        ['failed', 'scan failed', 100],
+    ] as const)('shows a %s job (%s) and evidence age before a retained timeout at %i columns', async (phase, status, bodyColumns) => {
+        const previous = brief({ ...paneFacts, answer: stopped, sections: { tests: stopped } })
+        const { io } = fakePort({ brief: previous, job: { phase, lastAttemptAt: NOW - 1000 } })
+        const { shown, textBox } = partsOf(await drawBand(io, () => elements as never, { hasSurvey: false, bodyColumns }, handlers()))
+        expect(shown).toContain(status)
+        expect(shown).toContain('12s ago')
+        expect(shown).not.toContain('Retry')
+        expect(textBox.props.width).toBeLessThanOrEqual(bodyColumns - 21)
+    })
+
     it('keeps the timeout readable for an inconclusive search in a short band', async () => {
         const answer = { ...stopped, state: 'inconclusive' as const }
         const { io } = fakePort({ brief: brief({ ...paneFacts, answer, sections: { tests: answer } }) })

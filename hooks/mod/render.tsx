@@ -7,7 +7,7 @@
 import type { Elements, RenderElement, RenderNode, RenderSurface, UiPressArgument } from 'claude-code'
 
 import { paneCoverage, retryGuidance, snapshotCaution } from '../lib/coverage'
-import { bandModel, testFindingsOf } from '../lib/band'
+import { bandModel, formatAge, testFindingsOf } from '../lib/band'
 import { dimRow, pressLabel, rowsHeight, rowWidth, textStyle } from '../lib/rows'
 import { cells, fit } from '../lib/text'
 import { paneHeight } from '../lib/cards'
@@ -313,7 +313,9 @@ export async function drawBand(io: Port, resolve: () => Elements[RenderSurface],
   }
   const d = await io.state.dashboard.read()
   const brief = await io.state.brief.read()
-  const model = bandModel(brief, await io.state.job.read(), await io.clock.now(), d?.status === 'ok' ? declaredOf(d) : undefined, d?.status === 'ok' ? huesOf(d) : undefined, await failedWhy(io), testFindingsOf(d))
+  const job = await io.state.job.read()
+  const now = await io.clock.now()
+  const model = bandModel(brief, job, now, d?.status === 'ok' ? declaredOf(d) : undefined, d?.status === 'ok' ? huesOf(d) : undefined, await failedWhy(io), testFindingsOf(d))
   const { caption, answer, section } = paneCoverage(brief, 'changes')
   const retry = retryGuidance(answer)
   if (model && brief) model.text = snapshotCaution(brief) + [model.text, caption, retry].filter(Boolean).join(' · ')
@@ -324,9 +326,18 @@ export async function drawBand(io: Port, resolve: () => Elements[RenderSurface],
   // The text gives way to the buttons, each drawn `[ label ]` and a space: a cut line still names what happened.
   const labels = [...(model.showDetails ? ['details'] : []), 'hide']
   const room = Math.max(1, props.bodyColumns - labels.reduce((n, l) => n + cells(l) + 5, 0) - 1)
-  // Give the limitation and the next action priority over the figures in a short band.
-  const compact = cells(`Retry · ${caption}`) <= room ? `Retry · ${caption}` : `Retry · time limit · ${section ?? 'search'}`
-  const shown = fit(retry && cells(model.text) > room ? compact : model.text, room)
+  // A retained brief can predate the current scan. Keep the latest status and the age of those figures together.
+  let summary = model.text
+  if (retry && cells(summary) > room) {
+    if (job.phase !== 'idle' && brief?.status === 'ok') {
+      const status = job.phase === 'scanning' ? 'scanning…' : 'scan failed'
+      const age = brief.scanned_at === null ? 'age unknown' : `from ${formatAge(now - brief.scanned_at * 1000)} ago`
+      summary = `${status} · figures ${age}`
+    } else {
+      summary = cells(`Retry · ${caption}`) <= room ? `Retry · ${caption}` : `Retry · time limit · ${section ?? 'search'}`
+    }
+  }
+  const shown = fit(summary, room)
   return (
     <Box key="band" width={props.bodyColumns} overflow="hidden">
       <Box key="band-text" width={cells(shown) + 1} flexShrink={0} overflow="hidden">
