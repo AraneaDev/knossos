@@ -4,6 +4,9 @@ import { currentInput, currentList } from './input'
 import { retryOnce, viewKey } from './recovery'
 import { wrapper, type Port } from './port'
 
+/** The wrapper accepts only a validated opaque cursor for this read. */
+export const pageArgs = (cursor: string): string[] => ['--cursor=' + cursor]
+
 /** Only a currently visible action can run. Capture the cursor before scheduling any work. */
 export async function readPage(io: Port, id: string, binding: string | undefined, restart: () => Promise<void>): Promise<void> {
   const section = id.split(':')[1]
@@ -14,7 +17,7 @@ export async function readPage(io: Port, id: string, binding: string | undefined
   if (!id.startsWith('page:')) return restart()
   const cursor = d.pages?.[section]
   if (!validCursor(cursor)) return
-  const args = ['--cursor=' + cursor]
+  const args = pageArgs(cursor)
   const matches = (graph: Dashboard | null): graph is Dashboard =>
     graph?.project_id === d.project_id && graph?.snapshot_id === d.snapshot_id && graph?.pages?.[section] === cursor
   await retryOnce(io, 'dashboard', args, async current => {
