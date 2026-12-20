@@ -72,7 +72,7 @@ it("times out a hung child and releases its database", async () => {
     await writeFile(
         path.join(root, "bin/knossos"),
         `#!/bin/sh
-php -r '$db=new PDO("sqlite:lock.sqlite"); $db->exec("BEGIN EXCLUSIVE"); touch("locked"); sleep(30);'
+php -r '$db=new PDO("sqlite:lock.sqlite"); $db->exec("BEGIN EXCLUSIVE"); file_put_contents("locked", getenv("KNOSSOS_NO_WARM")); sleep(30);'
 `,
         { mode: 0o755 },
     );
@@ -84,7 +84,7 @@ php -r '$db=new PDO("sqlite:lock.sqlite"); $db->exec("BEGIN EXCLUSIVE"); touch("
             limits: { timeoutMs: 800 },
         }),
     ).rejects.toThrow(/timed out/);
-    await readFile(path.join(root, "locked"));
+    expect(await readFile(path.join(root, "locked"), "utf8")).toBe("1");
     execFileSync("php", [
         "-r",
         '$db=new PDO("sqlite:".$argv[1]); $db->exec("PRAGMA busy_timeout=100; BEGIN EXCLUSIVE");',

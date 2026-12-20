@@ -107,9 +107,9 @@ it.each(["trace", ...SIZING_WORKFLOW_IDS])(
     "rejects false resolution in %s",
     (fixture) => {
         const missing = ["src/Scan/NoSuchFile.php"];
-        const check = (unresolved, tests = []) =>
+        const check = (unresolved, tests = [], revision = original) =>
             verdict(
-                original,
+                revision,
                 fixture,
                 {
                     caseId: "unresolved",
@@ -123,7 +123,8 @@ it.each(["trace", ...SIZING_WORKFLOW_IDS])(
                 },
                 [],
             );
-        expect(check(missing)).toBe("pass");
+        expect(check(missing)).toBe("known-failure");
+        expect(check(missing, [], "candidate")).toBe("unexpected-failure");
         expect(exitCode([check([], ["tests/PriceTest.php"])])).toBe(1);
         expect(check(["other.php"])).toBe("unexpected-failure");
         expect(check(missing, ["tests/PriceTest.php"])).toBe(
@@ -148,3 +149,57 @@ it("previews trials without touching a checkout or client", async () => {
         /model/,
     );
 });
+
+it.each(["trace", ...SIZING_WORKFLOW_IDS])(
+    "waives only the original zero-result time limit wording in %s",
+    (fixture) => {
+        const zero = "0 test files statically exercise the change.";
+        const timeout =
+            zero +
+            " The search was truncated (time_limit), so test files beyond that bound are not listed.";
+        const check = (overrides, revision = original) =>
+            verdict(
+                revision,
+                fixture,
+                {
+                    caseId: "deadline",
+                    status: "ok",
+                    observations: {
+                        tests: [],
+                        wiring: [],
+                        unresolved: [],
+                        truncated: true,
+                        bounds: { truncation_reasons: ["time_limit"] },
+                        summary: timeout,
+                        ...overrides,
+                    },
+                },
+                [],
+            );
+        expect(check({})).toBe("known-failure");
+        expect(check({}, "candidate")).toBe("unexpected-failure");
+        expect(check({ summary: "Timed out" })).toBe("unexpected-pass");
+        expect(check({ summary: "Timed out" }, "candidate")).toBe("pass");
+        expect(
+            check({
+                tests: ["test.php"],
+                summary: "1 test found before deadline",
+            }),
+        ).toBe("pass");
+        expect(
+            check({
+                truncated: false,
+                bounds: { truncation_reasons: [] },
+                summary: zero,
+            }),
+        ).toBe("pass");
+        expect(
+            check({ truncated: false, bounds: { truncation_reasons: [] } }),
+        ).toBe("unexpected-failure");
+        expect(check({ summary: "Other error" })).toBe("unexpected-failure");
+        expect(
+            check({ bounds: { truncation_reasons: ["depth_horizon"] } }),
+        ).toBe("unexpected-failure");
+        expect(check({ unresolved: ["wrong.php"] })).toBe("unexpected-failure");
+    },
+);

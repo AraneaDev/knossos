@@ -164,6 +164,71 @@ async function checkpoint(file, plan, rows) {
     });
     await rename(tmp, file);
 }
+const count = (n) => Number.isSafeInteger(n) && n >= 0;
+const flag = (value) => typeof value === "boolean";
+const outcomeChecks = {
+    trace: { callerLocations: count },
+    select: { testPaths: count, mockPath: flag, wiringPaths: count },
+    rename: { testPaths: count, callerPaths: count, brokenMock: flag },
+    recover: {
+        unknownInput: flag,
+        correctedPath: flag,
+        leaf: flag,
+        deepTests: count,
+    },
+    review: {
+        testPaths: count,
+        changedDependants: count,
+        historicalPaths: count,
+    },
+};
+
+function validRow(row, unit, budget) {
+    if (!row || Object.keys(unit).some((key) => unit[key] !== row[key]))
+        return false;
+    const { status, metrics, outcomes } = row;
+    if (status !== "ok")
+        return (
+            [
+                "unavailable",
+                "contaminated",
+                "timeout",
+                "failed",
+                "budget",
+                "missing-usage",
+            ].includes(status) &&
+            metrics === null &&
+            outcomes === null &&
+            typeof row.reason === "string" &&
+            row.reason.length > 0
+        );
+    if (!metrics || !outcomes || !version(row.clientVersion)) return false;
+    const {
+        costUsd,
+        inputTokens,
+        outputTokens,
+        wallMs,
+        toolCalls,
+        graphCalls,
+    } = metrics;
+    return (
+        Number.isFinite(costUsd) &&
+        costUsd >= 0 &&
+        costUsd <= budget.budgetUsd &&
+        [inputTokens, outputTokens, wallMs, toolCalls, graphCalls].every(
+            count,
+        ) &&
+        wallMs <= budget.timeoutMs &&
+        graphCalls <= toolCalls &&
+        (unit.condition === "none"
+            ? row.graphVersion === null && graphCalls === 0
+            : !!version(row.graphVersion)) &&
+        Object.entries(outcomeChecks[unit.task]).every(([key, valid]) =>
+            valid(outcomes[key]),
+        )
+    );
+}
+
 async function resume(file, plan) {
     let saved;
     try {
@@ -180,11 +245,7 @@ async function resume(file, plan) {
         !Array.isArray(rows) ||
         rows.some((row, index) => {
             const unit = plan.units[index];
-            return (
-                !unit ||
-                !row.status ||
-                Object.keys(unit).some((key) => unit[key] !== row[key])
-            );
+            return !unit || !validRow(row, unit, plan.budgets[unit.client]);
         })
     )
         throw Error("Invalid trial ledger");

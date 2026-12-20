@@ -47,6 +47,7 @@ async function withProcess(ctx, command, args, work) {
             PATH: process.env.PATH,
             HOME: ctx.dataDir,
             KNOSSOS_DATA_DIR: ctx.dataDir,
+            KNOSSOS_NO_WARM: "1",
             GIT_CONFIG_NOSYSTEM: "1",
             GIT_CONFIG_GLOBAL: "/dev/null",
         },

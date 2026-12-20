@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { applyWorkflowEdit, verifyWorkflowState } from "./workflows.mjs";
@@ -115,6 +115,57 @@ it("rejects a mismatched enabled build without retaining usage", async () => {
             metrics: null,
             outcomes: null,
         });
+    } finally {
+        await rm(out, { recursive: true, force: true });
+    }
+});
+
+it("rejects malformed completed rows before resuming", async () => {
+    const plan = trialPlan("baseline", models);
+    plan.units = plan.units.slice(0, 1);
+    const out = await mkdtemp(path.join(os.tmpdir(), "ledger-invalid-"));
+    const args = { out, plan, checkouts: {} };
+    const metrics = {
+        costUsd: 0.1,
+        inputTokens: 2,
+        outputTokens: 1,
+        wallMs: 50,
+        toolCalls: 1,
+        graphCalls: 0,
+    };
+    const row = {
+        ...plan.units[0],
+        status: "ok",
+        clientVersion: "1.2.3",
+        graphVersion: null,
+        metrics,
+        outcomes: { callerLocations: 0 },
+    };
+    const resume = async (changes) => {
+        await writeFile(
+            path.join(out, "trials.json"),
+            JSON.stringify({ plan, rows: [{ ...row, ...changes }] }),
+        );
+        return runBlock(args, () => {
+            throw Error("repeated");
+        });
+    };
+    try {
+        expect(await resume({})).toEqual([row]);
+        for (const changes of [
+            { status: "bogus", metrics: null, outcomes: null },
+            { status: "unavailable", outcomes: null, reason: "unavailable" },
+            { metrics: undefined },
+            { outcomes: null },
+            { outcomes: {} },
+            { metrics: { ...metrics, inputTokens: -1 } },
+            { metrics: { ...metrics, costUsd: "0" } },
+            { metrics: { ...metrics, wallMs: undefined } },
+            { metrics: { ...metrics, graphCalls: 2 } },
+        ])
+            await expect(resume(changes)).rejects.toThrow(
+                "Invalid trial ledger",
+            );
     } finally {
         await rm(out, { recursive: true, force: true });
     }

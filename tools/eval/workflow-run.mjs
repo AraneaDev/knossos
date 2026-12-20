@@ -54,7 +54,12 @@ function check(fixture, row, rows) {
     if (caseId.endsWith(":suggested")) return direction(row, rows);
     if (!["default", "limit-five", "deadline", "unresolved"].includes(caseId))
         return "pass";
-    if (!Array.isArray(o.tests) || !Array.isArray(o.wiring) || !o.summary)
+    if (
+        !Array.isArray(o.tests) ||
+        !Array.isArray(o.wiring) ||
+        typeof o.summary !== "string" ||
+        !o.summary
+    )
         return failure;
     const count = o.tests.length + o.wiring.length;
     if (caseId === "limit-five" && count > 5) return failure;
@@ -68,11 +73,12 @@ function check(fixture, row, rows) {
     if (caseId === "unresolved") {
         if (
             count ||
-            o.unresolved?.length !== 1 ||
+            !Array.isArray(o.unresolved) ||
+            o.unresolved.length !== 1 ||
+            o.truncated ||
             o.unresolved[0] !== "src/Scan/NoSuchFile.php"
         )
             return failure;
-        if (fixture !== "self") return "pass";
         if (o.summary === zero) return "defect";
         return /unresolved|could not resolve|not resolved|did not resolve/i.test(
             o.summary,
@@ -80,10 +86,18 @@ function check(fixture, row, rows) {
             ? "pass"
             : failure;
     }
-    if (fixture === "self" && caseId === "deadline") {
+    if (caseId === "deadline") {
+        const reasons = o.bounds?.truncation_reasons;
+        const mentionsTimeout = /time.limit|deadline|timed out|timeout/i.test(
+            o.summary,
+        );
+        if (!Array.isArray(reasons) || o.unresolved?.length) return failure;
+        if (fixture !== "self" && o.truncated === false && reasons.length === 0)
+            return mentionsTimeout ? failure : "unaffected";
         if (
-            !o.truncated ||
-            !o.bounds?.truncation_reasons?.includes("time_limit")
+            o.truncated !== true ||
+            reasons.length !== 1 ||
+            reasons[0] !== "time_limit"
         )
             return failure;
         if (
@@ -93,10 +107,8 @@ function check(fixture, row, rows) {
                     " The search was truncated (time_limit), so test files beyond that bound are not listed."
         )
             return "defect";
-        return !o.summary.startsWith(zero) &&
-            /time.limit|deadline|timed out|timeout/i.test(o.summary)
-            ? "pass"
-            : failure;
+        if (o.summary.startsWith(zero) || !mentionsTimeout) return failure;
+        return fixture !== "self" && count > 0 ? "unaffected" : "pass";
     }
     return "pass";
 }
@@ -106,6 +118,8 @@ export function verdict(revision, fixture, row, rows) {
         row.caseId,
     );
     const outcome = check(fixture, row, rows);
+    // Smaller fixtures can finish or yield results before the deadline.
+    if (outcome === "unaffected") return "pass";
     if (outcome === "defect") return expected ? "known-failure" : failure;
     return expected && outcome === "pass" ? "unexpected-pass" : outcome;
 }

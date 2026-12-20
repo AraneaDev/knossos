@@ -15,7 +15,9 @@
   },
   "expectedFailures": {
     "dc88ad0520c4c4a68ec74a63c42d58805d0d3d14": {
-      "trace": ["App\\Price::cost:suggested"],
+      "fan-in": ["deadline", "unresolved"],
+      "bulk-history": ["deadline", "unresolved"],
+      "trace": ["deadline", "unresolved", "App\\Price::cost:suggested"],
       "self": [
         "deadline",
         "unresolved",
