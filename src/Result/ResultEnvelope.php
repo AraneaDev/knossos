@@ -60,13 +60,14 @@ final readonly class ResultEnvelope implements JsonSerializable
     }
 
     /**
-     * A copy carrying staleness, next steps, or meta.
+     * A copy carrying staleness, next steps, metadata or visible counts.
      *
      * @param array<string, mixed>|null $staleness
+     * @param array<string, array{found: int, shown: int, more: bool}>|null $presentation
      * @param list<array<string, mixed>>|null $nextSteps
      * @param array<string, mixed>|null $meta
      */
-    public function with(?array $staleness = null, ?array $nextSteps = null, ?array $meta = null): self
+    public function with(?array $staleness = null, ?array $nextSteps = null, ?array $meta = null, ?array $presentation = null): self
     {
         return new self(
             $this->projectId,
@@ -80,7 +81,7 @@ final readonly class ResultEnvelope implements JsonSerializable
             $nextSteps ?? $this->nextSteps,
             $meta ?? $this->meta,
             $this->answer,
-            $this->presentation,
+            $presentation ?? $this->presentation,
             $this->bounds,
             $this->searchSummary,
         );

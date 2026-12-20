@@ -159,7 +159,7 @@ final class CheckFixturesToolTest extends KnossosTestCase
                 file_put_contents($root . '/' . $file, strtr((string) file_get_contents($root . '/' . $file), $replacements));
             }
 
-            $items = $tools->call('check_fixtures', ['project_id' => $projectId, 'limit' => 200])->data['items'];
+            $items = $tools->call('check_fixtures', ['project_id' => $projectId, 'limit' => 200, 'response_profile' => 'full'])->data['items'];
 
             self::assertSame([
                 ['missing_required', 'php/fixtures/coupons.fixture.json', 1, 'Coupon.code'],

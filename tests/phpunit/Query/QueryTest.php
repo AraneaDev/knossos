@@ -407,26 +407,26 @@ final class QueryTest extends KnossosTestCase
             $ids['project'],
             'fix checkout billing behavior',
             ['src/Checkout.php'],
-            maxChars: 30_000,
+            maxBytes: 30_000,
         );
         $second = $queries->services()->contextQueries->architectureContext(
             $ids['project'],
             'fix checkout billing behavior',
             ['src/Checkout.php'],
-            maxChars: 30_000,
+            maxBytes: 30_000,
         );
         assertSame($first->data, $second->data);
         assertSame('included', $first->data['context']['sections']['summary']['status']);
         assertSame('included', $first->data['context']['sections']['locations']['status']);
         assertSame('included', $first->data['context']['sections']['change_impact']['status']);
-        assertSame(true, $first->data['budget']['actual_chars'] <= 30_000);
+        assertSame(true, $first->meta['result_bytes'] <= 30_000);
         assertSame(true, $first->data['budget']['dossier_candidates'] >= 1);
 
-        $bounded = $queries->services()->contextQueries->architectureContext($ids['project'], 'refactor checkout', maxChars: 4000);
-        assertSame(true, $bounded->data['budget']['actual_chars'] <= 4000);
+        $bounded = $queries->services()->contextQueries->architectureContext($ids['project'], 'refactor checkout', maxBytes: 4000);
+        assertSame(true, $bounded->meta['result_bytes'] <= 4000);
         assertSame(true, $bounded->truncated);
         assertThrows(fn() => $queries->services()->contextQueries->architectureContext($ids['project']), InvalidArgumentException::class);
-        assertThrows(fn() => $queries->services()->contextQueries->architectureContext($ids['project'], 'task', maxChars: 1999), InvalidArgumentException::class);
+        assertThrows(fn() => $queries->services()->contextQueries->architectureContext($ids['project'], 'task', maxBytes: 1999), InvalidArgumentException::class);
     }
 
     #[Group('query')]

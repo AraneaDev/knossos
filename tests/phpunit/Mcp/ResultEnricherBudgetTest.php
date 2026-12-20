@@ -24,10 +24,7 @@ use PHPUnit\Framework\Attributes\Group;
  * conditions under which max_bytes is reported at all, and the evidence id
  * rewrite could all change with them green.
  *
- * The size measurer is injected for the boundary cases. It has to be: the
- * envelope that gets measured pads `result_bytes` with a nine-digit
- * placeholder, deliberately wider than any real value, so a payload sitting
- * exactly on the budget cannot be built from the outside.
+ * Inject staged sizes to force exact boundaries and observe victim selection.
  */
 final class ResultEnricherBudgetTest extends KnossosTestCase
 {
@@ -59,15 +56,9 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
 
         $result = $enricher->enrich($envelope, 'search_architecture', 'standard', 4_000);
 
-        assertSame(0, count($result->data['components']));
-        assertSame(3, $result->meta['dropped_items']['components']);
-        assertSame(4_000, $result->meta['max_bytes']);
-        assertSame(true, $result->truncated);
-        assertSame(
-            ['The max_bytes budget could not be fully met by trimming result lists.'],
-            $result->warnings,
-            'A budget that trimming cannot reach is said out loud rather than met silently.',
-        );
+        self::assertSame(['response_budget'], $result->answer?->reasons);
+        self::assertSame(4_000, $result->meta['max_bytes']);
+        self::assertLessThanOrEqual(4000, strlen(json_encode($result, JsonRpc::WIRE_FLAGS)));
     }
 
     /**
@@ -247,7 +238,7 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
 
     /**
      * Decoration pays before findings even when the findings are the larger
-     * list: a three-entry legend is trimmed while fifty findings are untouched.
+     * list: an unused legend is discarded while fifty findings are untouched.
      *
      * Selecting by size alone emptied payloads while every legend entry
      * survived, which is the failure this tier ordering exists to prevent.
@@ -255,7 +246,7 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
     #[Group('mcp')]
     public function testTheSupportingTierPaysFirstEvenWhenItIsTheSmallerCollection(): void
     {
-        $enricher = $this->enricherMeasuringInTurn($this->freshTestDatabase(), [5_000, 4_000]);
+        $enricher = new ResultEnricher(new StalenessProbe($this->freshTestDatabase()));
         $envelope = new ResultEnvelope('project_x', 'scan_x', 'ok', [
             'findings' => self::items(50),
             'component_legend' => ['A\\A' => ['kind' => 'class'], 'A\\B' => ['kind' => 'class'], 'A\\C' => ['kind' => 'class']],
@@ -263,9 +254,9 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
 
         $result = $enricher->enrich($envelope, 'dependency_cycles', 'standard', 4_000);
 
-        assertSame(['component_legend' => 1], $result->meta['dropped_items']);
+        assertSame(['component_legend' => 3], $result->meta['dropped_items']);
         assertSame(50, count($result->data['findings']));
-        assertSame(2, count($result->data['component_legend']));
+        assertSame([], $result->data['component_legend']);
     }
 
     /**
@@ -297,7 +288,7 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
     public function testTheMeasuringFlagsAreTheTransportFlags(): void
     {
         assertSame(JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE, JsonRpc::WIRE_FLAGS);
-        foreach (['ResultBudget.php' => 'json_encode($candidate->jsonSerialize(), JsonRpc::WIRE_FLAGS)', 'StdioServer.php' => 'JsonRpc::encode($message, ', 'HttpEndpoint.php' => 'JsonRpc::encode($payload, '] as $file => $needle) {
+        foreach (['StdioServer.php' => 'JsonRpc::encode($message, ', 'HttpEndpoint.php' => 'JsonRpc::encode($payload, '] as $file => $needle) {
             assertSame(true, str_contains((string) file_get_contents(self::repositoryRoot() . '/src/Mcp/' . $file), $needle), $file);
         }
     }

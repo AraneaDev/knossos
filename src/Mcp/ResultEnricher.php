@@ -8,6 +8,7 @@ use Closure;
 use Knossos\Query\RequestBudget;
 use Knossos\Query\StalenessProbe;
 use Knossos\Query\StalenessSnapshot;
+use Knossos\Result\BudgetedResult;
 use Knossos\Result\ResultEnvelope;
 
 /**
@@ -52,6 +53,12 @@ final readonly class ResultEnricher
         $total = $envelope->evidenceTotal();
         $base = in_array($profile, ['minimal', 'standard'], true) ? $this->compact($toolName === 'dependency_cycles' ? self::namedCycles($envelope) : $envelope) : $envelope;
 
+        if ($profile === 'minimal' && $toolName === 'inspect_component' && is_array($base->data['component'] ?? null)) {
+            $data = $base->data;
+            unset($data['component']['attributes']);
+            $base = $base->withData($data);
+        }
+
         $snapshot = $probed !== null
             && $probed->projectId === $envelope->projectId
             && $probed->activeScanId === $envelope->snapshotId
@@ -63,6 +70,10 @@ final readonly class ResultEnricher
         $steps = $this->planner->plan($toolName, $envelope->with(staleness: $staleness), $arguments);
         $enriched = $base->with(staleness: $staleness, nextSteps: $steps);
 
+        if ($maxBytes !== null) {
+            $enriched = $enriched->with(meta: ['evidence_total' => $total] + ($enriched->meta ?? []));
+            return BudgetedResult::fit($enriched, $maxBytes, $profile, $budget, $toolName, $arguments, $this->measurer);
+        }
         $format = new ResultBudget($profile, $total, $maxBytes, $budget, $this->measurer);
         return $format->fit($enriched, $toolName, $arguments);
     }
@@ -70,7 +81,7 @@ final readonly class ResultEnricher
     /**
      * dependency_cycles in a preview: each cycle without the
      * relationships that close it and without its member ids, which the
-     * members, named once the legend is applied, already say. The full profile
+     * members, identified by canonical name, already say. The full profile
      * keeps both.
      */
     private static function namedCycles(ResultEnvelope $envelope): ResultEnvelope
@@ -80,9 +91,27 @@ final readonly class ResultEnricher
             return $envelope;
         }
         $data = $envelope->data;
-        $data['cycles'] = array_map(static function (mixed $cycle): mixed {
+        // A name can be shared by components in different cycles.
+        $occurrences = [];
+        foreach ($cycles as $cycle) {
+            foreach ($cycle['members'] ?? [] as $member) {
+                if (isset($member['canonical_name'])) {
+                    $name = $member['canonical_name'];
+                    $occurrences[$name] = ($occurrences[$name] ?? 0) + 1;
+                }
+            }
+        }
+        $data['cycles'] = array_map(static function (mixed $cycle) use ($occurrences): mixed {
             if (is_array($cycle)) {
                 unset($cycle['relationships'], $cycle['member_ids']);
+                // Unique canonical names stand alone. Collisions still need
+                // the compressor's disambiguated keys and identity records.
+                foreach ($cycle['members'] ?? [] as $index => $member) {
+                    $name = $member['canonical_name'] ?? '';
+                    if ($name !== '' && $occurrences[$name] === 1) {
+                        $cycle['members'][$index] = $name;
+                    }
+                }
             }
 
             return $cycle;
@@ -96,6 +125,9 @@ final readonly class ResultEnricher
     private function compact(ResultEnvelope $envelope): ResultEnvelope
     {
         $data = $envelope->data;
+        if (isset($data['context']['sections'])) {
+            return $envelope;
+        }
         unset($data['sarif']);
         [$data, $legend] = BoundaryLegend::compress($data);
         if ($legend !== []) {

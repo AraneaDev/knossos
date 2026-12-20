@@ -290,7 +290,7 @@ final class AuditBatch2Test extends KnossosTestCase
         $repository->completeScan($ids['project'], $ids['scan']);
 
         $query = ArchitectureQueryService::forDatabase($pdo);
-        $result = $query->services()->contextQueries->architectureContext($ids['project'], files: ['src/Checkout.php'], maxChars: 30_000);
+        $result = $query->services()->contextQueries->architectureContext($ids['project'], files: ['src/Checkout.php'], maxBytes: 30_000);
         assertSame(false, $result->truncated);
     }
 
@@ -310,23 +310,23 @@ final class AuditBatch2Test extends KnossosTestCase
         $repository->completeScan($ids['project'], $ids['scan']);
         $query = ArchitectureQueryService::forDatabase($pdo);
 
-        foreach ([4000, 12_000, 30_000] as $maxChars) {
+        foreach ([4000, 12_000, 30_000] as $maxBytes) {
             $result = $query->services()->contextQueries->architectureContext(
                 $ids['project'],
                 'checkout billing invoice',
                 ['src/Checkout.php'],
-                maxChars: $maxChars,
+                maxBytes: $maxBytes,
             );
             $budget = $result->data['budget'];
-            $spare = $budget['max_bytes'] - $budget['actual_chars'];
+            $spare = $budget['max_bytes'] - $result->meta['result_bytes'];
             foreach ($result->data['context']['sections'] as $name => $section) {
                 if (($section['status'] ?? null) !== 'truncated') {
                     continue;
                 }
                 assertSame(
                     true,
-                    $section['original_chars'] > $spare,
-                    sprintf('%s was dropped at %d chars with %d to spare', $name, $maxChars, $spare),
+                    $section['original_bytes'] > $spare,
+                    sprintf('%s was dropped at %d bytes with %d to spare', $name, $maxBytes, $spare),
                 );
             }
         }
@@ -358,12 +358,12 @@ final class AuditBatch2Test extends KnossosTestCase
         $result = ArchitectureQueryService::forDatabase($pdo)->services()->contextQueries->architectureContext(
             $ids['project'],
             'checkout billing invoice',
-            maxChars: 4000,
+            maxBytes: 5400,
         );
 
         $summary = $result->data['context']['sections']['summary'];
-        $spare = $result->data['budget']['max_bytes'] - $result->data['budget']['actual_chars'];
-        assertSame('included', $summary['status'], sprintf('summary dropped with %d characters to spare', $spare));
+        $spare = $result->data['budget']['max_bytes'] - $result->meta['result_bytes'];
+        assertSame('included', $summary['status'], sprintf('summary dropped with %d bytes to spare', $spare));
     }
 
     #[Group('query')]

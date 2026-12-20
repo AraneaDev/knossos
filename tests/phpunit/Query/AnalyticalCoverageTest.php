@@ -170,7 +170,7 @@ final class AnalyticalCoverageTest extends KnossosTestCase
         $repository->completeScan($ids['project'], $ids['scan']);
         $services = QueryServices::wire($pdo);
         $project = $ids['project'];
-        $context = $services->contextQueries->architectureContext($project, files: ['src/Checkout.php'], maxChars: 4000);
+        $context = $services->contextQueries->architectureContext($project, files: ['src/Checkout.php'], maxBytes: 4000);
         self::assertSame('complete', $context->answer?->state);
         $source = $services->contextQueries->architectureContext($project, files: ['src/Checkout.php'], includeSource: true);
         self::assertSame(['source_unavailable'], $source->answer?->reasons);

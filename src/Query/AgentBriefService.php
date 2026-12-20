@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use Closure;
+use Knossos\Result\BudgetedResult;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Store\SnapshotFacts;
 use PDO;
@@ -12,7 +13,7 @@ use PDO;
 /**
  * Renders a compact, deterministic markdown orientation brief from the graph,
  * sized for a CLAUDE.md/AGENTS.md section. Sections are appended in priority
- * order until the character budget is spent; whole sections are omitted (and
+ * order until the byte budget is spent; whole sections are omitted (and
  * reported) rather than truncated mid-list.
  */
 final readonly class AgentBriefService extends AbstractArchitectureQueryService
@@ -25,9 +26,9 @@ final readonly class AgentBriefService extends AbstractArchitectureQueryService
     }
     /** A Markdown orientation brief for an agent starting work on a project. */
 
-    public function exportAgentBrief(string $projectId, int $maxChars): ResultEnvelope
+    public function exportAgentBrief(string $projectId, int $maxBytes, bool $deferFit = false): ResultEnvelope
     {
-        if ($maxChars < 2000 || $maxChars > 100_000) {
+        if ($maxBytes < 2000 || $maxBytes > 100_000) {
             throw new \InvalidArgumentException('max_bytes must be between 2000 and 100000.');
         }
         $project = $this->project($projectId);
@@ -51,41 +52,14 @@ final readonly class AgentBriefService extends AbstractArchitectureQueryService
             'key_hubs' => $this->hubsSection($projectId),
             'framework_signals' => $this->frameworksSection($projectId),
         ];
-        $markdown = $head;
-        $omitted = [];
-        foreach ($sections as $name => $section) {
-            if ($section === null) {
-                continue;
-            }
-            if (strlen($markdown) + strlen($section) + strlen($closing) <= $maxChars) {
-                $markdown .= $section;
-            } else {
-                $omitted[] = $name;
-            }
-        }
-        $markdown .= $closing;
-
-        if (strlen($markdown) > $maxChars) {
-            // Even the always-kept head + closing overran the budget (e.g. a very
-            // long project name). Drop every section — none of them could have
-            // fit anyway — and, as a last resort, truncate the head itself so the
-            // closing pointer is never lost.
-            $omitted = array_values(array_unique(array_merge($omitted, array_keys($sections))));
-            $markdown = $head . $closing;
-            if (strlen($markdown) > $maxChars) {
-                $head = substr($head, 0, max(0, $maxChars - strlen($closing)));
-                $markdown = $head . $closing;
-            }
-        }
-
-        return new ResultEnvelope(
+        $result = new ResultEnvelope(
             $projectId,
             (string) $project['active_scan_id'],
-            sprintf('Generated a %d-character agent brief.', strlen($markdown)),
-            ['markdown' => $markdown, 'omitted_sections' => $omitted, 'max_bytes' => $maxChars],
-            [],
-            ['The brief reflects the last scan, not the working tree; regenerate after significant changes.'],
+            'Generated an agent brief.',
+            ['brief_sections' => ['head' => $head, 'closing' => $closing, 'sections' => array_filter($sections)]],
+            warnings: ['The brief reflects the last scan, not the working tree; regenerate after significant changes.'],
         );
+        return $deferFit ? $result : BudgetedResult::fit($result, $maxBytes, 'full');
     }
 
     /**

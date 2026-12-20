@@ -459,7 +459,7 @@ final class ToolBindings
                 ],
             ],
             'export_agent_brief' => [
-                'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->briefQueries->exportAgentBrief(...$v),
+                'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->briefQueries->exportAgentBrief($v[0], $v[1], deferFit: true),
                 'arguments' => ['project_id' => self::at('Usage: knossos export-agent-brief <path|project-id> [--max-bytes=N] [--out=FILE] [--json]'), 'max_bytes' => []],
             ],
         ];
@@ -583,7 +583,7 @@ final class ToolBindings
                 ],
             ],
             'architecture_context' => [
-                'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->contextQueries->architectureContext(...$v),
+                'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->contextQueries->architectureContext(...$v, deferFit: true),
                 'arguments' => [
                     'project_id' => self::at('Usage: knossos architecture-context <path|project-id> [files...] --task=TEXT [options]'),
                     // Optional, and empty when absent rather than null.

@@ -182,13 +182,17 @@ final class RequestBudgetTest extends KnossosTestCase
         $start = hrtime(true);
         ob_start();
         try {
-            (new \Knossos\Cli\Command\QueryCommand())->run('test-impact', ['p', 'src/a.php'], ['json' => [''], 'timeout-ms' => ['10']], $context);
+            (new \Knossos\Cli\Command\QueryCommand())->run('test-impact', ['p', 'src/a.php'], ['json' => [''], 'timeout-ms' => ['10'], 'response-profile' => ['minimal']], $context);
         } finally {
             $output = ob_get_clean();
             $owner->exec('ROLLBACK');
         }
         self::assertLessThan(500_000_000, hrtime(true) - $start);
-        self::assertSame(['time_limit'], json_decode($output, true)['answer']['reasons']);
+        $reply = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(['time_limit'], $reply['answer']['reasons']);
+        self::assertSame('minimal', $reply['meta']['response_profile']);
+        self::assertSame(strlen(trim($output)), $reply['meta']['result_bytes']);
+        self::assertLessThanOrEqual(2000, $reply['meta']['result_bytes']);
     }
 
     public function testMcpBoundsRootLookupAndRestoresTheWaitAfterContention(): void
@@ -217,6 +221,7 @@ final class RequestBudgetTest extends KnossosTestCase
         self::assertSame('query', $result->nextSteps[0]['kind'] ?? null);
         self::assertSame(['a.php'], $result->nextSteps[0]['args']['files']);
         self::assertGreaterThan(10, $result->nextSteps[0]['args']['timeout_ms']);
+        self::assertSame(strlen(json_encode($result, \Knossos\Mcp\JsonRpc::WIRE_FLAGS)), $result->meta['result_bytes']);
         self::assertSame(8000, $result->nextSteps[0]['args']['max_bytes'] ?? null);
         self::assertSame('full', $result->nextSteps[0]['args']['response_profile'] ?? null);
         self::assertSame(1000, (int) $pdo->query('PRAGMA busy_timeout')->fetchColumn());

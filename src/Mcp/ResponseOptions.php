@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Knossos\Mcp;
 
+use Knossos\Result\BudgetedResult;
+use Knossos\Result\ResultEnvelope;
+
 /** Presentation options are separate from filters such as explain_flow.profile. */
 final readonly class ResponseOptions
 {
@@ -17,6 +20,12 @@ final readonly class ResponseOptions
         public ?int $maxBytes,
         public array $explicit,
     ) {}
+
+    /** Fit an already qualified result such as a CLI-only list. */
+    public function fit(ResultEnvelope $result): ResultEnvelope
+    {
+        return BudgetedResult::fit($result, $this->maxBytes ?? self::DEFAULT_BYTES, $this->profile);
+    }
 
     /**
      * Remove only declared presentation options. Preserve the requested cap for
@@ -33,7 +42,8 @@ final readonly class ResponseOptions
         }
         foreach (['verbosity' => 'response_profile', 'max_chars' => 'max_bytes'] as $old => $new) {
             if (array_key_exists($old, $arguments)) {
-                throw new ToolInputException("Replace $old with $new for $tool.");
+                $hint = $old === 'verbosity' ? ' Use standard in place of compact.' : '';
+                throw new ToolInputException("Replace $old with $new for $tool.$hint");
             }
         }
         $explicit = [];

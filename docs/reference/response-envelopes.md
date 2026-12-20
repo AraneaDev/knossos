@@ -74,7 +74,7 @@ Replace `verbosity: "compact"` with `response_profile: "standard"` and
 `max_chars` with `max_bytes`. To request a 30000-byte result, pass
 `--response-profile=full --max-bytes=30000`.
 
-The standard profile compresses repeated data.
+The minimal and standard profiles compress repeated data. Minimal inspection also leaves out scanner attributes.
 
 - **Component legend.** Each node descriptor is registered once in
   `data.component_legend`, keyed by canonical name, and every place the
@@ -94,28 +94,31 @@ The standard profile compresses repeated data.
 - **Evidence preview.** `evidence` is capped at the first three records;
   `presentation.evidence` reports how many records were held back.
 
-Compaction runs before the `max_bytes` sizing loop, so budgets and the
-tool-result overflow fallback trip far less often.
+Unique cycle member names stand alone. A name shared by different members
+uses the component legend. A page always contains whole cycles.
 
 ## Size budgets
 
-Tools that accept `max_bytes` size the _serialized envelope_ to that budget.
-When the result is over budget, Knossos drops tail items from the largest
-remaining list, descending into nested lists too, until it fits. It spends three
-tiers in turn: evidence and legends first, then `notes`, then the findings
-themselves. Then:
+`meta.result_bytes` counts the compact JSON result including its own size,
+escaped characters, actions and metadata. The encoder reserves room for the
+decision, summary, qualifications, snapshot identity and observed counts. It
+keeps the first citation ahead of ranked rows and detailed paths. As list tails
+are dropped, only referenced legend entries remain.
 
 - `presentation` updates the visible counts. Search coverage stays unchanged.
 - `meta.dropped_items` records how many items were dropped, keyed by dotted path
   (for example `dependants` or `evidence`).
-- `meta.max_bytes` echoes the budget that forced the trimming.
+- `meta.max_bytes` echoes the budget that forced list trimming.
 
-Trimming shortens lists; it never rewrites or summarizes an item, so whatever
-survives is exactly what an untrimmed call would have returned. If no trimmable
-list remains and the envelope is still over budget, the result is returned
-anyway with the warning
-`The max_bytes budget could not be fully met by trimming result lists.`, an
-honest overflow rather than a silent lie.
+Architecture context and Markdown briefs fit whole sections into that same
+result. Context reports the encoded size of an included section in `bytes` and
+the size of an omitted one in `original_bytes`. Use `meta.result_bytes` for the
+total. Briefs list omitted sections in `data.omitted_sections`.
+
+When required fields exceed the cap, the result is inconclusive with reason
+`response_budget`. Retry with `--response-profile=full --max-bytes=100000` or
+narrow the request. MCP omits oversized SARIF as a whole, flags it in
+`meta.omitted_artifacts` and supplies the CLI export command.
 
 ## Staleness
 

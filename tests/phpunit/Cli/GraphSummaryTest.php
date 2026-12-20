@@ -75,7 +75,7 @@ final class GraphSummaryTest extends KnossosTestCase
             self::assertStringContainsString('Found 1 dependency cycle component.', $compact['summary']);
 
             $route = $queries->explainFlow($project, $ids['checkout'], $ids['invoice'], maxPaths: 1);
-            $trimmed = $mcp->enrich($route, 'explain_flow', 'full', 500)->jsonSerialize();
+            $trimmed = $mcp->enrich($route, 'explain_flow', 'full', 2000)->jsonSerialize();
             self::assertSame(0, $trimmed['presentation']['paths']['shown']);
             self::assertStringNotContainsString('Showing 1 of 2 paths', $trimmed['summary']);
             self::assertStringContainsString('Found 2 plausible static flows.', $trimmed['summary']);

@@ -69,7 +69,8 @@ final class CliOptionParser
                 if (in_array('response-profile', $allowed, true)) {
                     $replacement = ['verbosity' => 'response-profile', 'max-chars' => 'max-bytes'][$name] ?? null;
                     if ($replacement !== null) {
-                        throw new InvalidArgumentException("Replace --$name with --$replacement.");
+                        $hint = $name === 'verbosity' ? ' Use standard in place of compact.' : '';
+                        throw new InvalidArgumentException("Replace --$name with --$replacement.$hint");
                     }
                 }
                 throw new InvalidArgumentException(sprintf('Unknown option: --%s', $name));

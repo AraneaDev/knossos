@@ -23,6 +23,18 @@ use PHPUnit\Framework\Attributes\Group;
  */
 final class AgentBriefBoundsTest extends KnossosTestCase
 {
+    #[Group('query')]
+    public function testOversizedHeadingCannotBeSlicedIntoAnInvalidBrief(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $repository->completeScan($ids['project'], $ids['scan']);
+        $pdo->prepare('UPDATE projects SET name = ?')->execute([str_repeat('界', 1000)]);
+        $result = ArchitectureQueryService::forDatabase($pdo)->services()->briefQueries->exportAgentBrief($ids['project'], 2000);
+        self::assertSame(['response_budget'], $result->answer?->reasons);
+        self::assertArrayNotHasKey('markdown', $result->data);
+        self::assertLessThanOrEqual(2000, strlen(json_encode($result, \Knossos\Mcp\JsonRpc::WIRE_FLAGS)));
+    }
+
     /** The advertised budget range is accepted at both ends and refused just outside. */
     #[Group('query')]
     public function testTheAdvertisedBudgetRangeIsAcceptedAtBothEnds(): void

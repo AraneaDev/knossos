@@ -11,11 +11,9 @@ use Knossos\Cli\CliCommandContext;
 use Knossos\Cli\ProjectReference;
 use Knossos\Configuration\ProjectConfigurationLoader;
 use Knossos\Mcp\ResponseOptions;
-use Knossos\Mcp\ResultBudget;
 use Knossos\Query\MissingGraph;
 use Knossos\Query\QueryCoverage;
 use Knossos\Query\QueryServices;
-use Knossos\Query\StalenessProbe;
 use Knossos\Result\AnalyticalProjection;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
@@ -88,7 +86,7 @@ final class ProjectListCommand implements CliCommand
                 default => throw new InvalidArgumentException(sprintf('Unknown command: %s', $command)),
             };
         } catch (MissingGraph $error) {
-            $result = self::fit($error->result(), $command, $response);
+            $result = $response->fit($error->result());
             $context->output($result->jsonSerialize(), $context->options->flag($options, 'json'), $result->summary);
             return CliCommand::EXIT_ERROR;
         } finally {
@@ -133,7 +131,7 @@ final class ProjectListCommand implements CliCommand
         $data = ['file' => $file, 'boundaries' => $configuration->boundaries, 'policies' => $configuration->policies];
         $result = new ResultEnvelope($projectId, '', sprintf('%d policies declared in %s.', count($configuration->policies), $file), $data, answer: Answer::complete(), presentation: QueryCoverage::lists($data));
         $context->output(
-            self::fit($result, 'policies', $response)->jsonSerialize(),
+            $response->fit($result)->jsonSerialize(),
             $context->options->flag($options, 'json'),
             implode("\n", $lines),
         );
@@ -276,20 +274,14 @@ final class ProjectListCommand implements CliCommand
      */
     private function output(CliCommandContext $context, array $options, array $lines, ResultEnvelope $result, string $command, ResponseOptions $response): void
     {
-        $freshness = (new StalenessProbe($context->database()))->snapshot($result->projectId)->forScan($result->snapshotId);
+        $freshness = $context->queries($command)->services()->stalenessProbe->snapshot($result->projectId)->forScan($result->snapshotId);
         $text = AnalyticalProjection::prefix($freshness['state'] ?? null) . implode("\n", $lines);
         $json = $context->options->flag($options, 'json');
         $result = $result->with(staleness: $freshness);
         if ($json) {
-            $result = self::fit($result, $command, $response);
+            $result = $response->fit($result);
         }
         $context->output($result->jsonSerialize(), $json, $text);
-    }
-
-    /** These CLI-only lists already have freshness and no MCP follow-up planner. */
-    private static function fit(ResultEnvelope $result, string $command, ResponseOptions $response): ResultEnvelope
-    {
-        return (new ResultBudget($response->profile, $result->evidenceTotal(), $response->maxBytes, null))->fit($result, $command, $response->explicit);
     }
 
     /** Nanoseconds on the injected clock, else the monotonic one. */

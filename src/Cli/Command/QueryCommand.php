@@ -8,17 +8,15 @@ use InvalidArgumentException;
 use Knossos\Cli\CliCommand;
 use Knossos\Cli\CliCommandContext;
 use Knossos\Cli\ProjectReference;
-use Knossos\Git\ProcessGitHistoryProvider;
-use Knossos\Git\ProcessGitWorkingTreeProvider;
 use Knossos\Mcp\QueryAdmission;
 use Knossos\Mcp\ResponseOptions;
 use Knossos\Mcp\ResultEnricher;
 use Knossos\Mcp\ToolArgumentPreflight;
 use Knossos\Mcp\ToolArgumentSpec;
 use Knossos\Mcp\ToolBindings;
-use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\CreationBrief\CreationBriefRenderer;
 use Knossos\Result\AnalyticalProjection;
+use Knossos\Result\BudgetedResult;
 use Knossos\Result\ResultEnvelope;
 
 /**
@@ -108,6 +106,10 @@ final class QueryCommand implements CliCommand
         } catch (\PDOException $error) {
             $result = $early?->contention($error) ?? throw $error;
         }
+        if ($result->answer?->reasons === ['time_limit'] && !isset($result->meta['result_bytes'])) {
+            $recovery = ['kind' => 'guidance', 'args' => [], 'why' => 'Retry the original command with a larger --timeout-ms.'];
+            $result = BudgetedResult::fit($result->with(nextSteps: [$recovery]), $response->maxBytes ?? ResponseOptions::DEFAULT_BYTES, $response->profile, $early);
+        }
         return $this->render($command, $result, $options, $context);
     }
 
@@ -121,9 +123,12 @@ final class QueryCommand implements CliCommand
         $arguments = $this->arguments($tool, $positionals, $options, $context);
         $values = ToolBindings::read($tool, $arguments, $response);
         ToolArgumentPreflight::check($tool, $arguments);
-        $queries = $this->queries($command, $context);
+        $queries = $context->queries($command);
         $budget = QueryAdmission::budget($tool, $queries, $values, $admitted);
         $result = ToolBindings::call($tool, $queries, $values, $budget);
+        if ($tool === 'export_agent_brief' && !$context->options->flag($options, 'json')) {
+            return BudgetedResult::fit($result, $response->maxBytes ?? ResponseOptions::DEFAULT_BYTES, $response->profile);
+        }
         if ($result->answer === null && (!in_array($tool, ['export_agent_brief', 'export_diagram'], true) || !$context->options->flag($options, 'json'))) {
             return $result;
         }
@@ -216,7 +221,7 @@ final class QueryCommand implements CliCommand
     private function render(string $command, ResultEnvelope $result, array $options, CliCommandContext $context): int
     {
         $json = $context->options->flag($options, 'json');
-        if ($result->answer?->reasons === ['missing_graph'] || ($result->data === [] && $result->answer?->reasons === ['time_limit'])) {
+        if ($result->answer?->reasons === ['response_budget'] || $result->answer?->reasons === ['missing_graph'] || ($result->data === [] && $result->answer?->reasons === ['time_limit'])) {
             $context->output($result->jsonSerialize(), $json, $result->summary);
             return $result->answer->reasons === ['time_limit'] && !in_array($command, ['check-architecture', 'quality-gate'], true)
                 ? CliCommand::EXIT_OK : CliCommand::EXIT_ERROR;
@@ -381,20 +386,6 @@ final class QueryCommand implements CliCommand
         }
 
         return $result->data['markdown'];
-    }
-
-    /**
-     * The query facade for this invocation, given the git readers the change
-     * commands need: history for change-impact, the working tree for the
-     * commands that read changed files.
-     */
-    private function queries(string $command, CliCommandContext $context): ArchitectureQueryService
-    {
-        return ArchitectureQueryService::forDatabase(
-            $context->database(),
-            gitHistory: $command === 'change-impact' ? new ProcessGitHistoryProvider() : null,
-            gitWorkingTree: in_array($command, ['changed-files-impact', 'test-impact', 'review-diff', 'audit-tests'], true) ? new ProcessGitWorkingTreeProvider() : null,
-        );
     }
 
     /** The tool `$command` mirrors: the command's name in snake case. */

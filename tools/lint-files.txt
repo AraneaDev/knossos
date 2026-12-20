@@ -472,6 +472,7 @@ php	src/Reconciliation/TypeMemberLookup.php
 php	src/Reconciliation/UrlTemplate.php
 php	src/Result/AnalyticalProjection.php
 php	src/Result/Answer.php
+php	src/Result/BudgetedResult.php
 php	src/Result/OperationKinds.php
 php	src/Result/PaneStatus.php
 php	src/Result/Presentation.php

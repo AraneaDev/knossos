@@ -6,6 +6,7 @@ namespace Knossos\Mcp;
 
 use Closure;
 use Knossos\Query\RequestBudget;
+use Knossos\Result\BudgetedResult;
 use Knossos\Result\ResultEnvelope;
 
 /** Fit an enriched result to the wire budget and account for omitted rows. */
@@ -24,12 +25,10 @@ final readonly class ResultBudget
         private ?Closure $measurer = null,
     ) {}
 
-    /** The encoded size of a candidate envelope, through the injected measurer when one was given. */
-    private function measure(ResultEnvelope $candidate): int
+    /** Check the section against the same wrapper that will be sent. */
+    public function fits(ResultEnvelope $result): bool
     {
-        return $this->measurer === null
-            ? strlen(json_encode($candidate->jsonSerialize(), JsonRpc::WIRE_FLAGS))
-            : ($this->measurer)($candidate);
+        return $this->maxBytes === null || $this->candidate($result, $result->data, $result->evidence, [])->meta['result_bytes'] <= $this->maxBytes;
     }
 
     /**
@@ -42,144 +41,134 @@ final readonly class ResultBudget
         $maxBytes = $this->maxBytes;
         $dropped = [];
         $trimmedLists = [];
-        $met = true;
         $data = $enriched->data;
         $evidence = $enriched->evidence;
-        if ($maxBytes !== null) {
-            $checkedActions = false;
-            while (true) {
-                $expired = $this->budget?->remainingMs() === 0;
-                if ($expired && $enriched->nextSteps === []) {
-                    $met = false;
-                    break;
-                }
-                self::resumeAfterTrim($data, array_keys($trimmedLists));
-                $size = $this->measure($this->candidate($enriched, $data, $evidence, $dropped));
-                if ($size <= $maxBytes) {
-                    $met = true;
-                    break;
-                }
-                if ($expired) {
-                    [$enriched, $saved] = self::compactActions($enriched, $toolName, $size - $maxBytes);
-                    $met = $size - $saved <= $maxBytes;
-                    if (!$met && !empty($data['unresolved_files'])) {
-                        $enriched = self::compactPaths($enriched, $data, $dropped);
-                        $met = $this->measure($this->candidate($enriched, $data, $evidence, $dropped)) <= $maxBytes;
-                    }
-                    break;
-                }
-                if (isset($data['sarif'])) {
-                    unset($data['sarif']);
-                    $command = sprintf(
-                        'knossos quality-gate %s %s --budgets=budgets.json%s --sarif --json',
-                        escapeshellarg($enriched->projectId),
-                        escapeshellarg($data['baseline_snapshot']),
-                        empty($arguments['policies']) ? '' : ' --policies=policies.json',
-                    );
-                    $why = 'SARIF omitted to fit max_bytes. Save the original budgets and any policies as JSON and run this command with authorized project access.';
-                    $enriched = $enriched->with(nextSteps: [['shell' => $command, 'why' => $why]], meta: ['omitted_artifacts' => ['sarif']])->withWarnings([$why]);
+        $checkedActions = false;
+        while (true) {
+            self::resumeAfterTrim($data, array_keys($trimmedLists));
+            self::pruneLegends($data, $evidence, $dropped);
+            $candidate = $this->candidate($enriched, $data, $evidence, $dropped);
+            $size = $candidate->meta['result_bytes'];
+            if ($maxBytes === null || $size <= $maxBytes) {
+                return $candidate;
+            }
+            if (isset($data['sarif'])) {
+                unset($data['sarif']);
+                $command = sprintf(
+                    'knossos quality-gate %s %s --budgets=budgets.json%s --sarif --json',
+                    escapeshellarg($enriched->projectId),
+                    escapeshellarg($data['baseline_snapshot']),
+                    empty($arguments['policies']) ? '' : ' --policies=policies.json',
+                );
+                $why = 'SARIF omitted to fit max_bytes. Save the original budgets and any policies as JSON and run this command with authorized project access.';
+                $enriched = $enriched->with(nextSteps: [['shell' => $command, 'why' => $why]], meta: ['omitted_artifacts' => ['sarif']] + ($enriched->meta ?? []))->withWarnings([$why]);
+                continue;
+            }
+            if ($this->budget?->remainingMs() === 0) {
+                [$enriched] = self::compactActions($enriched, $toolName, $size - $maxBytes);
+                return $this->expired($enriched, $data, $evidence, $dropped, $maxBytes);
+            }
+            $victim = self::findVictim($data, $evidence);
+            // Discard redundant argument echoes before spending evidence rows.
+            // Keep a replayable retry intact whenever the remaining lists can pay.
+            if ((!$checkedActions || $victim === null) && $enriched->nextSteps !== []) {
+                $checkedActions = true;
+                [$enriched, $saved] = self::compactActions($enriched, $toolName, $victim === null ? $size - $maxBytes : null, $maxBytes);
+                if ($saved > 0) {
                     continue;
                 }
-                $victim = self::findVictim($data, $evidence);
-                // Discard redundant argument echoes before spending evidence rows.
-                // Keep a replayable retry intact whenever the remaining lists can pay.
-                if ((!$checkedActions || $victim === null) && $enriched->nextSteps !== []) {
-                    $checkedActions = true;
-                    [$enriched, $saved] = self::compactActions($enriched, $toolName, $victim === null ? $size - $maxBytes : null, $maxBytes);
-                    if ($saved > 0) {
-                        continue;
-                    }
-                }
-                if ($victim === null) {
-                    $met = false;
+            }
+            if ($victim === null) {
+                return BudgetedResult::error($enriched, $maxBytes, $this->profile);
+            }
+            // Drop in proportion to the overage rather than one element per
+            // full re-encode. One element per pass made this O(n^2) in
+            // dropped items against an O(n) payload.
+            $label = self::victimLabel($victim);
+            if (end($victim) === 'unresolved_files' && !isset($dropped[$label])) {
+                $enriched = $enriched->withWarnings([self::PATH_WARNING]);
+            }
+            $batch = self::batchSize($size, $maxBytes, self::victimCount($data, $evidence, $victim));
+            for ($i = 0; $i < $batch; ++$i) {
+                if (self::victimCount($data, $evidence, $victim) === 0) {
                     break;
                 }
-                // Drop in proportion to the overage rather than one element per
-                // full re-encode. One element per pass made this O(n^2) in
-                // dropped items against an O(n) payload, on every tool call —
-                // and changed_files_impact routinely arrives at ~70,000
-                // characters against a 30,000 budget.
-                $label = self::victimLabel($victim);
-                if (end($victim) === 'unresolved_files' && !isset($dropped[$label])) {
-                    $enriched = $enriched->withWarnings([self::PATH_WARNING]);
-                }
-                $batch = self::batchSize($size, $maxBytes, self::victimCount($data, $evidence, $victim));
-                for ($i = 0; $i < $batch; ++$i) {
-                    if (self::victimCount($data, $evidence, $victim) === 0) {
-                        break;
-                    }
-                    self::popTail($data, $evidence, $victim);
-                    $dropped[$label] = ($dropped[$label] ?? 0) + 1;
-                }
-                if (count($victim) === 1 && $victim[0] !== self::EVIDENCE_KEY) {
-                    $trimmedLists[$victim[0]] = true;
-                }
+                self::popTail($data, $evidence, $victim);
+                $dropped[$label] = ($dropped[$label] ?? 0) + 1;
+            }
+            if (count($victim) === 1 && $victim[0] !== self::EVIDENCE_KEY) {
+                $trimmedLists[$victim[0]] = true;
             }
         }
-
-        return $this->finish($enriched, $data, $evidence, $dropped, $met);
     }
 
     /**
-     * Report search and presentation counts and include metadata in the final size.
+     * Keep each displayed name resolvable, including boundaries referenced by
+     * a retained component. Never pop arbitrary entries from a keyed legend.
      *
      * @param array<string, mixed> $data
      * @param list<array<string, mixed>> $evidence
      * @param array<string, int> $dropped
      */
-    private function finish(ResultEnvelope $enriched, array $data, array $evidence, array $dropped, bool $met): ResultEnvelope
+    private static function pruneLegends(array &$data, array $evidence, array &$dropped): void
     {
-        $budgetUnmet = $this->maxBytes !== null && !$met;
-        $truncated = $enriched->truncated || $dropped !== [];
-        $warnings = $enriched->warnings;
-        if ($budgetUnmet) {
-            $warnings = [...$warnings, 'The max_bytes budget could not be fully met by trimming result lists.'];
+        if (!isset($data['component_legend']) && !isset($data['boundary_legend'])) {
+            return;
         }
-        $final = new ResultEnvelope(
-            $enriched->projectId,
-            $enriched->snapshotId,
-            $dropped === [] ? $enriched->summary : ($enriched->searchSummary ?? $enriched->summary),
-            $data,
-            $evidence,
-            $warnings,
-            $truncated,
-            $enriched->staleness,
-            $enriched->nextSteps,
-            answer: $enriched->answer,
-            presentation: $enriched->presentation,
-            bounds: $enriched->bounds,
-        );
-
-        $meta = ($enriched->meta ?? []) + [
-            'result_bytes' => 0,
-            'response_profile' => $this->profile,
-            'evidence_total' => $this->evidenceTotal,
-            'evidence_shown' => count($evidence),
-        ];
-        if ($dropped !== [] || $budgetUnmet) {
-            $meta['max_bytes'] = $this->maxBytes;
-        }
-        if ($dropped !== []) {
-            $meta['dropped_items'] = $dropped;
-        }
-        // Measured with the meta block attached, so the number a caller reads is
-        // the size of what it actually received — it previously excluded itself.
-        // Iterated because substituting the value changes the length it
-        // describes; two passes settle it for any payload, and the loop is
-        // bounded so a pathological oscillation cannot spin.
-        for ($pass = 0; $pass < 4; ++$pass) {
-            if ($this->budget?->remainingMs() === 0) {
-                unset($meta['result_bytes']);
-                break;
+        $refs = [];
+        $collect = static function (mixed $value) use (&$refs): void {
+            if (is_string($value)) {
+                $refs[$value] = true;
             }
-            $measured = $this->measure($final->with(meta: $meta));
-            if ($measured === $meta['result_bytes']) {
-                break;
+        };
+        $rows = $data;
+        unset($rows['component_legend'], $rows['boundary_legend']);
+        array_walk_recursive($rows, $collect);
+        array_walk_recursive($evidence, $collect);
+        foreach (['component_legend', 'boundary_legend'] as $name) {
+            if (!isset($data[$name])) {
+                continue;
             }
-            $meta['result_bytes'] = $measured;
+            $kept = array_intersect_key($data[$name], $refs);
+            $cut = count($data[$name]) - count($kept);
+            if ($cut > 0) {
+                $dropped[$name] = ($dropped[$name] ?? 0) + $cut;
+            }
+            $data[$name] = $kept;
+            array_walk_recursive($kept, $collect);
         }
+    }
 
-        return $final->with(meta: $meta);
+    /**
+     * Once the deadline passes, skip the recursive trimming loop. A single
+     * pass over declared top-level previews preserves the search verdict.
+     *
+     * @param array<string, mixed> $data
+     * @param list<array<string, mixed>> $evidence
+     * @param array<string, int> $dropped
+     */
+    private function expired(ResultEnvelope $enriched, array $data, array $evidence, array $dropped, int $maxBytes): ResultEnvelope
+    {
+        if (!empty($data['unresolved_files'])) {
+            $enriched = self::compactPaths($enriched, $data, $dropped);
+        }
+        $final = $this->candidate($enriched, $data, $evidence, $dropped);
+        if ($final->meta['result_bytes'] <= $maxBytes) {
+            return $final;
+        }
+        foreach ($enriched->presentation as $name => $counts) {
+            if (!empty($data[$name]) && is_array($data[$name]) && array_is_list($data[$name]) && !in_array($name, self::WHOLE_SEQUENCES, true)) {
+                $dropped[$name] = ($dropped[$name] ?? 0) + count($data[$name]);
+                $data[$name] = [];
+            }
+        }
+        if ($evidence !== []) {
+            $dropped['evidence'] = ($dropped['evidence'] ?? 0) + count($evidence);
+        }
+        self::resumeAfterTrim($data, array_keys($dropped));
+        self::pruneLegends($data, [], $dropped);
+        $final = $this->candidate($enriched, $data, [], $dropped);
+        return $final->meta['result_bytes'] <= $maxBytes ? $final : BudgetedResult::error($enriched, $maxBytes, $this->profile);
     }
 
     /**
@@ -242,11 +231,7 @@ final readonly class ResultBudget
     }
 
     /**
-     * The envelope as it would be returned right now, sized to decide whether
-     * more trimming is needed. `result_bytes` is padded rather than measured:
-     * measuring it would require encoding the very thing being measured, and the
-     * padding is wider than any value the finished envelope can report, so the
-     * candidate is never smaller than what is finally returned.
+     * Include metadata before testing a candidate, even after deadline expiry.
      *
      * @param array<string, mixed> $data
      * @param list<array<string, mixed>> $evidence
@@ -254,18 +239,17 @@ final readonly class ResultBudget
      */
     private function candidate(ResultEnvelope $enriched, array $data, array $evidence, array $dropped): ResultEnvelope
     {
-        $meta = ($enriched->meta ?? []) + [
-            'result_bytes' => 99_999_999,
+        $meta = [
             'response_profile' => $this->profile,
             'evidence_total' => $this->evidenceTotal,
             'evidence_shown' => count($evidence),
-        ];
+        ] + ($enriched->meta ?? []);
         if ($dropped !== []) {
             $meta['max_bytes'] = $this->maxBytes;
             $meta['dropped_items'] = $dropped;
         }
 
-        return new ResultEnvelope(
+        $candidate = new ResultEnvelope(
             $enriched->projectId,
             $enriched->snapshotId,
             $dropped === [] ? $enriched->summary : ($enriched->searchSummary ?? $enriched->summary),
@@ -280,6 +264,10 @@ final readonly class ResultBudget
             presentation: $enriched->presentation,
             bounds: $enriched->bounds,
         );
+        if ($this->measurer === null) {
+            return BudgetedResult::measured($candidate);
+        }
+        return $candidate->with(meta: ['result_bytes' => ($this->measurer)($candidate)] + $meta);
     }
 
     /**
@@ -329,17 +317,9 @@ final readonly class ResultBudget
      * Select the next collection to trim one tail item from, or null if none
      * remains.
      *
-     * Decoration is spent before findings. Legends and evidence only annotate
-     * the payload, and a legend is routinely the longest thing in a result, so
-     * selecting purely by length emptied the payload while every legend entry
-     * survived — dependency_cycles reported "Found 16 dependency cycle
-     * components" over `cycles: []`. Supporting material is therefore exhausted
-     * first, and only then does the payload pay.
-     *
-     * Notes sit between the two. They annotate the payload too, but unlike a
-     * legend or evidence they say what the graph cannot and a fresh session
-     * cannot rebuild, and sharing the first tier with legends made
-     * inspect_component answer `notes: []` while its legend survived.
+     * Keep the leading citation until last. Spend extra citations and
+     * annotations before detailed paths, then ranked rows. Preserve the
+     * requested page ahead of other lists.
      *
      * Within a tier the largest collection is chosen (alphabetical dotted path
      * on ties). The evidence list is folded into the walk under a reserved key
@@ -357,7 +337,7 @@ final readonly class ResultBudget
         $root = $data;
         $root[self::EVIDENCE_KEY] = $evidence;
         $paged = self::pagedList($data);
-        foreach (['supporting', 'notes', 'payload', 'paged'] as $tier) {
+        foreach (['supporting', 'notes', 'paths', 'payload', 'paged', 'decisive'] as $tier) {
             $victim = self::largestIn($root, $tier, $paged);
             if ($victim !== null) {
                 return $victim;
@@ -369,12 +349,12 @@ final readonly class ResultBudget
 
     /**
      * Keys of lists a reader takes as complete sequences, a flow path's nodes
-     * and hops; see largestIn(). The members of a record in the paged list
+     * and hops. The members of a record in the paged list
      * (a cycle's) stay whole too: trimmed evenly with the others, a tight
      * budget left four names of a 61-member cycle and no way to read the
      * rest, where dropping whole cycles leaves a next_offset to resume at.
      */
-    private const WHOLE_SEQUENCES = ['nodes', 'hops', 'answer', 'sections', 'sarif', 'truncation_reasons', 'candidate_truncation_reasons'];
+    private const WHOLE_SEQUENCES = ['nodes', 'hops', 'answer', 'sections', 'sarif', 'omitted_sections', 'component_legend', 'boundary_legend', 'bounds', 'profile_filter', 'reasons', 'truncation_reasons', 'candidate_truncation_reasons'];
 
     /** The key of a paged record's list that stays whole; see WHOLE_SEQUENCES. */
     private const WHOLE_PAGED_MEMBERS = 'members';
@@ -387,7 +367,7 @@ final readonly class ResultBudget
      * own, trimmed after every other list.
      *
      * @param array<string, mixed> $root
-     * @param 'supporting'|'notes'|'payload'|'paged' $tier
+     * @param 'supporting'|'notes'|'paths'|'payload'|'paged'|'decisive' $tier
      * @return list<string>|null
      */
     private static function largestIn(array $root, string $tier, ?string $paged = null): ?array
@@ -406,17 +386,15 @@ final readonly class ResultBudget
                 }
                 $keyPath = [...$path, (string) $key];
                 $valueTier = match (true) {
+                    $key === self::EVIDENCE_KEY && count($value) === 1 => 'decisive',
                     $inTier !== 'payload' => $inTier,
+                    $key === 'paths' => 'paths',
                     $path === [] && $paged === (string) $key => 'paged',
-                    default => self::tierOf((string) $key),
+                    $key === 'notes' => 'notes',
+                    $key === self::EVIDENCE_KEY => 'supporting',
+                    default => 'payload',
                 };
-                // A legend is a map keyed by component name rather than a list, so
-                // it is trimmable in its own right; other maps are not, because
-                // popping a named field would change the result's shape. A
-                // non-list array is necessarily non-empty, since [] is a list.
-                $trimmable = array_is_list($value)
-                    ? $value !== []
-                    : self::isSupportingKey((string) $key);
+                $trimmable = $value !== [] && array_is_list($value);
                 if ($trimmable && $valueTier === $tier) {
                     $count = count($value);
                     if ($count > $victimCount || ($count === $victimCount && $victim !== null && strcmp(implode('.', $keyPath), implode('.', $victim)) < 0)) {
@@ -444,30 +422,6 @@ final readonly class ResultBudget
         $list = is_array($data['pagination'] ?? null) ? ($data['pagination']['list'] ?? null) : null;
 
         return is_string($list) ? $list : null;
-    }
-
-    /**
-     * Whether a key names material that only annotates the payload: evidence,
-     * legends, and the notes earlier sessions left on the components named.
-     */
-    private static function isSupportingKey(string $key): bool
-    {
-        return $key === self::EVIDENCE_KEY || $key === 'notes' || str_ends_with($key, '_legend');
-    }
-
-    /**
-     * The trimming tier a key opens: evidence and legends first, then notes,
-     * then everything else, the payload.
-     *
-     * @return 'supporting'|'notes'|'payload'
-     */
-    private static function tierOf(string $key): string
-    {
-        return match (true) {
-            $key === 'notes' => 'notes',
-            self::isSupportingKey($key) => 'supporting',
-            default => 'payload',
-        };
     }
 
     /**

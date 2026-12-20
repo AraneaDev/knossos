@@ -53,6 +53,12 @@ final class ResponseProfilesTest extends KnossosTestCase
                 self::assertStringContainsString($option, (string) self::errorFrom($tools, 'explain_flow', $query + [$option => $invalid]));
             }
         }
+        foreach ([['response-profile', 'compact'], ['max-bytes', '1999'], ['max-bytes', '100001'], ['max-bytes', '1.2']] as [$key, $invalid]) {
+            assertThrows(static fn() => (new CliOptionParser())->response('explain-flow', [$key => [$invalid]]), \InvalidArgumentException::class);
+        }
+        self::assertStringContainsString('standard', (string) self::errorFrom($tools, 'explain_flow', $query + ['verbosity' => 'compact']));
+        $legacy = captureThrows(static fn() => (new CliOptionParser())->validate(['verbosity' => ['compact']], array_keys($map)), \InvalidArgumentException::class);
+        self::assertStringContainsString('standard', $legacy->getMessage());
         foreach (['verbosity' => 'response_profile', 'max_chars' => 'max_bytes'] as $old => $new) {
             self::assertNotContains($old, $keys);
             $error = captureThrows(static fn() => (new CliOptionParser())->validate([str_replace('_', '-', $old) => ['4000']], array_keys($map)), \InvalidArgumentException::class);

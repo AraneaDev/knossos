@@ -23,6 +23,62 @@ use PHPUnit\Framework\Attributes\Group;
 final class MaxCharsTest extends KnossosTestCase
 {
     #[Group('mcp')]
+    public function testMinimalInspectionSpendsBytesOnEvidenceBeforeScannerAttributes(): void
+    {
+        $component = ['id' => 'id', 'kind' => 'class', 'canonical_name' => 'Demo', 'attributes' => ['scanner' => str_repeat('x', 4000)], 'children' => []];
+        $result = new ResultEnvelope('p', 's', 'Inspected Demo.', ['component' => $component], [['path' => 'Demo.php']], answer: Answer::complete());
+        $enricher = new ResultEnricher(new StalenessProbe($this->freshTestDatabase()));
+        $small = $enricher->enrich($result, 'inspect_component', 'minimal', 2000);
+        self::assertSame('complete', $small->answer?->state);
+        self::assertSame('Demo', $small->data['component']['canonical_name']);
+        self::assertSame($result->evidence, $small->evidence);
+        self::assertSame($component, $enricher->enrich($result, 'inspect_component', 'full', 16000)->data['component']);
+    }
+
+    #[Group('mcp')]
+    public function testUnicodeAndEscapesStayWithinCap(): void
+    {
+        $legend = [];
+        foreach (range(1, 100) as $index) {
+            $legend["Name$index"] = ['kind' => 'class', 'signature' => str_repeat("界\"\\\n", 12)];
+        }
+        $cursor = str_repeat('a', 128);
+        $result = new ResultEnvelope('π', 's', 'Ranked matches', [
+            'components' => array_keys($legend), 'component_legend' => $legend,
+        ], [['path' => '先.php']], meta: ['cursor' => $cursor], answer: Answer::complete());
+        $reply = (new ResultEnricher(new StalenessProbe($this->freshTestDatabase())))->enrich($result, 'search_architecture', 'minimal', 2000);
+        $size = strlen(json_encode($reply, \Knossos\Mcp\JsonRpc::WIRE_FLAGS));
+        self::assertLessThanOrEqual(2000, $size);
+        self::assertSame($size, $reply->meta['result_bytes']);
+        self::assertSame($cursor, $reply->meta['cursor']);
+        self::assertSame('complete', $reply->answer?->state);
+        self::assertSame($result->evidence, $reply->evidence);
+        self::assertNotEmpty($reply->data['components']);
+        self::assertSame($reply->data['components'], array_keys($reply->data['component_legend']));
+        self::assertSame(Presentation::list(100, count($reply->data['components'])), $reply->jsonSerialize()['presentation']['components']);
+        self::assertSame($reply->jsonSerialize()['presentation'], $reply->presentation);
+    }
+
+    #[Group('mcp')]
+    public function testOversizeMachineExportIsOmittedWholeWithRecovery(): void
+    {
+        $artifact = ['runs' => [['results' => array_fill(0, 100, str_repeat('界', 10))]]];
+        $result = new ResultEnvelope('p', 's', 'Gate', ['baseline_snapshot' => 'b', 'sarif' => $artifact], answer: Answer::complete());
+        $enricher = new ResultEnricher(new StalenessProbe($this->freshTestDatabase()));
+        self::assertSame($artifact, $enricher->enrich($result, 'quality_gate', 'full', 16000)->data['sarif']);
+        $small = $enricher->enrich($result, 'quality_gate', 'minimal', 2000);
+        self::assertArrayNotHasKey('sarif', $small->data);
+        self::assertSame(['sarif'], $small->meta['omitted_artifacts']);
+        self::assertStringContainsString('--sarif', $small->nextSteps[0]['shell']);
+        self::assertLessThanOrEqual(2000, strlen(json_encode($small, \Knossos\Mcp\JsonRpc::WIRE_FLAGS)));
+        $huge = $result->withWarnings([str_repeat('x', 4000)]);
+        $error = $enricher->enrich($huge, 'quality_gate', 'minimal', 2000);
+        self::assertSame(['response_budget'], $error->answer?->reasons);
+        self::assertSame(['sarif'], $error->meta['omitted_artifacts']);
+        self::assertStringContainsString('--sarif', $error->nextSteps[0]['shell']);
+    }
+
+    #[Group('mcp')]
     public function testUnresolvedPathsRespectTheBudgetWithoutLosingTheirVerdict(): void
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
@@ -34,7 +90,7 @@ final class MaxCharsTest extends KnossosTestCase
             new ResultEnricher(new StalenessProbe($pdo)),
         );
         $files = array_map(static fn(int $i): string => sprintf('src/%092d.php', $i), range(1, 50));
-        $result = $tools->call('test_impact', ['project_id' => $ids['project'], 'files' => $files, 'max_chars' => 4000, 'refresh_if_stale' => false])->jsonSerialize();
+        $result = $tools->call('test_impact', ['project_id' => $ids['project'], 'files' => $files, 'max_bytes' => 4000, 'refresh_if_stale' => false])->jsonSerialize();
         $shown = count($result['data']['unresolved_files']);
         self::assertLessThanOrEqual(4000, strlen(json_encode($result, \Knossos\Mcp\JsonRpc::WIRE_FLAGS)));
         assertSame(['state' => 'inconclusive', 'reasons' => ['unresolved_files']], $result['answer']);
@@ -86,8 +142,8 @@ final class MaxCharsTest extends KnossosTestCase
         $now = 2_000_000;
         $timeout = $budget->exhausted('p');
         foreach ([4000, 12000] as $limit) {
-            $args = ['project_id' => 'p', 'files' => $files, 'timeout_ms' => 1, 'max_chars' => $limit,
-                'verbosity' => 'full', 'refresh_if_stale' => false, 'min_confidence' => 'certain', 'edge_kinds' => ['calls']];
+            $args = ['project_id' => 'p', 'files' => $files, 'timeout_ms' => 1, 'max_bytes' => $limit,
+                'response_profile' => 'full', 'refresh_if_stale' => false, 'min_confidence' => 'certain', 'edge_kinds' => ['calls']];
             foreach ([null, $budget] as $remaining) {
                 $reply = $enricher->enrich($timeout, 'test_impact', 'full', $limit, arguments: $args, budget: $remaining)->jsonSerialize();
                 self::assertLessThanOrEqual($limit, strlen(json_encode($reply, \Knossos\Mcp\JsonRpc::WIRE_FLAGS)));
@@ -118,15 +174,15 @@ final class MaxCharsTest extends KnossosTestCase
         $enricher = new ResultEnricher(new StalenessProbe($pdo), new NextStepPlanner());
         $rows = array_map(static fn(int $i): array => ['name' => 'component_' . $i, 'padding' => str_repeat('x', 200)], range(1, 100));
         $envelope = new ResultEnvelope('project_x', 'scan_x', 'ok', ['components' => $rows, 'bounds' => ['limit' => 100]]);
-        $result = $enricher->enrich($envelope, 'search_architecture', 'compact', 4000);
+        $result = $enricher->enrich($envelope, 'search_architecture', 'standard', 4000);
         assertSame(true, $result->truncated);
         assertSame(true, strlen((string) json_encode($result->jsonSerialize(), JSON_UNESCAPED_SLASHES)) <= 4000);
         assertSame(true, $result->meta['dropped_items']['components'] > 0);
-        assertSame(4000, $result->meta['max_chars']);
+        assertSame(4000, $result->meta['max_bytes']);
         // Determinism: same input, same output.
-        assertSame($result->jsonSerialize(), $enricher->enrich($envelope, 'search_architecture', 'compact', 4000)->jsonSerialize());
+        assertSame($result->jsonSerialize(), $enricher->enrich($envelope, 'search_architecture', 'standard', 4000)->jsonSerialize());
         // No budget: untouched.
-        assertSame(100, count($enricher->enrich($envelope, 'search_architecture', 'compact')->data['components']));
+        assertSame(100, count($enricher->enrich($envelope, 'search_architecture', 'standard')->data['components']));
     }
 
     /**
@@ -147,12 +203,12 @@ final class MaxCharsTest extends KnossosTestCase
             'pagination' => ['list' => 'dead_code_candidates', 'offset' => 40, 'next_offset' => 70],
         ]);
 
-        $roomy = $enricher->enrich($envelope, 'architecture_health', 'compact', 6000);
+        $roomy = $enricher->enrich($envelope, 'architecture_health', 'standard', 6000);
         assertSame(30, count($roomy->data['dead_code_candidates']));
         assertSame(70, $roomy->data['pagination']['next_offset']);
         assertSame(false, isset($roomy->meta['dropped_items']['dead_code_candidates']));
 
-        $tight = $enricher->enrich($envelope, 'architecture_health', 'compact', 2500);
+        $tight = $enricher->enrich($envelope, 'architecture_health', 'standard', 2500);
         $shown = count($tight->data['dead_code_candidates']);
         assertSame(true, $shown < 30);
         assertSame([], $tight->data['hubs']);
@@ -170,14 +226,14 @@ final class MaxCharsTest extends KnossosTestCase
             'change' => ['status' => 'complete', 'direct_components' => $rows, 'impacted_components' => $rows],
             'bounds' => ['limit' => 100],
         ]);
-        $result = $enricher->enrich($envelope, 'review_diff', 'compact', 4000);
+        $result = $enricher->enrich($envelope, 'review_diff', 'standard', 4000);
         assertSame(true, $result->truncated);
         assertSame(true, strlen((string) json_encode($result->jsonSerialize(), JSON_UNESCAPED_SLASHES)) <= 4000);
         assertSame(true, ($result->meta['dropped_items']['change.direct_components'] ?? 0) > 0);
         assertSame(true, ($result->meta['dropped_items']['change.impacted_components'] ?? 0) > 0);
-        assertSame(false, in_array('The max_chars budget could not be fully met by trimming result lists.', $result->warnings, true));
+        self::assertSame([], $result->warnings);
         // Determinism: same input, same output.
-        assertSame($result->jsonSerialize(), $enricher->enrich($envelope, 'review_diff', 'compact', 4000)->jsonSerialize());
+        assertSame($result->jsonSerialize(), $enricher->enrich($envelope, 'review_diff', 'standard', 4000)->jsonSerialize());
     }
 
     #[Group('mcp')]
@@ -191,10 +247,10 @@ final class MaxCharsTest extends KnossosTestCase
             'entry_points' => [['node' => ['name' => 'Entry'], 'roles' => $roles]],
             'bounds' => ['limit' => 100],
         ]);
-        $result = $enricher->enrich($envelope, 'impact_analysis', 'compact', 4000);
+        $result = $enricher->enrich($envelope, 'impact_analysis', 'standard', 4000);
         assertSame(true, strlen((string) json_encode($result->jsonSerialize(), JSON_UNESCAPED_SLASHES)) <= 4000);
         assertSame(true, ($result->meta['dropped_items']['entry_points.0.roles'] ?? 0) > 0);
-        assertSame(false, in_array('The max_chars budget could not be fully met by trimming result lists.', $result->warnings, true));
+        self::assertSame([], $result->warnings);
     }
 
     #[Group('mcp')]
@@ -203,7 +259,7 @@ final class MaxCharsTest extends KnossosTestCase
         $pdo = $this->freshTestDatabase();
         $enricher = new ResultEnricher(new StalenessProbe($pdo), new NextStepPlanner());
         $evidence = array_map(static fn(int $i): array => ['path' => 'src/File' . $i . '.php', 'padding' => str_repeat('e', 200)], range(1, 100));
-        // full verbosity keeps the evidence intact, so the budget must be met by
+        // full profile keeps the evidence intact, so the budget must be met by
         // trimming the evidence list itself (there is no large data list here).
         $envelope = new ResultEnvelope('project_x', 'scan_x', 'ok', ['bounds' => ['limit' => 100]], $evidence);
         $result = $enricher->enrich($envelope, 'impact_analysis', 'full', 4000);
@@ -221,10 +277,10 @@ final class MaxCharsTest extends KnossosTestCase
         // A payload dominated by one single-element list must still be trimmable,
         // rather than reported as an unmet budget.
         $envelope = new ResultEnvelope('project_x', 'scan_x', 'ok', ['items' => [['blob' => str_repeat('z', 6000)]]]);
-        $result = $enricher->enrich($envelope, 'search_architecture', 'compact', 4000);
+        $result = $enricher->enrich($envelope, 'search_architecture', 'standard', 4000);
         assertSame(0, count($result->data['items']));
         assertSame(true, ($result->meta['dropped_items']['items'] ?? 0) > 0);
-        assertSame(false, in_array('The max_chars budget could not be fully met by trimming result lists.', $result->warnings, true));
+        self::assertSame([], $result->warnings);
     }
 
     #[Group('mcp')]
@@ -233,9 +289,11 @@ final class MaxCharsTest extends KnossosTestCase
         $pdo = $this->freshTestDatabase();
         $enricher = new ResultEnricher(new StalenessProbe($pdo), new NextStepPlanner());
         $envelope = new ResultEnvelope('project_x', 'scan_x', 'ok', ['bounds' => ['limit' => 100, 'blob' => str_repeat('y', 6000)]]);
-        $result = $enricher->enrich($envelope, 'search_architecture', 'compact', 4000);
-        assertSame(true, in_array('The max_chars budget could not be fully met by trimming result lists.', $result->warnings, true));
-        assertSame(4000, $result->meta['max_chars']);
+        $result = $enricher->enrich($envelope, 'search_architecture', 'standard', 4000);
+        self::assertSame(['response_budget'], $result->answer?->reasons);
+        self::assertStringContainsString('full', $result->nextSteps[0]['why']);
+        self::assertLessThanOrEqual(4000, strlen(json_encode($result, \Knossos\Mcp\JsonRpc::WIRE_FLAGS)));
+        assertSame(4000, $result->meta['max_bytes']);
         assertSame(false, array_key_exists('dropped_items', $result->meta));
     }
 
@@ -267,7 +325,7 @@ final class MaxCharsTest extends KnossosTestCase
             'bounds' => ['limit' => 20],
         ]);
 
-        $result = $enricher->enrich($envelope, 'dependency_cycles', 'compact', 4000);
+        $result = $enricher->enrich($envelope, 'dependency_cycles', 'standard', 4000);
 
         assertSame(true, strlen((string) json_encode($result->jsonSerialize(), JSON_UNESCAPED_SLASHES)) <= 4000);
         // The findings survive; the legend that merely annotates them pays first.
@@ -295,7 +353,7 @@ final class MaxCharsTest extends KnossosTestCase
         $evidence = array_map(static fn(int $i): array => ['path' => 'src/E' . $i . '.php', 'start_line' => $i, 'end_line' => $i], range(1, 3));
         $envelope = new ResultEnvelope('project_x', 'scan_x', 'Inspected App\\Thing.', ['component' => ['canonical_name' => 'App\\Thing'], 'notes' => $notes, 'component_legend' => $legend], $evidence);
 
-        $result = $enricher->enrich($envelope, 'inspect_component', 'compact', 4000);
+        $result = $enricher->enrich($envelope, 'inspect_component', 'standard', 4000);
 
         assertSame(8, count($result->data['notes']), 'The notes outlast the legend and the evidence.');
         assertSame(true, ($result->meta['dropped_items']['component_legend'] ?? 0) > 0);
@@ -311,7 +369,7 @@ final class MaxCharsTest extends KnossosTestCase
         $notes = array_map(static fn(int $i): array => ['component' => 'App\\N' . $i, 'kind' => 'note', 'author' => 'model', 'text' => str_repeat('x', 290), 'written' => '2026-10-13', 'stale' => false, 'stale_reason' => null], range(1, 10));
         $envelope = new ResultEnvelope('project_x', 'scan_x', 'Found 30 usage sites.', ['usages' => $usages, 'notes' => $notes, 'bounds' => ['limit' => 100]]);
 
-        $result = $enricher->enrich($envelope, 'list_usages', 'compact', 4000);
+        $result = $enricher->enrich($envelope, 'list_usages', 'standard', 4000);
 
         assertSame(30, count($result->data['usages']));
         assertSame(true, ($result->meta['dropped_items']['notes'] ?? 0) > 0);
@@ -327,7 +385,7 @@ final class MaxCharsTest extends KnossosTestCase
      * what it dropped.
      */
     #[Group('mcp')]
-    public function testAToolCallWithoutMaxCharsIsStillBudgeted(): void
+    public function testAToolCallWithoutMaxBytesIsStillBudgeted(): void
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
         foreach (range(1, 400) as $index) {
@@ -344,18 +402,18 @@ final class MaxCharsTest extends KnossosTestCase
             new ResultEnricher(new StalenessProbe($pdo), new NextStepPlanner()),
         );
 
-        $usages = ['project_id' => $ids['project'], 'symbol' => 'App\\Checkout', 'limit' => 400, 'verbosity' => 'full'];
+        $usages = ['project_id' => $ids['project'], 'symbol' => 'App\\Checkout', 'limit' => 400];
         $result = $tools->call('list_usages', $usages);
 
-        assertSame(true, $result->meta['result_bytes'] <= 30_000);
-        assertSame(30_000, $result->meta['max_chars']);
+        assertSame(true, $result->meta['result_bytes'] <= 6000);
+        assertSame(6000, $result->meta['max_bytes']);
         $wire = $result->jsonSerialize();
         assertSame('complete', $wire['answer']['state']);
         assertSame(['found' => 400, 'shown' => count($wire['data']['usages']), 'more' => true], $wire['presentation']['usages']);
         assertSame(strlen(json_encode($wire, \Knossos\Mcp\JsonRpc::WIRE_FLAGS)), $wire['meta']['result_bytes']);
         assertSame(true, $result->truncated);
         // An explicit budget still wins: raising it returns what the default trimmed.
-        $wider = $tools->call('list_usages', $usages + ['max_chars' => 100_000]);
+        $wider = $tools->call('list_usages', $usages + ['response_profile' => 'full', 'max_bytes' => 100_000]);
         assertSame(true, $wider->meta['result_bytes'] > 30_000);
         assertSame(true, count($wider->data['usages']) > count($result->data['usages']));
     }
@@ -379,7 +437,7 @@ final class MaxCharsTest extends KnossosTestCase
         $rows = array_map(static fn(int $i): array => ['name' => 'component_' . $i, 'padding' => str_repeat('x', 40)], range(1, 800));
         $envelope = new ResultEnvelope('project_x', 'scan_x', 'ok', ['components' => $rows]);
 
-        $result = $enricher->enrich($envelope, 'search_architecture', 'compact', 4000);
+        $result = $enricher->enrich($envelope, 'search_architecture', 'standard', 4000);
 
         assertSame(true, strlen((string) json_encode($result->jsonSerialize(), JSON_UNESCAPED_SLASHES)) <= 4000);
         // The lower bound guards the seam itself: PHP silently discards a surplus
@@ -397,7 +455,7 @@ final class MaxCharsTest extends KnossosTestCase
         $enricher = new ResultEnricher(new StalenessProbe($pdo), new NextStepPlanner());
         $envelope = new ResultEnvelope('project_x', 'scan_x', 'ok', ['components' => [1, 2, 3]]);
 
-        $result = $enricher->enrich($envelope, 'search_architecture', 'compact', 30_000);
+        $result = $enricher->enrich($envelope, 'search_architecture', 'standard', 30_000);
 
         assertSame(
             strlen((string) json_encode($result->jsonSerialize(), JSON_UNESCAPED_SLASHES)),
@@ -406,7 +464,7 @@ final class MaxCharsTest extends KnossosTestCase
     }
 
     #[Group('mcp')]
-    public function testToolServiceStripsAndValidatesMaxChars(): void
+    public function testToolServiceStripsAndValidatesMaxBytes(): void
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
         $repository->completeScan($ids['project'], $ids['scan']);
@@ -416,10 +474,10 @@ final class MaxCharsTest extends KnossosTestCase
             new DatabaseMaintenanceService($pdo, ':memory:'),
             new ResultEnricher(new StalenessProbe($pdo), new NextStepPlanner()),
         );
-        $result = $tools->call('architecture_summary', ['project_id' => $ids['project'], 'max_chars' => 4000]);
+        $result = $tools->call('architecture_summary', ['project_id' => $ids['project'], 'max_bytes' => 4000]);
         assertSame(true, $result->meta['result_bytes'] <= 4000);
-        assertThrows(fn() => $tools->call('architecture_summary', ['project_id' => $ids['project'], 'max_chars' => 10]), InvalidArgumentException::class);
-        // architecture_context keeps its own max_chars semantics (handler validates).
-        assertSame($ids['project'], $tools->call('architecture_context', ['project_id' => $ids['project'], 'task_description' => 'checkout billing', 'max_chars' => 5000])->projectId);
+        assertThrows(fn() => $tools->call('architecture_summary', ['project_id' => $ids['project'], 'max_bytes' => 10]), InvalidArgumentException::class);
+        // Context accepts the same byte option.
+        assertSame($ids['project'], $tools->call('architecture_context', ['project_id' => $ids['project'], 'task_description' => 'checkout billing', 'max_bytes' => 5000])->projectId);
     }
 }
