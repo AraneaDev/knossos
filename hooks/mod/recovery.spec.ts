@@ -431,6 +431,8 @@ it('reports retained search age, ignores a changed query and keeps the previous 
   const cell = { phase: 'idle', query: ' Foo ', for: 'Foo', failed: true, fetchedAt: 5000, evidenceSnapshot: 'older', answer: { status: 'ok', results: [] } }
   p.values.set('search', cell)
   expect(await currentInput(p.io, true)).toMatchObject({ recovery: 'retry:search', coverage: expect.stringMatching(/7s old.*previous graph/) })
+  const coverage = paneLayout((await currentInput(p.io, true))!, 60).body.filter(row => row.key.startsWith('coverage'))
+  expect(coverage.flatMap(row => row.segments.map(s => s.text)).join('')).toContain('previous graph')
   p.values.set('search', { ...cell, query: 'Bar' })
   expect((await currentInput(p.io, true))?.coverage).toBe('')
 })
@@ -448,18 +450,36 @@ it('gives a brief the same bounded retry guidance and stays quiet after completi
   expect(turnEndNote({ ...brief, sections: {} } as unknown as TurnBrief, null)).toBeNull()
 })
 
-it('keeps the affected blast-radius retry ahead of a detail preview', async () => {
+it.each([
+  { phase: 'idle', stale: false },
+  { phase: 'idle', stale: true },
+  { phase: 'scanning', stale: true },
+])('keeps the affected blast-radius retry ahead of a detail preview or refresh %o', async ({ phase, stale }) => {
   const p = await failedDashboard()
   const side = { count: 0, names: [], truncated: false }
   const detail = {
-    ...paneFacts, status: 'ok', presentation: { uses: { shown: 0, found: 5, more: true } },
+    ...paneFacts, status: 'ok', freshness: { state: stale ? 'stale' : 'fresh' }, presentation: { uses: { shown: 0, found: 5, more: true } },
     component: { name: 'A', kind: 'class', path: null, boundaries: [], uses: side, used_by: side },
   }
   p.values.set('refresh', { fetchedAt: 0, failed: false })
   p.values.set('view', view)
   p.values.set('detail', { name: 'A', snapshot_id: 's0', phase: 'done', detail })
-  p.values.set('rings', { name: 'A', snapshot: 's0', phase: 'done', answer: JSON.parse(rings) })
-  expect(await currentInput(p.io, true)).toMatchObject({ recovery: 'retry:rings', coverage: expect.stringContaining('time limit') })
+  p.values.set('rescan', { phase })
+  p.values.set('rings', { name: 'A', snapshot: 's0', phase: 'done', answer: JSON.parse(rings), failed: stale, fetchedAt: 5000, evidenceSnapshot: 'older' })
+  const input = (await currentInput(p.io, true))!
+  const rows = paneLayout(input, 60).body.filter(r => r.key.startsWith('coverage'))
+  const segments = rows.flatMap(r => r.segments)
+  const text = segments.map(s => s.text).join('')
+  const retry = segments.find(s => s.press)?.press?.id
+  expect(retry).toBe('retry:rings')
+  if (stale) {
+    expect(text).toContain('refresh failed')
+    expect(text).toContain('7s old')
+    expect(text).toContain('previous graph')
+  } else expect(text).toContain('time limit')
+  await p.activate(retry!)
+  expect(p.ran('blast-radius')).toHaveLength(1)
+  expect(p.spawned).toEqual([])
 })
 
 it('offers a stale snapshot refresh only when a scan can start', async () => {

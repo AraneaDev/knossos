@@ -1,3 +1,4 @@
+import { paneFacts, stopped } from '../__tests__/coverage'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Dashboard, JobState, KnossosView, TurnBrief } from '../../types'
 import { cells } from '../lib/text'
@@ -148,6 +149,23 @@ describe('drawBand: a turn that changed the graph', () => {
         // Wide enough for all of it: the text is the recorded one, then a space before the buttons.
         expect(shown).toBe(`${mod.pane.bandText} `)
         expect(textBox.props.width).toBe(cells(mod.pane.bandText!) + 1)
+    })
+
+    it.each([60, 100])('keeps the test search timeout and Retry in the rendered text at %i columns', async bodyColumns => {
+        const { io } = fakePort({ brief: brief({ ...paneFacts, answer: stopped, sections: { tests: stopped }, presentation: { tests: { found: 5, shown: 1, more: true } } }) })
+        const { shown, textBox } = partsOf(await drawBand(io, () => elements as never, { hasSurvey: false, bodyColumns }, handlers()))
+        expect(shown).toContain('tests')
+        expect(shown).toContain('time limit')
+        expect(shown).toContain('Retry')
+        expect(textBox.props.width).toBeLessThanOrEqual(bodyColumns - 21)
+    })
+
+    it('keeps the timeout readable for an inconclusive search in a short band', async () => {
+        const answer = { ...stopped, state: 'inconclusive' as const }
+        const { io } = fakePort({ brief: brief({ ...paneFacts, answer, sections: { tests: answer } }) })
+        const { shown } = partsOf(await drawBand(io, () => elements as never, { hasSurvey: false, bodyColumns: 60 }, handlers()))
+        expect(shown).toContain('time limit')
+        expect(shown).toContain('Retry')
     })
 
     it.each([

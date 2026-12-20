@@ -314,8 +314,9 @@ export async function drawBand(io: Port, resolve: () => Elements[RenderSurface],
   const d = await io.state.dashboard.read()
   const brief = await io.state.brief.read()
   const model = bandModel(brief, await io.state.job.read(), await io.clock.now(), d?.status === 'ok' ? declaredOf(d) : undefined, d?.status === 'ok' ? huesOf(d) : undefined, await failedWhy(io), testFindingsOf(d))
-  const { caption, answer } = paneCoverage(brief, 'changes')
-  if (model && brief) model.text = snapshotCaution(brief) + [model.text, caption, retryGuidance(answer)].filter(Boolean).join(' · ')
+  const { caption, answer, section } = paneCoverage(brief, 'changes')
+  const retry = retryGuidance(answer)
+  if (model && brief) model.text = snapshotCaution(brief) + [model.text, caption, retry].filter(Boolean).join(' · ')
   mod.pane.bandText = model?.text ?? null
   if (model === null) return null
   const { Box, Button, Text } = resolve()
@@ -323,11 +324,14 @@ export async function drawBand(io: Port, resolve: () => Elements[RenderSurface],
   // The text gives way to the buttons, each drawn `[ label ]` and a space: a cut line still names what happened.
   const labels = [...(model.showDetails ? ['details'] : []), 'hide']
   const room = Math.max(1, props.bodyColumns - labels.reduce((n, l) => n + cells(l) + 5, 0) - 1)
+  // Give the limitation and the next action priority over the figures in a short band.
+  const compact = cells(`Retry · ${caption}`) <= room ? `Retry · ${caption}` : `Retry · time limit · ${section ?? 'search'}`
+  const shown = fit(retry && cells(model.text) > room ? compact : model.text, room)
   return (
     <Box key="band" width={props.bodyColumns} overflow="hidden">
-      <Box key="band-text" width={cells(fit(model.text, room)) + 1} flexShrink={0} overflow="hidden">
+      <Box key="band-text" width={cells(shown) + 1} flexShrink={0} overflow="hidden">
         <Text color={color} wrap="truncate-end">
-          {fit(model.text, room)}{' '}
+          {shown}{' '}
         </Text>
       </Box>
       {model.showDetails && <Button key="details" label="details" onPress={() => act.details()} />}

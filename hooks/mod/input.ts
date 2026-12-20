@@ -93,7 +93,8 @@ export async function currentInput(io: Port, terminal: boolean): Promise<PaneInp
     const label = source === 'rings' ? 'Blast radius' : source[0]!.toUpperCase() + source.slice(1)
     input.coverage = label + ' · ' + caption
     input.recovery = id && (id !== 'refresh' || input.canRescan) ? id : undefined
-    return !!id || facts?.status !== 'ok'
+    // A detail's generic freshness warning still leaves room for a more specific rings failure.
+    return (id !== null && id !== 'refresh') || facts?.status !== 'ok'
   }
   const { search, route, rings, notes, couplings, churn } = extras
   const pair = couplingPair(input)

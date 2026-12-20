@@ -34,7 +34,7 @@ export function paneCaption(facts: Partial<PaneFacts> | null | undefined, tab?: 
   return paneCoverage(facts, tab).caption
 }
 
-export function paneCoverage(facts: Partial<PaneFacts> | null | undefined, tab?: PaneTab): { caption: string; answer?: PaneAnswer } {
+export function paneCoverage(facts: Partial<PaneFacts> | null | undefined, tab?: PaneTab): { caption: string; answer?: PaneAnswer; section?: string } {
   if (facts?.reason === UPGRADE) return { caption: UPGRADE }
   if (!facts?.answer) return { caption: '' }
   const names = tab && fields[tab]
@@ -46,8 +46,9 @@ export function paneCoverage(facts: Partial<PaneFacts> | null | undefined, tab?:
   const name = stopped?.[0] ?? cut?.[0]
   const answer = stopped?.[1] ?? (!tab || (tab === 'overview' && !Object.keys(facts.sections ?? {}).length) ? facts.answer : undefined)
   const caption = coverageCaption(answer, cut?.[1])
-  const label = name && caption ? `${name.replaceAll(/[._]/g, ' ')} · ${caption}` : caption
-  return { caption: tab ? label : (snapshotCaution(facts) + label).trim(), answer }
+  const section = name?.replaceAll(/[._]/g, ' ')
+  const label = section && caption ? `${section} · ${caption}` : caption
+  return { caption: tab ? label : (snapshotCaution(facts) + label).trim(), answer, section }
 }
 
 const record = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)

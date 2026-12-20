@@ -553,8 +553,7 @@ final class SessionBriefRendererTest extends TestCase
             );
             $text = (new SessionBriefRenderer())->render($brief);
 
-            assertSame(true, str_starts_with($text, $line));
-            assertSame(true, str_contains($text, 'Correct input'));
+            assertSame(true, str_starts_with($text, $line . ' Correct input'));
             // The two command names appear in the line, as the things that will
             // not work. What must be absent is either of them handed over as an
             // instruction to run.
