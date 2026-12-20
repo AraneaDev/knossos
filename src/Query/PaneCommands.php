@@ -171,9 +171,11 @@ final readonly class PaneCommands
                 );
             }],
             'rescan' => ['options' => ['progress'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag): array => (new RescanService($p->pdo, $p->databasePath, $p->installationRoot))->rescan($path, $flag('progress') ? ScanProgress::toStream(STDERR) : null)],
+            'pane-page' => ['options' => ['cursor'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required): array => (new PanePages($p->pdo, $p->databasePath))->resume($path, $required('cursor'))],
             'dashboard' => ['options' => ['fan-in-threshold', 'boundaries', 'progress'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array => ($flag('progress') ? DashboardService::patient($p->pdo, ReadProgress::toStream(STDERR)) : new DashboardService($p->pdo))->dashboard(
                 $path,
                 ...self::dashboardOptions($more),
+                pages: new PanePages($p->pdo, $p->databasePath),
             )],
             'dashboard-stored' => ['options' => ['fan-in-threshold', 'boundaries'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array => (new DashboardService($p->pdo))->stored(
                 $path,

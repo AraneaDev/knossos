@@ -377,6 +377,7 @@ php	src/Query/OneTypeCycles.php
 php	src/Query/Page.php
 php	src/Query/PaneCommands.php
 php	src/Query/PaneCoverage.php
+php	src/Query/PanePages.php
 php	src/Query/PaneProject.php
 php	src/Query/PathBetweenService.php
 php	src/Query/PluginHarness.php
@@ -1903,6 +1904,7 @@ js	hooks/mod/motion.ts
 js	hooks/mod/navigate-actions.ts
 js	hooks/mod/notes-actions.ts
 js	hooks/mod/other-scan.ts
+js	hooks/mod/pages.ts
 js	hooks/mod/port-type.ts
 js	hooks/mod/port.pythons.spec.ts
 js	hooks/mod/port.ts

@@ -14,7 +14,7 @@ import { confirmAllow, offerAllow } from './allow-actions'
 import { confirmNote, startNote, submitNote, typeNote } from './annotate-actions'
 import { openHunk, pageDiff } from './diff-actions'
 import { closeFinder, openFinder, openOrMove, retrySearch, startRoute, submitQuery, typeQuery } from './finder-actions'
-import { request, retryRead } from './loaders'
+import { request, retryRead, readPage } from './loaders'
 import { moveCell, moveSelection, openEditTarget, openFile, openFilter, openPeeked, openRelated, openRow, openStat, showAllFiles, submitFilter, toggleUntested, typeFilter, unfoldCycle } from './navigate-actions'
 import { askFlag, askMove, askRemove, askImport, confirm as confirmNotes, confirmImport, confirmMarked, exportNotes, editMarked, openNotesFilter, submitNotesFilter, submitReason, typeNotesFilter, typeReason } from './notes-actions'
 import { say } from './port'
@@ -74,7 +74,7 @@ async function askScan(io: Port): Promise<void> {
 /** What a press on the pane does, then the couplings of the cell it leaves marked, when it marks one. */
 async function pressPane(io: Port, id: string, surface?: RenderSurface): Promise<void> {
   await pressAction(io, id, surface)
-  if (id.startsWith('retry:') || id === 'refresh') return
+  if (pagePress(id) || id.startsWith('retry:') || id === 'refresh') return
   await request(io, 'couplings')
   await request(io, 'branch')
   await request(io, 'peek')
@@ -175,6 +175,7 @@ export const PRESSES: ReadonlyMap<string, Press> = new Map<string, Press>([
     if (refusedRoot(await io.state.brief.read(), await io.state.rescan.read())) return offerAllow(io)
     requestRescan(io)
   }],
+  ...(['page:', 'restart:', 'rerun:'] as const).map((prefix): [string, Press] => [prefix, (io, _, __, id) => readPage(io, id)]),
   ['retry:', (io, rest, surface, id) => retries.get(rest)?.(io, rest, surface, id)],
   ['copy', (io, _, surface) => copySubject(io, surface)],
   ['ask', io => askClaude(io)],
@@ -193,8 +194,11 @@ export const PRESSES: ReadonlyMap<string, Press> = new Map<string, Press>([
  */
 const SAME_AS: Readonly<Record<string, string>> = { 'tabkey:': 'tab:', drifted: 'drift', 'prev:': 'next:', 'mark:': 'next:', 'fold:': 'unfold:', 'untested-row': 'untested', 'untested-none': 'untested', 'note-card': 'note', scan: 'rescan' }
 
+const pagePress = (id: string) => /^(page|restart|rerun):(hubs|hotspots)$/.test(id)
+
 /** Which entry of {@link PRESSES} a press on `id` runs, and what follows the colon; null for an id that does nothing. */
 export function pressOf(id: string): { key: string; rest: string } | null {
+  if (/^(page|restart|rerun):/.test(id) && !pagePress(id)) return null
   if (id.startsWith('retry:') && !retries.has(id.slice(6))) return null
   const cut = id.indexOf(':')
   const named = cut < 0 ? id : id.slice(0, cut + 1)

@@ -1,4 +1,4 @@
-import type { PaneFacts, RetrySource, RecoveryId } from '../../types'
+import type { PageSection, PaneFacts, RetrySource, RecoveryId } from '../../types'
 import type { AllowRoot, Annotate, Claim, BlastRadius, NoteWrite, Notes, NotesExport, NotesImport, BoundaryCouplings, BoundaryRef, BranchDiff, BranchItem, Churn, ComponentDetail, Dashboard, FanIn, FileDetail, GitHead, GraphSearch, Listed, PathBetween, Related, Rescan, ScanProgress, SessionDiff, SessionLedger, SessionRev, TurnBrief, Violation } from '../../types'
 import { paneRecord, UPGRADE } from './coverage'
 export { coverageCaption } from './coverage'
@@ -92,6 +92,35 @@ export function parseSessionLedger(stdout: string): SessionLedger | null {
 /** A dashboard from the wrapper's stdout; null for silence or anything unexpected. */
 export function parseDashboard(stdout: string): Dashboard | null {
   return parse(stdout, DASH, DASH_ARRAYS, DASH_OBJECTS) as Dashboard | null
+}
+
+export const validCursor = (cursor: unknown): cursor is string => typeof cursor === 'string' && /^[a-f0-9]{64}$/.test(cursor)
+
+/** Parse a format-2 page from the same trusted command as the initial preview. */
+export function parsePage(stdout: string, d: Dashboard, section: PageSection, cursor: string): Dashboard | null {
+  const page = parse(stdout, DASH, ['rows'], [])
+  const counts = d.presentation?.[section]
+  if (!page || page.status !== 'ok') return null
+  if (!counts || page.cursor !== cursor || page.section !== section ||
+    page.snapshot_id !== d.snapshot_id || page.project_id !== d.project_id || page.total !== counts.found ||
+    page.offset !== counts.shown || counts.shown !== d[section].length) return d
+  const rows = page.rows as Dashboard['hubs']
+  const shown = counts.shown + rows.length
+  const more = shown < counts.found
+  if (!rows.length || shown > counts.found || (more ? !validCursor(page.next) || page.next === cursor : page.next !== null)) return null
+  if (!rows.every(r => r && typeof r.name === 'string' && typeof r.canonical_name === 'string' && typeof r.kind === 'string' &&
+    [r.in_degree, r.out_degree, r.cross_boundary_degree].every(n => Number.isSafeInteger(n) && n >= 0) &&
+    (section !== 'hotspots' || ('score' in r && Number.isSafeInteger(r.score))) &&
+    [r.path, r.boundary].every(s => s == null || typeof s === 'string') &&
+    (r.top_dependents === undefined || (Array.isArray(r.top_dependents) && r.top_dependents.every(s => typeof s === 'string'))))) return null
+  const freshness = page.freshness as PaneFacts['freshness'] | undefined
+  return {
+    ...d, [section]: [...d[section], ...rows],
+    freshness: freshness?.state === 'stale' ? { ...d.freshness, state: 'stale' } : d.freshness,
+    presentation: { ...d.presentation, [section]: { ...counts, shown, more } },
+    pages: { ...d.pages, [section]: page.next },
+    pageComplete: more ? undefined : section,
+  }
 }
 
 /**

@@ -114,6 +114,29 @@ ambiguous symbols, keep the same project and filters, then repeat the query.
 For a missing graph, scan the authorized root. A complete zero applies only
 to the resolved static scope. See the [response contract](../reference/response-envelopes.md).
 
+## Profiles and Show more
+
+Choose `response_profile` in MCP or `--response-profile` on the CLI. Minimal,
+standard (the default) and detailed target an estimated 500, 1500 and 4000
+tokens respectively. The limits apply to compact UTF-8 bytes per result
+(2000, 6000 and 16000). Full uses up to 100000 bytes. Use `max_bytes` or
+`--max-bytes` to lower a ceiling to at least 2000 bytes.
+
+When `presentation` says a list has more rows, use the matching section's
+`continue_result` action with its original `project_id` and opaque `cursor`,
+or run `knossos continue-result <project-id> <cursor> --json`. Append
+`data.rows` only at `data.offset` for that project, snapshot and section.
+Repeat with the returned cursor. Retrying a cursor returns the same offset.
+
+In the pane, TUI or web dashboard, open **Hubs** and press **g** or select
+**Show more**. The pane reads retained hub and hotspot rankings separately.
+The displayed component list merges both rankings and keeps your selection
+when sorting. Counts refer to each ranking before filtering and merging.
+A page never expands the search. Handles expire after ten minutes and can be
+evicted earlier under the 32 MiB project quota. After expiry or a snapshot
+change, **Restart** starts a fresh dashboard read. When storage is unavailable,
+**Bounded rerun** repeats the original read. Press **b** to activate either explicitly.
+
 ## Refreshing a stale graph
 
 Most read tools accept `refresh_if_stale`, which defaults to `true`. A call that

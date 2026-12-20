@@ -1,5 +1,5 @@
 import { failedDashboard } from "../hooks/__tests__/recovery";
-import { pressOrder } from "./public/app.mjs";
+import { pressOfKey, pressOrder } from "./public/app.mjs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mod, reset } from "../hooks/mod/state";
@@ -135,27 +135,132 @@ describe("the web host draws whatever the shared layout lays out", () => {
     });
 });
 
-it.each([60, 100])("retry is reachable at narrow width (%i columns)", async (columns) => {
+it.each([60, 100])(
+    "retry is reachable at narrow width (%i columns)",
+    async (columns) => {
+        const p = await failedDashboard();
+        mod.session.host = "web";
+        const hub = new Hub();
+        hub.attach(p.io);
+        const frames = [];
+        hub.connect("a", { columns, rows: 30 }, (e) => frames.push(e));
+        await vi.waitFor(() => expect(frames).toHaveLength(1));
+        const html = () =>
+            drawRows(frames.at(-1).body)
+                .map((r) => r.html)
+                .join("");
+        expect(html()).toMatch(/refresh failed.*13s/);
+        const retry = html().match(/data-press="(retry:dashboard)"/)?.[1];
+        expect(retry).toBe("retry:dashboard");
+        expect(pressOrder(frames[0])).toContain(retry);
+        await p.activate(retry);
+        expect(p.ran("dashboard")).toHaveLength(2);
+        hub.changed();
+        await vi.waitFor(() => expect(frames).toHaveLength(2));
+        expect(html()).not.toMatch(/refresh failed|Retry|Partial/);
+        p.values.set("dashboard", {
+            ...p.graph,
+            freshness: { state: "stale" },
+        });
+        hub.changed();
+        await vi.waitFor(() => expect(frames).toHaveLength(3));
+        expect(pressOrder(frames[2])).toContain("refresh");
+        hub.disconnect("a");
+    },
+);
+
+it("appends a page once and offers explicit restart after expiry", async () => {
     const p = await failedDashboard();
+    await p.activate("retry:dashboard");
+    const cursor = "a".repeat(64);
+    const next = "b".repeat(64);
+    p.values.set("dashboard", {
+        ...p.graph,
+        pages: { hubs: cursor },
+        presentation: { hubs: { shown: 0, found: 2, more: true } },
+    });
+    const run = p.io.process.run;
+    p.io.process.run = async (...args) => {
+        const result = await run(...args);
+        if (args[0][2] !== "pane-page") return result;
+        const row = {
+            name: "Foo",
+            canonical_name: "Foo",
+            kind: "class",
+            in_degree: 2,
+            out_degree: 1,
+            cross_boundary_degree: 0,
+        };
+        const data = args[0].includes("--cursor=" + next)
+            ? { status: "error", reason: "continuation_unavailable" }
+            : {
+                  ...p.graph,
+                  section: "hubs",
+                  offset: 0,
+                  total: 2,
+                  rows: [row],
+                  cursor,
+                  next,
+              };
+        return { ...result, stdout: JSON.stringify(data) };
+    };
     mod.session.host = "web";
     const hub = new Hub();
     hub.attach(p.io);
     const frames = [];
-    hub.connect("a", { columns, rows: 30 }, (e) => frames.push(e));
+    hub.connect("a", { columns: 60, rows: 30 }, (e) => frames.push(e));
+    const html = () =>
+        drawRows(frames.at(-1).body)
+            .map((r) => r.html)
+            .join("");
     await vi.waitFor(() => expect(frames).toHaveLength(1));
-    const html = () => drawRows(frames.at(-1).body).map((r) => r.html).join("");
-    expect(html()).toMatch(/refresh failed.*13s/);
-    const retry = html().match(/data-press="(retry:dashboard)"/)?.[1];
-    expect(retry).toBe("retry:dashboard");
-    expect(pressOrder(frames[0])).toContain(retry);
-    await p.activate(retry);
-    expect(p.ran("dashboard")).toHaveLength(2);
+    const pageRow = () =>
+        drawRows(frames.at(-1).body).find((row) => row.key === "page");
+    const initial = pageRow();
+    expect(initial).toBeDefined();
+    expect(pressOrder(frames[0])).toContain("page:hubs");
+    expect(pressOfKey(frames[0], { key: "g" })).toBe("page:hubs");
+    expect(html()).toMatch(/data-press="page:hubs" data-hotkey="g".*Show more/);
+    await Promise.all([p.activate("page:hubs"), p.activate("page:hubs")]);
     hub.changed();
     await vi.waitFor(() => expect(frames).toHaveLength(2));
-    expect(html()).not.toMatch(/refresh failed|Retry|Partial/);
-    p.values.set("dashboard", { ...p.graph, freshness: { state: "stale" } });
+    expect(pageRow()).toEqual(initial);
+    expect(html()).toContain("Showing 1 of 2");
+    expect(p.ran("pane-page")).toHaveLength(1);
+    await p.activate("page:hubs");
     hub.changed();
     await vi.waitFor(() => expect(frames).toHaveLength(3));
-    expect(pressOrder(frames[2])).toContain("refresh");
+    expect(html()).toMatch(/Restart.*Showing 1 of 2/);
+    expect(html()).not.toContain("Show more");
+    expect(p.ran("dashboard")).toHaveLength(2);
+    expect(pressOfKey(frames[2], { key: "g" })).toBeNull();
+    expect(pressOfKey(frames[2], { key: "b" })).toBe("restart:hubs");
+    await p.activate("restart:hubs");
+    expect(p.ran("dashboard")).toHaveLength(3);
+    hub.disconnect("a");
+});
+
+it("labels an unavailable cache as a bounded rerun without passing an invalid cursor", async () => {
+    const p = await failedDashboard();
+    await p.activate("retry:dashboard");
+    p.values.set("dashboard", {
+        ...p.graph,
+        pages: { hubs: "--db=bad" },
+        presentation: { hubs: { shown: 0, found: 5, more: true } },
+    });
+    mod.session.host = "web";
+    const hub = new Hub();
+    hub.attach(p.io);
+    const frames = [];
+    hub.connect("a", { columns: 60, rows: 30 }, (e) => frames.push(e));
+    await vi.waitFor(() => expect(frames).toHaveLength(1));
+    expect(pressOfKey(frames[0], { key: "b" })).toBe("rerun:hubs");
+    expect(JSON.stringify(frames[0])).toContain("Bounded rerun");
+    expect(JSON.stringify(frames[0])).not.toMatch(/Show more|--db/);
+    await p.activate("page:hubs");
+    expect(p.ran("pane-page")).toHaveLength(0);
+    expect(p.ran("dashboard")).toHaveLength(2);
+    await p.activate("rerun:hubs");
+    expect(p.ran("dashboard")).toHaveLength(3);
     hub.disconnect("a");
 });

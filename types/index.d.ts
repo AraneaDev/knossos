@@ -146,7 +146,13 @@ export type DeadCodeMark = {
   path: string | null
   line: number | null
 }
+export type PageSection = 'hubs' | 'hotspots'
+export type PageAction = `${'page' | 'restart' | 'rerun'}:${PageSection}`
 export type Dashboard = Partial<PaneFacts> & {
+  /** A retained dashboard rank, null when storage declined it. Never used as a command name. */
+  pages?: Partial<Record<PageSection, string | null>>
+  pageExpired?: PageSection
+  pageComplete?: PageSection
   /** `none` only from `dashboard-stored`: a scanned project with no stored picture to open on. */
   status: 'ok' | 'unscanned' | 'error' | 'no-binary' | 'none'
   /** The last dashboard read, shown until this session's own read lands; its freshness is current. */

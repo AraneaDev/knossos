@@ -53,7 +53,7 @@ case "$SUBCOMMAND" in
     dashboard) LIMIT=${KNOSSOS_RUN_TIMEOUT:-30} ;;
     # One stored row, and how far the project drifted since.
     dashboard-stored) LIMIT=${KNOSSOS_RUN_TIMEOUT:-10} ;;
-    component-detail|file-detail|file-context|graph-search) LIMIT=${KNOSSOS_RUN_TIMEOUT:-15} ;;
+    component-detail|file-detail|file-context|graph-search|pane-page) LIMIT=${KNOSSOS_RUN_TIMEOUT:-15} ;;
     # Two whole graphs read and compared.
     branch-diff) LIMIT=${KNOSSOS_RUN_TIMEOUT:-30} ;;
     # A git log of the last 30 days, a search out from one component, two route searches, a note.
@@ -164,6 +164,12 @@ if [ "$SUBCOMMAND" = graph-search ]; then
     [ "$#" -eq 1 ] || refuse
     case "$1" in --query=) refuse ;; --query=*) ;; *) refuse ;; esac
     is_text_line "$1" 208 || refuse
+fi
+# Only the fixed-width handle can cross the pane page boundary.
+if [ "$SUBCOMMAND" = pane-page ]; then
+    [ "$#" -eq 1 ] || refuse
+    [ "${#1}" -eq 73 ] || refuse
+    case "$1" in --cursor=*[!0123456789abcdef]*) refuse ;; --cursor=*) ;; *) refuse ;; esac
 fi
 # dashboard takes, each at most once and in this order, the fan-in threshold
 # and the number of boundary axes, both whole numbers: any other option

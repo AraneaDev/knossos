@@ -58,16 +58,16 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
     /**
      * Hubs, hotspots, and unreferenced-code candidates, ranked for where to look first.
      *
-     * Reads as its phases: validate the bounds, count degree over a ranked
-     * node slice, fold in the cycle signal, rank, find the candidates over the
-     * whole project, and report the page.
+     * Optional pane pages reuse this ranking and its degree counts.
+     * Only the reported preview loads component descriptions and locations.
+     * Further pages hydrate retained identities on demand.
      *
      * `$cycleListing`, when given, is answered beside the report, from the
      * same read of the edges and the same search when it selects the same edges.
      *
      * @param list<string> $edgeKinds
      */
-    public function architectureHealth(string $projectId, array $edgeKinds = [], string $minConfidence = 'possible', int $limit = 20, int $maxNodes = QueryBounds::MAX_NODES, int $maxEdges = QueryBounds::MAX_EDGES, int $timeoutMs = 1000, bool $includeExternal = false, bool $includeTests = false, string $candidateConfidence = 'possible', int $candidateOffset = 0, int $candidateTimeoutMs = 5000, int $candidateLimit = 0, ?string $pathPrefix = null, bool $includeAnnotated = false, bool $includeExamples = false, bool $candidatesOnly = false, bool $includeUntypedReceiver = false, ?CycleListing $cycleListing = null): ResultEnvelope
+    public function architectureHealth(string $projectId, array $edgeKinds = [], string $minConfidence = 'possible', int $limit = 20, int $maxNodes = QueryBounds::MAX_NODES, int $maxEdges = QueryBounds::MAX_EDGES, int $timeoutMs = 1000, bool $includeExternal = false, bool $includeTests = false, string $candidateConfidence = 'possible', int $candidateOffset = 0, int $candidateTimeoutMs = 5000, int $candidateLimit = 0, ?string $pathPrefix = null, bool $includeAnnotated = false, bool $includeExamples = false, bool $candidatesOnly = false, bool $includeUntypedReceiver = false, ?CycleListing $cycleListing = null, ?PanePages $pages = null): ResultEnvelope
     {
         $project = $this->project($projectId);
         // The candidate page has its own size, so paging through the
@@ -109,7 +109,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
             }
         }
 
-        $ranked = $this->rankNodes($slice, $walk['metrics'], $cycleMembers, $includeExternal, $includeTests, $limit);
+        $ranked = $this->rankNodes($slice, $walk['metrics'], $cycleMembers, $includeExternal, $includeTests, $limit, $pages);
         $candidateDeadline = $this->deadline($candidateTimeoutMs);
         $found = $this->candidates->find($projectId, $edgeKinds, $minimumRank, $includeTests, $candidateDeadline, $candidateConfidence, $candidateOffset, $candidateLimit, $pathPrefix, $includeAnnotated, $includeExamples, $includeUntypedReceiver);
         foreach (['hub_total', 'hotspot_total'] as $total) {
@@ -747,12 +747,12 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
      * Dead-code candidates are not drawn from the slice; DeadCodeCandidates
      * finds them over the whole project. Nothing here reads the database.
      *
-     * @param array{ids: list<string>, external: list<bool>, test: array<int, true>} $slice
+     * @param array{ids: list<string>, index: array<string, int>, external: list<bool>, test: array<int, true>} $slice
      * @param array{in: list<int>, out: list<int>, cross: list<int>} $metrics
      * @param array<string, true> $cycleMembers
      * @return array{hubs: array<int, int>, hotspots: array<int, int>, hub_ids: list<string>, hotspot_ids: list<string>, hub_total: int, hotspot_total: int, excluded_external: int, excluded_tests: int, in_degree: list<array{from: int, to: int|null, components: int}>}
      */
-    private function rankNodes(array $slice, array $metrics, array $cycleMembers, bool $includeExternal, bool $includeTests, int $limit): array
+    private function rankNodes(array $slice, array $metrics, array $cycleMembers, bool $includeExternal, bool $includeTests, int $limit, ?PanePages $pages): array
     {
         $hubs = $hotspots = [];
         $excludedExternal = $excludedTests = 0;
@@ -779,6 +779,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         // Stable: equal scores keep the slice's order, degree then name.
         arsort($hubs);
         arsort($hotspots);
+        $pages?->capture($slice['index'], $metrics, $hotspots);
 
         return [
             'hubs' => array_slice($hubs, 0, $limit, true), 'hotspots' => array_slice($hotspots, 0, $limit, true),

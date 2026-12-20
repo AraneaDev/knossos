@@ -147,7 +147,7 @@ final readonly class ContinuationService
      * Bind to the ordered archive identities until a history index is present.
      * @return array<string, mixed>|null
      */
-    private function project(string $id): ?array
+    public function project(string $id): ?array
     {
         $query = $this->pdo->prepare('SELECT p.id, p.root_realpath, p.active_scan_id FROM projects p
             JOIN scans s ON s.id=p.active_scan_id AND s.project_id=p.id

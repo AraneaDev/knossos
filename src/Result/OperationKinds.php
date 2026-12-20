@@ -11,7 +11,7 @@ final class OperationKinds
 {
     private const PANE = [
         'projection' => [
-            'turn-brief', 'dashboard', 'dashboard-stored', 'component-detail', 'file-detail', 'file-context',
+            'turn-brief', 'pane-page', 'dashboard', 'dashboard-stored', 'component-detail', 'file-detail', 'file-context',
             'session-changes', 'boundary-couplings', 'graph-search', 'branch-diff', 'churn', 'blast-radius',
             'path-between', 'notes',
         ],

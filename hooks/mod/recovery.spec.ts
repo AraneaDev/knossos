@@ -2,6 +2,7 @@ import type { TurnBrief } from '../../types'
 import { turnEndNote } from './agent'
 import { paneSource } from './frame'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { NO_MOTION } from '../lib/motion'
 import { paneFacts, stopped } from '../__tests__/coverage'
 import { dashboard, fakePort, ROOT, settle } from '../__tests__/watcher-port'
 import { failedDashboard } from '../__tests__/recovery'
@@ -529,4 +530,67 @@ it('keeps the retry beside the timed-out section when another section is depth-l
   p.values.set('refresh', { fetchedAt: 0, failed: false })
   p.values.set('dashboard', { ...p.graph, sections: { hubs: { state: 'partial', reasons: ['depth_horizon'] }, hotspots: stopped } })
   expect(await currentInput(p.io, true)).toMatchObject({ recovery: 'retry:dashboard', coverage: 'hotspots · Partial · time limit' })
+})
+
+const cursor = 'a'.repeat(64)
+const hub = (name: string) => ({ name, canonical_name: name, kind: 'class', in_degree: 1, out_degree: 0, cross_boundary_degree: 0 })
+const preview = { ...graph, hubs: [hub('B')], pages: { hubs: cursor }, presentation: { hubs: { shown: 1, found: 3, more: true } } }
+const page = { ...paneFacts, project_id: 'p1', snapshot_id: 's0', status: 'ok', cursor, section: 'hubs', offset: 1, total: 3, rows: [hub('A')], next: 'b'.repeat(64) }
+
+function paging(reply: object) {
+  const p = pane({ 'pane-page': () => JSON.stringify(reply), dashboard: JSON.stringify(graph) })
+  p.values.set('motion', NO_MOTION)
+  p.values.set('dashboard', preview)
+  p.values.set('view', { tab: 'hubs', selected: 0, inspect: null })
+  p.values.set('peek', null)
+  return p
+}
+
+it('appends a page once', async () => {
+  const p = paging(page)
+  const draw = async () => paneLayout((await currentInput(p.io, true))!, 60).body.flatMap(r => r.segments)
+  const button = (await draw()).find(s => s.press?.label === 'Show more')?.press
+  expect(button).toMatchObject({ hotkey: 'g' })
+  const tree = await drawPane(p.io, { Box: 'Box', Button: 'Button', Text: 'Text' } as never, 'terminal', { bodyColumns: 60 }, handlersOf(p.io))
+  let activate!: () => void
+  JSON.stringify(tree, (_, node) => {
+    if (node?.props?.label === 'Show more') activate = () => node.props.onPress({ surface: 'terminal' })
+    return node
+  })
+  activate()
+  activate()
+  await settle()
+  await p.advance()
+  expect(p.runs.map(r => r.slice(2))).toEqual([['pane-page', ROOT, '--cursor=' + cursor]])
+  expect(p.values.get('dashboard')).toMatchObject({ hubs: [hub('B'), hub('A')], pages: { hubs: page.next } })
+  expect(p.values.get('view')).toMatchObject({ selected: 1 })
+  expect((await draw()).map(s => s.text).join('')).toContain('Showing 2 of 3')
+  expect((await draw()).find(s => s.press?.label === 'Show more')?.press).toEqual(button)
+  activate()
+  await settle()
+  await p.advance()
+  expect(p.runs).toHaveLength(1)
+})
+
+it.each([{ project_id: 'other' }, { snapshot_id: 's1' }, { offset: 2 }, { cursor: page.next }, { section: 'hotspots' }, { total: 4 }])('refuses a mismatched page %o', async change => {
+  const p = paging({ ...page, ...change })
+  p.press('page:hubs')
+  await settle()
+  await p.advance()
+  expect(p.ran('pane-page')).toHaveLength(1)
+  expect(p.values.get('dashboard')).toEqual(preview)
+})
+
+it('preserves a replacement snapshot when an old page lands', async () => {
+  const p = paging(page)
+  const release = delay(p, JSON.stringify(page))
+  p.press('page:hubs')
+  await settle()
+  await p.advance()
+  expect(p.ran('pane-page')).toHaveLength(1)
+  const replacement = { ...preview, snapshot_id: 's2' }
+  p.values.set('dashboard', replacement)
+  release()
+  await settle()
+  expect(p.values.get('dashboard')).toEqual(replacement)
 })

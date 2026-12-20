@@ -62,6 +62,9 @@ final class BriefCommand implements CliCommand
         $json = $context->options->flag($options, 'json');
         try {
             $context->options->validate($options, ['db', 'json', ...PaneCommands::options($command)]);
+            if ($command === 'pane-page' && !preg_match('/^[a-f0-9]{64}$/D', $context->options->single($options, 'cursor') ?? '')) {
+                throw new \InvalidArgumentException('Invalid page cursor.');
+            }
             [$path, $name] = PaneCommands::target($command, $positionals);
             // A project id in place of the path: answer for that project's root.
             [$path, $databasePath] = (new ProjectDatabaseLocator())->target($path, $options, $context);

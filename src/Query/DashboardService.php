@@ -22,8 +22,8 @@ use PDO;
  * PaneCoverage projects the internal preview fields into answer states
  * and observed list sizes before dispatch.
  *
- * Hubs and hotspots are always the top 50, enough to fill a tall pane; that
- * page is the design, not a truncation, so it never sets `hubs_truncated`.
+ * Hubs and hotspots initially show the top 50. The pane can load the
+ * omitted rows from that ranking until its local handles expire.
  * Each carries its degrees, how many other files depend on it
  * (`dependent_files`) and the one boundary the pane labels it with (see
  * {@see BoundaryLabels}). The same holds for the other pages: the 10 largest
@@ -119,13 +119,13 @@ final readonly class DashboardService
      *
      * @return array<string, mixed>
      */
-    public function dashboard(string $path, int $fanInThreshold = 20, int $boundaryAxes = self::BOUNDARY_AXES): array
+    public function dashboard(string $path, int $fanInThreshold = 20, int $boundaryAxes = self::BOUNDARY_AXES, ?PanePages $pages = null): array
     {
         return PaneProject::answer(
             $this->pdo,
             $path,
             self::unscanned(),
-            fn(array $project, array $envelope): array => $this->dashboardOf($project, (string) $envelope['path'], $fanInThreshold, $boundaryAxes),
+            fn(array $project, array $envelope): array => $this->dashboardOf($project, (string) $envelope['path'], $fanInThreshold, $boundaryAxes, $pages),
         );
     }
 
@@ -179,7 +179,7 @@ final readonly class DashboardService
      *
      * @return array<string, mixed>
      */
-    private function dashboardOf(array $project, string $absolute, int $fanInThreshold, int $boundaryAxes): array
+    private function dashboardOf(array $project, string $absolute, int $fanInThreshold, int $boundaryAxes, ?PanePages $pages): array
     {
         // Real time, not the injected clock: the pane's limit the trend's deadline serves is. Only the
         // remaining duration is handed on; the trend measures it on the injected clock, as its other bounds.
@@ -192,7 +192,7 @@ final readonly class DashboardService
         $freshness = DashboardFreshness::now($this->pdo, $id, static fn(array $paths): array => $labels->forFiles($id, $paths), $project['snapshot_id']);
         // The cycles are listed from the edges health reads and the cycle search it runs for its hotspots: one read and one search.
         $listing = new CycleListing(limit: $this->cycleLimit, withinType: true);
-        $healthResult = $queries->healthQueries->architectureHealth($id, limit: self::TOP, timeoutMs: $this->healthTimeoutMs, candidateTimeoutMs: max(5000, $this->healthTimeoutMs), cycleListing: $listing);
+        $healthResult = $queries->healthQueries->architectureHealth($id, limit: self::TOP, timeoutMs: $this->healthTimeoutMs, candidateTimeoutMs: max(5000, $this->healthTimeoutMs), cycleListing: $listing, pages: $pages);
         $health = $healthResult->data;
         $hubLimits = array_values(array_diff($health['bounds']['truncation_reasons'], ['result_limit']));
         // Already ordered by the cycle search: the cycles between types largest first, then those inside one type.
@@ -283,7 +283,7 @@ final readonly class DashboardService
         $dashboard += PaneCoverage::dashboard($dashboard, $healthResult, $cycleSearch, count($fanIn));
         (new DashboardPictures($this->pdo))->put($id, $project['snapshot_id'], self::options($fanInThreshold, $boundaryAxes), $dashboard, time());
 
-        return $dashboard;
+        return $pages?->attach($dashboard, $healthResult, self::options($fanInThreshold, $boundaryAxes)) ?? $dashboard;
     }
 
     /**
@@ -334,7 +334,7 @@ final readonly class DashboardService
      * @param list<array<string, mixed>> $components
      * @return array<string, int>
      */
-    private function dependentFiles(array $components): array
+    public function dependentFiles(array $components): array
     {
         $ids = self::idsOf($components);
         if ($ids === []) {
@@ -360,7 +360,7 @@ final readonly class DashboardService
      * @param list<array<string, mixed>> $components
      * @return array<string, array{path: string, line: int|null}>
      */
-    private function places(array $components): array
+    public function places(array $components): array
     {
         $ids = self::idsOf($components);
         if ($ids === []) {
@@ -493,7 +493,7 @@ final readonly class DashboardService
      * @param list<array<string, mixed>> $components
      * @return array<string, list<string>>
      */
-    private function topDependents(array $components): array
+    public function topDependents(array $components): array
     {
         $ids = self::idsOf($components);
         if ($ids === []) {

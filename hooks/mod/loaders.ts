@@ -6,6 +6,7 @@
  * runs on a timer, never inside a render, and stores its answer only while
  * it is still the one wanted.
  */
+import { readPage as loadPage } from './pages'
 import { evidence, graphChanged, missed, projectOf, resetFinder, retryOnce, viewKey, worktree } from './recovery'
 import type { Current } from './recovery'
 import type { Evidence, RetrySource, BranchState, ChurnState, ComponentDetail, NotesFilter, NotesState, CouplingState, Dashboard, DetailState, DiffState, FileDetail, Inspected, KnossosView, RefreshState, RescanState, RingsState, RouteState } from '../../types'
@@ -433,6 +434,9 @@ type ReadCell = Evidence & { loadingGeneration?: number; snapshot?: string | nul
 type AnyLoader = Loader<ReadCell, unknown, { status: string }>
 
 type Section = Exclude<RetrySource, 'dashboard' | 'search'>
+
+/** A page miss can only restart the original bounded dashboard read. */
+export const readPage = (io: Port, id: string) => loadPage(io, id, () => retryRead(io, 'dashboard'))
 
 /** Rebuild the call from the current pane, through the same bounded loader used on first opening it. */
 export async function retryRead(io: Port, key: Section | 'dashboard'): Promise<void> {

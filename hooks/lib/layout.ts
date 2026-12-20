@@ -333,6 +333,14 @@ export function paneLayout(input: PaneInput, columns: number, height: number = D
   }
   if (!short) rows.push(blank('head-end'))
   rows.push(padded({ key: 'head-rule', segments: [{ text: '─'.repeat(inner), color: FAINT }] }, pad, width))
+  // Keep the focused button's row unchanged as the adjacent count advances.
+  const page = input.pageAction
+  if (page) {
+    const next = page.startsWith('page:')
+    const label = next ? 'Show more' : page.startsWith('restart:') ? 'Restart' : 'Bounded rerun'
+    const segments = [button(page, label, next ? 'g' : 'b'), apart(), { text: page.split(':')[1]!, dim: true }]
+    rows.push(padded({ key: 'page', segments: clip(segments, inner) }, pad, width))
+  }
   if (input.coverage) {
     // Keep the action whole even when the explanation needs to be cut.
     const id = input.recovery

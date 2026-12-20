@@ -9,6 +9,7 @@ use Knossos\Query\BlastRadiusService;
 use Knossos\Query\ChurnService;
 use Knossos\Query\PaneCommands;
 use Knossos\Query\PathBetweenService;
+use Knossos\Runtime\RuntimeFactory;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PDO;
@@ -258,8 +259,59 @@ final class PaneCommandsTest extends KnossosTestCase
     }
 
     #[Group('query')]
+    public function testRankedDashboardPagesAreReplayableAndRequireTheSameAdmittedScan(): void
+    {
+        $dir = self::scratchPath('knossos-stale-pages');
+        $root = $dir . '/app';
+        mkdir($root, 0700, true);
+        $allowed = getenv('KNOSSOS_ALLOWED_ROOTS');
+        $rootsFile = getenv('KNOSSOS_ROOTS_FILE');
+        putenv('KNOSSOS_ALLOWED_ROOTS=' . $root);
+        putenv('KNOSSOS_ROOTS_FILE=' . $dir . '/roots.json');
+        try {
+            $db = $dir . '/graph.sqlite';
+            $pdo = (new RuntimeFactory(self::repositoryRoot()))->database($db);
+            $classes = array_map(static fn(int $i): string => sprintf('class Node%03d extends RootNode {}', $i), range(1, 120));
+            file_put_contents($root . '/Nodes.php', "<?php class RootNode {}\n" . implode("\n", $classes));
+            $scanner = new ProjectScanService($pdo, self::repositoryRoot(), [$root]);
+            $scanner->scan($root);
+            $pane = new PaneCommands($pdo, $db);
+            $read = static fn(string $command, ?string $cursor = null): array => $pane->answer($command, $root, static fn(): ?string => $cursor, static fn(): bool => false, ['integer' => static fn(string $key, int $default): int => $default]);
+            $first = $read('dashboard');
+            assertSame(50, count($first['hubs']));
+            foreach (['hubs', 'hotspots'] as $name) {
+                $cursor = $first['pages'][$name];
+                $rows = $first[$name];
+                do {
+                    $page = $read('pane-page', $cursor);
+                    assertSame(['ok', $first['project_id'], $first['snapshot_id'], $name, count($rows), $cursor], [$page['status'], $page['project_id'], $page['snapshot_id'], $page['section'], $page['offset'], $page['cursor']]);
+                    assertSame($page['rows'], $read('pane-page', $cursor)['rows']);
+                    array_push($rows, ...$page['rows']);
+                    $cursor = $page['next'];
+                } while ($cursor !== null);
+                assertSame(['RootNode', ...array_map(static fn(int $i): string => sprintf('Node%03d', $i), range(1, 120))], array_column($rows, 'name'));
+                assertSame(1, $rows[120]['out_degree']);
+                assertSame('Nodes.php', $rows[120]['path']);
+            }
+            $cursor = $first['pages']['hubs'];
+            putenv('KNOSSOS_ALLOWED_ROOTS');
+            assertSame('continuation_unavailable', $read('pane-page', $cursor)['reason']);
+            assertSame(null, $read('dashboard')['pages']['hubs']);
+            putenv('KNOSSOS_ALLOWED_ROOTS=' . $root);
+            file_put_contents($root . '/Added.php', '<?php class Added extends RootNode {}');
+            $scanner->scan($root);
+            assertSame('continuation_unavailable', $read('pane-page', $first['pages']['hotspots'])['reason']);
+        } finally {
+            putenv($allowed === false ? 'KNOSSOS_ALLOWED_ROOTS' : 'KNOSSOS_ALLOWED_ROOTS=' . $allowed);
+            putenv($rootsFile === false ? 'KNOSSOS_ROOTS_FILE' : 'KNOSSOS_ROOTS_FILE=' . $rootsFile);
+            $this->removeTempTree($dir);
+        }
+    }
+
+    #[Group('query')]
     public function testEachCommandNamesItsOptions(): void
     {
+        assertSame(['cursor'], PaneCommands::options('pane-page'));
         assertSame(['component'], PaneCommands::options('blast-radius'));
         assertSame(['from', 'to'], PaneCommands::options('path-between'));
         assertSame(['component', 'kind', 'value', 'remove', 'author', 'execute'], PaneCommands::options('annotate'));
@@ -283,7 +335,7 @@ final class PaneCommandsTest extends KnossosTestCase
     #[Group('query')]
     public function testAnUnknownCommandIsRefused(): void
     {
-        assertSame(22, count(PaneCommands::commands()));
+        assertSame(23, count(PaneCommands::commands()));
         $wrapper = new \Knossos\Cli\Command\BriefCommand();
         foreach (PaneCommands::commands() as $command) {
             assertSame(true, $wrapper->supports($command), $command);

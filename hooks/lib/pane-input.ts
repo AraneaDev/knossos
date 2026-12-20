@@ -7,7 +7,7 @@ import type { AllowState, BranchState, ChurnState, CouplingState, Dashboard, Fee
 import { boundariesInput, couplingView, markedCell } from './boundaries'
 import type { BoundariesInput, CouplingView } from './boundaries'
 import { paneCaption, paneCoverage, projectOf } from './coverage'
-import { recoveryAction } from './envelopes'
+import { recoveryAction, validCursor } from './envelopes'
 import { changesInput, lookAtOf } from './changes'
 import { NO_CHANGES } from './session-changes'
 import { driftInput } from './files'
@@ -107,13 +107,24 @@ export function paneInput(args: PaneInputArgs): PaneInput {
   const canRescan = rescan.phase !== 'scanning' && !scansElsewhere(live)
   const onTab = !view.showKeys && !view.finding && !detail && !route && !view.drift
   const dashboardTab = onTab && !['branch', 'churn', 'notes', 'changes'].includes(view.tab)
-  const { caption, answer } = dashboardTab ? paneCoverage(d, view.tab) : { caption: '', answer: undefined }
+  const { caption, answer, section } = dashboardTab ? paneCoverage(d, view.tab) : { caption: '', answer: undefined, section: undefined }
   let coverage = onTab && view.tab === 'changes' ? paneCaption(session, view.tab) || paneCaption(brief, view.tab) : caption
   const id = recoveryAction('dashboard', { freshness: d.freshness, answer }, refresh.failed)
   const recovery = !refresh.upgrade && !view.showKeys && id && (id !== 'refresh' || canRescan) ? id : undefined
   if (refresh.failed) coverage = ['dashboard · refresh failed', refresh.fetchedAt === null ? 'age unknown' : '', coverage].filter(Boolean).join(' · ')
   else if (recovery === 'refresh') coverage = ['stale snapshot', coverage].filter(Boolean).join(' · ')
+  const page = dashboardTab && view.tab === 'hubs' && !refresh.upgrade && !refresh.failed && !view.filtering
+    ? (['hubs', 'hotspots'] as const).find(k => d.presentation?.[k]?.more && d.pages?.[k] !== undefined) : undefined
+  const action = page && d.pageExpired === page ? 'restart' : page && validCursor(d.pages?.[page]) ? 'page' : 'rerun'
+  if (page && section !== page) {
+    const counts = d.presentation![page]!
+    coverage = [coverage, page, `Showing ${counts.shown} of ${counts.found}`].filter(Boolean).join(' · ')
+  }
+  const done = dashboardTab && view.tab === 'hubs' && d.pageComplete
+  if (done && !coverage) coverage = `${done} · Showing ${d[done].length} of ${d[done].length}`
   return {
+    pageCursor: page ? d.pages?.[page] : undefined,
+    pageAction: page ? `${action}:${page}` : undefined,
     project: baseName(d.project_root ?? d.path) || (d.project_root ?? d.path),
     coverage: refresh.upgrade || coverage,
     recovery,
