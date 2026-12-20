@@ -10,6 +10,7 @@ use Knossos\Maintenance\DatabaseMaintenanceService;
 use Knossos\Mcp\Protocol\ProtocolNegotiator;
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\RequestBudget;
+use Knossos\Query\StalenessSnapshot;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Roots\RootGuard;
 use Knossos\Runtime\ServerEnvironment;
@@ -127,7 +128,8 @@ final readonly class ToolService
         // A lock wait during root lookup can expire before dispatch and enrichment.
         // Plan from the admitted arguments without touching the locked database again.
         if ($result->nextSteps === [] && $result->answer?->reasons === ['time_limit']) {
-            return $result->with(nextSteps: (new NextStepPlanner())->plan($name, $result, $arguments + $retryOptions));
+            $snapshot = new StalenessSnapshot($result->projectId, $result->staleness, $result->snapshotId);
+            return $this->enricher->enrich($result, $name, $response->verbosity, $response->maxChars, $snapshot, $arguments + $retryOptions, $early);
         }
         return $result;
     }

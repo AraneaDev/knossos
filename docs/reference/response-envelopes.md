@@ -211,9 +211,10 @@ the scoped `args` and a reason in `why`. A higher timeout or depth requires
 a new call. At the maximum, narrow the selection or inspect a component.
 
 An `input` action asks for a correction, a `refresh` action suggests a
-separate scan, and `guidance` describes a manual remedy. Their `args` retain
-the original scope for reference. A `cli` action gives a `command` for an
-authorized caller to review.
+separate scan, and `guidance` describes a manual remedy. When space is tight,
+these actions may repeat only the project and explicit refresh choice. If a
+complete retry cannot fit, follow the guidance using your original arguments.
+A `cli` action gives a `command` for an authorized caller to review.
 
 Keep an explicit `refresh_if_stale: false` on follow-up reads. To check a
 dependency path, follow the dependant toward its target and inspect the hop

@@ -22,6 +22,7 @@ use Knossos\Result\ResultEnvelope;
 final readonly class ResultEnricher
 {
     private const COMPACT_EVIDENCE = 3;
+    private const PATH_WARNING = 'Some unresolved paths were omitted to fit max_chars. Retry with the input files in smaller batches to see each path.';
     /** Reserved key under which the evidence list joins the victim walk; NUL keeps it clear of real data keys. */
     private const EVIDENCE_KEY = "\0evidence";
 
@@ -79,8 +80,10 @@ final readonly class ResultEnricher
         $data = $enriched->data;
         $evidence = $enriched->evidence;
         if ($maxChars !== null) {
+            $checkedActions = false;
             while (true) {
-                if ($budget?->remainingMs() === 0) {
+                $expired = $budget?->remainingMs() === 0;
+                if ($expired && $enriched->nextSteps === []) {
                     $met = false;
                     break;
                 }
@@ -88,6 +91,15 @@ final readonly class ResultEnricher
                 $size = $this->measure($this->candidate($enriched, $data, $evidence, $verbosity, $total, $dropped, $maxChars));
                 if ($size <= $maxChars) {
                     $met = true;
+                    break;
+                }
+                if ($expired) {
+                    [$enriched, $saved] = self::compactActions($enriched, $toolName, $size - $maxChars);
+                    $met = $size - $saved <= $maxChars;
+                    if (!$met && !empty($data['unresolved_files'])) {
+                        $enriched = self::compactPaths($enriched, $data, $dropped);
+                        $met = $this->measure($this->candidate($enriched, $data, $evidence, $verbosity, $total, $dropped, $maxChars)) <= $maxChars;
+                    }
                     break;
                 }
                 if (isset($data['sarif'])) {
@@ -103,6 +115,15 @@ final readonly class ResultEnricher
                     continue;
                 }
                 $victim = self::findVictim($data, $evidence);
+                // Discard redundant argument echoes before spending evidence rows.
+                // Keep a replayable retry intact whenever the remaining lists can pay.
+                if ((!$checkedActions || $victim === null) && $enriched->nextSteps !== []) {
+                    $checkedActions = true;
+                    [$enriched, $saved] = self::compactActions($enriched, $toolName, $victim === null ? $size - $maxChars : null, $maxChars);
+                    if ($saved > 0) {
+                        continue;
+                    }
+                }
                 if ($victim === null) {
                     $met = false;
                     break;
@@ -114,7 +135,7 @@ final readonly class ResultEnricher
                 // characters against a 30,000 budget.
                 $label = self::victimLabel($victim);
                 if (end($victim) === 'unresolved_files' && !isset($dropped[$label])) {
-                    $enriched = $enriched->withWarnings(['Some unresolved paths were omitted to fit max_chars. Retry with the input files in smaller batches to see each path.']);
+                    $enriched = $enriched->withWarnings([self::PATH_WARNING]);
                 }
                 $batch = self::batchSize($size, $maxChars, self::victimCount($data, $evidence, $victim));
                 for ($i = 0; $i < $batch; ++$i) {
@@ -181,6 +202,65 @@ final readonly class ResultEnricher
         }
 
         return $final->with(meta: $meta);
+    }
+
+    /**
+     * On expiry preview at most one short input path per list. These lists
+     * repeat the request, so no search or recursive victim walk is needed.
+     *
+     * @param array<string, mixed> $data
+     * @param array<string, int> $dropped
+     */
+    private static function compactPaths(ResultEnvelope $envelope, array &$data, array &$dropped): ResultEnvelope
+    {
+        foreach (['changed_files', 'unresolved_files'] as $key) {
+            if (empty($data[$key])) {
+                continue;
+            }
+            $shown = strlen(json_encode($data[$key][0], JsonRpc::WIRE_FLAGS)) <= 256 ? 1 : 0;
+            $cut = count($data[$key]) - $shown;
+            if ($cut > 0) {
+                $dropped[$key] = ($dropped[$key] ?? 0) + $cut;
+                $data[$key] = array_slice($data[$key], 0, $shown);
+            }
+        }
+        if (isset($dropped['unresolved_files']) && !in_array(self::PATH_WARNING, $envelope->warnings, true)) {
+            return $envelope->withWarnings([self::PATH_WARNING]);
+        }
+        return $envelope;
+    }
+
+    /**
+     * Manual steps can refer to the request instead of repeating its inputs.
+     * A query is indivisible. If the retry cannot fit, explain the one change
+     * to make to the original request and remove the dispatchable tool name.
+     * A null overage means we can still trim lists to cover the difference.
+     *
+     * @return array{ResultEnvelope, int} Updated envelope and bytes saved.
+     */
+    private static function compactActions(ResultEnvelope $envelope, string $toolName, ?int $overage, int $maxChars = PHP_INT_MAX): array
+    {
+        $steps = $envelope->nextSteps;
+        $before = strlen(json_encode($steps, JsonRpc::WIRE_FLAGS));
+        $retry = null;
+        $keep = ['project_id' => true, 'refresh_if_stale' => true];
+        foreach ($steps as $index => $step) {
+            if (($step['tool'] ?? null) === $toolName) {
+                $retry = $index;
+            } elseif (!isset($step['tool']) && isset($step['args'])) {
+                $steps[$index]['args'] = array_intersect_key($step['args'], $keep);
+            }
+        }
+        $after = strlen(json_encode($steps, JsonRpc::WIRE_FLAGS));
+        if ($retry !== null && ($after >= $maxChars || ($overage !== null && $before - $after < $overage))) {
+            $steps[$retry] = [
+                'kind' => 'guidance',
+                'args' => array_intersect_key($steps[$retry]['args'], $keep),
+                'why' => 'Use the original request because the full retry does not fit the response budget. ' . $steps[$retry]['why'],
+            ];
+            $after = strlen(json_encode($steps, JsonRpc::WIRE_FLAGS));
+        }
+        return $after < $before ? [$envelope->with(nextSteps: $steps), $before - $after] : [$envelope, 0];
     }
 
     /**

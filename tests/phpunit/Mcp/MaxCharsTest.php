@@ -10,7 +10,10 @@ use Knossos\Mcp\NextStepPlanner;
 use Knossos\Mcp\ResultEnricher;
 use Knossos\Mcp\ToolService;
 use Knossos\Query\ArchitectureQueryService;
+use Knossos\Query\RequestBudget;
 use Knossos\Query\StalenessProbe;
+use Knossos\Result\Answer;
+use Knossos\Result\Presentation;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Store\StableId;
@@ -38,6 +41,74 @@ final class MaxCharsTest extends KnossosTestCase
         assertSame(['found' => 50, 'shown' => $shown, 'more' => true], $result['presentation']['unresolved_files']);
         assertSame(array_slice($files, 0, $shown), $result['data']['unresolved_files']);
         assertContains('smaller batches', implode(' ', $result['warnings']));
+        self::assertGreaterThan(0, $shown);
+        self::assertSame('input', $result['actions'][0]['kind']);
+        self::assertStringContainsString('paths', $result['actions'][0]['why']);
+        self::assertArrayNotHasKey('files', $result['actions'][0]['args']);
+        self::assertFalse($result['actions'][0]['args']['refresh_if_stale']);
+    }
+
+    #[Group('mcp')]
+    public function testExpiredFormattingStillBoundsRepeatedPathsAndRetainsCounts(): void
+    {
+        $enricher = new ResultEnricher(new StalenessProbe($this->freshTestDatabase()));
+        $files = array_map(static fn(int $i): string => sprintf('src/%092d.php', $i), range(1, 50));
+        $budget = RequestBudget::start(1, static fn(): int => 2_000_000, 0);
+        $data = ['changed_files' => $files, 'unresolved_files' => $files];
+        $result = new ResultEnvelope(
+            'p',
+            's',
+            'summary',
+            $data,
+            answer: Answer::inconclusive('unresolved_files'),
+            presentation: array_fill_keys(array_keys($data), Presentation::list(50, 50)),
+        );
+        $reply = $enricher->enrich($result, 'test_impact', 'full', 4000, arguments: ['files' => $files], budget: $budget)->jsonSerialize();
+        self::assertLessThanOrEqual(4000, strlen(json_encode($reply, \Knossos\Mcp\JsonRpc::WIRE_FLAGS)));
+        self::assertSame(['unresolved_files'], $reply['answer']['reasons']);
+        self::assertSame('input', $reply['actions'][0]['kind']);
+        foreach (array_keys($data) as $key) {
+            $shown = count($reply['data'][$key]);
+            self::assertSame(Presentation::list(50, $shown), $reply['presentation'][$key]);
+            self::assertSame(50 - $shown, $reply['meta']['dropped_items'][$key]);
+        }
+    }
+
+    #[Group('mcp')]
+    public function testRetryKeepsEveryArgumentOrBecomesManualGuidance(): void
+    {
+        $enricher = new ResultEnricher(new StalenessProbe($this->freshTestDatabase()));
+        $files = array_map(static fn(int $i): string => sprintf('src/%092d.php', $i), range(1, 50));
+        $now = 0;
+        $budget = RequestBudget::start(1, static function () use (&$now): int {
+            return $now;
+        });
+        $now = 2_000_000;
+        $timeout = $budget->exhausted('p');
+        foreach ([4000, 12000] as $limit) {
+            $args = ['project_id' => 'p', 'files' => $files, 'timeout_ms' => 1, 'max_chars' => $limit,
+                'verbosity' => 'full', 'refresh_if_stale' => false, 'min_confidence' => 'certain', 'edge_kinds' => ['calls']];
+            foreach ([null, $budget] as $remaining) {
+                $reply = $enricher->enrich($timeout, 'test_impact', 'full', $limit, arguments: $args, budget: $remaining)->jsonSerialize();
+                self::assertLessThanOrEqual($limit, strlen(json_encode($reply, \Knossos\Mcp\JsonRpc::WIRE_FLAGS)));
+                self::assertSame(['state' => 'inconclusive', 'reasons' => ['time_limit']], $reply['answer']);
+                [$action] = $reply['actions'];
+                if ($limit === 4000) {
+                    self::assertSame('guidance', $action['kind']);
+                    self::assertArrayNotHasKey('tool', $action);
+                    self::assertArrayNotHasKey('files', $action['args']);
+                    self::assertStringContainsString('original', $action['why']);
+                    self::assertStringContainsString('timeout_ms', $action['why']);
+                    continue;
+                }
+                self::assertSame('query', $action['kind']);
+                self::assertSame('test_impact', $action['tool']);
+                self::assertGreaterThan(1, $action['args']['timeout_ms']);
+                $expected = $args;
+                $expected['timeout_ms'] = $action['args']['timeout_ms'];
+                self::assertSame($expected, $action['args']);
+            }
+        }
     }
 
     #[Group('mcp')]
