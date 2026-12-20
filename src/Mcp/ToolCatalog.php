@@ -173,7 +173,7 @@ final readonly class ToolCatalog
             [
                 'name' => 'snapshot_diff',
                 'title' => 'Snapshot diff',
-                'description' => 'See what changed architecturally between two scans. Use after a rescan to review added/removed components and relationships instead of eyeballing a code diff. `test_findings` counts the test findings each side has that the other lacks (`not_recorded` when a side kept none), counted as distinct keys rather than the dashboard\'s one row per finding; `bounds.changes_truncated` says whether the graph\'s own changes were cut; `suppressions_invalid` says why a malformed knossos.json suppressed nothing.',
+                'description' => 'Compare added, removed and changed graph facts between two scans. Read presentation for omitted rows. The test_findings section counts distinct keys and reports findings_not_recorded in sections.test_findings.reasons when a side kept none. suppressions_invalid explains configuration errors.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -200,7 +200,7 @@ final readonly class ToolCatalog
                         'baseline_snapshot' => ['type' => 'string', 'minLength' => 1],
                         'budgets' => QualityBudgetsSchema::schema(),
                         'policies' => ['type' => 'array', 'maxItems' => 50, 'items' => self::policySchema()],
-                        'sarif' => ['type' => 'boolean', 'default' => false],
+                        'sarif' => ['type' => 'boolean', 'default' => false, 'description' => 'Include the whole SARIF log. If it exceeds the response budget, meta.omitted_artifacts lists sarif and actions gives the CLI export command.'],
                         'propose_baseline' => ['type' => 'boolean', 'default' => false],
                     ],
                     'required' => ['project_id', 'baseline_snapshot', 'budgets'],
@@ -474,7 +474,7 @@ final readonly class ToolCatalog
             [
                 'name' => 'changed_files_impact',
                 'title' => 'Changed files impact',
-                'description' => 'Map changed files to the components they affect, to scope review or tests to what a change touches. Pass either files, or working_tree: true (optionally with base_ref) to let Git supply them. bounds.truncation_reasons names each bound that cut the answer (time_limit, result_limit, direct_component_limit, changed_file_limit).',
+                'description' => 'Map changed files to the components they affect, to scope review or tests to what a change touches. Pass either files, or working_tree: true (optionally with base_ref) to let Git supply them. Read answer.reasons for unfinished work and presentation for omitted rows.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -509,7 +509,7 @@ final readonly class ToolCatalog
             [
                 'name' => 'test_impact',
                 'title' => 'Test impact',
-                'description' => 'Map a change set to the test files that statically exercise it, ranked by distance. Use to run the relevant tests first in an edit-test loop; the list is a lower bound, so the full suite still has to run. A `launches` hop (a test driving a script in another process) costs no depth; when the search stops at max_depth with dependants unread, bounds.truncation_reasons names depth_horizon.',
+                'description' => 'Map a change set to the test files that statically exercise it, ranked by distance. Use to run the relevant tests first in an edit-test loop; the list is a lower bound, so the full suite still has to run. A `launches` hop (a test driving a script in another process) costs no depth; when the search stops at max_depth with dependants unread, answer.reasons includes depth_horizon. Read presentation for observed and displayed test counts.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -532,7 +532,7 @@ final readonly class ToolCatalog
             [
                 'name' => 'review_diff',
                 'title' => 'Review diff',
-                'description' => 'One-call architectural review of a change set: blast radius, boundary-policy violations touching the change, quality-gate delta vs the last snapshot, and cycles the change participates in. Defaults to the working tree; policies/budgets default to knossos.json. The change\'s dependants are read by one walk from all its components; limit caps only the change.impacted_components listed, change.impacted_total counts them all (direct components apart), and the policy and cycle sections match the whole set; cycles_touching_change lists at most 100 cycles and cycles_total counts them all once its search finished. A change whose reading was cut (its time share, Git\'s or the components\' cap) is status truncated, with change.truncation_reasons naming the bounds; so are policy_check and cycles_touching_change when their own check was cut (the policy counts then lower bounds, the cycle section without cycles_total), and quality_gate when the budget ran out before it finished (no passed).',
+                'description' => 'One-call architectural review of a change set: blast radius, boundary-policy violations touching the change, quality-gate delta vs the last snapshot, and cycles the change participates in. Defaults to the working tree; policies/budgets default to knossos.json. The change\'s dependants are read by one walk from all its components; limit caps only the change.impacted_components listed, change.impacted_total counts them all (direct components apart), and the policy and cycle sections match the whole set; cycles_touching_change lists at most 100 cycles and cycles_total counts them all once its search finished. Read answer.state and answer.reasons in each section. Unfinished counts are lower bounds. An optional check without a baseline reports not_evaluated.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -546,7 +546,7 @@ final readonly class ToolCatalog
                         'max_depth' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 8, 'default' => 4],
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 100],
                         'min_confidence' => ['type' => 'string', 'enum' => ConfidenceRank::enum(), 'default' => 'possible'],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => ReviewDiffService::MAX_TIMEOUT_MS, 'default' => ReviewDiffService::DEFAULT_TIMEOUT_MS, 'description' => 'Budget for the whole review, in milliseconds. The quality gate runs last with what the other sections left; once that is spent it reports status truncated (reason time_limit) instead of a verdict.'],
+                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => ReviewDiffService::MAX_TIMEOUT_MS, 'default' => ReviewDiffService::DEFAULT_TIMEOUT_MS, 'description' => 'Budget for the whole review, in milliseconds. The quality gate runs last with what the other sections left; once that is spent its answer is inconclusive with reason time_limit.'],
                     ],
                     'required' => ['project_id'],
                     'additionalProperties' => false,

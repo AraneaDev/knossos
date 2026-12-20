@@ -284,7 +284,7 @@ final class BundleTest extends KnossosTestCase
             $envelope = $tools->call('architecture_summary', ['project_id' => $projectId]);
             $json = $envelope->jsonSerialize();
             assertSame('compact', $json['meta']['verbosity']);
-            assertArrayContains($json['staleness']['state'], ['fresh', 'stale']); // scanned, so not missing
+            assertArrayContains($json['freshness']['state'], ['fresh', 'stale']); // scanned, so not missing
         } finally {
             $this->removeTempTree($root);
         }

@@ -1180,7 +1180,7 @@ final class CommandsTest extends \Knossos\Tests\Phpunit\KnossosTestCase
             }
             assertSame(0, $exit);
             $result = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
-            assertSame('evaluated', $result['data']['change']['status']);
+            assertSame('complete', $result['data']['change']['answer']['state']);
             assertArrayContains('src/Checkout.php', $result['data']['change']['changed_files']);
         } finally {
             @unlink($dbPath);
@@ -1275,7 +1275,7 @@ final class CommandsTest extends \Knossos\Tests\Phpunit\KnossosTestCase
     public function testQueryCommandSnapshotDiffWithRichDatabase(): void
     {
         // The command prints to stdout; expecting it keeps the run's output clean and checks the summary.
-        $this->expectOutputRegex('/^Compared snapshots with 2 added, removed, changed, or moved facts\./');
+        $this->expectOutputRegex('/^Snapshot only \(unverified\)\. Compared snapshots with 2 added, removed, changed, or moved facts\./');
         // M42 / QueryCommand::run() -- snapshotDiff() happy path with 2
         // different snapshots (archived scan1 ≠ active scan2).
         [$dbPath, $projectId, , $archivedScanId, $cleanup] = $this->richPopulatedTestDatabase();
@@ -1296,7 +1296,7 @@ final class CommandsTest extends \Knossos\Tests\Phpunit\KnossosTestCase
     public function testQueryCommandQualityGateWithRichDatabase(): void
     {
         // The command prints to stdout; expecting it keeps the run's output clean and checks the summary.
-        $this->expectOutputRegex('/^Architecture quality budgets passed\./');
+        $this->expectOutputRegex('/^Snapshot only \(unverified\)\. Architecture quality budgets passed\./');
         // M43 / QueryCommand::run() -- qualityGate() happy path.
         // Uses the archived scan as baseline (which differs from active).
         [$dbPath, $projectId, , $archivedScanId, $cleanup] = $this->richPopulatedTestDatabase();
@@ -1402,7 +1402,7 @@ final class CommandsTest extends \Knossos\Tests\Phpunit\KnossosTestCase
     public function testQueryCommandCheckArchitectureWithRichDatabase(): void
     {
         // The command prints to stdout; expecting it keeps the run's output clean and checks the summary.
-        $this->expectOutputRegex('/^Found 0 declared architecture policy violations\./');
+        $this->expectOutputRegex('/^Snapshot only \(unverified\)\. Found 0 declared architecture policy violations\./');
         // M44 / QueryCommand::run() -- checkArchitecture() happy path.
         // The rich fixture has an explicit 'Checkout' boundary. The policy
         // references this boundary.

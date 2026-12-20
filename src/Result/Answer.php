@@ -20,16 +20,19 @@ final readonly class Answer implements JsonSerializable
         }
     }
 
+    /** All requested work finished. */
     public static function complete(): self
     {
         return new self('complete', []);
     }
 
+    /** Useful evidence survived an unfinished search. */
     public static function partial(string $reason, string ...$others): self
     {
         return new self('partial', array_values(array_unique([$reason, ...$others])));
     }
 
+    /** The available evidence cannot support an answer. */
     public static function inconclusive(string $reason, string ...$others): self
     {
         return new self('inconclusive', array_values(array_unique([$reason, ...$others])));
@@ -42,6 +45,7 @@ final readonly class Answer implements JsonSerializable
     }
 
     /**
+     * Combine requested sections into one verdict.
      * @param array<array-key, self> $sections Pass only requested sections. Optional
      *     unconfigured checks keep their reasons in the section itself.
      */
@@ -62,7 +66,10 @@ final readonly class Answer implements JsonSerializable
         return $supported ? self::partial(...$reasons) : self::inconclusive(...$reasons);
     }
 
-    /** @return array{state: string, reasons: list<string>} */
+    /**
+     * The public coverage state and its ordered reasons.
+     * @return array{state: string, reasons: list<string>}
+     */
     public function jsonSerialize(): array
     {
         return ['state' => $this->state, 'reasons' => $this->reasons];

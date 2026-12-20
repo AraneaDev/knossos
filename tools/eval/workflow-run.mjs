@@ -48,6 +48,47 @@ function direction(row, rows) {
         : failure;
 }
 
+function coverage(o, caseId, fixture, count) {
+    for (const [key, list] of [
+        ["test_files", o.tests],
+        ["test_files_via_wiring", o.wiring],
+    ]) {
+        const c = o.presentation?.[key];
+        if (
+            !Number.isSafeInteger(c?.found) ||
+            c.shown !== list.length ||
+            c.found < c.shown ||
+            c.more !== Boolean(c.found > c.shown)
+        )
+            return false;
+    }
+    const { state, reasons } = o.answer;
+    if (state !== "complete" && /\b0 test files?\b/i.test(o.summary))
+        return false;
+    if (caseId === "unresolved")
+        return (
+            state === "inconclusive" &&
+            reasons.length === 1 &&
+            reasons[0] === "unresolved_files"
+        );
+    if (caseId === "deadline" && reasons.length)
+        return (
+            reasons.length === 1 &&
+            reasons[0] === "time_limit" &&
+            state ===
+                (count > 0 || o.bounds?.edges_examined > 0
+                    ? "partial"
+                    : "inconclusive")
+        );
+    if (fixture === "self" && caseId !== "deadline")
+        return (
+            state === "partial" &&
+            reasons.length === 1 &&
+            reasons[0] === "depth_horizon"
+        );
+    return state === "complete" && reasons.length === 0;
+}
+
 function check(fixture, row, rows) {
     const { caseId, observations: o } = row;
     if (row.status !== "ok" || !o) return failure;
@@ -62,6 +103,8 @@ function check(fixture, row, rows) {
     )
         return failure;
     const count = o.tests.length + o.wiring.length;
+    if (o.schema_version === 2 && !coverage(o, caseId, fixture, count))
+        return failure;
     if (caseId === "limit-five" && count > 5) return failure;
     if (["default", "limit-five"].includes(caseId)) {
         if (
@@ -80,22 +123,31 @@ function check(fixture, row, rows) {
         )
             return failure;
         if (o.summary === zero) return "defect";
-        return /unresolved|could not resolve|not resolved|did not resolve/i.test(
+        return /unresolved|could not resolve|not resolved|did not resolve|none of the supplied paths resolved/i.test(
             o.summary,
         )
             ? "pass"
             : failure;
     }
     if (caseId === "deadline") {
-        const reasons = o.bounds?.truncation_reasons;
+        const reasons =
+            o.schema_version === 2
+                ? o.answer.reasons
+                : o.bounds?.truncation_reasons;
+        const stopped =
+            o.schema_version === 2
+                ? o.answer.state !== "complete"
+                : o.truncated;
         const mentionsTimeout = /time.limit|deadline|timed out|timeout/i.test(
             o.summary,
         );
         if (!Array.isArray(reasons) || o.unresolved?.length) return failure;
-        if (fixture !== "self" && o.truncated === false && reasons.length === 0)
-            return mentionsTimeout ? failure : "unaffected";
+        if (fixture !== "self" && stopped === false && reasons.length === 0)
+            return mentionsTimeout || (fixture === "trace" && count === 0)
+                ? failure
+                : "unaffected";
         if (
-            o.truncated !== true ||
+            stopped !== true ||
             reasons.length !== 1 ||
             reasons[0] !== "time_limit"
         )
@@ -117,6 +169,16 @@ export function verdict(revision, fixture, row, rows) {
     const expected = plan.expectedFailures[revision]?.[fixture]?.includes(
         row.caseId,
     );
+    if (revision !== ORIGINAL && row.caseId !== "scan") {
+        const o = row.observations;
+        if (
+            o?.schema_version !== 2 ||
+            !Array.isArray(o.answer?.reasons) ||
+            !["complete", "partial", "inconclusive"].includes(o.answer.state) ||
+            (o.answer.state === "complete") !== (o.answer.reasons.length === 0)
+        )
+            return failure;
+    }
     const outcome = check(fixture, row, rows);
     // Smaller fixtures can finish or yield results before the deadline.
     if (outcome === "unaffected") return "pass";

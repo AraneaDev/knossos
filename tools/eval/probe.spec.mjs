@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, it, expect } from "vitest";
+import { verdict } from "./workflow-run.mjs";
 import { prepareWorkflow } from "./workflows.mjs";
 let root;
 beforeEach(async () => {
@@ -24,6 +25,10 @@ it("replays actions verbatim", async () => {
             limits: { dataDir: path.join(root, "data"), warm: !!snapshot },
         });
         snapshot ??= rows[0].snapshot;
+        for (const row of rows)
+            expect(verdict("candidate", "trace", row, rows), row.caseId).toBe(
+                "pass",
+            );
         expect(snapshot).toMatch(/^scan_/);
         for (const caseId of [
             "default",
@@ -47,6 +52,9 @@ it("replays actions verbatim", async () => {
         ).toEqual(["tests/WiringTest.php"]);
         if (transport === "cli") continue;
         const [impact, suggested, swapped] = rows.slice(-3);
+        expect(impact.observations.action.kind).toBe("query");
+        expect(suggested.args.to).toBe("App\\Price::cost");
+        expect(suggested.observations.paths).toBeGreaterThan(0);
         expect(suggested.args).toEqual(impact.observations.action.args);
         expect(suggested.operation).toEqual(impact.observations.action.tool);
         expect(suggested.snapshot).toBe(snapshot);

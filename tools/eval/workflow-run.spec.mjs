@@ -179,7 +179,9 @@ it.each(["trace", ...SIZING_WORKFLOW_IDS])(
         expect(check({})).toBe("known-failure");
         expect(check({}, "candidate")).toBe("unexpected-failure");
         expect(check({ summary: "Timed out" })).toBe("unexpected-pass");
-        expect(check({ summary: "Timed out" }, "candidate")).toBe("pass");
+        expect(check({ summary: "Timed out" }, "candidate")).toBe(
+            "unexpected-failure",
+        );
         expect(
             check({
                 tests: ["test.php"],
@@ -192,6 +194,14 @@ it.each(["trace", ...SIZING_WORKFLOW_IDS])(
                 bounds: { truncation_reasons: [] },
                 summary: zero,
             }),
+        ).toBe(fixture === "trace" ? "unexpected-failure" : "pass");
+        expect(
+            check({
+                truncated: false,
+                bounds: { truncation_reasons: [] },
+                tests: ["test.php"],
+                summary: "1 test found",
+            }),
         ).toBe("pass");
         expect(
             check({ truncated: false, bounds: { truncation_reasons: [] } }),
@@ -203,3 +213,71 @@ it.each(["trace", ...SIZING_WORKFLOW_IDS])(
         expect(check({ unresolved: ["wrong.php"] })).toBe("unexpected-failure");
     },
 );
+
+it("requires v2 search coverage independently of display limits", () => {
+    const make = (state, reasons, summary = "Time limit expired.") => ({
+        schema_version: 2,
+        answer: { state, reasons },
+        summary,
+        tests: [],
+        wiring: [],
+        unresolved: [],
+        presentation: Object.fromEntries(
+            ["test_files", "test_files_via_wiring"].map((k) => [
+                k,
+                { found: 0, shown: 0, more: false },
+            ]),
+        ),
+    });
+    const check = (observations, fixture = "trace", caseId = "deadline") =>
+        verdict(
+            "candidate",
+            fixture,
+            { caseId, status: "ok", observations },
+            [],
+        );
+    const complete = make("complete", [], "0 tests found.");
+    expect(check(complete)).toBe("unexpected-failure");
+    expect(check(complete, "fan-in")).toBe("pass");
+    expect(check(make("inconclusive", ["time_limit"]))).toBe("pass");
+    expect(check(make("complete", ["time_limit"]))).toBe("unexpected-failure");
+    expect(check(make("inconclusive", ["depth_horizon"]))).toBe(
+        "unexpected-failure",
+    );
+    const partial = make(
+        "partial",
+        ["depth_horizon"],
+        "At least 26 tests found.",
+    );
+    partial.tests = ["a.php"];
+    partial.presentation.test_files = { found: 26, shown: 1, more: true };
+    expect(check(partial, "self", "limit-five")).toBe("pass");
+    expect(
+        check({ ...partial, answer: complete.answer }, "self", "limit-five"),
+    ).toBe("unexpected-failure");
+    expect(
+        check(
+            make(
+                "inconclusive",
+                ["time_limit"],
+                "Snapshot only (stale). 0 test files statically exercise the change. Time limit expired.",
+            ),
+        ),
+    ).toBe("unexpected-failure");
+    const unresolved = {
+        ...make(
+            "inconclusive",
+            ["unresolved_files"],
+            "None of the supplied paths resolved.",
+        ),
+        unresolved: ["src/Scan/NoSuchFile.php"],
+    };
+    expect(check(unresolved, "trace", "unresolved")).toBe("pass");
+    expect(
+        check(
+            { ...unresolved, answer: complete.answer },
+            "trace",
+            "unresolved",
+        ),
+    ).toBe("unexpected-failure");
+});

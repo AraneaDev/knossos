@@ -383,7 +383,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 ],
             ],
             array_slice(array_map(static fn(array $entry): array => ['path' => $entry['path'], 'start_line' => null, 'end_line' => null], $testFiles), 0, self::MAX_EVIDENCE),
-            ['Test impact is a static lower bound: run these first, not only these. Data-driven tests, fixtures, and glob-only discovery are not visible to the graph, and the test search is bounded; see bounds.truncation_reasons.'],
+            ['Test impact is a static lower bound: run these first, not only these. Data-driven tests, fixtures, and glob-only discovery are not visible to the graph, and the test search is bounded; see answer.reasons and presentation.'],
             $reasons !== [],
             answer: $answer,
             presentation: QueryCoverage::lists($data, ['test_files' => $found, 'test_files_via_wiring' => $foundWired]) + $routes,

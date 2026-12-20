@@ -624,7 +624,7 @@ final class McpTest extends KnossosTestCase
         assertSame(25, $data['bounds']['max_changes']);
         assertSame(25, $data['bounds']['reported_changes']);
         assertSame(true, $data['bounds']['total_changes'] > 25);
-        assertSame(true, $envelope['truncated']);
+        assertSame(true, $envelope['presentation']['changes.boundaries.added']['more']);
 
         // Structural sections (components, boundaries) consume the budget first.
         assertSame(true, count($data['changes']['components']['added']) > 0);

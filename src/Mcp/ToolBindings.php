@@ -8,6 +8,8 @@ use Closure;
 use InvalidArgumentException;
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\GraphSizedBudget;
+use Knossos\Query\MissingGraph;
+use Knossos\Result\OperationKinds;
 use Knossos\Result\ResultEnvelope;
 use LogicException;
 
@@ -143,7 +145,14 @@ final class ToolBindings
             );
         }
 
-        return (self::binding($tool)['call'])($queries, array_values($values), $values);
+        try {
+            return (self::binding($tool)['call'])($queries, array_values($values), $values);
+        } catch (MissingGraph $error) {
+            if (OperationKinds::for('tool', $tool) !== 'analytical') {
+                throw $error;
+            }
+            return $error->result();
+        }
     }
 
     /**

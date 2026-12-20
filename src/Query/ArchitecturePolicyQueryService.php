@@ -86,10 +86,14 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
      * @param list<string> $touchingIds
      * @param (Closure(array<string, mixed>): bool)|null $include
      */
-    public function checkArchitecture(string $projectId, ?array $policies, string $minConfidence = 'possible', int $limit = 100, int $maxEdges = self::DEFAULT_MAX_EDGES, int $timeoutMs = 1000, array $sourceFiles = [], array $touchingIds = [], ?Closure $include = null): ResultEnvelope
+    public function checkArchitecture(string $projectId, ?array $policies, string $minConfidence = 'possible', int $limit = 100, int $maxEdges = self::DEFAULT_MAX_EDGES, int $timeoutMs = 1000, array $sourceFiles = [], array $touchingIds = [], ?Closure $include = null, bool $exportAll = false): ResultEnvelope
     {
         $project = $this->project($projectId);
         self::assertLimit($limit);
+        // An explicit machine export needs every observed violation, including those past the display page.
+        if ($exportAll) {
+            $limit = PHP_INT_MAX;
+        }
         $confidenceRank = $this->confidenceQueryBounds($maxEdges, $timeoutMs, $minConfidence, GraphSizedBudget::MAX_MS);
         $policies ??= self::declaredPolicies((string) $project['root_realpath']);
         $compiled = $this->compilePolicies($projectId, self::validatePolicies($policies));
@@ -253,7 +257,7 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
     }
 
     /**
-     * The columns a violation record reads, for the listed edges only (at most 100), by id.
+     * The columns a violation record reads, for the listed edges only, by id.
      *
      * @param list<string> $edgeIds
      * @return array<string, array<string, mixed>>

@@ -174,16 +174,26 @@ async function stdio(ctx, run) {
 }
 
 function observations(envelope) {
-    const { summary, warnings, truncated, data, next_steps } = envelope;
-    const result = { summary, warnings, truncated };
-    if (data.bounds) result.bounds = data.bounds;
+    const { summary, warnings, data, schema_version = 1 } = envelope;
+    if (![1, 2].includes(schema_version))
+        throw Error("Unsupported analytical schema");
+    const result = { summary, warnings, schema_version };
+    if (schema_version === 2) {
+        result.answer = envelope.answer;
+        result.presentation = envelope.presentation;
+        result.bounds = { ...data.bounds, ...envelope.bounds };
+        if (envelope.actions?.length) result.action = envelope.actions[0];
+    } else {
+        result.truncated = envelope.truncated;
+        if (data.bounds) result.bounds = data.bounds;
+        if (envelope.next_steps?.length) result.action = envelope.next_steps[0];
+    }
     if (data.test_files) {
         result.tests = data.test_files.map((t) => t.path);
         result.wiring = data.test_files_via_wiring.map((t) => t.path);
         result.unresolved = data.unresolved_files;
     }
     if (data.paths) result.paths = data.paths.length;
-    if (next_steps?.length) result.action = next_steps[0];
     return result;
 }
 
@@ -201,8 +211,9 @@ async function replay(call, project_id, name) {
         project_id,
         symbol: component.id,
     });
-    const action = impact.next_steps?.[0];
+    const action = observations(impact).action;
     if (
+        (impact.schema_version === 2 && action?.kind !== "query") ||
         action?.tool !== "explain_flow" ||
         !action.args?.from ||
         !action.args.to

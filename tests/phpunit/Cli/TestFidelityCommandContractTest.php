@@ -96,7 +96,7 @@ final class TestFidelityCommandContractTest extends KnossosTestCase
             file_put_contents($root . '/src/UserService.ts', (string) file_get_contents($root . '/src/UserService.ts') . "// changed\n");
 
             self::assertSame(implode("\n", [
-                'tests/ghost.test.ts:1  OVER_MOCKING warning  1/1 dependencies mocked, 1 production assertions: over-mocked',
+                'Snapshot only (stale). tests/ghost.test.ts:1  OVER_MOCKING warning  1/1 dependencies mocked, 1 production assertions: over-mocked',
                 'tests/ghost.test.ts:6  GHOST_MEMBER definite  vi.spyOn UserService.getProfil stubs getProfil, which UserService no longer has; did you mean getProfile?',
                 'tests/ghost.test.ts:6  STALE_SINCE warning  stale since HEAD: UserService changed, tests/ghost.test.ts untouched; review: getProfil',
                 '3 test-fidelity findings.',
@@ -115,7 +115,7 @@ final class TestFidelityCommandContractTest extends KnossosTestCase
             self::assertSame([(string) file_get_contents(self::repositoryRoot() . '/tests/Fixtures/test-fidelity/synthesis-expected/ts-typed-no-values.txt'), $golden], [$run('synthesize-mock', [$projectId, 'Typed'], ['no-values' => ['']]), $run('synthesize-mock', [$projectId, 'Typed'], ['no-values' => ['false']])]);
             self::assertSame((string) file_get_contents(self::repositoryRoot() . '/tests/Fixtures/test-fidelity/synthesis-expected/rs-store-hand-written.txt'), $run('synthesize-mock', [$projectId, 'Store'], ['language' => ['rust'], 'framework' => ['hand-written']]));
             $json = json_decode($run('synthesize-mock', [$projectId, 'Typed'], ['json' => ['true']]), true, 512, JSON_THROW_ON_ERROR);
-            self::assertSame([$golden, 'vitest', 'default', true], [$json['data']['template'], $json['data']['framework'], $json['data']['framework_source'], $json['data']['complete']]);
+            self::assertSame([$golden, 'vitest', 'default', 'complete'], [$json['data']['template'], $json['data']['framework'], $json['data']['framework_source'], $json['answer']['state']]);
         }, 'synthesis');
         self::assertSame(['framework' => 'framework', 'language' => 'language', 'no-values' => 'include_values'], QueryCommand::optionArguments('synthesize-mock'));
     }
@@ -149,7 +149,7 @@ final class TestFidelityCommandContractTest extends KnossosTestCase
             self::assertSame(implode("\n", [
                 'unmatched: rust/fixtures/bundles.fixture.json',
                 'unparsable: tests/fixtures/invalid.json (invalid JSON)',
-                '0 fixture drift findings in 5 fixture files.',
+                'Some fixture files could not be read or parsed. 0 fixture drift findings in 5 fixture files.',
             ]) . "\n", $run('check-fixtures', [$projectId, 'rust/fixtures', 'tests/fixtures/invalid.json'], []));
         }, 'fixtures/healthy');
     }

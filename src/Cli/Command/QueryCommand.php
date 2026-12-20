@@ -10,12 +10,14 @@ use Knossos\Cli\CliCommandContext;
 use Knossos\Cli\ProjectReference;
 use Knossos\Git\ProcessGitHistoryProvider;
 use Knossos\Git\ProcessGitWorkingTreeProvider;
+use Knossos\Mcp\ResultEnricher;
 use Knossos\Mcp\ToolArgumentPreflight;
 use Knossos\Mcp\ToolArgumentSpec;
 use Knossos\Mcp\ToolBindings;
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\CreationBrief\CreationBriefRenderer;
 use Knossos\Query\StalenessProbe;
+use Knossos\Result\AnalyticalProjection;
 use Knossos\Result\ResultEnvelope;
 
 /**
@@ -101,6 +103,10 @@ final class QueryCommand implements CliCommand
         ToolArgumentPreflight::check($tool, $arguments);
         $result = ToolBindings::call($tool, $this->queries($command, $context), $values);
 
+        if ($result->answer !== null) {
+            $enricher = new ResultEnricher(new StalenessProbe($context->database()));
+            $result = $enricher->enrich($result, $tool, 'full', arguments: array_intersect_key($values, $arguments));
+        }
         return $this->render($command, $result, $options, $context);
     }
 
@@ -181,6 +187,10 @@ final class QueryCommand implements CliCommand
     private function render(string $command, ResultEnvelope $result, array $options, CliCommandContext $context): int
     {
         $json = $context->options->flag($options, 'json');
+        if ($result->answer?->reasons === ['missing_graph']) {
+            $context->output($result->jsonSerialize(), $json, $result->summary);
+            return CliCommand::EXIT_ERROR;
+        }
         $text = match ($command) {
             'list-projects' => self::projectLines($result),
             'untested-code' => self::untestedLines($result),
@@ -189,13 +199,16 @@ final class QueryCommand implements CliCommand
             'verify-test-doubles' => self::doubleLines($result),
             'check-fixtures' => self::fixtureLines($result),
             'synthesize-mock' => rtrim($result->data['template'], "\n"),
-            'creation-brief' => $json ? '' : CreationBriefRenderer::lines($result->data, (new StalenessProbe($context->database()))->probe($result->projectId)),
+            'creation-brief' => $json ? '' : CreationBriefRenderer::lines($result->data, $result->staleness),
             'architecture-trends' => $result->data['release_notes']['markdown'] ?? $result->summary,
             'export-diagram' => $result->data['diagram'],
             'export-agent-brief' => self::writeBrief($result, $context->options->single($options, 'out')),
             'quality-gate' => self::gateLines($result),
             default => $result->summary,
         };
+        if ($command !== 'synthesize-mock' && $command !== 'creation-brief') {
+            $text = AnalyticalProjection::prefix($result->staleness['state'] ?? null) . $text;
+        }
         $context->output($result->jsonSerialize(), $json, $text);
         if ($command === 'creation-brief' && !$json) {
             // The brief may be partial (an unreadable knossos.json); the envelope says why, the text did not.

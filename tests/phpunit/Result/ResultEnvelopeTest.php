@@ -455,7 +455,15 @@ final class ResultEnvelopeTest extends TestCase
             'meta' => ['duration' => 1],
         ], $result);
         $this->assertMatchesSchema($result);
-        $this->assertArrayNotHasKey('schema_version', $copy->jsonSerialize());
+        $this->assertSame(2, $copy->jsonSerialize()['schema_version']);
+        $this->assertMatchesSchema($copy->jsonSerialize());
+    }
+
+    public function testEmptyEvidenceRecordsEncodeAsMaps(): void
+    {
+        $result = new ResultEnvelope('p', 's', 'Empty record', [], evidence: [[]], answer: Answer::complete());
+        $this->assertMatchesSchema($result->jsonSerialize());
+        $this->assertSame('[{}]', json_encode($result->jsonSerialize()['evidence'], JSON_THROW_ON_ERROR));
     }
 
     public function testSchemaRejectsIncompleteOrAmbiguousResults(): void

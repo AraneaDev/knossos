@@ -128,7 +128,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         if ($this->expired($deadline)) {
             return $stopped();
         }
-        $policyResult = $policies === [] ? null : ($policyCheck ?? $this->policyQueries->checkArchitecture($projectId, $policies, limit: 100, maxEdges: ArchitecturePolicyQueryService::DEFAULT_MAX_EDGES, timeoutMs: $this->policyTimeout($deadline)));
+        $policyResult = $policies === [] ? null : (($sarif ? null : $policyCheck) ?? $this->policyQueries->checkArchitecture($projectId, $policies, limit: 100, maxEdges: ArchitecturePolicyQueryService::DEFAULT_MAX_EDGES, timeoutMs: $this->policyTimeout($deadline), exportAll: $sarif));
         // Edge/time truncation means not every relationship was inspected, so
         // the count is only a lower bound: the gate cannot pass on it. A check
         // stopped by the time when the gate's own deadline has passed too is the

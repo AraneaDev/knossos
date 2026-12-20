@@ -6,11 +6,12 @@ namespace Knossos\Mcp;
 
 use InvalidArgumentException;
 use Knossos\Query\ArchitectureQueryService;
+use Knossos\Query\StalenessProbe;
 
 /**
  * MCP resources: per-project orientation documents a client can pin into a
  * session without a tool round-trip. Read-only over the same query facade the
- * tools use; unknown or unscanned URIs read as null (protocol error -32002).
+ * tools use; unknown URIs read as null (protocol error -32002).
  */
 final readonly class ResourceService
 {
@@ -22,7 +23,7 @@ final readonly class ResourceService
 
     private const URI_PATTERN = '#^knossos://(project_[a-f0-9]{64})/(summary|boundaries|brief)$#';
 
-    public function __construct(private ArchitectureQueryService $queries) {}
+    public function __construct(private ArchitectureQueryService $queries, private ?ResultEnricher $enricher = null) {}
 
     /**
      * One page of resources, PAGE_SIZE projects at a time in creation order,
@@ -110,9 +111,9 @@ final readonly class ResourceService
     }
 
     /**
-     * One resource's contents, or null when the URI is unknown or the project unscanned.
+     * One resource's contents, or null when the URI is unknown.
      *
-     * @return array<string, mixed>|null null when the URI is unknown or the project is unscanned
+     * @return array<string, mixed>|null null when the URI is unknown
      */
     public function read(string $uri): ?array
     {
@@ -122,8 +123,8 @@ final readonly class ResourceService
         [, $projectId, $section] = $matches;
         try {
             [$mimeType, $text] = match ($section) {
-                'summary' => ['application/json', $this->json($this->queries->services()->summaryQueries->architectureSummary($projectId)->jsonSerialize())],
-                'boundaries' => ['application/json', $this->json($this->queries->services()->summaryQueries->listBoundaries($projectId)->jsonSerialize())],
+                'summary' => ['application/json', $this->json('architecture_summary', $projectId)],
+                'boundaries' => ['application/json', $this->json('list_boundaries', $projectId)],
                 // The brief at the size export_agent_brief answers with by default.
                 'brief' => ['text/markdown', (string) $this->queries->services()->briefQueries->exportAgentBrief($projectId, ToolArgumentSpec::for('export_agent_brief')->bounds('max_chars')['default'])->data['markdown']],
             };
@@ -133,13 +134,11 @@ final readonly class ResourceService
         return ['contents' => [['uri' => $uri, 'mimeType' => $mimeType, 'text' => $text]]];
     }
 
-    /**
-     * Encode a resource payload for the wire.
-     *
-     * @param array<string, mixed> $value
-     */
-    private function json(array $value): string
+    /** Use the same confined freshness probe and read-only binding as the tool. */
+    private function json(string $tool, string $projectId): string
     {
-        return json_encode($value, JsonRpc::WIRE_FLAGS);
+        $result = ToolBindings::call($tool, $this->queries, ToolBindings::read($tool, ['project_id' => $projectId]));
+        $enricher = $this->enricher ?? new ResultEnricher(new StalenessProbe($this->queries->services()->pdo, rootAdmitted: static fn(): bool => false));
+        return json_encode($enricher->enrich($result, $tool, 'full', 30_000), JsonRpc::WIRE_FLAGS);
     }
 }

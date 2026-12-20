@@ -110,7 +110,7 @@ final class ProjectListCommandTest extends KnossosTestCase
             $json = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
         }
         self::assertSame(3, $status);
-        self::assertTrue($json['truncated']);
+        self::assertSame(['state' => 'inconclusive', 'reasons' => ['time_limit']], $json['answer']);
 
         $errors = fopen('php://memory', 'w+');
         self::assertIsResource($errors);
@@ -233,6 +233,12 @@ final class ProjectListCommandTest extends KnossosTestCase
             $output = (string) ob_get_clean();
         }
 
-        return $json ? json_decode($output, true, 512, JSON_THROW_ON_ERROR) : $output;
+        if (!$json) {
+            return $output;
+        }
+        $result = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(2, $result['schema_version']);
+        self::assertSame('complete', $result['answer']['state']);
+        return $result['data'];
     }
 }

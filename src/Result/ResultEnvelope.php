@@ -127,7 +127,7 @@ final readonly class ResultEnvelope implements JsonSerializable
 
     /**
      * Project an analytical result with the renderer’s freshness and typed actions.
-     * Legacy envelopes must acquire an explicit verdict before cutover.
+     * Administrative and lifecycle envelopes keep their original response shape.
      *
      * @param array<string, mixed> $freshness
      * @param list<array<string, mixed>> $actions
@@ -147,12 +147,12 @@ final readonly class ResultEnvelope implements JsonSerializable
             'schema_version' => 2,
             'project_id' => $this->projectId,
             'snapshot_id' => $this->snapshotId,
-            'summary' => $this->summary,
+            'summary' => AnalyticalProjection::prefix($freshness['state']) . $this->summary,
             'answer' => $this->answer->jsonSerialize(),
             'freshness' => $freshness,
             'presentation' => $this->presentation ?: (object) [],
-            'data' => $this->data ?: (object) [],
-            'evidence' => $this->evidence,
+            'data' => AnalyticalProjection::data($this->data) ?: (object) [],
+            'evidence' => array_map(static fn(array $item) => $item ?: (object) [], $this->evidence),
             'actions' => $actions,
         ];
         if ($this->bounds !== []) {
@@ -174,6 +174,22 @@ final readonly class ResultEnvelope implements JsonSerializable
      */
     public function jsonSerialize(): array
     {
+        if ($this->answer !== null) {
+            $freshness = $this->staleness ?? ['state' => 'not_applicable'];
+            if ($freshness['state'] === 'missing') {
+                $freshness['state'] = 'not_applicable';
+            }
+            if (isset($freshness['added_files_truncated'])) {
+                $freshness['added_files_lower_bound'] = $freshness['added_files_truncated'];
+                unset($freshness['added_files_truncated']);
+            }
+            $actions = array_map(static fn(array $step): array => isset($step['tool'])
+                ? ['kind' => 'query'] + $step
+                : ['kind' => 'cli', 'command' => $step['shell'], 'why' => $step['why']], $this->nextSteps);
+            $out = $this->v2($freshness, $actions);
+            $out['presentation'] = AnalyticalProjection::presentation($this, $this->meta['dropped_items'] ?? [], $this->meta['evidence_total'] ?? count($this->evidence));
+            return $out;
+        }
         $out = [
             'project_id' => $this->projectId,
             'snapshot_id' => $this->snapshotId,

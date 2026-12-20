@@ -257,6 +257,10 @@ final class MaxCharsTest extends KnossosTestCase
 
         assertSame(true, $result->meta['result_bytes'] <= 30_000);
         assertSame(30_000, $result->meta['max_chars']);
+        $wire = $result->jsonSerialize();
+        assertSame('complete', $wire['answer']['state']);
+        assertSame(['found' => 400, 'shown' => count($wire['data']['usages']), 'more' => true], $wire['presentation']['usages']);
+        assertSame(strlen(json_encode($wire, \Knossos\Mcp\JsonRpc::WIRE_FLAGS)), $wire['meta']['result_bytes']);
         assertSame(true, $result->truncated);
         // An explicit budget still wins: raising it returns what the default trimmed.
         $wider = $tools->call('list_usages', $usages + ['max_chars' => 100_000]);

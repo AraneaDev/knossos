@@ -97,7 +97,7 @@ abstract readonly class AbstractArchitectureQueryService
             throw new InvalidArgumentException(sprintf('Project not found: %s', $projectId));
         }
         if (!is_string($project['active_scan_id']) || $project['active_scan_id'] === '') {
-            throw new InvalidArgumentException(sprintf('Project has no active snapshot: %s', $projectId));
+            throw new MissingGraph($projectId);
         }
 
         return $project;

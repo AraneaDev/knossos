@@ -31,7 +31,7 @@ final readonly class ResultEnricher
      */
     public function __construct(
         private StalenessProbe $probe,
-        private NextStepPlanner $planner,
+        private NextStepPlanner $planner = new NextStepPlanner(),
         private ?Closure $measurer = null,
     ) {}
 
@@ -67,11 +67,15 @@ final readonly class ResultEnricher
         $total = count($envelope->evidence);
         $base = $verbosity === 'compact' ? $this->compact($toolName === 'dependency_cycles' ? self::namedCycles($envelope) : $envelope) : $envelope;
 
-        $staleness = $probed !== null
+        $snapshot = $probed !== null
             && $probed->projectId === $envelope->projectId
             && $probed->activeScanId === $envelope->snapshotId
-            ? $probed->staleness
-            : $this->probe->probe($envelope->projectId);
+            ? $probed
+            : $this->probe->snapshot($envelope->projectId);
+        $staleness = $snapshot->staleness;
+        if ($envelope->answer !== null && $envelope->snapshotId !== '' && $snapshot->activeScanId !== $envelope->snapshotId) {
+            $staleness = ['state' => 'unverified', 'guidance' => 'This snapshot is not the active scan.'];
+        }
         $steps = $this->planner->plan($toolName, $envelope, $arguments);
         $enriched = $base->with(staleness: $staleness, nextSteps: $steps);
 
@@ -82,10 +86,23 @@ final readonly class ResultEnricher
         $evidence = $enriched->evidence;
         if ($maxChars !== null) {
             while (true) {
+                self::resumeAfterTrim($data, array_keys($trimmedLists));
                 $size = $this->measure($this->candidate($enriched, $data, $evidence, $verbosity, $total, $dropped, $maxChars));
                 if ($size <= $maxChars) {
                     $met = true;
                     break;
+                }
+                if (isset($data['sarif'])) {
+                    unset($data['sarif']);
+                    $command = sprintf(
+                        'knossos quality-gate %s %s --budgets=budgets.json%s --sarif --json',
+                        escapeshellarg($enriched->projectId),
+                        escapeshellarg($data['baseline_snapshot']),
+                        empty($arguments['policies']) ? '' : ' --policies=policies.json',
+                    );
+                    $why = 'SARIF omitted to fit max_chars. Save the original budgets and any policies as JSON and run this command with authorized project access.';
+                    $enriched = $enriched->with(nextSteps: [['shell' => $command, 'why' => $why]], meta: ['omitted_artifacts' => ['sarif']])->withWarnings([$why]);
+                    continue;
                 }
                 $victim = self::findVictim($data, $evidence);
                 if ($victim === null) {
@@ -111,7 +128,6 @@ final readonly class ResultEnricher
                 }
             }
         }
-        self::resumeAfterTrim($data, array_keys($trimmedLists));
 
         $budgetUnmet = $maxChars !== null && !$met;
         $truncated = $enriched->truncated || $dropped !== [];
@@ -134,7 +150,7 @@ final readonly class ResultEnricher
             bounds: $enriched->bounds,
         );
 
-        $meta = [
+        $meta = ($enriched->meta ?? []) + [
             'result_bytes' => 0,
             'verbosity' => $verbosity,
             'evidence_total' => $total,
@@ -175,7 +191,7 @@ final readonly class ResultEnricher
      */
     private function candidate(ResultEnvelope $enriched, array $data, array $evidence, string $verbosity, int $total, array $dropped, int $maxChars): ResultEnvelope
     {
-        $meta = [
+        $meta = ($enriched->meta ?? []) + [
             'result_bytes' => 99_999_999,
             'verbosity' => $verbosity,
             'evidence_total' => $total,
@@ -295,7 +311,7 @@ final readonly class ResultEnricher
      * budget left four names of a 61-member cycle and no way to read the
      * rest, where dropping whole cycles leaves a next_offset to resume at.
      */
-    private const WHOLE_SEQUENCES = ['nodes', 'hops'];
+    private const WHOLE_SEQUENCES = ['nodes', 'hops', 'answer', 'sections', 'unresolved_files', 'sarif', 'truncation_reasons', 'candidate_truncation_reasons'];
 
     /** The key of a paged record's list that stays whole; see WHOLE_SEQUENCES. */
     private const WHOLE_PAGED_MEMBERS = 'members';
@@ -485,11 +501,16 @@ final readonly class ResultEnricher
 
     private function compact(ResultEnvelope $envelope): ResultEnvelope
     {
-        [$data, $legend] = BoundaryLegend::compress($envelope->data);
+        $data = $envelope->data;
+        unset($data['sarif']);
+        [$data, $legend] = BoundaryLegend::compress($data);
         if ($legend !== []) {
             $data['boundary_legend'] = $legend;
         }
         [$data, $components, $idToName] = ComponentLegend::compressWithIndex($data);
+        if (isset($envelope->data['sarif'])) {
+            $data['sarif'] = $envelope->data['sarif'];
+        }
         if ($components !== []) {
             $data['component_legend'] = $components;
         }
