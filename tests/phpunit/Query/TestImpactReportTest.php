@@ -32,7 +32,7 @@ final class TestImpactReportTest extends KnossosTestCase
         $queries = ArchitectureQueryService::forDatabase($pdo);
 
         assertSame(
-            '1 test file statically exercise the change.',
+            '1 test file statically exercises the change.',
             $queries->services()->changeQueries->testImpact($ids['project'], files: ['src/Checkout.php'])->summary,
         );
 
@@ -59,7 +59,9 @@ final class TestImpactReportTest extends KnossosTestCase
         self::addTestFile($repository, $ids, 'tests/CrowdedTest.php', ['Delta', 'Bravo', 'Alpha', 'Charlie']);
         $repository->completeScan($ids['project'], $ids['scan']);
 
-        $file = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->testImpact($ids['project'], files: ['src/Checkout.php'])->data['test_files'][0];
+        $impact = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->testImpact($ids['project'], files: ['src/Checkout.php']);
+        $file = $impact->data['test_files'][0];
+        self::assertSame(['found' => 4, 'shown' => 3, 'more' => true], $impact->presentation['test_files.0.via'] ?? null);
 
         assertSame(['Alpha', 'Bravo', 'Charlie'], $file['via'], 'Three names, in order, not the first three the walk met.');
     }

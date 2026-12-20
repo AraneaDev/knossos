@@ -226,7 +226,9 @@ final class HealthTest extends KnossosTestCase
         $whole = ArchitectureQueryService::forDatabase($pdo)->services()->healthQueries->architectureHealth($ids['project']);
 
         assertSame(2, count($bounded->data['hubs']));
-        assertSame(true, str_starts_with($bounded->summary, 'Ranked 2 hubs, 2 static hotspots, and 0 dead-code candidates: 0 with no inbound reference, 0 reached only by tests.'), $bounded->summary);
+        self::assertStringStartsWith('The time limit expired before the search finished.', $bounded->summary);
+        self::assertStringNotContainsString('0 dead-code candidates', $bounded->summary);
+        self::assertSame('inconclusive', $bounded->data['sections']['dead_code_candidates']['state']);
         // The expired deadline also skips the cycle check, named since a cut
         // cycle scan marks the ranking truncated.
         assertSame(true, str_contains($bounded->summary, 'The ranking was truncated (time_limit, cycle_scan)'));

@@ -114,10 +114,12 @@ final class ReviewDiffBudgetTest extends KnossosTestCase
         $gate = ArchitectureQueryService::forDatabase($pdo)->services()->gateQueries
             ->qualityGate($ids['project'], $ids['scan'], self::BUDGETS, $policies, timeoutMs: 30_000, policyCheck: $check);
 
+        assertSame('partial', $gate->answer?->state);
         assertSame(false, $gate->truncated);
         assertSame(false, $gate->data['passed']);
         assertSame(false, array_key_exists('status', $gate->data));
         $boundary = array_values(array_filter($gate->data['checks'], static fn(array $c): bool => $c['metric'] === 'boundary_violations'))[0];
+        assertSame('inconclusive', $boundary['answer']['state']);
         assertSame([false, true, 'boundary_violation_scan_truncated'], [$boundary['passed'], $boundary['indeterminate'], $boundary['indeterminate_reason']]);
     }
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use InvalidArgumentException;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use PDO;
 
@@ -91,6 +92,9 @@ final readonly class FileMetricsQueryService extends AbstractArchitectureQuerySe
             [],
             [],
             $offset + count($files) < $total,
+            answer: Answer::complete(),
+            presentation: QueryCoverage::lists(['files' => $files], ['files' => $total]),
+            bounds: ['limit' => $limit, 'offset' => $offset],
         );
     }
 

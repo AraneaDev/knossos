@@ -120,7 +120,7 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
             self::summaryText($violationCount, count($violations), $truncation->reasons(), $edgesExamined, fn(): ?int => $sourceFiles === [] && $touchingIds === []
                 ? IncompleteWalk::edgeTotal($this->pdo, $projectId, $allKinds, $confidenceRank[$minConfidence])
                 : null),
-            [
+            $data = [
                 'violations' => $violations,
                 'policies_evaluated' => array_map(static fn(array $policy): array => [
                     'id' => $policy['id'], 'from_boundary_id' => $policy['from_id'], 'allow_target_ids' => $policy['allow'],
@@ -135,6 +135,9 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
             $evidence,
             ['Policy violations are static graph findings; runtime behavior and dynamic dependencies may differ.'],
             $truncation->any(),
+            answer: QueryCoverage::search(array_values(array_diff($truncation->reasons(), ['result_limit'])), $violationCount > 0),
+            presentation: QueryCoverage::lists($data, ['violations' => $violationCount]),
+            bounds: ['limit' => $limit, 'max_edges' => $maxEdges, 'timeout_ms' => $timeoutMs],
         );
     }
 

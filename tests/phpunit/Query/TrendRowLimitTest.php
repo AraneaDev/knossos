@@ -42,6 +42,7 @@ final class TrendRowLimitTest extends KnossosTestCase
 
             $series = ArchitectureQueryService::forDatabase($pdo)->services()->gateQueries->architectureTrends($projectId, 2)->data['series'];
             $active = array_values(array_filter($series, static fn(array $p): bool => ($p['active'] ?? false) === true))[0];
+            assertSame(['state' => 'partial', 'reasons' => ['row_limit']], $active['answer']);
             assertSame([false, true], [$active['complete'], $active['partial']]);
             assertSame(['code' => 'row_limit', 'table' => 'nodes', 'rows' => $rows, 'limit' => SnapshotBounds::MAX_ROWS_PER_TABLE], $active['reason']);
             // What COUNT(*) says without reading the rows; what needs the graph itself is not counted.

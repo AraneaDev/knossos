@@ -6,19 +6,14 @@ namespace Knossos\Query;
 
 use Closure;
 use InvalidArgumentException;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Store\SnapshotBounds;
 use Knossos\Store\SnapshotFacts;
 use PDO;
 
 /**
- * Architectural changes between two snapshots: `snapshot_diff`.
- *
- * Compares two graphs one table at a time and one row at a time, keeping
- * a hash and a few fields of each row, so a diff never holds two whole
- * graphs, nor two whole tables, at once. Release
- * notes in `architecture_trends` are built from the same diff, so the two
- * cannot count a change differently.
+ * Stream snapshot changes for snapshot_diff and architecture_trends release notes.
  */
 final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
 {
@@ -46,13 +41,8 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
         $fromFiles = self::all($from['each'], 'files');
         $toFiles = self::all($to['each'], 'files');
 
-        // Pass one compares slim rows: a hash of each row and the few fields
-        // the counts, moves, confidence changes and rename candidates read.
-        // It counts every change but keeps only the first $maxChanges of each
-        // kind, all a result can report, and tallies confidence as it goes:
-        // the whole rows of both graphs, about 6 KB a row, ran the core out of
-        // memory on a large project. Pass two reads whole rows back only for
-        // the changes this result reports.
+        // Count all changes on slim rows and load full rows only for the
+        // displayed page. Two full graphs can exceed the memory budget.
         $confidence = ['raised' => 0, 'lowered' => 0];
         $rawDiffs = [];
         foreach (self::TABLE_MAP as $section => [$table, $key]) {
@@ -120,15 +110,26 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
         $findings = TestFindingsDiff::of($this->pdo, $project, $from['metadata']['scan_id'], $to['metadata']['scan_id'], max(0, $remaining - $taken));
         $truncated = $truncated || $findings['truncated'];
 
+        $presentation = [];
+        foreach ($sections as $name => $section) {
+            $presentation += QueryCoverage::lists($section, $section['counts'], "changes.$name.");
+        }
+        $testFindings = $findings['section'];
+        $testAnswer = isset($testFindings['counts']) ? Answer::complete() : Answer::notEvaluated('findings_not_recorded');
+        $presentation += QueryCoverage::lists($testFindings, $testFindings['counts'] ?? [], 'test_findings.');
         return new ResultEnvelope(
             $projectId,
             $to['metadata']['scan_id'],
             sprintf('Compared snapshots with %d added, removed, changed, or moved fact%s.', $total, $total === 1 ? '' : 's'),
             ['from' => $from['metadata'], 'to' => $to['metadata'], 'changes' => $sections, 'confidence_changes' => $confidence, 'test_findings' => $findings['section'],
+                'sections' => ['changes' => Answer::complete()->jsonSerialize(), 'test_findings' => $testAnswer->jsonSerialize()],
                 'suppressions_invalid' => $findings['suppressions_invalid'],
                 'bounds' => ['max_changes' => $maxChanges, 'reported_changes' => $maxChanges - $remaining, 'total_changes' => $total, 'changes_truncated' => $changesTruncated]],
             warnings: ['Rename candidates are conservative exact kind/display-name heuristics, not proven identity.'],
             truncated: $truncated,
+            answer: Answer::aggregate([Answer::complete(), $testAnswer]),
+            presentation: $presentation,
+            bounds: ['max_changes' => $maxChanges],
         );
     }
 
@@ -259,13 +260,9 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
     }
 
     /**
-     * Compare two slim fact sets into added, removed, and changed records.
-     *
-     * Every change is counted, the first `$limit` of each kind kept. A
-     * component that changed file is `moved` rather than `changed`, and every
-     * added and removed component is kept whole besides, for the rename
-     * candidates. Confidence changes of components and roles are tallied into
-     * `$confidence`.
+     * Count all changes, keeping each kind up to the limit. Moving files
+     * counts as a move. Keep all additions and removals for rename matching
+     * and tally changes in component and role confidence.
      *
      * @param array<string, array<string, mixed>> $before
      * @param array<string, array<string, mixed>> $after

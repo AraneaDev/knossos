@@ -1,0 +1,61 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Knossos\Query;
+
+use Knossos\Result\Answer;
+use Knossos\Result\Presentation;
+
+/** Producers supply only reasons that prevented reading the requested scope. */
+final class QueryCoverage
+{
+    /** Lead an incomplete summary with the reason the search stopped. */
+    public static function cause(Answer $answer): string
+    {
+        return match ($answer->reasons[0] ?? null) {
+            'fixture_limit' => 'The fixture limit left some files unchecked.',
+            'unreadable_fixtures' => 'Some fixture files could not be read or parsed.',
+            'type_limit' => 'The type limit prevented fixture matching.',
+            'row_cap' => 'The row limit prevented a complete read of test facts.',
+            'queue_limit' => 'The flow queue filled before every path could be checked.',
+            'time_limit' => 'The time limit expired before the search finished.',
+            'unresolved_files' => $answer->state === 'inconclusive' ? 'None of the supplied paths resolved to components.' : 'Some supplied paths did not resolve to components.',
+            'depth_horizon' => 'The depth limit left deeper paths unchecked.',
+            'edge_limit', 'edge_page_limit' => 'The edge limit left relationships unchecked.',
+            'node_limit', 'visit_limit' => 'The node limit left components unchecked.',
+            'baseline_has_no_test_findings' => 'The baseline lacks test findings.',
+            default => 'The search stopped before it could check the full scope.',
+        };
+    }
+
+    /**
+     * Distinguish an exhausted search from surviving evidence or a blocked query.
+     * @param list<string> $reasons
+     */
+    public static function search(array $reasons, bool $hasEvidence): Answer
+    {
+        if ($reasons === []) {
+            return Answer::complete();
+        }
+        return $hasEvidence ? Answer::partial(...$reasons) : Answer::inconclusive(...$reasons);
+    }
+
+    /**
+     * Unsliced lists are exact. Supply observed counts for each sliced list.
+     *
+     * @param array<string, mixed> $data
+     * @param array<string, int> $found
+     * @return array<string, array{found: int, shown: int, more: bool}>
+     */
+    public static function lists(array $data, array $found = [], string $prefix = ''): array
+    {
+        $presentation = [];
+        foreach ($data as $name => $rows) {
+            if ($name !== 'truncation_reasons' && is_array($rows) && array_is_list($rows)) {
+                $presentation[$prefix . $name] = Presentation::list($found[$name] ?? count($rows), count($rows));
+            }
+        }
+        return $presentation;
+    }
+}

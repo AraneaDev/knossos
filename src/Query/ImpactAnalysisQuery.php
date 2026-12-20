@@ -6,6 +6,7 @@ namespace Knossos\Query;
 
 use Closure;
 use InvalidArgumentException;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Scanner\Protocol\ConfidenceRank;
 
@@ -31,11 +32,6 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
 
     /**
      * Conservative static blast radius of changing a symbol; over-reports by design and says so.
-     *
-     * Reads as its phases: validate the bounds, resolve the symbol to one
-     * component, walk its dependants breadth-first, and report them grouped by
-     * distance and confidence.
-     *
      * @param list<string> $edgeKinds
      * @param bool $seedMembers start the walk from a class's or module's members too, each dependant found
      *                          through one naming it as `via_member`
@@ -89,17 +85,9 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
     }
 
     /**
-     * What depends on any of a change's components: one walk seeded with all
-     * of them (and their members) at distance 0, rather than one walk each.
-     *
-     * Every dependant within `$maxDepth` is read, each node's edges read whole
-     * ({@see EdgePage::fetchAll()}), so only `$deadline` cuts it (`time_limit`).
-     * The set it finds is the union of the per-component walks' when neither
-     * is cut: a node is within `$maxDepth` of some component exactly when that
-     * component's own walk reaches it. Two things differ from merging those
-     * walks. A component is never another's dependant, being a source here.
-     * And among paths of equal length and confidence, the hop kept as `via` is
-     * the first this walk meets, which can be another than a merge keeps.
+     * Read all incoming edges under one deadline, starting from every changed
+     * component and its members. Exclude sources from the result and retain
+     * the first hop among paths tied on distance and confidence.
      *
      * @param non-empty-list<array<string, mixed>> $components node rows (`id`, `kind`, `canonical_name`, `display_name`, `confidence`)
      * @param list<string> $edgeKinds
@@ -169,6 +157,8 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
             ['query' => $symbol, 'candidates' => $candidates, 'dependants' => [], 'counts' => ['by_distance' => [], 'by_confidence' => ['certain' => 0, 'probable' => 0, 'possible' => 0]], 'entry_points' => []],
             [],
             [$candidates === [] ? self::UNMATCHED_ADVICE : self::AMBIGUOUS_ADVICE],
+            answer: Answer::inconclusive($candidates === [] ? 'unmatched_target' : 'ambiguous_target'),
+            presentation: QueryCoverage::lists(['candidates' => $candidates, 'dependants' => [], 'entry_points' => []]),
         );
     }
 
@@ -213,12 +203,16 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
             ++$head;
             $pathConfidence = $bestRank[$current['id']];
             ++$visited;
-            if ($distance >= $maxDepth) {
-                continue;
-            }
             // The trait's default methods call the hook: the crossing stands in for calls, so it needs them selected.
             $hookOf = in_array('calls', $edgeKinds, true) ? self::hookOf($projectId, $current, $traitImpls) : [];
             foreach ($this->dependantEdges($projectId, $current, $edgeKinds, $minimumRank, $frameworkHooks, $hookOf, $edgePageTruncation, $expired) as $edge) {
+                if ($distance >= $maxDepth) {
+                    if (!isset($seen[$edge['source_id']])) {
+                        $truncation->add('depth_horizon');
+                        break;
+                    }
+                    continue;
+                }
                 if (!isset($targetIds[$edge['source_id']])) {
                     $links[$edge['source_id'] . '>' . $current['id']] = [(string) $edge['source_id'], (string) $current['id']];
                 }
@@ -507,10 +501,17 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
             }
         }
         ksort($byDistance, SORT_NUMERIC);
+        $reasons = $truncation->reasons();
+        // The pane's rings cover exactly the requested depth. Keep the
+        // legacy flag scoped to cuts inside those rings until cutover.
+        $legacyCuts = array_values(array_diff($reasons, ['depth_horizon']));
+        $found = count($dependants) + (int) in_array('result_limit', $reasons, true);
+        $answer = QueryCoverage::search($reasons, $found > 0);
         return new ResultEnvelope(
             $project['id'],
             $project['active_scan_id'],
-            sprintf('Found %d potential static dependant%s within depth %d.', count($dependants), count($dependants) === 1 ? '' : 's', $bounds['max_depth']),
+            $answer->state === 'inconclusive' ? QueryCoverage::cause($answer)
+                : sprintf('Found %s%d potential static dependant%s within depth %d.', $reasons === [] ? '' : 'at least ', $found, $found === 1 ? '' : 's', $bounds['max_depth']),
             [
                 'target' => $target,
                 'dependants' => array_map(
@@ -523,11 +524,14 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
                     'by_confidence' => array_map('count', $byConfidence),
                 ],
                 'entry_points' => $entryPoints,
-                'bounds' => $bounds + ['truncation_reason' => $truncation->reasons()[0] ?? null],
+                'bounds' => $bounds + ['truncation_reason' => $legacyCuts[0] ?? null],
             ],
             $evidence,
             ['Impact is a conservative static blast radius; it does not guarantee that a dependant will break.'],
-            $truncation->any(),
+            $legacyCuts !== [],
+            answer: $answer,
+            presentation: QueryCoverage::lists(['dependants' => $dependants, 'entry_points' => $entryPoints], ['dependants' => $found]),
+            bounds: $bounds,
         );
     }
 

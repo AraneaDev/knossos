@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use InvalidArgumentException;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Store\EnrichedFacts;
 use Knossos\Store\SnapshotFacts;
@@ -37,11 +38,17 @@ final readonly class GraphSummaryQuery extends AbstractArchitectureQueryService
         $totalNodes = $this->scalar('SELECT COUNT(*) FROM nodes WHERE project_id = :project' . SnapshotFacts::condition('nodes'), $projectId);
         $totalEdges = $this->scalar('SELECT COUNT(*) FROM edges WHERE project_id = :project' . SnapshotFacts::condition('edges'), $projectId);
 
+        $found = [
+            'node_kinds' => $this->distinctCount('nodes', $projectId),
+            'edge_kinds' => $this->distinctCount('edges', $projectId),
+            'languages' => $this->distinctCount('files', $projectId, 'language'),
+            'roles' => $this->distinctCount('classifications', $projectId, 'role'),
+        ];
         return new ResultEnvelope(
             $projectId,
             $project['active_scan_id'],
             sprintf('%s contains %d nodes and %d relationships.', $project['name'], $totalNodes, $totalEdges),
-            [
+            $data = [
                 'project' => ['name' => $project['name']],
                 'node_kinds' => $nodes,
                 'edge_kinds' => $edges,
@@ -51,10 +58,10 @@ final readonly class GraphSummaryQuery extends AbstractArchitectureQueryService
             ],
             [],
             [],
-            $this->distinctCount('nodes', $projectId) > $limit
-                || $this->distinctCount('edges', $projectId) > $limit
-                || $this->distinctCount('files', $projectId, 'language') > $limit
-                || $this->distinctCount('classifications', $projectId, 'role') > $limit,
+            max($found) > $limit,
+            answer: Answer::complete(),
+            presentation: QueryCoverage::lists($data, $found),
+            bounds: ['limit' => $limit],
         );
     }
 
@@ -86,10 +93,12 @@ final readonly class GraphSummaryQuery extends AbstractArchitectureQueryService
         $rows = $statement->fetchAll();
         [$rows, $truncated] = Page::cut($rows, $limit);
         $boundaries = [];
+        $samples = [];
         $evidence = [];
         foreach ($rows as $row) {
             $members = $this->boundaryMemberSample($row['id'], 5);
             [$matcher, $aliases] = self::matcherAndAliases($row['matcher_json']);
+            $samples += QueryCoverage::lists(['sample_members' => $members], ['sample_members' => (int) $row['member_count']], 'boundaries.' . count($boundaries) . '.');
             $boundaries[] = [
                 'id' => $row['id'], 'name' => $row['name'], 'source' => $row['source'],
                 'matcher' => $matcher, 'aliases' => $aliases, 'member_count' => (int) $row['member_count'],
@@ -114,6 +123,9 @@ final readonly class GraphSummaryQuery extends AbstractArchitectureQueryService
             $evidence,
             [],
             $truncated,
+            answer: Answer::complete(),
+            presentation: QueryCoverage::lists(['boundaries' => $boundaries], ['boundaries' => count($boundaries) + (int) $truncated]) + $samples,
+            bounds: ['limit' => $limit, 'offset' => $offset],
         );
     }
     /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use InvalidArgumentException;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Store\SqliteTransactions;
 use RuntimeException;
@@ -546,6 +547,9 @@ final readonly class AnnotationService extends AbstractArchitectureQueryService
             [],
             [],
             $truncated,
+            answer: Answer::complete(),
+            presentation: QueryCoverage::lists(['annotations' => $rows], ['annotations' => count($rows) + (int) $truncated]),
+            bounds: ['limit' => $limit, 'offset' => $offset],
         );
     }
 

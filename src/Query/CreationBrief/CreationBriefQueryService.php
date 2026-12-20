@@ -12,6 +12,8 @@ use Knossos\Discovery\DiscoveryException;
 use Knossos\Query\AbstractArchitectureQueryService;
 use Knossos\Query\ProjectFile;
 use Knossos\Query\ProjectRelativePath;
+use Knossos\Query\QueryCoverage;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Scan\Conventions\PathParts;
 use Knossos\Scan\Conventions\SupportThreshold;
@@ -103,6 +105,8 @@ final readonly class CreationBriefQueryService extends AbstractArchitectureQuery
             $data,
             [],
             $warnings,
+            answer: $readable ? Answer::complete() : Answer::partial('configuration_unavailable'),
+            presentation: QueryCoverage::lists($data) + QueryCoverage::lists($placement, prefix: 'placement.'),
         );
     }
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use InvalidArgumentException;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Store\ProjectRepository;
 use PDO;
@@ -92,6 +93,9 @@ final readonly class ProjectCatalogQueryService extends AbstractArchitectureQuer
             [],
             [],
             $truncated,
+            answer: Answer::complete(),
+            presentation: QueryCoverage::lists(['projects' => $projects], ['projects' => count($projects) + (int) $truncated]),
+            bounds: ['limit' => $limit, 'offset' => $offset],
         );
     }
 
@@ -151,8 +155,18 @@ final readonly class ProjectCatalogQueryService extends AbstractArchitectureQuer
             'byte_size' => $row['byte_size'] === null ? null : (int) $row['byte_size'],
         ], $rows);
 
-        return new ResultEnvelope($projectId, $project['active_scan_id'] ?? '', sprintf('Listed %d active or retained snapshot%s.', count($snapshots), count($snapshots) === 1 ? '' : 's'), [
-            'snapshots' => $snapshots, 'pagination' => ['limit' => $limit, 'offset' => $offset, 'next_offset' => $truncated ? $offset + $limit : null],
-        ], warnings: ['Incomplete archives report metadata but cannot support full fact diffs.'], truncated: $truncated);
+        return new ResultEnvelope(
+            $projectId,
+            $project['active_scan_id'] ?? '',
+            sprintf('Listed %d active or retained snapshot%s.', count($snapshots), count($snapshots) === 1 ? '' : 's'),
+            [
+                'snapshots' => $snapshots, 'pagination' => ['limit' => $limit, 'offset' => $offset, 'next_offset' => $truncated ? $offset + $limit : null],
+            ],
+            warnings: ['Incomplete archives report metadata but cannot support full fact diffs.'],
+            truncated: $truncated,
+            answer: Answer::complete(),
+            presentation: QueryCoverage::lists(['snapshots' => $snapshots], ['snapshots' => count($snapshots) + (int) $truncated]),
+            bounds: ['limit' => $limit, 'offset' => $offset],
+        );
     }
 }

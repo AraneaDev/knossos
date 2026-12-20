@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use InvalidArgumentException;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Store\ProjectRepository;
 use PDO;
@@ -79,6 +80,9 @@ final readonly class DiagnosticsQueryService extends AbstractArchitectureQuerySe
             [],
             [],
             $next !== null,
+            answer: Answer::complete(),
+            presentation: QueryCoverage::lists(['diagnostics' => $rows], ['diagnostics' => $total]),
+            bounds: ['limit' => $limit, 'offset' => $offset],
         );
     }
 

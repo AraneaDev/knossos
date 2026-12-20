@@ -5,19 +5,14 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use InvalidArgumentException;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Scanner\Protocol\ConfidenceRank;
 use Knossos\Store\ChunkedInQuery;
 use Knossos\Store\NodeQueries;
 use PDO;
 
-/**
- * Finds and inspects individual components.
- *
- * Name lookup is deliberately fuzzy — a caller rarely knows the fully-qualified
- * name — while an ambiguous match is reported as ambiguous rather than resolved to
- * a guess.
- */
+/** Fuzzy component discovery and inspection of uniquely resolved targets. */
 final readonly class ComponentQueryService extends AbstractArchitectureQueryService
 {
     /** The most notes on names the graph does not hold one search lists. */
@@ -75,7 +70,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
                 ];
             }
         }
-        $count = count($components);
+        $count = count($components) + (int) $truncated;
 
         return new ResultEnvelope(
             $projectId,
@@ -91,6 +86,9 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
             $evidence,
             [],
             $truncated,
+            answer: Answer::complete(),
+            presentation: QueryCoverage::lists(['components' => $components], ['components' => $count]),
+            bounds: ['limit' => $limit],
         );
     }
 
@@ -137,9 +135,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
     }
 
     /**
-     * The project file `$name` names, when it reads as a path (it holds a `/`
-     * or ends in an extension) and the project holds that file, read as
-     * `file_context` reads a path; null otherwise.
+     * Resolve a path-shaped name to a known project file, using file_context path rules.
      *
      * @param array<string, mixed> $project
      */
@@ -174,6 +170,8 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
                 $project['active_scan_id'],
                 $matches === [] ? sprintf('No component matched "%s".', $component) : sprintf('Component "%s" is ambiguous.', $component),
                 ['query' => $component, 'component' => null, 'ambiguous' => count($matches) > 1, 'candidates' => $matches],
+                answer: Answer::inconclusive($matches === [] ? 'unmatched_target' : 'ambiguous_target'),
+                presentation: QueryCoverage::lists(['candidates' => $matches]),
             );
         }
         $nodeId = $matches[0]['id'];
@@ -247,7 +245,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
             $projectId,
             $project['active_scan_id'],
             sprintf('Inspected %s.', $node['canonical_name']),
-            ['query' => $component, 'ambiguous' => false, 'component' => [
+            $data = ['query' => $component, 'ambiguous' => false, 'component' => [
                 'id' => $nodeId, 'kind' => $node['kind'], 'canonical_name' => $node['canonical_name'],
                 'display_name' => $node['display_name'], 'confidence' => $node['confidence'], 'origin' => $node['origin'],
                 ...SignatureLine::fields(self::decode($node['attributes_json']), (string) $node['display_name']), 'roles' => $this->roles([$nodeId])[$nodeId] ?? [],
@@ -259,6 +257,13 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
             $evidence,
             [],
             $truncationReasons !== [],
+            answer: Answer::complete(),
+            presentation: QueryCoverage::lists($data['component'], [
+                'children' => count($children) + (int) $childrenTruncated,
+                'outgoing' => count($outgoing) + (int) $outgoingTruncated,
+                'incoming' => count($incoming) + (int) $incomingTruncated,
+            ], 'component.'),
+            bounds: ['max_children' => $maxChildren, 'max_relationships_per_direction' => $maxRelationships],
         );
     }
 
@@ -266,16 +271,9 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
     private const IN_TEST_SQL = 'EXISTS (SELECT 1 FROM classifications c WHERE c.project_id = e.project_id AND c.node_id = s.id AND c.role = ?)';
 
     /**
-     * Every inbound usage occurrence of one symbol, one row per call/reference
-     * site. Edges are occurrence-level facts (their stable id includes the
-     * evidence location), so this is a direct listing, not an aggregation.
-     *
-     * A method also lists the usages of every supertype method it implements
-     * or overrides ({@see SupertypeMethods}), marked `via_supertype` and at
-     * most `probable`: a caller typed on an interface calls the interface's
-     * method in the graph, so without this step an implementation reached only
-     * through its interface listed no production caller at all. A
-     * certain-only listing leaves those rows out, as impact analysis does.
+     * List one row per reference site. Calls to an implemented or overridden
+     * supertype method are marked via_supertype and at most probable, so
+     * a certain-only search excludes them.
      *
      * @param list<string> $edgeKinds
      * @param bool $excludeTests leave out usages whose source is test code
@@ -296,6 +294,8 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
                 $project['active_scan_id'],
                 $matches === [] ? sprintf('No component matched "%s".', $symbol) : sprintf('Component "%s" is ambiguous.', $symbol),
                 ['query' => $symbol, 'ambiguous' => count($matches) > 1, 'candidates' => $matches],
+                answer: Answer::inconclusive($matches === [] ? 'unmatched_target' : 'ambiguous_target'),
+                presentation: QueryCoverage::lists(['candidates' => $matches]),
             );
         }
         $target = $matches[0];
@@ -379,6 +379,9 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
             $evidence,
             ['Usage sites are static occurrences; dynamic dispatch, reflection, and string-based references are not resolved.'],
             $truncated,
+            answer: Answer::complete(),
+            presentation: QueryCoverage::lists(['usages' => $usages], ['usages' => $totalMatched]),
+            bounds: ['limit' => $limit],
         );
     }
 
@@ -394,12 +397,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
     }
 
     /**
-     * Search components by name, kind, role, boundary, or the text of a note on them.
-     *
-     * A note holds what the graph cannot: `method_of_return` is a reference
-     * kind no symbol is named after, and only a note on its resolver says so.
-     * A component found only through a note ranks after every one whose own
-     * name, attributes or roles match.
+     * Search names, kinds, roles, boundaries and notes. Note-only matches rank last.
      *
      * @param list<string> $kinds @param list<string> $roles @param list<string> $boundaryIds @param list<string> $confidences
      */
@@ -464,22 +462,20 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
             $projectId,
             $project['active_scan_id'],
             $summary,
-            ['query' => $query, 'match' => $match, 'results' => $results, 'notes_without_component' => $apart, 'pagination' => ['offset' => $offset, 'next_offset' => $truncated ? $offset + $limit : null, 'truncation_reason' => $truncated ? 'result_limit' : null]]
+            $data = ['query' => $query, 'match' => $match, 'results' => $results, 'notes_without_component' => $apart, 'pagination' => ['offset' => $offset, 'next_offset' => $truncated ? $offset + $limit : null, 'truncation_reason' => $truncated ? 'result_limit' : null]]
                 + ($declaredIn !== null ? ['declared_in' => $declaredIn] : [])
                 + ($includeFiles ? ['files' => $files, 'files_truncated' => $filesCut] : []),
             $evidence,
             [],
             $truncated || $filesCut,
+            answer: Answer::complete(),
+            presentation: QueryCoverage::lists($data, ['results' => count($results) + (int) $truncated, 'files' => count($files) + (int) $filesCut]),
+            bounds: ['limit' => $limit, 'offset' => $offset],
         );
     }
 
     /**
-     * One page of search rows: every term matching (`$anyTerm` false), or at
-     * least one, ordered by how many match (`$anyTerm` true). A term matches
-     * the component itself (name, display name, the words its attributes
-     * hold, a role) or the text of a note recorded on it. The full name or
-     * the display name exactly ranks first, then a full name or a display
-     * name starting with the query, then the rest.
+     * Match every term or rank by the number matched. Exact and prefix names rank first.
      *
      * @param list<string> $terms @param list<string> $kinds @param list<string> $roles
      * @param list<string> $boundaryIds @param list<string> $confidences

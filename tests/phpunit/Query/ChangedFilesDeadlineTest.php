@@ -53,7 +53,14 @@ final class ChangedFilesDeadlineTest extends KnossosTestCase
             'synthetic, three files, limit 100' => [300, 100, $several, '5261dd76db242e7d7d7dfc039c8860f11c388b2f8ed68147dfe93c53728728d9', ['result_limit']],
             'synthetic, three files, limit 5' => [300, 5, $several, '91f397293eb540634559c1b7e0523f1b13f803730e69df408b0b48df300f68ca', ['result_limit']],
         ] as $case => [$nodes, $limit, $files, $hash, $reasons]) {
-            $result = $this->changedFiles($nodes, $still, 1000, $limit, $files)->jsonSerialize();
+            $answer = $this->changedFiles($nodes, $still, 1000, $limit, $files);
+            $result = $answer->jsonSerialize();
+            $found = $answer->presentation['impacted_components']['found'];
+            self::assertStringContainsString("$found impacted component", $answer->summary, $case);
+            // The old digest covers the displayed count. Check that the rows
+            // and all other fields survived the change in summary semantics.
+            $shown = count($result['data']['impacted_components']);
+            $result['summary'] = sprintf('Mapped %d changed file%s to %d direct and %d impacted component%s.', count($files), count($files) === 1 ? '' : 's', count($result['data']['direct_components']), $shown, $shown === 1 ? '' : 's');
             if ($files === $several) {
                 // Both declaring files reach the fan-out; the third is no one's.
                 self::assertSame(['src/Billing.php', 'src/Checkout.php'], array_values(array_unique(array_column($result['data']['direct_components'], 'relative_path'))), $case);
@@ -62,7 +69,8 @@ final class ChangedFilesDeadlineTest extends KnossosTestCase
             self::assertSame($reasons, $result['data']['bounds']['truncation_reasons'], $case);
             unset($result['data']['bounds']['truncation_reasons']);
 
-            self::assertSame($hash, hash('sha256', (string) json_encode($result)), $case);
+            self::assertSame($hash, hash('sha256', json_encode($result, JSON_THROW_ON_ERROR)), $case);
+            self::assertSame($nodes === 0 && $files !== $several ? 'complete' : 'partial', $answer->answer?->state, $case);
             self::assertSame([], array_values(array_filter($result['warnings'], static fn(string $w): bool => str_contains($w, 'time_limit'))), $case);
         }
     }
@@ -164,7 +172,9 @@ final class ChangedFilesDeadlineTest extends KnossosTestCase
             $result = $this->changedFiles(0, $clock, 50, 100);
 
             $stopped = $read === null ? '' : sprintf(' Stopped at time_limit after %d of 2 direct components were read in full.', $read);
-            self::assertSame(sprintf('Mapped 1 changed file to 2 direct and %d impacted component%s.', $impacted, $impacted === 1 ? '' : 's') . $stopped, $result->summary, "k=$k");
+            $summary = $read === 0 ? 'The time limit expired before the search finished.'
+                : sprintf('Mapped 1 changed file to 2 direct and %s%d impacted component%s.', $read === null ? '' : 'at least ', $impacted, $impacted === 1 ? '' : 's');
+            self::assertSame($summary . $stopped, $result->summary, "k=$k");
             self::assertSame($read !== null, $result->truncated, "k=$k");
             self::assertSame($impacted, count($result->data['impacted_components']), "k=$k");
         }

@@ -62,6 +62,9 @@ final class WiringReachTest extends KnossosTestCase
             assertSame(['tests/AppTest.php'], array_column($found->data['test_files_via_wiring'], 'path'));
             assertSame(1, $found->data['bounds']['test_files_via_wiring_found']);
             assertStringContainsString('1 more reach it only through a composition root', $found->summary);
+            $only = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->testImpact($projectId, files: ['src/Core/Alpha.php']);
+            self::assertSame(1, $only->presentation['test_files_via_wiring']['found'] ?? null);
+            self::assertStringNotContainsString('0 test', $only->summary);
         } finally {
             $this->removeTempTree($root);
         }

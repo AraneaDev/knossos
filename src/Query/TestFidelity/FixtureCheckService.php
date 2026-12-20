@@ -10,6 +10,7 @@ use Knossos\Query\AbstractArchitectureQueryService;
 use Knossos\Query\Drift\ScannedPaths;
 use Knossos\Query\ProjectFile;
 use Knossos\Query\ProjectRelativePath;
+use Knossos\Query\QueryCoverage;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Scanner\PackagedLanguages;
 use Knossos\TestFidelity\ActiveTestFindings;
@@ -30,7 +31,7 @@ use Knossos\TestFidelity\TestRuleCatalog;
  * cap, or a link out of the root, is `skipped`; one matched to no type is
  * `unmatched`, with the best near miss. None of those is a finding.
  *
- * @phpstan-type Run array{findings: list<OnRequestFinding>, languages: array<string, string>, scanned: int, unmatched: list<array{file: string, best: ?array{type: string, score: int}}>, unparsable: list<array{file: string, reason: string}>, skipped: int, truncated: bool, partial: bool, factless: array<string, string>}
+ * @phpstan-type Run array{reasons: list<string>, findings: list<OnRequestFinding>, languages: array<string, string>, scanned: int, unmatched: list<array{file: string, best: ?array{type: string, score: int}}>, unparsable: list<array{file: string, reason: string}>, skipped: int, truncated: bool, partial: bool, factless: array<string, string>}
  */
 final readonly class FixtureCheckService extends AbstractArchitectureQueryService
 {
@@ -61,11 +62,12 @@ final readonly class FixtureCheckService extends AbstractArchitectureQueryServic
         $page = array_slice($items, $offset, $limit);
         $next = $offset + count($page) < $total ? $offset + count($page) : null;
 
+        $answer = QueryCoverage::search($run['reasons'], $run['scanned'] > 0);
         return new ResultEnvelope(
             $projectId,
             (string) $project['active_scan_id'],
-            sprintf('%d fixture drift finding%s in %d fixture file%s.', $total, $total === 1 ? '' : 's', $run['scanned'], $run['scanned'] === 1 ? '' : 's'),
-            [
+            ($answer->state === 'complete' ? '' : QueryCoverage::cause($answer) . ' ') . sprintf('%d fixture drift finding%s in %d fixture file%s.', $total, $total === 1 ? '' : 's', $run['scanned'], $run['scanned'] === 1 ? '' : 's'),
+            $data = [
                 'items' => $page,
                 'total' => $total,
                 'scanned' => $run['scanned'],
@@ -80,6 +82,9 @@ final readonly class FixtureCheckService extends AbstractArchitectureQueryServic
             [],
             self::warnings($run),
             $next !== null,
+            answer: $answer,
+            presentation: QueryCoverage::lists($data, ['items' => $total, 'unmatched' => count($run['unmatched']), 'unparsable' => count($run['unparsable'])]),
+            bounds: ['limit' => $limit, 'offset' => $offset],
         );
     }
 
@@ -90,13 +95,13 @@ final readonly class FixtureCheckService extends AbstractArchitectureQueryServic
      * bound cut the walk short; and the languages whose worker sent no field
      * facts, so their zero is said to be the worker's.
      *
-     * @return array{findings: list<OnRequestFinding>, languages: array<string, string>, partial: bool, factless: array<string, string>}
+     * @return array{reasons: list<string>, findings: list<OnRequestFinding>, languages: array<string, string>, partial: bool, factless: array<string, string>}
      */
     public function findings(string $projectId, string $root, ?int $deadline): array
     {
         $run = $this->run($projectId, $root, [], $deadline);
 
-        return ['findings' => $run['findings'], 'languages' => $run['languages'], 'partial' => $run['partial'] || $run['truncated'], 'factless' => $run['factless']];
+        return ['reasons' => $run['reasons'], 'findings' => $run['findings'], 'languages' => $run['languages'], 'partial' => $run['partial'] || $run['truncated'], 'factless' => $run['factless']];
     }
 
     /**
@@ -107,19 +112,23 @@ final readonly class FixtureCheckService extends AbstractArchitectureQueryServic
      */
     private function run(string $projectId, string $root, array $paths, ?int $deadline): array
     {
-        $run = ['findings' => [], 'languages' => [], 'scanned' => 0, 'unmatched' => [], 'unparsable' => [], 'skipped' => 0, 'truncated' => false, 'partial' => false, 'factless' => []];
+        $run = ['reasons' => [], 'findings' => [], 'languages' => [], 'scanned' => 0, 'unmatched' => [], 'unparsable' => [], 'skipped' => 0, 'truncated' => false, 'partial' => false, 'factless' => []];
         $loaded = (new FixtureTypeLoader($this->pdo))->load($projectId);
         if ($loaded === null) {
-            return ['partial' => true] + $run;
+            return ['partial' => true, 'reasons' => ['type_limit']] + $run;
         }
         $run['factless'] = $loaded['factless'];
         $exclusions = ScannedPaths::forProject($this->pdo, $projectId);
         $walk = FixtureFiles::walk($root, $paths, static fn(string $path, bool $directory): bool => $exclusions->excludes($path, $directory));
         [$run['skipped'], $run['truncated']] = [$walk['skipped'], $walk['truncated']];
+        if ($walk['truncated']) {
+            $run['reasons'][] = 'fixture_limit';
+        }
         $match = new DtoMatch($loaded['types']);
         foreach ($walk['files'] as $file) {
             if ($deadline !== null && $this->now() > $deadline) {
                 $run['partial'] = true;
+                $run['reasons'][] = 'time_limit';
                 break;
             }
             $bytes = FixtureFiles::read($root, $file);
@@ -143,6 +152,9 @@ final readonly class FixtureCheckService extends AbstractArchitectureQueryServic
             array_push($run['findings'], ...FixtureDrift::check($file, DtoMatch::recordsOf($document->root, $type), $type, $loaded['types']));
         }
 
+        if ($run['unparsable'] !== [] || $run['skipped'] > 0) {
+            $run['reasons'][] = 'unreadable_fixtures';
+        }
         return $run;
     }
 

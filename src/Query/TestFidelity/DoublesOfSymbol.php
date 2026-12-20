@@ -6,7 +6,9 @@ namespace Knossos\Query\TestFidelity;
 
 use Closure;
 use Knossos\Query\AbstractArchitectureQueryService;
+use Knossos\Query\QueryCoverage;
 use Knossos\Query\SignatureLine;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use Knossos\TestFidelity\ActiveTestFindings;
 use Knossos\TestFidelity\Facts\StubbedMember;
@@ -86,6 +88,9 @@ final readonly class DoublesOfSymbol extends AbstractArchitectureQueryService
             [],
             $truncated ? [sprintf('More than %d doubles; the first %d are listed.', self::MAX_DOUBLES, self::MAX_DOUBLES)] : [],
             $truncated,
+            answer: QueryCoverage::search(count($rows) > self::MAX_DOUBLES ? ['double_limit'] : [], $doubles !== []),
+            presentation: QueryCoverage::lists(['doubles' => $doubles], ['doubles' => count($rows)]),
+            bounds: ['max_doubles' => self::MAX_DOUBLES],
         );
     }
 

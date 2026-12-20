@@ -6,6 +6,7 @@ namespace Knossos\Query;
 
 use InvalidArgumentException;
 use Knossos\Enrichment\Profiles;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Store\ChunkedInQuery;
 
@@ -19,33 +20,17 @@ use Knossos\Store\ChunkedInQuery;
  */
 final readonly class FlowQuery extends AbstractArchitectureQueryService
 {
-    /**
-     * States explain_flow may queue. It also bounds the states visited, since
-     * a state is visited at most once and only after it was queued, so no
-     * separate visit bound is needed.
-     */
+    /** Each state is visited once, so bounding the queue also bounds visits. */
     private const MAX_FLOW_STATES = 10_000;
 
-    /**
-     * The deepest path a caller may ask for. Twelve, not eight: a scan reaches
-     * its worker process in about nine hops (ProjectScanService::scan to
-     * WorkerProcessSupervisor::start), and a cap of eight could never answer
-     * that question however long the search ran.
-     */
+    /** Allow routes as deep as a scan reaching its worker process in nine hops. */
     public const MAX_DEPTH = 12;
 
-    /**
-     * The search budget when the caller names none. 1000 ms gave up on a
-     * seven-hop search after 463 states that 5000 ms answered.
-     */
+    /** Default search time in milliseconds. */
     public const DEFAULT_TIMEOUT_MS = 3000;
 
     /**
      * Paths by which one component can reach another, with the edges that justify each hop.
-     *
-     * Reads as its phases: validate the bounds, resolve both endpoints to one
-     * component each, search, rank the routes found, and report them.
-     *
      * @param list<string> $edgeKinds
      * @param bool $bothDirections when `from` reaches `to` by no route, look the other way too (within a timeout of
      *                             its own): the answer then runs from `to` to `from`, and `reversed` says so. A
@@ -68,10 +53,10 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
         if (!$bothDirections) {
             return $flow;
         }
-        if ($flow->data['paths'] === [] && !$flow->truncated) {
+        if ($flow->data['paths'] === [] && $flow->answer?->state === 'complete') {
             // The answer is the other direction's, but the branches the forward search cut off still happened.
             $back = $this->flowBetween($project, $toCandidates[0], $fromCandidates[0], ...[...$bounds, $flow->data['profile_filter']['pruned_branches']]);
-            if ($back->data['paths'] !== []) {
+            if ($back->data['paths'] !== [] || $back->answer?->state !== 'complete') {
                 return $back->withData(['reversed' => true] + $back->data);
             }
         }
@@ -106,6 +91,7 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
             ['from' => $source, 'to' => $target, 'paths' => $paths],
             ['max_depth' => $maxDepth, 'max_paths' => $maxPaths, 'timeout_ms' => $timeoutMs, 'visited_states' => $search['visited'], 'queued_states' => $search['queued']],
             $truncation,
+            count($search['paths']),
             ['requested' => $profile, 'pruned_branches' => $search['pruned']] + ($forwardPruned === null ? [] : ['forward_pruned_branches' => $forwardPruned]),
         );
     }
@@ -181,6 +167,8 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
             ],
             [],
             $warnings,
+            answer: Answer::inconclusive($unmatched === [] ? 'ambiguous_target' : 'unmatched_target'),
+            presentation: QueryCoverage::lists(['from.candidates' => $fromCandidates, 'to.candidates' => $toCandidates, 'paths' => []]),
         );
     }
 
@@ -232,9 +220,6 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
             unset($queue[$head]);
             ++$head;
             ++$visited;
-            if (count($state->hops) >= $maxDepth) {
-                continue;
-            }
             $last = $state->nodes[array_key_last($state->nodes)];
             $edges = [
                 ...EdgePage::fetch($this->pdo, $projectId, Direction::Outgoing, $last['id'], $edgeKinds, $minimumRank, $edgePageTruncation),
@@ -262,6 +247,10 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
                     // The edge's profiles contradict the path's: no deployment takes both.
                     ++$pruned;
                     continue;
+                }
+                if (count($state->hops) >= $maxDepth) {
+                    $truncation->add('depth_horizon');
+                    break;
                 }
                 if ($isTarget) {
                     $candidate = $this->path($next->nodes, $next->hops, $next->candidates, $next->unprofiled);
@@ -446,7 +435,7 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
      * @param array{requested: ?string, pruned_branches: int, forward_pruned_branches?: int} $profileFilter the pinned profile and the
      *                                                                                                     branches a profile conflict cut off
      */
-    private static function flowEnvelope(array $project, array $flow, array $bounds, Truncation $truncation, array $profileFilter): ResultEnvelope
+    private static function flowEnvelope(array $project, array $flow, array $bounds, Truncation $truncation, int $found, array $profileFilter): ResultEnvelope
     {
         $truncationReasons = $truncation->reasons();
         $evidence = [];
@@ -457,8 +446,12 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
                 }
             }
         }
-        $count = count($flow['paths']);
+        $count = $found;
+        $answer = QueryCoverage::search(array_values(array_diff($truncationReasons, ['path_limit'])), $found > 0);
         $summary = $count === 0 ? 'No supported static flow was found within the configured bounds.' : sprintf('Found %d plausible static flow%s.', $count, $count === 1 ? '' : 's');
+        if ($answer->state === 'inconclusive') {
+            $summary = QueryCoverage::cause($answer);
+        }
         if ($truncation->any()) {
             $summary .= sprintf(' The search was truncated (%s).', implode(', ', $truncationReasons));
         }
@@ -476,6 +469,9 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
             $evidence,
             ['Flows are plausible statically supported paths, not proof of runtime execution.'],
             $truncation->any(),
+            answer: $answer,
+            presentation: QueryCoverage::lists($flow, ['paths' => $found]),
+            bounds: $bounds,
         );
     }
 

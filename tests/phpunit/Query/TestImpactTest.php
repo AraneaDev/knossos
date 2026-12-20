@@ -173,7 +173,7 @@ final class TestImpactTest extends KnossosTestCase
 
         self::assertSame([['path' => 'tests/HubTest.php', 'distance' => 2, 'via' => ['HubTest']]], $result->data['test_files']);
         self::assertFalse($result->truncated);
-        self::assertSame('1 test file statically exercise the change.', $result->summary);
+        self::assertSame('1 test file statically exercises the change.', $result->summary);
         self::assertSame([], $result->data['bounds']['truncation_reasons']);
         self::assertGreaterThanOrEqual(152, $result->data['bounds']['visited_nodes']);
         self::assertSame(1, $result->data['bounds']['test_files_found']);
@@ -186,7 +186,7 @@ final class TestImpactTest extends KnossosTestCase
     }
 
     #[Group('query')]
-    public function testASearchCutByItsDeadlineSaysTruncatedInTheSummary(): void
+    public function testTimeoutBeforeFirstEdge(): void
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
         $this->hubWithATestBehindIt($repository, $ids);
@@ -198,6 +198,11 @@ final class TestImpactTest extends KnossosTestCase
         $result = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->changeQueries->testImpact($ids['project'], files: ['src/Checkout.php'], timeoutMs: 1);
 
         self::assertTrue($result->truncated);
+        self::assertSame('inconclusive', $result->answer?->state);
+        self::assertStringNotContainsString('0 test', $result->summary);
+        $leaf = ArchitectureQueryService::forDatabase($pdo, static fn(): int => 0)->services()->changeQueries->testImpact($ids['project'], files: ['src/Caller001.php']);
+        self::assertSame('complete', $leaf->answer?->state);
+        self::assertSame([], $leaf->data['test_files']);
         self::assertContains('time_limit', $result->data['bounds']['truncation_reasons']);
         self::assertStringContainsString('The search was truncated (time_limit), so test files beyond that bound are not listed.', $result->summary);
     }
@@ -215,9 +220,11 @@ final class TestImpactTest extends KnossosTestCase
         $result = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->testImpact($ids['project'], files: ['src/Checkout.php'], limit: 2);
 
         self::assertCount(2, $result->data['test_files']);
+        self::assertSame('complete', $result->answer?->state);
+        self::assertSame(['found' => 3, 'shown' => 2, 'more' => true], $result->presentation['test_files']);
         self::assertSame(3, $result->data['bounds']['test_files_found']);
         self::assertSame(['result_limit'], $result->data['bounds']['truncation_reasons']);
-        self::assertSame('2 test files statically exercise the change. The list was truncated to the first 2 of 3 test files.', $result->summary);
+        self::assertSame('3 test files statically exercise the change. The list was truncated to the first 2 of 3 test files.', $result->summary);
     }
 
     #[Group('query')]
@@ -236,6 +243,7 @@ final class TestImpactTest extends KnossosTestCase
         self::assertSame(12, $deep->data['bounds']['max_depth']);
         self::assertSame(['depth_horizon'], $cut->data['bounds']['truncation_reasons']);
         self::assertTrue($cut->truncated);
+        self::assertSame(['depth_horizon'], $cut->answer?->reasons);
         self::assertStringContainsString('max_depth', $cut->summary);
         self::assertSame([], $leaf->data['bounds']['truncation_reasons']);
         self::assertFalse($leaf->truncated);

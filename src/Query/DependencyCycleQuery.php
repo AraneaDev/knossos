@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use InvalidArgumentException;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Store\ChunkedInQuery;
 use Knossos\Store\EnrichedFacts;
@@ -210,6 +211,12 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
         $truncationReasons = $search['truncation_reasons'];
         $cycles = $search['cycles'];
         $offset = $read[2];
+        $reasons = array_values(array_diff($truncationReasons, ['result_limit', 'member_limit', 'internal_edge_limit']));
+        $presentation = QueryCoverage::lists(['cycles' => $cycles], ['cycles' => $search['total']]);
+        foreach ($cycles as $index => $cycle) {
+            $presentation += QueryCoverage::lists($cycle, ['members' => $cycle['size'], 'relationships' => $cycle['relationship_count']], "cycles.$index.");
+            unset($cycles[$index]['relationship_count']);
+        }
 
         return new ResultEnvelope(
             $project['id'],
@@ -237,6 +244,9 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
                 ...($includeFacades ? [] : ['Re-export facades are left out: `re_exports` edges and imports between a module and its own ancestor (a parent re-exporting its children while they import shared items back through it). Pass include_facades to keep them.']),
             ],
             $truncationReasons !== [],
+            answer: QueryCoverage::search($reasons, $search['total'] > 0),
+            presentation: $presentation,
+            bounds: $bounds + ['offset' => $offset],
         );
     }
 
@@ -502,6 +512,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
                 'member_ids' => $component,
                 'members' => $members,
                 'relationships' => $cycleEdges,
+                'relationship_count' => count($internal[$componentIndex]),
                 'truncated' => $edgeTruncated || $memberTruncated || $missing,
                 'truncation_reasons' => array_values(array_filter([$memberTruncated ? 'member_limit' : null, $edgeTruncated ? 'internal_edge_limit' : null, $missing ? 'missing_detail' : null])),
             ];

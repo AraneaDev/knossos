@@ -8,6 +8,7 @@ use Closure;
 use InvalidArgumentException;
 use Knossos\Git\GitWorkingTreeProvider;
 use Knossos\Query\TestFidelity\{FixtureCheckService, OnRequestFindings, ScanTierItems};
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Scanner\PackagedLanguages;
 use Knossos\TestFidelity\{ActiveTestFindings, OnRequestCategory, TestFindingSuppressions, TestRuleCatalog};
@@ -108,7 +109,18 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
         );
         [$items, $total] = self::page($findings, $filters, $scan, $changed, $matching, $limit, $offset);
         $next = $offset + count($items) < $total ? $offset + count($items) : null;
+        $sections = $scan ? ['scan' => Answer::complete()] : [];
+        if ($tier !== TestRuleCatalog::SCAN) {
+            if ($category !== OnRequestCategory::FixtureDrift->value) {
+                $sections['on_request'] = $input->cutBy === null ? Answer::complete() : Answer::inconclusive($input->cutBy === 'timeout_ms' ? 'time_limit' : 'row_cap');
+            }
+            if ($category === null || $category === OnRequestCategory::FixtureDrift->value) {
+                $sections['fixtures'] = QueryCoverage::search($fixtures['reasons'], $fixtures['findings'] !== []);
+            }
+        }
+        $answer = Answer::aggregate($sections);
         $data = [
+            'sections' => array_map(static fn(Answer $section): array => $section->jsonSerialize(), $sections),
             'items' => $items,
             'total' => $total,
             'partial' => $input->partial || $fixtures['partial'],
@@ -120,11 +132,14 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
         return new ResultEnvelope(
             $projectId,
             $project['active_scan_id'],
-            sprintf('%d test-fidelity finding%s.', $total, $total === 1 ? '' : 's'),
+            $answer->state === 'complete' ? sprintf('%d test-fidelity finding%s.', $total, $total === 1 ? '' : 's') : QueryCoverage::cause($answer) . sprintf(' Findings observed so far: %d.', $total),
             $changed === null ? $data : $data + ['git' => ['base_ref' => $ref, 'changed_files' => count($changed)]],
             [],
             [...self::warnings($input, $tier !== TestRuleCatalog::SCAN, $timeoutMs, $category, $changed), ...($fixtures['partial'] ? [sprintf('FIXTURE_DRIFT was cut short by timeout_ms %d or a bound on the walk; the list holds what was checked by then.', $timeoutMs)] : [])],
             $next !== null,
+            answer: $answer,
+            presentation: QueryCoverage::lists($data, ['items' => $total]),
+            bounds: ['limit' => $limit, 'offset' => $offset, 'timeout_ms' => $timeoutMs],
         );
     }
 
@@ -136,7 +151,7 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
         return new ResultEnvelope('catalog', '', sprintf('%d test-fidelity rules.', count($rules)), [
             'rules' => $rules,
             'suppression' => 'knossos.json test_finding_suppressions',
-        ]);
+        ], answer: Answer::complete(), presentation: QueryCoverage::lists(['rules' => $rules]));
     }
 
     /**

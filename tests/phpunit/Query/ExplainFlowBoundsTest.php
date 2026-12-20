@@ -36,7 +36,8 @@ final class ExplainFlowBoundsTest extends KnossosTestCase
         self::assertSame(['queue_limit'], $result->data['bounds']['truncation_reasons']);
         self::assertSame(10_000, $result->data['bounds']['queued_states'], 'States stop being accepted exactly at the bound.');
         self::assertSame(10_000, $result->data['bounds']['visited_states'], 'Every state accepted before the bound is still visited.');
-        self::assertStringContainsString('No supported static flow', $result->summary);
+        self::assertStringStartsWith('The flow queue filled', $result->summary);
+        self::assertSame('inconclusive', $result->answer?->state);
         self::assertStringContainsString('The search was truncated (queue_limit).', $result->summary);
     }
 

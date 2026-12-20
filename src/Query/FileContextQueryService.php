@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Query;
 
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 
 /**
@@ -23,18 +24,32 @@ final readonly class FileContextQueryService extends AbstractArchitectureQuerySe
         $project = $this->project($projectId);
         $root = rtrim((string) $project['root_realpath'], '/');
         $relative = ProjectRelativePath::of($root, $path);
-        $context = (new FileContextService($this->pdo))->context($root . '/' . $relative);
+        [$context, $tests, $boundaries] = (new FileContextService($this->pdo))->withCoverage($root . '/' . $relative);
         $file = $context['file'];
         // A link to another project's file resolves to that project: it is not this one's to answer.
         if ($context['status'] !== 'ok' && ProjectFile::exists($root, $relative)) {
             // A CI script, a workflow, a config file: part of the project, never
             // scanned. What git knows about it still answers "what changed here".
-            return new ResultEnvelope($projectId, $project['active_scan_id'], sprintf('%s is a project file Knossos does not scan, so it has no components or dependents; its latest commits are listed. A note on it makes it a file component on the next scan.', $relative), ['status' => 'not_scanned', 'path' => $relative, 'file' => null, 'commits' => (new FileContextService($this->pdo))->commits($root, $relative), 'policies' => []]);
+            return new ResultEnvelope(
+                $projectId,
+                $project['active_scan_id'],
+                sprintf('%s is a project file Knossos does not scan, so it has no components or dependents; its latest commits are listed. A note on it makes it a file component on the next scan.', $relative),
+                $data = ['status' => 'not_scanned', 'path' => $relative, 'file' => null, 'commits' => (new FileContextService($this->pdo))->commits($root, $relative), 'policies' => []],
+                answer: QueryCoverage::search(['not_scanned'], $data['commits'] !== []),
+                presentation: QueryCoverage::lists($data),
+            );
         }
         if ($context['status'] !== 'ok' || !is_array($file) || $context['project_id'] !== $projectId) {
             $status = $context['status'] === 'ok' ? 'not-found' : $context['status'];
 
-            return new ResultEnvelope($projectId, $project['active_scan_id'], sprintf('%s is not in the graph: not a source file Knossos scans, or not scanned yet.', $relative), ['status' => $status, 'path' => $relative, 'file' => null, 'policies' => []]);
+            return new ResultEnvelope(
+                $projectId,
+                $project['active_scan_id'],
+                sprintf('%s is not in the graph: not a source file Knossos scans, or not scanned yet.', $relative),
+                ['status' => $status, 'path' => $relative, 'file' => null, 'policies' => []],
+                answer: Answer::inconclusive('unresolved_files'),
+                presentation: QueryCoverage::lists(['policies' => []]),
+            );
         }
         $boundary = $file['boundary'];
         // A policy names its boundary by id, name or a former name; resolved
@@ -47,17 +62,24 @@ final readonly class FileContextQueryService extends AbstractArchitectureQuerySe
             static fn(array $policy): bool => is_string($policy['from_boundary'] ?? null) && $references->nameOf($policy['from_boundary']) === $boundary,
         ));
 
+        $testAnswer = $tests->answer ?? throw new \LogicException();
+        $policyAnswer = $error === null ? Answer::complete() : Answer::inconclusive('configuration_unavailable');
+        $found = $tests->presentation['test_files']['found'] + $tests->presentation['test_files_via_wiring']['found'];
         return new ResultEnvelope(
             $projectId,
             $project['active_scan_id'],
             sprintf('%s%s: %d dependent file%s, %d declared rule%s.', $relative, $boundary === null ? '' : ' (' . $boundary . ')', $file['dependents']['count'], $file['dependents']['count'] === 1 ? '' : 's', count($policies), count($policies) === 1 ? '' : 's')
             // A file nothing imports may be one a workflow or a manifest runs.
             . ($file['entered_by'] === [] ? '' : sprintf(' Run by %s.', implode(', ', $file['entered_by']))),
-            ['status' => 'ok', 'path' => $relative, 'file' => $file, 'policies' => $policies],
+            ['status' => 'ok', 'path' => $relative, 'file' => $file, 'policies' => $policies, 'sections' => ['tests' => $testAnswer->jsonSerialize(), 'policies' => $policyAnswer->jsonSerialize()]],
             [],
             // No rules listed because none could be read is not no rules: the warning says which.
             $error === null ? [] : [sprintf('The project\'s knossos.json could not be read, so no declared rules are listed: %s', $error)],
             $file['tests']['more'],
+            answer: Answer::aggregate([Answer::complete(), $testAnswer, $policyAnswer]),
+            presentation: QueryCoverage::lists(['policies' => $policies]) + QueryCoverage::lists($file, prefix: 'file.')
+                + QueryCoverage::lists($file['dependents'], ['top' => $file['dependents']['count'], 'boundaries' => $boundaries], 'file.dependents.')
+                + QueryCoverage::lists($file['tests'], ['items' => $found], 'file.tests.'),
         );
     }
 }

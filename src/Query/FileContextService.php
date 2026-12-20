@@ -56,11 +56,20 @@ final readonly class FileContextService
      */
     public function context(string $path): array
     {
+        return $this->withCoverage($path)[0];
+    }
+
+    /**
+     * Keep the test search and boundary count available before the pane preview.
+     * @return array{array<string, mixed>, ?\Knossos\Result\ResultEnvelope, int}
+     */
+    public function withCoverage(string $path): array
+    {
         $detail = (new FileDetailService($this->pdo))->detail($path);
         $base = ['status' => $detail['status'], 'path' => $detail['path'], 'project_id' => $detail['project_id'], 'snapshot_id' => $detail['snapshot_id'], 'file' => null];
         $file = $detail['file'] ?? null;
         if ($detail['status'] !== 'ok' || !is_array($file)) {
-            return $base;
+            return [$base, null, 0];
         }
         $projectId = (string) $detail['project_id'];
         $relative = (string) $file['path'];
@@ -72,7 +81,7 @@ final readonly class FileContextService
             [...$tests->data['test_files'] ?? [], ...$tests->data['test_files_via_wiring'] ?? []],
         ), 0, self::NAMED);
 
-        return ['file' => [
+        return [['file' => [
             'path' => $relative,
             'language' => $file['language'],
             'lines' => $file['lines'],
@@ -86,7 +95,7 @@ final readonly class FileContextService
             'entered_by' => $this->enteredBy($projectId, $relative),
             'tests' => ['items' => $listed, 'more' => $tests->truncated],
             'commits' => $this->commits($root, $relative),
-        ]] + $base;
+        ]] + $base, $tests, count($file['dependents']['boundaries'])];
     }
 
     /**

@@ -6,6 +6,7 @@ namespace Knossos\Query;
 
 use InvalidArgumentException;
 use Knossos\Classification\ToolConfigModuleRule;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Store\ChunkedInQuery;
 use PDO;
@@ -100,7 +101,7 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
             $summary .= sprintf(' This page lists %d of them.', count($page));
         }
         if ($reasons !== []) {
-            $summary .= sprintf(' The walk from the tests was truncated (%s), so some of these may be reached past that bound.', implode(', ', $reasons));
+            $summary = sprintf('The walk from the tests was truncated (%s). %d of %d %s remain unreached so far.', implode(', ', $reasons), $total, $scope, $noun);
         }
 
         return new ResultEnvelope(
@@ -121,6 +122,9 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
                 'A program a test runs as a process is reached only when the test names its file or, in Rust, the binary through env!("CARGO_BIN_EXE_<name>"); one whose path comes from an environment variable or a script cannot be seen, so its entry point and what only it calls are listed here although the tests run them.',
             ],
             $reasons !== [] || $offset + count($page) < $total,
+            answer: QueryCoverage::search($reasons, $walk['reached'] !== []),
+            presentation: QueryCoverage::lists([$granularity => $page], [$granularity => $total]),
+            bounds: ['max_nodes' => $maxNodes, 'timeout_ms' => $timeoutMs, 'offset' => $offset, 'limit' => $limit],
         );
     }
 

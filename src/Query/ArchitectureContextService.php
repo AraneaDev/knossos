@@ -6,6 +6,7 @@ namespace Knossos\Query;
 
 use Closure;
 use InvalidArgumentException;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use PDO;
 
@@ -58,6 +59,13 @@ final readonly class ArchitectureContextService extends AbstractArchitectureQuer
         );
         $dossierIds = self::dossierIds($change, $locations);
         $dossiers = $this->dossiers($projectId, (string) $project['root_realpath'], $dossierIds, $includeSource);
+        $queries = array_filter(['summary' => $summary, 'locations' => $locations, 'change_impact' => $change]);
+        $answers = [];
+        foreach ($queries as $name => $query) {
+            $answers[$name] = $query->answer ?? throw new \LogicException();
+        }
+        $missing = array_filter($dossiers, static fn(array $item): bool => ($item['snippet']['status'] ?? null) === 'unavailable');
+        $answers['dossiers'] = $missing === [] ? Answer::complete() : Answer::partial('source_unavailable');
         $payloads = [
             'summary' => $summary->jsonSerialize(),
             'locations' => $locations?->jsonSerialize(),
@@ -77,19 +85,30 @@ final readonly class ArchitectureContextService extends AbstractArchitectureQuer
         ], $payloads, $allocations, $maxChars);
         [$context, $encoded] = self::withinTotal($context, $maxChars);
 
+        $presentation = QueryCoverage::lists(['context.files' => $files, 'context.sections.dossiers.content.items' => $context['sections']['dossiers']['content']['items'] ?? []], ['context.sections.dossiers.content.items' => count($dossierIds)]);
+        foreach ($queries as $name => $query) {
+            foreach ($query->presentation as $list => $counts) {
+                $presentation["context.sections.$name.content.data.$list"] = isset($context['sections'][$name]['content'])
+                    ? $counts : \Knossos\Result\Presentation::list($counts['found'], 0);
+            }
+        }
         return new ResultEnvelope(
             $projectId,
             $project['active_scan_id'],
             sprintf('Built bounded architecture context for %s.', $taskDescription === '' ? implode(', ', $files) : $taskDescription),
-            ['context' => $context, 'budget' => [
-                'max_chars' => $maxChars, 'actual_chars' => strlen($encoded), 'allocations' => $allocations,
-                'dossier_candidates' => count($dossierIds), 'dossiers_included' => count($dossiers),
-            ]],
+            ['context' => $context, 'sections' => array_map(static fn(Answer $section): array => $section->jsonSerialize(), $answers),
+                'unresolved_files' => $change->data['unresolved_files'] ?? [], 'budget' => [
+                    'max_chars' => $maxChars, 'actual_chars' => strlen($encoded), 'allocations' => $allocations,
+                    'dossier_candidates' => count($dossierIds), 'dossiers_included' => count($dossiers),
+                ]],
             [],
             $includeSource
                 ? ['Context sections are bounded static evidence and may omit dynamic runtime behavior.', 'Source snippets are read from the working tree now and may differ from the scanned graph.']
                 : ['Context sections are bounded static evidence and may omit dynamic runtime behavior.'],
             self::isTruncated($context['sections']),
+            answer: Answer::aggregate($answers),
+            presentation: $presentation,
+            bounds: ['max_chars' => $maxChars, 'timeout_ms' => $timeoutMs],
         );
     }
 

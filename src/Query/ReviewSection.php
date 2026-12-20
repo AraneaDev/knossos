@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Knossos\Query;
 
+use Knossos\Result\Answer;
+
 /**
  * One section of a change review, with what it adds to the whole answer.
  *
@@ -18,6 +20,7 @@ final readonly class ReviewSection
      * @param list<string> $warnings
      */
     public function __construct(
+        public Answer $answer,
         public array $data,
         public array $evidence = [],
         public array $warnings = [],
@@ -25,8 +28,8 @@ final readonly class ReviewSection
     ) {}
 
     /** A section left out, with the reason. */
-    public static function notEvaluated(string $reason): self
+    public static function notEvaluated(string $reason, string $code = 'not_configured', bool $requested = false): self
     {
-        return new self(['status' => 'not_evaluated', 'reason' => $reason]);
+        return new self($requested ? Answer::inconclusive($code) : Answer::notEvaluated($code), ['status' => 'not_evaluated', 'reason' => $reason]);
     }
 }
