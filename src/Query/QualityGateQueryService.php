@@ -97,11 +97,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         if ($this->expired($deadline)) {
             return $stopped();
         }
-        // One graph at a time, through the reader's column list: the baseline
-        // is reduced to what the gate compares and let go before the active
-        // graph is read. Reading both whole (`SELECT *` with attributes and
-        // owners) and holding them to the end cost about 78 MB on a 20,001-edge
-        // graph.
+        // Reduce the baseline before reading the active graph to bound peak memory.
         $before = $this->baselineFigures($projectId, $baseline);
         unset($baseline['archived']);
         if ($this->expired($deadline)) {
@@ -129,25 +125,19 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
             return $stopped();
         }
         $policyResult = $policies === [] ? null : (($sarif ? null : $policyCheck) ?? $this->policyQueries->checkArchitecture($projectId, $policies, limit: 100, maxEdges: ArchitecturePolicyQueryService::DEFAULT_MAX_EDGES, timeoutMs: $this->policyTimeout($deadline), exportAll: $sarif));
-        // Edge/time truncation means not every relationship was inspected, so
-        // the count is only a lower bound: the gate cannot pass on it. A check
-        // stopped by the time when the gate's own deadline has passed too is the
-        // gate's budget spent; one stopped at its own cap (a reused check has
-        // 5,000 ms at most) with budget left is a truncated scan, indeterminate.
+        // A policy scan can stop at its own cap before the gate's deadline.
         $boundaryAnswer = $policyResult === null ? Answer::complete() : ($policyResult->answer ?? Answer::inconclusive('policy_coverage_unknown'));
-        $policyReasons = $boundaryAnswer->reasons;
-        if (in_array('time_limit', $policyReasons, true) && $this->expired($deadline)) {
+        if (in_array('time_limit', $boundaryAnswer->reasons, true) && $this->expired($deadline)) {
             return $stopped();
         }
         if ($policyResult !== null) {
-            // Exact count past the collection limit; a budget of >=100 was
-            // previously dead because the collected subset capped at 100.
+            // Count all observed violations, including those past the listing limit.
             $actual['boundary_violations'] = $policyResult->data['bounds']['violation_count'] ?? count($policyResult->data['violations']);
         }
         $boundaryIndeterminate = $boundaryAnswer->state !== 'complete';
-        $answers = [];
+        $answers = $policyResult === null ? [] : ['boundary_violations' => $boundaryAnswer];
         $checks = [];
-        $passed = true;
+        $passed = !$boundaryIndeterminate;
         foreach ($budgets as $name => $limit) {
             $value = $actual[$name];
             $baselineMissing = $name === 'new_definite_test_findings' && $findings['baseline_missing'];
@@ -168,11 +158,23 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         $answer = Answer::aggregate($answers);
         $data = ['passed' => $passed, 'baseline_snapshot' => $baseline['scan_id'], 'active_snapshot' => $current['scan_id'],
             'checks' => $checks, 'metrics' => $actual, 'new_cycle_members' => $newCycleMembers, 'suppressions_invalid' => $findings['suppressions']->invalid()];
+        if ($policyResult !== null) {
+            $data['policy_check'] = ['answer' => $boundaryAnswer->jsonSerialize()];
+        }
         if ($proposeBaseline) {
-            $data['proposed_baseline'] = ['budgets' => array_filter($actual, static fn(?int $value): bool => $value !== null), 'requires_review' => true, 'applied' => false];
+            $proposed = array_filter($actual, static fn(?int $value): bool => $value !== null);
+            foreach ($answers as $metric => $coverage) {
+                if ($coverage->state !== 'complete') {
+                    unset($proposed[$metric]);
+                }
+            }
+            $data['proposed_baseline'] = ['answer' => $answer->jsonSerialize(), 'budgets' => $proposed, 'requires_review' => true, 'applied' => false];
         }
         if ($sarif) {
             $data['sarif'] = $gateFindings->sarif($projectId, $policyResult, $findings['active']);
+            if ($boundaryIndeterminate) {
+                $data['sarif']['runs'][0]['properties']['policy_check'] = $data['policy_check'];
+            }
         }
         return new ResultEnvelope(
             $projectId,

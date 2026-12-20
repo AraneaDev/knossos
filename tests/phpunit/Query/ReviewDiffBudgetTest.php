@@ -123,6 +123,30 @@ final class ReviewDiffBudgetTest extends KnossosTestCase
         assertSame([false, true, 'boundary_violation_scan_truncated'], [$boundary['passed'], $boundary['indeterminate'], $boundary['indeterminate_reason']]);
     }
 
+    /** A stopped policy export leaves unrelated checks intact and cannot set a baseline. */
+    #[Group('query')]
+    public function testStoppedPolicyExportWithOnlyADiagnosticsBudget(): void
+    {
+        [$pdo, $ids, $policies] = $this->gated();
+        $now = 0;
+        $clock = static function () use (&$now): int {
+            return $now += 6_000_000_000;
+        };
+        $gate = ArchitectureQueryService::forDatabase($pdo, clock: $clock)->services()->gateQueries
+            ->qualityGate($ids['project'], $ids['scan'], ['error_diagnostics' => 0], $policies, sarif: true, proposeBaseline: true);
+
+        self::assertSame('partial', $gate->answer?->state);
+        self::assertSame(['time_limit'], $gate->answer->reasons);
+        self::assertFalse($gate->data['passed']);
+        self::assertTrue($gate->data['checks'][0]['passed']);
+        self::assertSame('complete', $gate->data['checks'][0]['answer']['state']);
+        $coverage = ['state' => 'inconclusive', 'reasons' => ['time_limit']];
+        self::assertSame($coverage, $gate->data['policy_check']['answer']);
+        self::assertSame($coverage, $gate->data['sarif']['runs'][0]['properties']['policy_check']['answer']);
+        self::assertSame($gate->answer->jsonSerialize(), $gate->data['proposed_baseline']['answer']);
+        self::assertArrayNotHasKey('boundary_violations', $gate->data['proposed_baseline']['budgets']);
+    }
+
     /** A review whose budget is spent before its gate reports the gate truncated, never passed. */
     #[Group('query')]
     public function testAReviewPastItsDeadlineReportsTheGateTruncated(): void
