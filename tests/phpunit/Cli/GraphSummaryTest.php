@@ -8,6 +8,10 @@ use Knossos\Cli\CliCommandContext;
 use Knossos\Cli\CliInputLoader;
 use Knossos\Cli\CliOptionParser;
 use Knossos\Cli\Command\QueryCommand;
+use Knossos\Mcp\NextStepPlanner;
+use Knossos\Mcp\ResultEnricher;
+use Knossos\Query\ArchitectureQueryService;
+use Knossos\Query\StalenessProbe;
 use Knossos\Runtime\RuntimeFactory;
 use Knossos\Store\StableId;
 use Knossos\Tests\Phpunit\KnossosTestCase;
@@ -23,7 +27,7 @@ final class GraphSummaryTest extends KnossosTestCase
         $database = self::scratchPath('knossos-graph-summary') . '.sqlite';
         $runtime = new RuntimeFactory(self::repositoryRoot());
         try {
-            [, $repository, $ids] = $this->storeFixture(null, $runtime->database($database));
+            [$pdo, $repository, $ids] = $this->storeFixture(null, $runtime->database($database));
             $project = $ids['project'];
             $nodes = [];
             for ($i = 0; $i < 102; ++$i) {
@@ -57,6 +61,20 @@ final class GraphSummaryTest extends KnossosTestCase
             self::assertStringEndsWith('Found 2 plausible static flows. Showing 1 of 2 paths.', $flow['summary']);
             self::assertSame('complete', $cycles['answer']['state']);
             self::assertStringContainsString('Found 1 dependency cycle component. Showing 100 of 101 members and 200 of 202 relationships.', $cycles['summary']);
+
+            $queries = ArchitectureQueryService::forDatabase($pdo);
+            $mcp = new ResultEnricher(new StalenessProbe($pdo), new NextStepPlanner());
+            $cycleResult = $queries->services()->cycleQueries->dependencyCycles($project);
+            $compact = $mcp->enrich($cycleResult, 'dependency_cycles', 'compact')->jsonSerialize();
+            self::assertSame(0, $compact['presentation']['cycles.0.relationships']['shown']);
+            self::assertStringNotContainsString('200 of 202 relationships', $compact['summary']);
+            self::assertStringContainsString('Found 1 dependency cycle component.', $compact['summary']);
+
+            $route = $queries->explainFlow($project, $ids['checkout'], $ids['invoice'], maxPaths: 1);
+            $trimmed = $mcp->enrich($route, 'explain_flow', 'full', 500)->jsonSerialize();
+            self::assertSame(0, $trimmed['presentation']['paths']['shown']);
+            self::assertStringNotContainsString('Showing 1 of 2 paths', $trimmed['summary']);
+            self::assertStringContainsString('Found 2 plausible static flows.', $trimmed['summary']);
         } finally {
             foreach ([$database, $database . '-wal', $database . '-shm'] as $file) {
                 @unlink($file);

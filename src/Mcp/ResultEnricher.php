@@ -138,7 +138,7 @@ final readonly class ResultEnricher
         $final = new ResultEnvelope(
             $enriched->projectId,
             $enriched->snapshotId,
-            $enriched->summary,
+            $dropped === [] ? $enriched->summary : ($enriched->searchSummary ?? $enriched->summary),
             $data,
             $evidence,
             $warnings,
@@ -205,7 +205,7 @@ final readonly class ResultEnricher
         return new ResultEnvelope(
             $enriched->projectId,
             $enriched->snapshotId,
-            $enriched->summary,
+            $dropped === [] ? $enriched->summary : ($enriched->searchSummary ?? $enriched->summary),
             $data,
             $evidence,
             $enriched->warnings,
@@ -524,7 +524,7 @@ final readonly class ResultEnricher
         return new ResultEnvelope(
             $envelope->projectId,
             $envelope->snapshotId,
-            $envelope->summary,
+            $envelope->searchSummary ?? $envelope->summary,
             $data,
             $evidence,
             $envelope->warnings,

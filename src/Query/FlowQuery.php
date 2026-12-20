@@ -455,17 +455,14 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
         if ($answer->reasons !== []) {
             $summary .= sprintf(' The search was truncated (%s).', implode(', ', $answer->reasons));
         }
-        $shown = count($flow['paths']);
-        if ($shown < $found) {
-            $summary .= sprintf(' Showing %d of %d paths.', $shown, $found);
-        }
         $summary .= self::prunedSentence($profileFilter['pruned_branches'], '');
         $summary .= self::prunedSentence($profileFilter['forward_pruned_branches'] ?? 0, ' in the forward search');
 
+        $shown = count($flow['paths']);
         return new ResultEnvelope(
             $project['id'],
             $project['active_scan_id'],
-            $summary,
+            $summary . ($shown < $found ? sprintf(' Showing %d of %d paths.', $shown, $found) : ''),
             $flow + [
                 'bounds' => $bounds + ['truncation_reason' => $truncationReasons[0] ?? null, 'truncation_reasons' => $truncationReasons],
                 'profile_filter' => $profileFilter,
@@ -476,6 +473,7 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
             answer: $answer,
             presentation: QueryCoverage::lists($flow, ['paths' => $found]),
             bounds: $bounds,
+            searchSummary: $summary,
         );
     }
 

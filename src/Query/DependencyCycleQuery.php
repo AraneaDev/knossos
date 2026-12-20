@@ -219,10 +219,11 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             unset($cycles[$index]['relationship_count']);
         }
 
+        [$summary, $searchSummary] = $this->cyclesSummary($project['id'], $search, $read, $answer);
         return new ResultEnvelope(
             $project['id'],
             $project['active_scan_id'],
-            $this->cyclesSummary($project['id'], $search, $read, $answer),
+            $summary,
             [
                 'cycles' => $cycles,
                 // The cycles are the paged list: a page trimmed to fit a
@@ -248,6 +249,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             answer: $answer,
             presentation: $presentation,
             bounds: $bounds + ['offset' => $offset],
+            searchSummary: $searchSummary,
         );
     }
 
@@ -256,8 +258,9 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      *
      * @param array{edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, total: int, next_offset: int|null} $search
      * @param array{0: list<string>, 1: int, 2: int} $read
+     * @return array{string, string} The page summary and the search facts without display counts.
      */
-    private function cyclesSummary(string $projectId, array $search, array $read, Answer $answer): string
+    private function cyclesSummary(string $projectId, array $search, array $read, Answer $answer): array
     {
         [$kinds, $rank, $offset] = $read;
         $total = $search['total'];
@@ -269,14 +272,13 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
         if ($stopped !== []) {
             $found = $total === 0 ? 'no dependency cycle found' : 'found ' . $components;
 
-            $summary = IncompleteWalk::summary($stopped, $search['edges_examined'], IncompleteWalk::edgeTotal($this->pdo, $projectId, $kinds, $rank), $found)
-                . ($page === null ? '' : ' ' . ucfirst($page) . '.') . $next;
+            $searchSummary = IncompleteWalk::summary($stopped, $search['edges_examined'], IncompleteWalk::edgeTotal($this->pdo, $projectId, $kinds, $rank), $found);
+            $summary = $searchSummary . ($page === null ? '' : ' ' . ucfirst($page) . '.') . $next;
         } else {
+            $searchSummary = 'Found ' . $components . '.';
             $summary = 'Found ' . $components . ($page === null ? '' : '; ' . $page) . '.' . $next;
         }
-        if (in_array('missing_detail', $answer->reasons, true)) {
-            $summary .= ' Some cycle details were unavailable.';
-        }
+        $missing = in_array('missing_detail', $answer->reasons, true) ? ' Some cycle details were unavailable.' : '';
         $details = [];
         foreach (['members' => 'size', 'relationships' => 'relationship_count'] as $list => $key) {
             $found = array_sum(array_column($search['cycles'], $key));
@@ -285,11 +287,8 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
                 $details[] = sprintf('%d of %d %s', $shown, $found, $list);
             }
         }
-        if ($details !== []) {
-            $summary .= ' Showing ' . implode(' and ', $details) . '.';
-        }
-
-        return $summary;
+        $preview = $details === [] ? '' : ' Showing ' . implode(' and ', $details) . '.';
+        return [$summary . $missing . $preview, $searchSummary . $missing];
     }
 
     /**

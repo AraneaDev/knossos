@@ -42,6 +42,8 @@ final readonly class ResultEnvelope implements JsonSerializable
         public ?Answer $answer = null,
         public array $presentation = [],
         public array $bounds = [],
+        /** Search facts alone when a renderer replaces the producer's preview. */
+        public ?string $searchSummary = null,
     ) {
         foreach ($presentation as $counts) {
             $expected = Presentation::list($counts['found'], $counts['shown']);
@@ -80,6 +82,7 @@ final readonly class ResultEnvelope implements JsonSerializable
             $this->answer,
             $this->presentation,
             $this->bounds,
+            $this->searchSummary,
         );
     }
 
@@ -104,6 +107,7 @@ final readonly class ResultEnvelope implements JsonSerializable
             $this->answer,
             $this->presentation,
             $this->bounds,
+            $this->searchSummary,
         );
     }
 
@@ -128,6 +132,7 @@ final readonly class ResultEnvelope implements JsonSerializable
             $this->answer,
             $this->presentation,
             $this->bounds,
+            $this->searchSummary,
         );
     }
 
