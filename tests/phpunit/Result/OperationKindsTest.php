@@ -201,7 +201,7 @@ final class OperationKindsTest extends KnossosTestCase
             'available_truncated' => 'QualityGateQueryService',
         ],
         'presentation' => [
-            'status' => 'ArchitectureContextService SourceExcerptReader',
+            'status' => 'ArchitectureContextService BudgetedResult SourceExcerptReader',
             'truncated' => 'ResultEnvelope ProjectListCommand BoundaryLabels BranchDiffService ChurnService ComponentDetailService DashboardService DeadCodeMarks DependencyCycleQuery FileDetailService FileTestReach QualityGateQueryService ReviewDiffService SessionDiffService TestFindingsDiff TurnTestFindings',
             'declared_truncated inferred_truncated' => 'BoundaryLabels ProjectFindings',
             'boundaries_truncated' => 'BoundaryMatrix DashboardService',
