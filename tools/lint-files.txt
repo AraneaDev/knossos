@@ -218,6 +218,7 @@ php	src/Git/GitLogRecords.php
 php	src/Git/GitOutputLimitExceeded.php
 php	src/Git/GitProcessRunner.php
 php	src/Git/GitProcessRunnerInterface.php
+php	src/Git/GitTimeout.php
 php	src/Git/GitWorkingTreeProvider.php
 php	src/Git/NotAWorkTree.php
 php	src/Git/ProcessGitHistoryProvider.php
@@ -259,6 +260,7 @@ php	src/Mcp/Protocol/ProtocolNegotiator.php
 php	src/Mcp/Protocol/ProtocolProfile.php
 php	src/Mcp/Protocol/UnsupportedProtocolVersionException.php
 php	src/Mcp/QualityBudgetsSchema.php
+php	src/Mcp/QueryAdmission.php
 php	src/Mcp/ResourceService.php
 php	src/Mcp/ResponseOptions.php
 php	src/Mcp/ResultEnricher.php
@@ -359,6 +361,7 @@ php	src/Query/LedgeredScanner.php
 php	src/Query/LocationSuggestionService.php
 php	src/Query/LocationTokenMatcher.php
 php	src/Query/MagicMethods.php
+php	src/Query/MetricsLimit.php
 php	src/Query/MissingGraph.php
 php	src/Query/NewCycles.php
 php	src/Query/NoTestNeeded.php
@@ -392,6 +395,7 @@ php	src/Query/RefreshDecision.php
 php	src/Query/RefreshPolicy.php
 php	src/Query/RenameMatching.php
 php	src/Query/ReportableComponent.php
+php	src/Query/RequestBudget.php
 php	src/Query/RescanService.php
 php	src/Query/ReviewDiffService.php
 php	src/Query/ReviewSection.php
@@ -951,6 +955,7 @@ php	tests/phpunit/Mcp/MoveProjectToolTest.php
 php	tests/phpunit/Mcp/NextStepPlannerTest.php
 php	tests/phpunit/Mcp/NotesTransferToolTest.php
 php	tests/phpunit/Mcp/Protocol20260728Test.php
+php	tests/phpunit/Mcp/RecoveryActionsTest.php
 php	tests/phpunit/Mcp/RefreshIfStaleTest.php
 php	tests/phpunit/Mcp/ResourcesPromptsTest.php
 php	tests/phpunit/Mcp/ResultEnricherBudgetTest.php
@@ -1132,9 +1137,11 @@ php	tests/phpunit/Query/QueryDefaultsAgreementTest.php
 php	tests/phpunit/Query/QueryFacadeDocblockTest.php
 php	tests/phpunit/Query/QueryTest.php
 php	tests/phpunit/Query/RecordingStatement.php
+php	tests/phpunit/Query/RecoveryWalkTest.php
 php	tests/phpunit/Query/RefreshPolicyTest.php
 php	tests/phpunit/Query/ReportableComponentTest.php
 php	tests/phpunit/Query/RepresentsTraversalTest.php
+php	tests/phpunit/Query/RequestBudgetTest.php
 php	tests/phpunit/Query/RescanFatalTest.php
 php	tests/phpunit/Query/RescanServiceTest.php
 php	tests/phpunit/Query/ReviewDiffBudgetTest.php
