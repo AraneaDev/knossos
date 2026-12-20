@@ -88,6 +88,27 @@ function shop(cents) {
         [PRICE_PATH]: price(cents),
         "src/Cart.php": caller("Cart", "total", "Price", "cost"),
         "src/Quote.php": caller("Quote", "subtotal", "Price", "cost"),
+        "src/Assembly.php": php([
+            ...["Cart", "Quote", "Price", "Shop"].map(
+                (name) => `require_once __DIR__ . '/${name}.php';`,
+            ),
+            "",
+            "final class Tax {}",
+            "final class Payment {}",
+            "final class Stock {}",
+            "",
+            "final class Assembly",
+            "{",
+            "    public static function build(): Shop",
+            "    {",
+            "        new Tax();",
+            "        new Payment();",
+            "        new Stock();",
+            "        new Price();",
+            "        return new Shop(new Cart(), new Quote());",
+            "    }",
+            "}",
+        ]),
         "src/Shop.php": php([
             "final class Shop",
             "{",
@@ -129,10 +150,8 @@ function shop(cents) {
         ),
         "tests/WiringTest.php": test(
             "WiringTest",
-            ["Cart", "Quote", "Shop"],
-            [
-                "self::assertInstanceOf(Shop::class, new Shop(new Cart(), new Quote()));",
-            ],
+            ["Assembly", "Shop"],
+            ["self::assertInstanceOf(Shop::class, Assembly::build());"],
         ),
     };
 }
