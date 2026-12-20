@@ -129,7 +129,7 @@ final class ReviewDiffReportTest extends KnossosTestCase
         $wide = ArchitectureQueryService::forDatabase($pdo)->services()->reviewQueries->reviewDiff($project, files: ['src/Left.php'], policies: $policies);
         // 150 direct citations plus the 100 listed policy violations, before the review preview.
         assertSame(['found' => 250, 'shown' => 100, 'more' => true], $wide->jsonSerialize()['presentation']['evidence']);
-        $compact = (new \Knossos\Mcp\ResultEnricher(new \Knossos\Query\StalenessProbe($pdo)))->enrich($wide, 'review_diff', 'compact');
+        $compact = (new \Knossos\Mcp\ResultEnricher(new \Knossos\Query\StalenessProbe($pdo)))->enrich($wide, 'review_diff', 'standard');
         assertSame(['found' => 250, 'shown' => 3, 'more' => true], $compact->jsonSerialize()['presentation']['evidence']);
         assertSame(250, $compact->meta['evidence_total']);
 

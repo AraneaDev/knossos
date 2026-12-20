@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Cli;
 
 use InvalidArgumentException;
+use Knossos\Mcp\ResponseOptions;
 
 /**
  * Parses `--flag` and `--key=value` arguments against a command's allow-list.
@@ -65,9 +66,32 @@ final class CliOptionParser
         }
         foreach (array_keys($options) as $name) {
             if (!in_array($name, $allowed, true)) {
+                if (in_array('response-profile', $allowed, true)) {
+                    $replacement = ['verbosity' => 'response-profile', 'max-chars' => 'max-bytes'][$name] ?? null;
+                    if ($replacement !== null) {
+                        throw new InvalidArgumentException("Replace --$name with --$replacement.");
+                    }
+                }
                 throw new InvalidArgumentException(sprintf('Unknown option: --%s', $name));
             }
         }
+    }
+
+    /**
+     * Normalize presentation options before project lookup or query admission.
+     * @param array<string, list<string>> $options
+     */
+    public function response(string $command, array $options): ResponseOptions
+    {
+        $arguments = [];
+        if (isset($options['response-profile'])) {
+            $arguments['response_profile'] = $this->single($options, 'response-profile');
+        }
+        if (isset($options['max-bytes'])) {
+            $arguments['max_bytes'] = $this->integer($options, 'max-bytes', ResponseOptions::DEFAULT_BYTES, ResponseOptions::CEILINGS['minimal'], ResponseOptions::CEILINGS['full']);
+        }
+
+        return ResponseOptions::take($command, ['response_profile', 'max_bytes'], $arguments)[0];
     }
 
     /**

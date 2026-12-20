@@ -14,7 +14,7 @@ use Knossos\Result\ResultEnvelope;
  * Prepares a query result for an agent rather than a human.
  *
  * Three jobs, all about the caller's context budget and next move: trim evidence
- * to a preview unless full verbosity was asked for, enforce the byte budget by
+ * to a preview in minimal and standard profiles, enforce the byte budget by
  * dropping list tails and *reporting* what was dropped, and attach staleness plus
  * suggested next steps so a caller can tell an incomplete answer from a complete
  * one. Silent truncation is the failure mode this exists to prevent.
@@ -47,10 +47,10 @@ final readonly class ResultEnricher
      *
      * @param array<string, mixed> $arguments Normalized originating scope for follow-up calls.
      */
-    public function enrich(ResultEnvelope $envelope, string $toolName, string $verbosity, ?int $maxChars = null, ?StalenessSnapshot $probed = null, array $arguments = [], ?RequestBudget $budget = null): ResultEnvelope
+    public function enrich(ResultEnvelope $envelope, string $toolName, string $profile, ?int $maxBytes = null, ?StalenessSnapshot $probed = null, array $arguments = [], ?RequestBudget $budget = null): ResultEnvelope
     {
         $total = $envelope->evidenceTotal();
-        $base = $verbosity === 'compact' ? $this->compact($toolName === 'dependency_cycles' ? self::namedCycles($envelope) : $envelope) : $envelope;
+        $base = in_array($profile, ['minimal', 'standard'], true) ? $this->compact($toolName === 'dependency_cycles' ? self::namedCycles($envelope) : $envelope) : $envelope;
 
         $snapshot = $probed !== null
             && $probed->projectId === $envelope->projectId
@@ -63,14 +63,14 @@ final readonly class ResultEnricher
         $steps = $this->planner->plan($toolName, $envelope->with(staleness: $staleness), $arguments);
         $enriched = $base->with(staleness: $staleness, nextSteps: $steps);
 
-        $format = new ResultBudget($verbosity, $total, $maxChars, $budget, $this->measurer);
+        $format = new ResultBudget($profile, $total, $maxBytes, $budget, $this->measurer);
         return $format->fit($enriched, $toolName, $arguments);
     }
 
     /**
-     * dependency_cycles as compact shows it: each cycle without the
+     * dependency_cycles in a preview: each cycle without the
      * relationships that close it and without its member ids, which the
-     * members, named once the legend is applied, already say. verbosity: full
+     * members, named once the legend is applied, already say. The full profile
      * keeps both.
      */
     private static function namedCycles(ResultEnvelope $envelope): ResultEnvelope

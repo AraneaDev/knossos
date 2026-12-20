@@ -35,6 +35,10 @@ final class CompactCyclesTest extends KnossosTestCase
 
         $data = $this->tools($pdo)->call('dependency_cycles', ['project_id' => $project, 'refresh_if_stale' => false])->data;
 
+        $next = $data['pagination']['next_offset'];
+        self::assertSame(count($data['cycles']), $next);
+        $tail = $this->tools($pdo)->call('dependency_cycles', ['project_id' => $project, 'refresh_if_stale' => false, 'offset' => $next])->data;
+        $data['cycles'] = [...$data['cycles'], ...$tail['cycles']];
         self::assertSame([61, 61, 61], array_column($data['cycles'], 'size'));
         foreach ($data['cycles'] as $cycle) {
             self::assertCount($cycle['size'], $cycle['members']);
@@ -49,7 +53,7 @@ final class CompactCyclesTest extends KnossosTestCase
     {
         [$pdo, $project] = $this->threeLargeCycles();
 
-        $data = $this->tools($pdo)->call('dependency_cycles', ['project_id' => $project, 'refresh_if_stale' => false, 'max_chars' => 4000])->data;
+        $data = $this->tools($pdo)->call('dependency_cycles', ['project_id' => $project, 'refresh_if_stale' => false, 'max_bytes' => 4000])->data;
 
         self::assertNotSame([], $data['cycles']);
         self::assertLessThan(3, count($data['cycles']));
@@ -63,7 +67,7 @@ final class CompactCyclesTest extends KnossosTestCase
     {
         [$pdo, $project] = $this->threeLargeCycles();
 
-        $data = $this->tools($pdo)->call('dependency_cycles', ['project_id' => $project, 'refresh_if_stale' => false, 'verbosity' => 'full', 'limit' => 1, 'max_chars' => 100000])->data;
+        $data = $this->tools($pdo)->call('dependency_cycles', ['project_id' => $project, 'refresh_if_stale' => false, 'response_profile' => 'full', 'limit' => 1, 'max_bytes' => 100000])->data;
 
         self::assertCount(61, $data['cycles'][0]['relationships']);
         self::assertCount(61, $data['cycles'][0]['member_ids']);

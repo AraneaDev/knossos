@@ -27,8 +27,8 @@ final readonly class AgentBriefService extends AbstractArchitectureQueryService
 
     public function exportAgentBrief(string $projectId, int $maxChars): ResultEnvelope
     {
-        if ($maxChars < 1000 || $maxChars > 20_000) {
-            throw new \InvalidArgumentException('max_chars must be between 1000 and 20000.');
+        if ($maxChars < 2000 || $maxChars > 100_000) {
+            throw new \InvalidArgumentException('max_bytes must be between 2000 and 100000.');
         }
         $project = $this->project($projectId);
         $counts = $this->counts($projectId);
@@ -82,7 +82,7 @@ final readonly class AgentBriefService extends AbstractArchitectureQueryService
             $projectId,
             (string) $project['active_scan_id'],
             sprintf('Generated a %d-character agent brief.', strlen($markdown)),
-            ['markdown' => $markdown, 'omitted_sections' => $omitted, 'max_chars' => $maxChars],
+            ['markdown' => $markdown, 'omitted_sections' => $omitted, 'max_bytes' => $maxChars],
             [],
             ['The brief reflects the last scan, not the working tree; regenerate after significant changes.'],
         );

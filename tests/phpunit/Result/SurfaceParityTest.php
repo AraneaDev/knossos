@@ -40,6 +40,51 @@ final class SurfaceParityTest extends KnossosTestCase
         return $result;
     }
 
+    public function testFlowFilterAndResponseProfileReachBothClients(): void
+    {
+        $context = $this->context();
+        [$pdo, $repository, $ids] = $this->storeFixture(pdo: $context->database());
+        $project = $ids['project'];
+        $repository->completeScan($project, $ids['scan']);
+        $cli = $this->cli($context, 'explain-flow', [$project, $ids['checkout'], $ids['invoice']], [
+            'profile' => ['prod'], 'response-profile' => ['detailed'], 'max-bytes' => ['100000'],
+        ]);
+        $server = new McpServerAssembly($pdo, self::repositoryRoot(), ':memory:', new AllowedRoots([]));
+        $mcp = $server->tools->call('explain_flow', [
+            'project_id' => $project, 'from' => $ids['checkout'], 'to' => $ids['invoice'],
+            'profile' => 'prod', 'response_profile' => 'detailed', 'max_bytes' => 100000,
+        ])->jsonSerialize();
+        foreach ([$cli, $mcp] as $answer) {
+            self::assertSame('prod', $answer['data']['profile_filter']['requested']);
+            self::assertSame('detailed', $answer['meta']['response_profile']);
+            self::assertNotEmpty($answer['data']['paths']);
+        }
+        self::assertSame($cli['data']['paths'], $mcp['data']['paths']);
+    }
+
+    public function testSelfBudgetingProducersUseTheEffectiveLimit(): void
+    {
+        $context = $this->context();
+        [$pdo, $repository, $ids] = $this->storeFixture(pdo: $context->database());
+        $project = $ids['project'];
+        $repository->completeScan($project, $ids['scan']);
+        $server = new McpServerAssembly($pdo, self::repositoryRoot(), ':memory:', new AllowedRoots([]));
+        foreach (['architecture_context' => ['task_description' => 'refunds'], 'export_agent_brief' => []] as $tool => $arguments) {
+            $options = ['response-profile' => ['detailed'], 'max-bytes' => ['100000']];
+            if ($tool === 'architecture_context') {
+                $options['task'] = ['refunds'];
+            }
+            $cli = $this->cli($context, str_replace('_', '-', $tool), [$project], $options);
+            $mcp = $server->tools->call($tool, $arguments + [
+                'project_id' => $project, 'response_profile' => 'detailed', 'max_bytes' => 100000,
+            ])->jsonSerialize();
+            foreach ([$cli, $mcp] as $result) {
+                self::assertSame('detailed', $result['meta']['response_profile']);
+                self::assertSame(16000, $result['data']['budget']['max_bytes'] ?? $result['data']['max_bytes']);
+            }
+        }
+    }
+
     public function testSameSnapshotSameVerdict(): void
     {
         $context = $this->context();
@@ -108,7 +153,7 @@ final class SurfaceParityTest extends KnossosTestCase
         $result = $tools->call('quality_gate', [
             'project_id' => $project, 'baseline_snapshot' => $ids['scan'], 'budgets' => ['boundary_violations' => 100],
             'policies' => [['id' => 'deny', 'from_boundary' => 'checkout', 'deny_targets' => ['invoice']]],
-            'refresh_if_stale' => false, 'sarif' => true, 'max_chars' => 100_000,
+            'refresh_if_stale' => false, 'sarif' => true, 'response_profile' => 'full', 'max_bytes' => 100_000,
         ])->jsonSerialize();
         assertSame(false, $result['data']['passed']);
         self::assertGreaterThan(100, $result['data']['metrics']['boundary_violations']);
@@ -130,7 +175,7 @@ final class SurfaceParityTest extends KnossosTestCase
         $repository->completeScan($project, $scan);
         $file = self::scratchPath('budgets');
         file_put_contents($file, '{"error_diagnostics":0}');
-        $result = $this->cli($context, 'quality-gate', [$project, $ids['scan']], ['budgets' => [$file], 'sarif' => ['']], 1);
+        $result = $this->cli($context, 'quality-gate', [$project, $ids['scan']], ['budgets' => [$file], 'sarif' => [''], 'response-profile' => ['minimal'], 'max-bytes' => ['2000']], 1);
         foreach (['github', 'gitlab'] as $ci) {
             assertContains("jq '.data.sarif' artifacts/quality-gate.json > artifacts/knossos.sarif", (string) file_get_contents(self::repositoryRoot() . "/docs/examples/$ci-architecture.yml"));
             $sarif = $result['data']['sarif'];
@@ -140,7 +185,7 @@ final class SurfaceParityTest extends KnossosTestCase
         $server = new McpServerAssembly($pdo, self::repositoryRoot(), ':memory:', new AllowedRoots([]));
         $response = $server->tools->call('quality_gate', [
             'project_id' => $project, 'baseline_snapshot' => $ids['scan'], 'budgets' => ['error_diagnostics' => 0],
-            'refresh_if_stale' => false, 'sarif' => true, 'max_chars' => 4000,
+            'refresh_if_stale' => false, 'sarif' => true, 'max_bytes' => 4000,
         ])->jsonSerialize();
         self::assertArrayNotHasKey('sarif', $response['data']);
         assertSame(['sarif'], $response['meta']['omitted_artifacts']);

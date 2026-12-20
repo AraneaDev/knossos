@@ -961,6 +961,7 @@ php	tests/phpunit/Mcp/Protocol20260728Test.php
 php	tests/phpunit/Mcp/RecoveryActionsTest.php
 php	tests/phpunit/Mcp/RefreshIfStaleTest.php
 php	tests/phpunit/Mcp/ResourcesPromptsTest.php
+php	tests/phpunit/Mcp/ResponseProfilesTest.php
 php	tests/phpunit/Mcp/ResultEnricherBudgetTest.php
 php	tests/phpunit/Mcp/ServerEnvironmentToolsTest.php
 php	tests/phpunit/Mcp/ServerInstructionsTest.php

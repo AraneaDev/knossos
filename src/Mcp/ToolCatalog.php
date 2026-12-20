@@ -317,7 +317,6 @@ final readonly class ToolCatalog
                     'properties' => [
                         ...self::commonReadProperties(),
                         'project_id' => ['type' => 'string', 'minLength' => 1],
-                        'max_chars' => ['type' => 'integer', 'minimum' => 1000, 'maximum' => 20000, 'default' => 4000, 'description' => 'Brief size budget; whole sections are omitted (and reported) to fit.'],
                     ],
                     'required' => ['project_id'],
                     'additionalProperties' => false,
@@ -560,11 +559,10 @@ final readonly class ToolCatalog
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
-                        'verbosity' => ['type' => 'string', 'enum' => ['compact', 'full'], 'default' => 'compact', 'description' => 'compact (default) trims evidence to a preview; full returns all evidence.'],
+                        ...self::commonReadProperties(false),
                         'project_id' => ['type' => 'string', 'minLength' => 1],
                         'task_description' => ['type' => 'string', 'maxLength' => 2000],
                         'files' => ['type' => 'array', 'maxItems' => 50, 'items' => ['type' => 'string', 'minLength' => 1]],
-                        'max_chars' => ['type' => 'integer', 'minimum' => 4000, 'maximum' => 100000, 'default' => 30000],
                         'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1500],
                         'include_source' => ['type' => 'boolean', 'default' => false, 'description' => 'Inline bounded source snippets (≤40 lines each) for the included dossiers, read from the working tree.'],
                     ],
@@ -744,8 +742,8 @@ final readonly class ToolCatalog
             // for on every turn of every session: one clause each. The full
             // behaviour is in docs/reference/mcp-tools.md and in the result's
             // own meta (dropped_items, the staleness warning).
-            'verbosity' => ['type' => 'string', 'enum' => ['compact', 'full'], 'default' => 'compact', 'description' => 'full returns all evidence; compact a preview.'],
-            'max_chars' => ['type' => 'integer', 'minimum' => 4000, 'maximum' => 100000, 'default' => 30000, 'description' => 'Result size budget; evidence is trimmed first.'],
+            'response_profile' => ['type' => 'string', 'enum' => array_keys(ResponseOptions::CEILINGS), 'default' => ResponseOptions::DEFAULT_PROFILE, 'description' => 'Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively.'],
+            'max_bytes' => ['type' => 'integer', 'minimum' => ResponseOptions::CEILINGS['minimal'], 'maximum' => ResponseOptions::CEILINGS['full'], 'description' => 'Lower the profile ceiling for one UTF-8 result.'],
         ];
         if ($withRefresh) {
             $properties['refresh_if_stale'] = ['type' => 'boolean', 'default' => true, 'description' => 'Rescan a stale graph first when it fits the latency budget.'];

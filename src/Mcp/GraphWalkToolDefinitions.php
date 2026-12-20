@@ -77,7 +77,7 @@ final readonly class GraphWalkToolDefinitions
             [
                 'name' => 'dependency_cycles',
                 'title' => 'Dependency cycles',
-                'description' => 'Find circular dependencies. Use before a refactor to see which modules are tangled, instead of tracing imports by hand. Lists the largest cycles first, a page at a time: pass pagination.next_offset as offset for the next. Compact names every member of each cycle; verbosity full adds the relationships that close it.',
+                'description' => 'Find circular dependencies. Use before a refactor to see which modules are tangled, instead of tracing imports by hand. Lists the largest cycles first, a page at a time: pass pagination.next_offset as offset for the next. Standard names every member of each cycle; response_profile full adds the relationships that close it.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -118,7 +118,7 @@ final readonly class GraphWalkToolDefinitions
                         'include_external' => ['type' => 'boolean', 'default' => false, 'description' => 'Include external/unresolved symbols (builtins, vendor targets) in hubs and hotspots.'],
                         'include_tests' => ['type' => 'boolean', 'default' => false, 'description' => 'Include test-role components in hubs and hotspots.'],
                         'candidate_confidence' => ['type' => 'string', 'enum' => ['probable', 'possible'], 'default' => 'possible', 'description' => 'Report only dead-code candidates at this confidence or above; probable leaves out framework-invoked members.'],
-                        'candidate_offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 100000, 'default' => 0, 'description' => 'Skip this many dead-code candidates, to page past the first page; pagination.next_offset says where the next page starts, also when max_chars cut this one short.'],
+                        'candidate_offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 100000, 'default' => 0, 'description' => 'Skip this many dead-code candidates, to page past the first page; pagination.next_offset says where the next page starts, also when max_bytes cut this one short.'],
                         'candidate_limit' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 1000, 'default' => 0, 'description' => 'How many dead-code candidates one page lists; 0 means the value of limit. At most 100, or 1000 with candidates_only. Set it to page through the candidates without paging the hubs and hotspots too.'],
                         'candidates_only' => ['type' => 'boolean', 'default' => false, 'description' => 'Answer with the dead-code candidates alone, each as component, kind, path, line, reachability, confidence and reason_code, plus their tallies: no hubs, hotspots or histogram are computed or sent, and candidate_limit may go to 1000.'],
                         'path_prefix' => ['type' => 'string', 'maxLength' => 1000, 'description' => 'Only list dead-code candidates under this project-relative path; the candidate counts then describe that part.'],

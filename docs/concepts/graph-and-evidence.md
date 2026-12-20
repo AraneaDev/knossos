@@ -130,9 +130,8 @@ is therefore checkable: open the file at that line and the relationship is
 there, or it is not. The same shape appears in `via` on impact results, on each
 hop of a flow, on each row of `list_usages`, and in the `evidence` array of the
 [response envelope](../reference/response-envelopes.md). Over MCP the default
-`compact` verbosity keeps the first three evidence records and collapses `via`
-to the edge kind. Ask for `verbosity: "full"` to get everything, which is what
-`--json` on the CLI prints.
+`standard` profile keeps the first three evidence records and collapses `via`
+to the edge kind. Ask for `response_profile: "full"` or use `--response-profile=full --json` on the CLI for detailed edges.
 
 ## Confidence and origin
 

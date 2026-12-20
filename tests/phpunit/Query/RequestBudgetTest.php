@@ -47,7 +47,7 @@ final class RequestBudgetTest extends KnossosTestCase
             new DatabaseMaintenanceService($pdo, ':memory:'),
             new ResultEnricher(new StalenessProbe($pdo)),
         );
-        $args = ['project_id' => $ids['project'], 'symbol' => 'App\\InvoiceService', 'refresh_if_stale' => false, 'timeout_ms' => 5, 'max_chars' => 4500, 'verbosity' => 'full'];
+        $args = ['project_id' => $ids['project'], 'symbol' => 'App\\InvoiceService', 'refresh_if_stale' => false, 'timeout_ms' => 5, 'max_bytes' => 4500, 'response_profile' => 'full'];
         $token = new CancellationToken(static function () use (&$now): bool {
             $now = 5_000_000;
             return false;
@@ -56,8 +56,8 @@ final class RequestBudgetTest extends KnossosTestCase
         $result = $tools->call('impact_analysis', $args, $token);
         self::assertSame(['time_limit'], $result->answer?->reasons);
         self::assertSame('unverified', $result->staleness['state']);
-        self::assertSame(4500, $result->nextSteps[0]['args']['max_chars'] ?? null);
-        self::assertSame('full', $result->nextSteps[0]['args']['verbosity'] ?? null);
+        self::assertSame(4500, $result->nextSteps[0]['args']['max_bytes'] ?? null);
+        self::assertSame('full', $result->nextSteps[0]['args']['response_profile'] ?? null);
         self::assertSame(112, (int) $pdo->query('PRAGMA busy_timeout')->fetchColumn());
         self::assertSame('complete', $tools->call('impact_analysis', $args)->answer?->state);
 
@@ -208,7 +208,7 @@ final class RequestBudgetTest extends KnossosTestCase
         $owner->exec('BEGIN EXCLUSIVE');
         $start = hrtime(true);
         try {
-            $result = $tools->call('test_impact', ['project_id' => 'p', 'files' => ['a.php'], 'timeout_ms' => 10, 'max_chars' => 8000, 'verbosity' => 'full']);
+            $result = $tools->call('test_impact', ['project_id' => 'p', 'files' => ['a.php'], 'timeout_ms' => 10, 'max_bytes' => 8000, 'response_profile' => 'full']);
         } finally {
             $owner->exec('ROLLBACK');
         }
@@ -217,8 +217,8 @@ final class RequestBudgetTest extends KnossosTestCase
         self::assertSame('query', $result->nextSteps[0]['kind'] ?? null);
         self::assertSame(['a.php'], $result->nextSteps[0]['args']['files']);
         self::assertGreaterThan(10, $result->nextSteps[0]['args']['timeout_ms']);
-        self::assertSame(8000, $result->nextSteps[0]['args']['max_chars'] ?? null);
-        self::assertSame('full', $result->nextSteps[0]['args']['verbosity'] ?? null);
+        self::assertSame(8000, $result->nextSteps[0]['args']['max_bytes'] ?? null);
+        self::assertSame('full', $result->nextSteps[0]['args']['response_profile'] ?? null);
         self::assertSame(1000, (int) $pdo->query('PRAGMA busy_timeout')->fetchColumn());
     }
 

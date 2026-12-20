@@ -197,11 +197,11 @@ function observations(envelope) {
     return result;
 }
 
-async function replay(call, project_id, name) {
+async function replay(call, project_id, name, version) {
     const found = await call(name + ":resolve", "find_component", {
         project_id,
         name,
-        verbosity: "full",
+        [version === 2 ? "response_profile" : "verbosity"]: "full",
     });
     const component = found.data.components.find(
         (c) => c.canonical_name === name,
@@ -324,7 +324,12 @@ async function execute(ctx) {
             !["bulk-history", "fan-in"].includes(ctx.fixtureId)
         ) {
             for (const name of ctx.self ? selfTargets : ["App\\Price::cost"])
-                await replay(call, project_id, name);
+                await replay(
+                    call,
+                    project_id,
+                    name,
+                    rows.at(-1).observations.schema_version,
+                );
         }
     }
     if (ctx.transport === "cli") {

@@ -10,6 +10,8 @@ use Knossos\Cli\CliCommand;
 use Knossos\Cli\CliCommandContext;
 use Knossos\Cli\ProjectReference;
 use Knossos\Configuration\ProjectConfigurationLoader;
+use Knossos\Mcp\ResponseOptions;
+use Knossos\Mcp\ResultBudget;
 use Knossos\Query\MissingGraph;
 use Knossos\Query\QueryCoverage;
 use Knossos\Query\QueryServices;
@@ -53,22 +55,24 @@ final class ProjectListCommand implements CliCommand
     /** {@inheritDoc} */
     public function allowedOptions(string $command): array
     {
-        return match ($command) {
+        $specific = match ($command) {
             'dead-code' => ['db', 'json', 'reachability', 'candidate-timeout'],
             'diagnostics' => ['db', 'json', 'severity', 'path'],
             default => ['db', 'json'],
         };
+        return [...$specific, 'response-profile', 'max-bytes'];
     }
 
     /** {@inheritDoc} */
     public function run(string $command, array $positionals, array $options, CliCommandContext $context): int
     {
+        $response = $context->options->response($command, $options);
         $argument = $positionals[0] ?? throw new InvalidArgumentException(sprintf('Usage: knossos %s <path|project-id> [options]', $command));
         $context = $context->forTarget($argument, $options);
         $pdo = $context->database();
         $project = (new ProjectReference($pdo, $context->databasePath()))->resolve($argument);
         if ($command === 'policies') {
-            return $this->policies($project['root'], $project['id'], $options, $context);
+            return $this->policies($project['root'], $project['id'], $options, $context, $response);
         }
 
         // Pin both the scan identity and every page to one SQLite read snapshot.
@@ -84,7 +88,7 @@ final class ProjectListCommand implements CliCommand
                 default => throw new InvalidArgumentException(sprintf('Unknown command: %s', $command)),
             };
         } catch (MissingGraph $error) {
-            $result = $error->result();
+            $result = self::fit($error->result(), $command, $response);
             $context->output($result->jsonSerialize(), $context->options->flag($options, 'json'), $result->summary);
             return CliCommand::EXIT_ERROR;
         } finally {
@@ -94,7 +98,7 @@ final class ProjectListCommand implements CliCommand
         }
 
         // A rescan during the read can only be seen after we release the transaction.
-        $this->output($context, $options, $lines, $result);
+        $this->output($context, $options, $lines, $result, $command, $response);
         return $incomplete ? CliCommand::EXIT_INCOMPLETE : CliCommand::EXIT_OK;
     }
 
@@ -103,7 +107,7 @@ final class ProjectListCommand implements CliCommand
      *
      * @param array<string, list<string>> $options
      */
-    private function policies(string $root, string $projectId, array $options, CliCommandContext $context): int
+    private function policies(string $root, string $projectId, array $options, CliCommandContext $context, ResponseOptions $response): int
     {
         try {
             $configuration = ProjectConfigurationLoader::load($root, [$root]);
@@ -129,7 +133,7 @@ final class ProjectListCommand implements CliCommand
         $data = ['file' => $file, 'boundaries' => $configuration->boundaries, 'policies' => $configuration->policies];
         $result = new ResultEnvelope($projectId, '', sprintf('%d policies declared in %s.', count($configuration->policies), $file), $data, answer: Answer::complete(), presentation: QueryCoverage::lists($data));
         $context->output(
-            $result->jsonSerialize(),
+            self::fit($result, 'policies', $response)->jsonSerialize(),
             $context->options->flag($options, 'json'),
             implode("\n", $lines),
         );
@@ -270,11 +274,22 @@ final class ProjectListCommand implements CliCommand
      * @param array<string, list<string>> $options
      * @param list<string> $lines
      */
-    private function output(CliCommandContext $context, array $options, array $lines, ResultEnvelope $result): void
+    private function output(CliCommandContext $context, array $options, array $lines, ResultEnvelope $result, string $command, ResponseOptions $response): void
     {
         $freshness = (new StalenessProbe($context->database()))->snapshot($result->projectId)->forScan($result->snapshotId);
         $text = AnalyticalProjection::prefix($freshness['state'] ?? null) . implode("\n", $lines);
-        $context->output($result->with(staleness: $freshness)->jsonSerialize(), $context->options->flag($options, 'json'), $text);
+        $json = $context->options->flag($options, 'json');
+        $result = $result->with(staleness: $freshness);
+        if ($json) {
+            $result = self::fit($result, $command, $response);
+        }
+        $context->output($result->jsonSerialize(), $json, $text);
+    }
+
+    /** These CLI-only lists already have freshness and no MCP follow-up planner. */
+    private static function fit(ResultEnvelope $result, string $command, ResponseOptions $response): ResultEnvelope
+    {
+        return (new ResultBudget($response->profile, $result->evidenceTotal(), $response->maxBytes, null))->fit($result, $command, $response->explicit);
     }
 
     /** Nanoseconds on the injected clock, else the monotonic one. */

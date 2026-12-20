@@ -52,7 +52,7 @@ final class JsonRpc
 
     /**
      * The flags a message is encoded with on the wire. ResultEnricher
-     * measures max_chars with them, so a result is measured at the size the
+     * measures max_bytes with them, so a result is measured at the size the
      * transport sends.
      */
     public const WIRE_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE;

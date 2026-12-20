@@ -126,7 +126,7 @@ final readonly class ResourceService
                 'summary' => ['application/json', $this->json('architecture_summary', $projectId)],
                 'boundaries' => ['application/json', $this->json('list_boundaries', $projectId)],
                 // The brief at the size export_agent_brief answers with by default.
-                'brief' => ['text/markdown', (string) $this->queries->services()->briefQueries->exportAgentBrief($projectId, ToolArgumentSpec::for('export_agent_brief')->bounds('max_chars')['default'])->data['markdown']],
+                'brief' => ['text/markdown', (string) $this->queries->services()->briefQueries->exportAgentBrief($projectId, ResponseOptions::DEFAULT_BYTES)->data['markdown']],
             };
         } catch (InvalidArgumentException) {
             return null;
@@ -139,6 +139,6 @@ final readonly class ResourceService
     {
         $result = ToolBindings::call($tool, $this->queries, ToolBindings::read($tool, ['project_id' => $projectId]));
         $enricher = $this->enricher ?? new ResultEnricher(new StalenessProbe($this->queries->services()->pdo, rootAdmitted: static fn(): bool => false));
-        return json_encode($enricher->enrich($result, $tool, 'full', 30_000), JsonRpc::WIRE_FLAGS);
+        return json_encode($enricher->enrich($result, $tool, ResponseOptions::DEFAULT_PROFILE, ResponseOptions::DEFAULT_BYTES), JsonRpc::WIRE_FLAGS);
     }
 }

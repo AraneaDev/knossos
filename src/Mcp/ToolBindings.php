@@ -96,6 +96,11 @@ final class ToolBindings
             }
         }
 
+        if (in_array('response_profile', ToolArgumentSpec::for($tool)->properties(), true)) {
+            $options['response-profile'] = 'response_profile';
+            $options['max-bytes'] = 'max_bytes';
+        }
+
         return $options;
     }
 
@@ -107,7 +112,7 @@ final class ToolBindings
      * @param array<string, mixed> $arguments
      * @return array<string, mixed>
      */
-    public static function read(string $tool, array $arguments): array
+    public static function read(string $tool, array $arguments, ?ResponseOptions $response = null): array
     {
         $binding = self::binding($tool);
         if (isset($binding['guard'])) {
@@ -116,6 +121,11 @@ final class ToolBindings
         $spec = ToolArgumentSpec::for($tool);
         $values = [];
         foreach ($binding['arguments'] as $argument => $declared) {
+            // These producers also budget their own sections before final fitting.
+            if ($argument === 'max_bytes') {
+                $values[$argument] = $response->maxBytes ?? ResponseOptions::DEFAULT_BYTES;
+                continue;
+            }
             $values[$argument] = isset($declared['read']) ? ($declared['read'])($arguments) : $spec->read($arguments, $argument);
         }
 
@@ -450,7 +460,7 @@ final class ToolBindings
             ],
             'export_agent_brief' => [
                 'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->briefQueries->exportAgentBrief(...$v),
-                'arguments' => ['project_id' => self::at('Usage: knossos export-agent-brief <path|project-id> [--max-chars=N] [--out=FILE] [--json]'), 'max_chars' => []],
+                'arguments' => ['project_id' => self::at('Usage: knossos export-agent-brief <path|project-id> [--max-bytes=N] [--out=FILE] [--json]'), 'max_bytes' => []],
             ],
         ];
     }
@@ -578,7 +588,7 @@ final class ToolBindings
                     'project_id' => self::at('Usage: knossos architecture-context <path|project-id> [files...] --task=TEXT [options]'),
                     // Optional, and empty when absent rather than null.
                     'task_description' => ['option' => 'task', 'read' => static fn(array $a): string => ToolArguments::text($a, 'task_description', 2000, allowEmpty: true, default: '')],
-                    'files' => self::rest(), 'max_chars' => [], 'timeout_ms' => [], 'include_source' => [],
+                    'files' => self::rest(), 'max_bytes' => [], 'timeout_ms' => [], 'include_source' => [],
                 ],
             ],
         ];

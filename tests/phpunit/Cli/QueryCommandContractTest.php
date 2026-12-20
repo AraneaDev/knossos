@@ -231,7 +231,7 @@ final class QueryCommandContractTest extends KnossosTestCase
         $context = new CliCommandContext(new CliOptionParser(), new CliInputLoader(), new RuntimeFactory(self::repositoryRoot()), $database);
         ob_start();
         try {
-            (new QueryCommand())->run($command, $positionals, ['json' => ['']] + $options, $context);
+            (new QueryCommand())->run($command, $positionals, ['json' => ['']] + $options + ['response-profile' => ['full']], $context);
             $output = json_decode((string) ob_get_contents(), true, 512, JSON_THROW_ON_ERROR);
             $encoded = json_encode($output['data'] ?? $output, JSON_THROW_ON_ERROR);
 
@@ -285,10 +285,7 @@ final class QueryCommandContractTest extends KnossosTestCase
      * pins is the other half: an argument added to a tool and not to the CLI
      * (impact_analysis gained seed_members and rings that way, explain_flow
      * both_directions, search_architecture files) fails here, and so does an
-     * option mapped to an argument the tool no longer has. The response
-     * options every read tool shares (verbosity, max_chars, refresh_if_stale)
-     * belong to the MCP envelope, not the query, unless the tool takes one
-     * as its own argument.
+     * option mapped to an argument the tool no longer has. Only refresh_if_stale is MCP-specific.
      */
     #[Group('cli')]
     public function testEveryToolArgumentHasACliOptionOrPositional(): void
@@ -302,7 +299,7 @@ final class QueryCommandContractTest extends KnossosTestCase
             foreach (array_diff($taken, $declared) as $argument) {
                 $unknown[] = $command . ':' . $argument;
             }
-            foreach (array_diff($declared, $taken, ['verbosity', 'max_chars', 'refresh_if_stale']) as $argument) {
+            foreach (array_diff($declared, $taken, ['refresh_if_stale']) as $argument) {
                 $missing[] = $command . ':' . $argument;
             }
         }

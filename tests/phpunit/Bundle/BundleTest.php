@@ -248,12 +248,12 @@ final class BundleTest extends KnossosTestCase
     }
 
     #[Group('bundle')]
-    public function testToolserviceRejectsAnInvalidVerbosity(): void
+    public function testToolserviceRejectsAnInvalidResponseProfile(): void
     {
         [$tools, , $root] = $this->buildToolServiceWithScan('php-scanner');
         try {
             assertThrows(
-                fn() => $tools->call('architecture_summary', ['project_id' => 'x', 'verbosity' => 'loud']),
+                fn() => $tools->call('architecture_summary', ['project_id' => 'x', 'response_profile' => 'loud']),
                 InvalidArgumentException::class,
             );
         } finally {
@@ -262,15 +262,15 @@ final class BundleTest extends KnossosTestCase
     }
 
     #[Group('bundle')]
-    public function testToolserviceNormalisesTheVerbosityArgumentLikeEveryOtherStringArgument(): void
+    public function testToolserviceNormalisesTheResponseProfileArgumentLikeEveryOtherStringArgument(): void
     {
         // Surrounding whitespace is invisible in a JSON payload, and every other
         // literal string argument is trimmed before it is matched. Reading
-        // verbosity straight out of $arguments made ' full ' an input error.
+        // response_profile straight out of $arguments made ' full ' an input error.
         [$tools, $projectId, $root] = $this->buildToolServiceWithScan('php-scanner');
         try {
-            $json = $tools->call('architecture_summary', ['project_id' => $projectId, 'verbosity' => "  full\n"])->jsonSerialize();
-            assertSame('full', $json['meta']['verbosity']);
+            $json = $tools->call('architecture_summary', ['project_id' => $projectId, 'response_profile' => "  full\n"])->jsonSerialize();
+            assertSame('full', $json['meta']['response_profile']);
         } finally {
             $this->removeTempTree($root);
         }
@@ -283,7 +283,7 @@ final class BundleTest extends KnossosTestCase
         try {
             $envelope = $tools->call('architecture_summary', ['project_id' => $projectId]);
             $json = $envelope->jsonSerialize();
-            assertSame('compact', $json['meta']['verbosity']);
+            assertSame('standard', $json['meta']['response_profile']);
             assertArrayContains($json['freshness']['state'], ['fresh', 'stale']); // scanned, so not missing
         } finally {
             $this->removeTempTree($root);
@@ -291,7 +291,7 @@ final class BundleTest extends KnossosTestCase
     }
 
     #[Group('bundle')]
-    public function testReadToolsAdvertiseAVerbosityInput(): void
+    public function testReadToolsAdvertiseAResponseProfileInput(): void
     {
         [$tools, , $root] = $this->buildToolServiceWithScan('php-scanner');
         try {
@@ -300,10 +300,10 @@ final class BundleTest extends KnossosTestCase
             foreach ($defs as $d) {
                 $byName[$d['name']] = $d;
             }
-            $verbosity = $byName['impact_analysis']['inputSchema']['properties']['verbosity'] ?? null;
-            assertSame('string', $verbosity['type']);
-            assertSame(['compact', 'full'], $verbosity['enum']);
-            assertSame('compact', $verbosity['default']);
+            $responseProfile = $byName['impact_analysis']['inputSchema']['properties']['response_profile'] ?? null;
+            assertSame('string', $responseProfile['type']);
+            assertSame(['minimal', 'standard', 'detailed', 'full'], $responseProfile['enum']);
+            assertSame('standard', $responseProfile['default']);
         } finally {
             $this->removeTempTree($root);
         }

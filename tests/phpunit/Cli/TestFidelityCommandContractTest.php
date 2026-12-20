@@ -36,10 +36,10 @@ final class TestFidelityCommandContractTest extends KnossosTestCase
             $mapped = array_values(array_filter(QueryCommand::optionArguments($command), static fn(?string $argument): bool => $argument !== null));
             $taken = [...$mapped, ...$positionals];
             self::assertSame([], array_values(array_diff($taken, $declared)), $command . ': options naming no tool argument');
-            self::assertSame([], array_values(array_diff($declared, $taken, ['verbosity', 'max_chars', 'refresh_if_stale'])), $command . ': tool arguments the CLI does not take');
+            self::assertSame([], array_values(array_diff($declared, $taken, ['refresh_if_stale'])), $command . ': tool arguments the CLI does not take');
             self::assertTrue((new QueryCommand())->supports($command));
         }
-        self::assertSame(['path' => 'path_prefix', 'confidence' => 'confidence', 'category' => 'category', 'limit' => 'limit', 'offset' => 'offset', 'tier' => 'tier', 'scope' => 'scope', 'base-ref' => 'base_ref', 'timeout-ms' => 'timeout_ms'], QueryCommand::optionArguments('audit-tests'));
+        self::assertSame(['path' => 'path_prefix', 'confidence' => 'confidence', 'category' => 'category', 'limit' => 'limit', 'offset' => 'offset', 'tier' => 'tier', 'scope' => 'scope', 'base-ref' => 'base_ref', 'timeout-ms' => 'timeout_ms', 'response-profile' => 'response_profile', 'max-bytes' => 'max_bytes'], QueryCommand::optionArguments('audit-tests'));
     }
 
     public function testAuditTestsTextLines(): void
@@ -117,7 +117,7 @@ final class TestFidelityCommandContractTest extends KnossosTestCase
             $json = json_decode($run('synthesize-mock', [$projectId, 'Typed'], ['json' => ['true']]), true, 512, JSON_THROW_ON_ERROR);
             self::assertSame([$golden, 'vitest', 'default', 'complete'], [$json['data']['template'], $json['data']['framework'], $json['data']['framework_source'], $json['answer']['state']]);
         }, 'synthesis');
-        self::assertSame(['framework' => 'framework', 'language' => 'language', 'no-values' => 'include_values'], QueryCommand::optionArguments('synthesize-mock'));
+        self::assertSame(['framework' => 'framework', 'language' => 'language', 'no-values' => 'include_values', 'response-profile' => 'response_profile', 'max-bytes' => 'max_bytes'], QueryCommand::optionArguments('synthesize-mock'));
     }
 
     public function testVerifyTestDoublesText(): void

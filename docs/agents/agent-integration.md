@@ -172,12 +172,11 @@ A section with no data is skipped silently and is not reported as omitted.
 
 ### Budget and omitted sections
 
-`max_chars` (1000–20000, default 4000) is a hard bound: the markdown is never
-longer. Sections are appended in the order above while they fit. A section that
+`max_bytes` (2000–100000) can lower the profile ceiling, which defaults to 6000 bytes. Sections are appended in the order above while they fit. A section that
 would push the brief over budget is dropped whole, never cut mid-list, and its
 name lands in `omitted_sections`. The head caps its language list at five
 entries and folds the rest into a `+N more` suffix. When even the head and the
-closing pointer exceed `max_chars`, every section is omitted and the head is
+closing pointer exceed `max_bytes`, every section is omitted and the head is
 truncated, so the pointer back to the live tools is never lost.
 
 The response `data` shape is:
@@ -186,18 +185,18 @@ The response `data` shape is:
 {
     "markdown": "# Fixture Shop: architecture brief\n...",
     "omitted_sections": ["framework_signals"],
-    "max_chars": 4000
+    "max_bytes": 4000
 }
 ```
 
 ### Invocations
 
 ```sh
-knossos export-agent-brief project_... --max-chars=4000 --out=AGENTS.md
+knossos export-agent-brief project_... --max-bytes=4000 --out=AGENTS.md
 ```
 
 `--out=FILE` writes the markdown to a file, and `--json` prints the full
-envelope instead. The MCP form takes `project_id` and `max_chars`, plus
+envelope instead. The MCP form takes `project_id`, `response_profile`, `max_bytes` and
 `refresh_if_stale`.
 
 Run it after a scan and paste the result, or write it with `--out`, into the
@@ -220,7 +219,8 @@ both:
     "project_id": "project_...",
     "task_description": "add checkout refund support",
     "files": ["src/Checkout.php"],
-    "max_chars": 30000
+    "response_profile": "full",
+    "max_bytes": 30000
 }
 ```
 
@@ -228,14 +228,13 @@ The equivalent CLI command is:
 
 ```sh
 knossos architecture-context project_... src/Checkout.php \
-  --task="add checkout refund support" --max-chars=30000 --json
+  --task="add checkout refund support" --response-profile=full --max-bytes=30000 --json
 ```
 
-`max_chars` runs from 4000 to 100000 and defaults to 30000. It is split across
+The [profile ceiling](../reference/response-envelopes.md#response-profiles) defaults to 6000 bytes. The budget is split across
 the summary, location, impact and dossier sections. Each section reports
 whether it was `included`, `truncated`, `not_requested` or `omitted` to protect
 the total, and the response reports the serialized size and the allocation.
-`verbosity` is `compact` (the default, evidence trimmed to a preview) or `full`.
 
 Ranking is static and deterministic. The bundle is evidence for navigation and
 review, and no proof of runtime behavior; dynamic dispatch and generated code
@@ -254,7 +253,7 @@ location, as a sibling `snippet` key. A snippet is either
 Snippets are read from the working tree at query time and come from no scan,
 so they drift from the graph's evidence when you have edited since. They count
 against the dossier section's budget, so a large section can still be truncated
-under `max_chars`.
+under `max_bytes`.
 
 This is the one query path that reads project source. It uses the scan's root
 guard and degrades to `unavailable` where a scan would fail, and it never needs
@@ -347,7 +346,7 @@ carry any: each with its component, kind, author, the date it was written,
 and at most 300 characters of its text (`list_annotations` has the rest). At
 most 10 come with one result: a person's first, then in the order the result
 names the components, so the one asked about leads. A result naming no
-annotated component has no `notes` key. Under `max_chars`, notes are trimmed
+annotated component has no `notes` key. Under `max_bytes`, notes are trimmed
 after evidence and legends and before the findings they annotate.
 
 A model's note is an observation of code that can change under it. Writing

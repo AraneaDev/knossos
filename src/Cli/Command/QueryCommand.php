@@ -11,6 +11,7 @@ use Knossos\Cli\ProjectReference;
 use Knossos\Git\ProcessGitHistoryProvider;
 use Knossos\Git\ProcessGitWorkingTreeProvider;
 use Knossos\Mcp\QueryAdmission;
+use Knossos\Mcp\ResponseOptions;
 use Knossos\Mcp\ResultEnricher;
 use Knossos\Mcp\ToolArgumentPreflight;
 use Knossos\Mcp\ToolArgumentSpec;
@@ -95,13 +96,14 @@ final class QueryCommand implements CliCommand
     {
         $admitted = hrtime(true);
         $tool = self::tool($command);
+        $response = $context->options->response($command, $options);
         $timeout = isset($options['timeout-ms']) ? $this->option(ToolArgumentSpec::for($tool), 'timeout_ms', 'timeout-ms', $options, $context) : null;
         $early = QueryAdmission::early($tool, $timeout, $admitted, static fn(): int => hrtime(true));
         try {
             if (isset(ToolBindings::arguments($tool)['project_id'], $positionals[0])) {
                 $context = $context->forTarget($positionals[0], $options, $early);
             }
-            $work = fn(): ResultEnvelope => $this->query($command, $tool, $positionals, $options, $context, $admitted);
+            $work = fn(): ResultEnvelope => $this->query($command, $tool, $positionals, $options, $context, $admitted, $response);
             $result = $early === null ? $work() : $early->run($context->database($early), $work);
         } catch (\PDOException $error) {
             $result = $early?->contention($error) ?? throw $error;
@@ -114,19 +116,24 @@ final class QueryCommand implements CliCommand
      * @param list<string> $positionals
      * @param array<string, list<string>> $options
      */
-    private function query(string $command, string $tool, array $positionals, array $options, CliCommandContext $context, int $admitted): ResultEnvelope
+    private function query(string $command, string $tool, array $positionals, array $options, CliCommandContext $context, int $admitted, ResponseOptions $response): ResultEnvelope
     {
         $arguments = $this->arguments($tool, $positionals, $options, $context);
-        $values = ToolBindings::read($tool, $arguments);
+        $values = ToolBindings::read($tool, $arguments, $response);
         ToolArgumentPreflight::check($tool, $arguments);
         $queries = $this->queries($command, $context);
         $budget = QueryAdmission::budget($tool, $queries, $values, $admitted);
         $result = ToolBindings::call($tool, $queries, $values, $budget);
-        if ($result->answer === null) {
+        if ($result->answer === null && (!in_array($tool, ['export_agent_brief', 'export_diagram'], true) || !$context->options->flag($options, 'json'))) {
             return $result;
         }
         $enricher = new ResultEnricher($queries->services()->stalenessProbe);
-        return $enricher->enrich($result, $tool, 'full', arguments: array_intersect_key($values, $arguments), budget: $budget);
+        $scope = array_intersect_key($values, $arguments) + $response->explicit;
+        // Human renderers and the complete SARIF artifact need the original data.
+        if (!$context->options->flag($options, 'json') || isset($result->data['sarif'])) {
+            return $enricher->enrich($result, $tool, 'full', arguments: $scope, budget: $budget);
+        }
+        return $enricher->enrich($result, $tool, $response->profile, $response->maxBytes, arguments: $scope, budget: $budget);
     }
 
     /**
@@ -154,6 +161,9 @@ final class QueryCommand implements CliCommand
         }
         $spec = ToolArgumentSpec::for($tool);
         foreach (ToolBindings::options($tool) as $option => $argument) {
+            if ($argument === 'response_profile' || $argument === 'max_bytes') {
+                continue;
+            }
             $value = $this->option($spec, $argument, $option, $options, $context);
             if ($value !== null) {
                 $arguments[$argument] = $value;

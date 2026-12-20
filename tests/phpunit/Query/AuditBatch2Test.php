@@ -290,14 +290,14 @@ final class AuditBatch2Test extends KnossosTestCase
         $repository->completeScan($ids['project'], $ids['scan']);
 
         $query = ArchitectureQueryService::forDatabase($pdo);
-        $result = $query->services()->contextQueries->architectureContext($ids['project'], files: ['src/Checkout.php']);
+        $result = $query->services()->contextQueries->architectureContext($ids['project'], files: ['src/Checkout.php'], maxChars: 30_000);
         assertSame(false, $result->truncated);
     }
 
     /**
      * A section may only be dropped if the budget genuinely could not hold it.
      *
-     * Each section was fitted against a fixed fraction of max_chars and dropped
+     * Each section was fitted against a fixed fraction of max_bytes and dropped
      * whole when it overran, so budget left unspent by the other sections was
      * never offered to it. On a real repository this returned 2,481 characters
      * of a 12,000 budget with three of four sections empty — the caller paid for
@@ -318,7 +318,7 @@ final class AuditBatch2Test extends KnossosTestCase
                 maxChars: $maxChars,
             );
             $budget = $result->data['budget'];
-            $spare = $budget['max_chars'] - $budget['actual_chars'];
+            $spare = $budget['max_bytes'] - $budget['actual_chars'];
             foreach ($result->data['context']['sections'] as $name => $section) {
                 if (($section['status'] ?? null) !== 'truncated') {
                     continue;
@@ -362,7 +362,7 @@ final class AuditBatch2Test extends KnossosTestCase
         );
 
         $summary = $result->data['context']['sections']['summary'];
-        $spare = $result->data['budget']['max_chars'] - $result->data['budget']['actual_chars'];
+        $spare = $result->data['budget']['max_bytes'] - $result->data['budget']['actual_chars'];
         assertSame('included', $summary['status'], sprintf('summary dropped with %d characters to spare', $spare));
     }
 

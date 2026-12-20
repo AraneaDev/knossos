@@ -117,7 +117,7 @@ final readonly class ToolService
         $early = QueryAdmission::early($name, $timeout, $admitted, $services->clock);
         $dispatch = function () use ($name, $arguments, $cancellation, $admitted, $refresh, $retryOptions, $response, $services): ResultEnvelope {
             $this->assertWithinRoots($name, $arguments);
-            [$run, $scope, $budget] = $this->prepare($name, $arguments, $cancellation, $admitted, $refresh);
+            [$run, $scope, $budget] = $this->prepare($name, $arguments, $response, $cancellation, $admitted, $refresh);
             $budget?->clampWait($services->pdo);
             return $this->dispatch($name, $arguments, $scope + $retryOptions, $response, $run, $refresh, $cancellation, $budget);
         };
@@ -129,7 +129,7 @@ final readonly class ToolService
         // Plan from the admitted arguments without touching the locked database again.
         if ($result->nextSteps === [] && $result->answer?->reasons === ['time_limit']) {
             $snapshot = new StalenessSnapshot($result->projectId, $result->staleness, $result->snapshotId);
-            return $this->enricher->enrich($result, $name, $response->verbosity, $response->maxChars, $snapshot, $arguments + $retryOptions, $early);
+            return $this->enricher->enrich($result, $name, $response->profile, $response->maxBytes, $snapshot, $arguments + $retryOptions, $early);
         }
         return $result;
     }
@@ -165,7 +165,7 @@ final readonly class ToolService
         // The verdict this call already reached is handed to the enricher
         // rather than derived a second time. It is withheld whenever a rescan
         // ran, because a repaired graph is no longer the graph that was probed.
-        return $this->enricher->enrich($envelope, $name, $response->verbosity, $response->maxChars, $probed, $scope, $budget);
+        return $this->enricher->enrich($envelope, $name, $response->profile, $response->maxBytes, $probed, $scope, $budget);
     }
 
     /**
@@ -179,7 +179,7 @@ final readonly class ToolService
      */
     private static function validateKeys(array $arguments, array $schema): void
     {
-        $required = array_diff($schema['required'], ['verbosity', 'max_chars', 'refresh_if_stale']);
+        $required = array_diff($schema['required'], ['response_profile', 'max_bytes', 'refresh_if_stale']);
         foreach ($required as $key) {
             if (!array_key_exists($key, $arguments)) {
                 throw new ToolInputException(sprintf('Missing required argument: %s', $key));
@@ -228,10 +228,10 @@ final readonly class ToolService
      * @param array<string, mixed> $arguments
      * @return array{(\Closure(): ResultEnvelope), array<string, mixed>, ?RequestBudget} Work and explicitly supplied, normalized query arguments.
      */
-    private function prepare(string $name, array $arguments, ?CancellationToken $cancellation, int $admitted, bool $refresh): array
+    private function prepare(string $name, array $arguments, ResponseOptions $response, ?CancellationToken $cancellation, int $admitted, bool $refresh): array
     {
         if (ToolBindings::binds($name)) {
-            $values = ToolBindings::read($name, $arguments);
+            $values = ToolBindings::read($name, $arguments, $response);
             ToolArgumentPreflight::check($name, $arguments);
             $refreshMs = $refresh && !array_key_exists('timeout_ms', $values)
                 ? $this->refresher->configuredBudget($values['project_id'] ?? '')

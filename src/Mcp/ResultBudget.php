@@ -11,15 +11,15 @@ use Knossos\Result\ResultEnvelope;
 /** Fit an enriched result to the wire budget and account for omitted rows. */
 final readonly class ResultBudget
 {
-    private const PATH_WARNING = 'Some unresolved paths were omitted to fit max_chars. Retry with the input files in smaller batches to see each path.';
+    private const PATH_WARNING = 'Some unresolved paths were omitted to fit max_bytes. Retry with the input files in smaller batches to see each path.';
     /** Reserved key under which the evidence list joins the victim walk; NUL keeps it clear of real data keys. */
     private const EVIDENCE_KEY = "\0evidence";
 
     /** @param (Closure(ResultEnvelope): int)|null $measurer Optional test size oracle. */
     public function __construct(
-        private string $verbosity,
+        private string $profile,
         private int $evidenceTotal,
-        private ?int $maxChars,
+        private ?int $maxBytes,
         private ?RequestBudget $budget,
         private ?Closure $measurer = null,
     ) {}
@@ -39,13 +39,13 @@ final readonly class ResultBudget
      */
     public function fit(ResultEnvelope $enriched, string $toolName, array $arguments): ResultEnvelope
     {
-        $maxChars = $this->maxChars;
+        $maxBytes = $this->maxBytes;
         $dropped = [];
         $trimmedLists = [];
         $met = true;
         $data = $enriched->data;
         $evidence = $enriched->evidence;
-        if ($maxChars !== null) {
+        if ($maxBytes !== null) {
             $checkedActions = false;
             while (true) {
                 $expired = $this->budget?->remainingMs() === 0;
@@ -55,16 +55,16 @@ final readonly class ResultBudget
                 }
                 self::resumeAfterTrim($data, array_keys($trimmedLists));
                 $size = $this->measure($this->candidate($enriched, $data, $evidence, $dropped));
-                if ($size <= $maxChars) {
+                if ($size <= $maxBytes) {
                     $met = true;
                     break;
                 }
                 if ($expired) {
-                    [$enriched, $saved] = self::compactActions($enriched, $toolName, $size - $maxChars);
-                    $met = $size - $saved <= $maxChars;
+                    [$enriched, $saved] = self::compactActions($enriched, $toolName, $size - $maxBytes);
+                    $met = $size - $saved <= $maxBytes;
                     if (!$met && !empty($data['unresolved_files'])) {
                         $enriched = self::compactPaths($enriched, $data, $dropped);
-                        $met = $this->measure($this->candidate($enriched, $data, $evidence, $dropped)) <= $maxChars;
+                        $met = $this->measure($this->candidate($enriched, $data, $evidence, $dropped)) <= $maxBytes;
                     }
                     break;
                 }
@@ -76,7 +76,7 @@ final readonly class ResultBudget
                         escapeshellarg($data['baseline_snapshot']),
                         empty($arguments['policies']) ? '' : ' --policies=policies.json',
                     );
-                    $why = 'SARIF omitted to fit max_chars. Save the original budgets and any policies as JSON and run this command with authorized project access.';
+                    $why = 'SARIF omitted to fit max_bytes. Save the original budgets and any policies as JSON and run this command with authorized project access.';
                     $enriched = $enriched->with(nextSteps: [['shell' => $command, 'why' => $why]], meta: ['omitted_artifacts' => ['sarif']])->withWarnings([$why]);
                     continue;
                 }
@@ -85,7 +85,7 @@ final readonly class ResultBudget
                 // Keep a replayable retry intact whenever the remaining lists can pay.
                 if ((!$checkedActions || $victim === null) && $enriched->nextSteps !== []) {
                     $checkedActions = true;
-                    [$enriched, $saved] = self::compactActions($enriched, $toolName, $victim === null ? $size - $maxChars : null, $maxChars);
+                    [$enriched, $saved] = self::compactActions($enriched, $toolName, $victim === null ? $size - $maxBytes : null, $maxBytes);
                     if ($saved > 0) {
                         continue;
                     }
@@ -103,7 +103,7 @@ final readonly class ResultBudget
                 if (end($victim) === 'unresolved_files' && !isset($dropped[$label])) {
                     $enriched = $enriched->withWarnings([self::PATH_WARNING]);
                 }
-                $batch = self::batchSize($size, $maxChars, self::victimCount($data, $evidence, $victim));
+                $batch = self::batchSize($size, $maxBytes, self::victimCount($data, $evidence, $victim));
                 for ($i = 0; $i < $batch; ++$i) {
                     if (self::victimCount($data, $evidence, $victim) === 0) {
                         break;
@@ -129,11 +129,11 @@ final readonly class ResultBudget
      */
     private function finish(ResultEnvelope $enriched, array $data, array $evidence, array $dropped, bool $met): ResultEnvelope
     {
-        $budgetUnmet = $this->maxChars !== null && !$met;
+        $budgetUnmet = $this->maxBytes !== null && !$met;
         $truncated = $enriched->truncated || $dropped !== [];
         $warnings = $enriched->warnings;
         if ($budgetUnmet) {
-            $warnings = [...$warnings, 'The max_chars budget could not be fully met by trimming result lists.'];
+            $warnings = [...$warnings, 'The max_bytes budget could not be fully met by trimming result lists.'];
         }
         $final = new ResultEnvelope(
             $enriched->projectId,
@@ -152,12 +152,12 @@ final readonly class ResultBudget
 
         $meta = ($enriched->meta ?? []) + [
             'result_bytes' => 0,
-            'verbosity' => $this->verbosity,
+            'response_profile' => $this->profile,
             'evidence_total' => $this->evidenceTotal,
             'evidence_shown' => count($evidence),
         ];
         if ($dropped !== [] || $budgetUnmet) {
-            $meta['max_chars'] = $this->maxChars;
+            $meta['max_bytes'] = $this->maxBytes;
         }
         if ($dropped !== []) {
             $meta['dropped_items'] = $dropped;
@@ -216,7 +216,7 @@ final readonly class ResultBudget
      *
      * @return array{ResultEnvelope, int} Updated envelope and bytes saved.
      */
-    private static function compactActions(ResultEnvelope $envelope, string $toolName, ?int $overage, int $maxChars = PHP_INT_MAX): array
+    private static function compactActions(ResultEnvelope $envelope, string $toolName, ?int $overage, int $maxBytes = PHP_INT_MAX): array
     {
         $steps = $envelope->nextSteps;
         $before = strlen(json_encode($steps, JsonRpc::WIRE_FLAGS));
@@ -230,7 +230,7 @@ final readonly class ResultBudget
             }
         }
         $after = strlen(json_encode($steps, JsonRpc::WIRE_FLAGS));
-        if ($retry !== null && ($after >= $maxChars || ($overage !== null && $before - $after < $overage))) {
+        if ($retry !== null && ($after >= $maxBytes || ($overage !== null && $before - $after < $overage))) {
             $steps[$retry] = [
                 'kind' => 'guidance',
                 'args' => array_intersect_key($steps[$retry]['args'], $keep),
@@ -256,12 +256,12 @@ final readonly class ResultBudget
     {
         $meta = ($enriched->meta ?? []) + [
             'result_bytes' => 99_999_999,
-            'verbosity' => $this->verbosity,
+            'response_profile' => $this->profile,
             'evidence_total' => $this->evidenceTotal,
             'evidence_shown' => count($evidence),
         ];
         if ($dropped !== []) {
-            $meta['max_chars'] = $this->maxChars;
+            $meta['max_bytes'] = $this->maxBytes;
             $meta['dropped_items'] = $dropped;
         }
 
@@ -293,12 +293,12 @@ final readonly class ResultBudget
      * can therefore never overshoot past the exact-fit check at the top of the
      * loop — it only reaches the fit in fewer passes.
      */
-    private static function batchSize(int $size, int $maxChars, int $available): int
+    private static function batchSize(int $size, int $maxBytes, int $available): int
     {
         if ($available <= 1) {
             return 1;
         }
-        $overage = $size - $maxChars;
+        $overage = $size - $maxBytes;
         $perItem = max(1, intdiv($size, max(1, $available)));
 
         return max(1, min(intdiv($available, 2), (int) ceil($overage / $perItem)));
@@ -499,7 +499,7 @@ final readonly class ResultBudget
     /**
      * Points a page's cursor at the first item a trim left out. A paginated
      * answer carries `pagination.offset` beside its one list; once that list
-     * is cut to fit `max_chars`, the cursor the query set would skip what was
+     * is cut to fit `max_bytes`, the cursor the query set would skip what was
      * cut. Only a top-level list of `$data` can be the paged one.
      *
      * @param array<string, mixed> $data

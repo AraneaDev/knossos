@@ -73,7 +73,7 @@ final class ProjectListCommandTest extends KnossosTestCase
         $repository->completeScan($ids['project'], $ids['scan']);
         ArchitectureQueryService::forDatabase($this->pdo())->services()->annotationQueries->upsertAnnotation($ids['project'], 'App\\Orphan000', 'intentional', 'parked', execute: true);
 
-        $out = $this->runList('dead-code', [$ids['project']], ['json' => ['1']]);
+        $out = $this->runList('dead-code', [$ids['project']], ['json' => ['1'], 'response-profile' => ['full']]);
         $names = array_column(array_column($out['candidates'], 'component'), 'canonical_name');
         self::assertContains('App\\Orphan129', $names);
         self::assertNotContains('App\\Orphan000', $names);

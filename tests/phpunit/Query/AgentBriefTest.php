@@ -33,7 +33,7 @@ final class AgentBriefTest extends KnossosTestCase
         assertSame([], $result->data['omitted_sections']);
         assertSame(true, strlen($markdown) <= 4000);
         // The budget a caller gets without asking for one, as the envelope reports it.
-        assertSame(4000, $result->data['max_chars']);
+        assertSame(4000, $result->data['max_bytes']);
     }
 
     #[Group('query')]
@@ -41,14 +41,14 @@ final class AgentBriefTest extends KnossosTestCase
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
         for ($i = 0; $i < 10; $i++) {
-            $name = sprintf('Boundary%02d-%s', $i, str_repeat('x', 40));
+            $name = sprintf('Boundary%02d-%s', $i, str_repeat('x', 200));
             $boundary = StableId::boundary($ids['project'], $name, 'explicit');
             $repository->saveBoundary($boundary, $ids['project'], $name, ['path_prefix' => 'src'], 'explicit', $ids['scan']);
             $repository->saveBoundaryMembership($boundary, $ids['project'], $ids['checkout'], $ids['scan']);
         }
         $repository->completeScan($ids['project'], $ids['scan']);
-        $result = ArchitectureQueryService::forDatabase($pdo)->services()->briefQueries->exportAgentBrief($ids['project'], 1000);
-        assertSame(true, strlen($result->data['markdown']) <= 1000);
+        $result = ArchitectureQueryService::forDatabase($pdo)->services()->briefQueries->exportAgentBrief($ids['project'], 2000);
+        assertSame(true, strlen($result->data['markdown']) <= 2000);
         assertSame(true, str_contains($result->data['markdown'], 'scan_project')); // closing line always kept
         assertSame(true, array_key_exists('omitted_sections', $result->data));
         assertSame(false, $result->data['omitted_sections'] === []);
@@ -149,8 +149,8 @@ final class AgentBriefTest extends KnossosTestCase
             new \Knossos\Maintenance\DatabaseMaintenanceService($pdo, ':memory:'),
             new \Knossos\Mcp\ResultEnricher(new \Knossos\Query\StalenessProbe($pdo), new \Knossos\Mcp\NextStepPlanner()),
         );
-        $result = $tools->call('export_agent_brief', ['project_id' => $ids['project'], 'max_chars' => 1500]);
-        assertSame(true, strlen($result->data['markdown']) <= 1500);
+        $result = $tools->call('export_agent_brief', ['project_id' => $ids['project'], 'max_bytes' => 2000]);
+        assertSame(true, strlen($result->data['markdown']) <= 2000);
     }
 
     /**

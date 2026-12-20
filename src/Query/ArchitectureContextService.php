@@ -30,7 +30,7 @@ final readonly class ArchitectureContextService extends AbstractArchitectureQuer
      *
      * @param list<string> $files
      */
-    public function architectureContext(string $projectId, string $taskDescription = '', array $files = [], int $maxChars = 30_000, int $timeoutMs = 1500, bool $includeSource = false): ResultEnvelope
+    public function architectureContext(string $projectId, string $taskDescription = '', array $files = [], int $maxChars = 6_000, int $timeoutMs = 1500, bool $includeSource = false): ResultEnvelope
     {
         $project = $this->project($projectId);
         $taskDescription = trim($taskDescription);
@@ -110,7 +110,7 @@ final readonly class ArchitectureContextService extends AbstractArchitectureQuer
             $skipped !== [] || $cut ? 'The deadline expired before all architecture context sections could be read.' : sprintf('Built bounded architecture context for %s.', $taskDescription === '' ? implode(', ', $files) : $taskDescription),
             ['context' => $context, 'sections' => array_map(static fn(Answer $section): array => $section->jsonSerialize(), $answers),
                 'unresolved_files' => $change->data['unresolved_files'] ?? [], 'budget' => [
-                    'max_chars' => $maxChars, 'actual_chars' => strlen($encoded), 'allocations' => $allocations,
+                    'max_bytes' => $maxChars, 'actual_chars' => strlen($encoded), 'allocations' => $allocations,
                     'dossier_candidates' => count($dossierIds), 'dossiers_included' => count($dossiers),
                 ]],
             [],
@@ -120,7 +120,7 @@ final readonly class ArchitectureContextService extends AbstractArchitectureQuer
             $skipped !== [] || $cut || self::isTruncated($context['sections']),
             answer: Answer::aggregate($answers),
             presentation: $presentation,
-            bounds: ['max_chars' => $maxChars, 'timeout_ms' => $timeoutMs],
+            bounds: ['max_bytes' => $maxChars, 'timeout_ms' => $timeoutMs],
         );
     }
 
@@ -137,8 +137,8 @@ final readonly class ArchitectureContextService extends AbstractArchitectureQuer
         if (mb_strlen($taskDescription) > 2000) {
             throw new InvalidArgumentException('task_description must not exceed 2000 characters.');
         }
-        if ($maxChars < 4000 || $maxChars > 100_000) {
-            throw new InvalidArgumentException('max_chars must be between 4000 and 100000.');
+        if ($maxChars < 2000 || $maxChars > 100_000) {
+            throw new InvalidArgumentException('max_bytes must be between 2000 and 100000.');
         }
         if ($timeoutMs < 1 || $timeoutMs > 5000) {
             throw new InvalidArgumentException('timeout_ms must be between 1 and 5000.');

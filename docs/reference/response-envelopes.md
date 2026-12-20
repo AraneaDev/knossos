@@ -20,7 +20,7 @@ acknowledgements and formatted exports keep their own shapes. See the
 | `actions`                   | Suggested queries, corrections, manual steps or CLI commands.                                  |
 | `bounds`                    | Optional search limits.                                                                        |
 | `warnings`                  | Optional caveats.                                                                              |
-| `meta`                      | Optional transport details including size and verbosity.                                       |
+| `meta`                      | Optional transport details including size and response profile.                                |
 
 A `complete` search finished for its resolved scope. A `partial` search has
 usable evidence but leaves work unresolved. An `inconclusive` search cannot
@@ -54,14 +54,27 @@ stderr included, stays in `warnings` and in the scan's diagnostics. `knossos
 rescan` returns the first of them as `degraded_reason` when no signal explains
 the gap, so the pane shows the scan as failed with that reason.
 
-## Verbosity
+## Response profiles
 
-Every tool that returns query results accepts `verbosity`, which is `compact` by
-default. That is every tool except `scan_project`, `server_info`,
-`diagnose_runtime` and the tools that write or remove data. `full` returns a
-detailed representation, still subject to the transport size budget.
+MCP queries use `response_profile` and CLI JSON queries use `--response-profile`.
+The profile changes how much ranked evidence is shown. The `explain_flow`
+filter `profile` (`--profile`) still determines which paths qualify.
 
-`compact` removes structural repetition rather than information:
+| Profile              | Ceiling in UTF-8 bytes | Content                             |
+| -------------------- | ---------------------: | ----------------------------------- |
+| `minimal`            |                   2000 | Decision, top evidence and recovery |
+| `standard` (default) |                   6000 | Short ranked lists and reasons      |
+| `detailed`           |                  16000 | Paths and supporting evidence       |
+| `full`               |                 100000 | Retained evidence within the cap    |
+
+Use `max_bytes` or `--max-bytes` from 2000 through 100000 to lower a ceiling.
+The ceiling applies to one compact JSON result. Transport framing, duplicate
+renderings and complete CLI SARIF exports are outside this measurement.
+Replace `verbosity: "compact"` with `response_profile: "standard"` and
+`max_chars` with `max_bytes`. To request a 30000-byte result, pass
+`--response-profile=full --max-bytes=30000`.
+
+The standard profile compresses repeated data.
 
 - **Component legend.** Each node descriptor is registered once in
   `data.component_legend`, keyed by canonical name, and every place the
@@ -81,12 +94,12 @@ detailed representation, still subject to the transport size budget.
 - **Evidence preview.** `evidence` is capped at the first three records;
   `presentation.evidence` reports how many records were held back.
 
-Compaction runs before the `max_chars` sizing loop, so budgets and the
+Compaction runs before the `max_bytes` sizing loop, so budgets and the
 tool-result overflow fallback trip far less often.
 
 ## Size budgets
 
-Tools that accept `max_chars` size the _serialized envelope_ to that budget.
+Tools that accept `max_bytes` size the _serialized envelope_ to that budget.
 When the result is over budget, Knossos drops tail items from the largest
 remaining list, descending into nested lists too, until it fits. It spends three
 tiers in turn: evidence and legends first, then `notes`, then the findings
@@ -95,13 +108,13 @@ themselves. Then:
 - `presentation` updates the visible counts. Search coverage stays unchanged.
 - `meta.dropped_items` records how many items were dropped, keyed by dotted path
   (for example `dependants` or `evidence`).
-- `meta.max_chars` echoes the budget that forced the trimming.
+- `meta.max_bytes` echoes the budget that forced the trimming.
 
 Trimming shortens lists; it never rewrites or summarizes an item, so whatever
 survives is exactly what an untrimmed call would have returned. If no trimmable
 list remains and the envelope is still over budget, the result is returned
 anyway with the warning
-`The max_chars budget could not be fully met by trimming result lists.`, an
+`The max_bytes budget could not be fully met by trimming result lists.`, an
 honest overflow rather than a silent lie.
 
 ## Staleness

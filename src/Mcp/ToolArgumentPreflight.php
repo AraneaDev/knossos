@@ -37,11 +37,11 @@ final class ToolArgumentPreflight
             return 'Check the analytical tool name and required arguments against tools/list.';
         }
         try {
-            [, $arguments] = ResponseOptions::take($tool, $schema['properties'], $arguments);
+            [$response, $arguments] = ResponseOptions::take($tool, $schema['properties'], $arguments);
             if (array_key_exists('refresh_if_stale', $arguments) && !is_bool($arguments['refresh_if_stale'])) {
                 return 'refresh_if_stale must be a boolean.';
             }
-            $values = ToolBindings::read($tool, $arguments);
+            $values = ToolBindings::read($tool, $arguments, $response);
             if (in_array($tool, ['test_impact', 'changed_files_impact'], true)
                 && ($values['working_tree'] === ($values['files'] !== []) || (!$values['working_tree'] && $values['base_ref'] !== null))) {
                 return 'Select files or working_tree. Only working_tree accepts base_ref.';
@@ -53,7 +53,7 @@ final class ToolArgumentPreflight
                 ReviewDiffService::assertReviewRequest($values['files'], $values['base_ref'], $values['timeout_ms']);
             }
             if ($tool === 'architecture_context') {
-                ArchitectureContextService::assertContextRequest($values['task_description'], $values['files'], $values['max_chars'], $values['timeout_ms']);
+                ArchitectureContextService::assertContextRequest($values['task_description'], $values['files'], $values['max_bytes'], $values['timeout_ms']);
             }
             self::check($tool, $arguments);
             return null;

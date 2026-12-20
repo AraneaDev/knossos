@@ -31,7 +31,7 @@ final class RecoveryActionsTest extends KnossosTestCase
         yield 'oversized full health page' => ['architecture_health', $timeout, ['candidate_limit' => 101], 'unverified', 'input', null];
         yield 'matching candidate and parent caps' => ['architecture_health', $timeout, ['candidates_only' => true, 'timeout_ms' => 5000], 'fresh', 'guidance', null];
         yield 'empty context' => ['architecture_context', $timeout, [], 'unverified', 'input', null];
-        yield 'context with task' => ['architecture_context', $timeout, ['task_description' => 'A', 'timeout_ms' => 4999, 'max_chars' => 9000], 'unverified', 'query', 'timeout_ms'];
+        yield 'context with task' => ['architecture_context', $timeout, ['task_description' => 'A', 'timeout_ms' => 4999, 'max_bytes' => 9000], 'unverified', 'query', 'timeout_ms'];
         yield 'timeout maximum' => ['test_impact', $timeout, $scope + ['timeout_ms' => 5000], 'fresh', 'guidance', null];
         yield 'timeout' => ['test_impact', $timeout, $scope + ['timeout_ms' => 4999], 'fresh', 'query', 'timeout_ms'];
         yield 'ambiguous symbol' => ['impact_analysis', Answer::inconclusive('ambiguous_target'), ['symbol' => 'run'], 'fresh', 'input', null];
@@ -89,7 +89,7 @@ final class RecoveryActionsTest extends KnossosTestCase
         $probe = new StalenessProbe($pdo, oracle: $oracle, rootAdmitted: static fn(): bool => false);
         $result = new ResultEnvelope($ids['project'], $ids['scan'], 'summary', ['component' => 'A'], answer: Answer::complete());
         $before = $pdo->query('SELECT total_changes()')->fetchColumn();
-        $response = (new ResultEnricher($probe))->enrich($result, 'inspect_component', 'compact');
+        $response = (new ResultEnricher($probe))->enrich($result, 'inspect_component', 'standard');
         self::assertSame(['guidance'], array_column($response->jsonSerialize()['actions'], 'kind'));
         self::assertSame(0, $oracle->calls);
         self::assertSame($before, $pdo->query('SELECT total_changes()')->fetchColumn());
@@ -127,7 +127,7 @@ final class RecoveryActionsTest extends KnossosTestCase
             new ResultEnricher(new StalenessProbe($pdo)),
         );
         $args = ['project_id' => $ids['project'], 'candidates_only' => true, 'timeout_ms' => 1000, 'candidate_timeout_ms' => 1,
-            'max_chars' => 4500, 'verbosity' => 'full', 'refresh_if_stale' => false];
+            'max_bytes' => 4500, 'response_profile' => 'full', 'refresh_if_stale' => false];
         $first = $tools->call('architecture_health', $args);
         self::assertSame(['time_limit'], $first->answer?->reasons);
         self::assertNotSame('', $first->snapshotId);
