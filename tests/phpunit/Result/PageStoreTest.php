@@ -1,0 +1,180 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Knossos\Tests\Phpunit\Result;
+
+use Knossos\Result\Answer;
+use Knossos\Result\PageScope;
+use Knossos\Result\PageStore;
+use Knossos\Runtime\RuntimeFactory;
+use Knossos\Tests\Phpunit\KnossosTestCase;
+use PDO;
+
+final class PageStoreTest extends KnossosTestCase
+{
+    private const PROJECT = ['id' => 'p', 'root_realpath' => '/repo', 'active_scan_id' => 'scan'];
+    private const ROWS = [
+        ['path' => 'z', 'distance' => 1, 'via' => ['C']],
+        ['path' => 'b', 'distance' => 1, 'via' => ['C']],
+        ['path' => 'a', 'distance' => 1, 'via' => ['D']],
+    ];
+
+    private function scope(string $project = 'p'): PageScope
+    {
+        return new PageScope('/repo', $project, 'scan', PageScope::digest('test_impact', ['files' => ['x']]), 'test_files', Answer::partial('depth_horizon'));
+    }
+
+    public function testStableReplayAndExpiry(): void
+    {
+        $now = 100;
+        $clock = static function () use (&$now): int {
+            return $now;
+        };
+        $path = self::scratchPath();
+        $writer = new PageStore($path, $clock);
+        $reader = new PageStore($path, $clock);
+        $scope = $this->scope();
+        $cursor = $writer->put($scope, self::ROWS, 1);
+        self::assertMatchesRegularExpression('/^[0-9a-f]{64}$/D', $cursor);
+        self::assertNotSame($cursor, $writer->put($scope, self::ROWS, 1));
+        $now += 599;
+        self::assertEquals($scope, $reader->resolve(self::PROJECT, $cursor));
+        $page = $reader->read($scope, $cursor, 10);
+        self::assertSame(['rows' => array_slice(self::ROWS, 1), 'legends' => [], 'offset' => 1, 'total' => 3], $page);
+        self::assertSame($page, $writer->read($scope, $cursor, 10));
+        self::assertNull($reader->advance($scope, $cursor, 0));
+        $next = $reader->advance($scope, $cursor, 1);
+        self::assertNotNull($next);
+        self::assertSame($next, $writer->advance($scope, $cursor, 1));
+        self::assertSame([self::ROWS[2]], $writer->read($scope, $next, 1)['rows']);
+        self::assertNull($reader->advance($scope, $next, 1));
+        ++$now;
+        self::assertSame([], $reader->read($scope, $cursor, 10));
+        self::assertNull($reader->resolve(self::PROJECT, $next));
+        self::assertNull($writer->advance($scope, $cursor, 1));
+    }
+
+    public function testScopeIsBoundToOneQueryAndAuthorizedSnapshot(): void
+    {
+        $store = new PageStore(self::scratchPath());
+        $scope = $this->scope();
+        $cursor = $store->put($scope, self::ROWS, 0);
+        self::assertNotNull($cursor);
+        foreach (array_keys(self::PROJECT) as $key) {
+            self::assertNull($store->resolve([$key => 'other'] + self::PROJECT, $cursor));
+        }
+        self::assertNull($store->resolve(self::PROJECT, $cursor, 'new'));
+        self::assertNull($store->resolve(self::PROJECT, strrev($cursor)));
+        self::assertSame([], $store->read($this->scope('other'), $cursor, 1));
+        foreach (['queryDigest' => str_repeat('a', 64), 'section' => 'other', 'historyGeneration' => 'new', 'snapshotId' => 'other', 'root' => '/other'] as $key => $value) {
+            $other = new PageScope(...([$key => $value] + get_object_vars($scope)));
+            self::assertSame([], $store->read($other, $cursor, 1));
+            self::assertNull($store->advance($other, $cursor, 1));
+        }
+        self::assertSame(PageScope::digest('tool', ['b' => 2, 'a' => ['x' => 1, 'y' => 2]]), PageScope::digest('tool', ['a' => ['y' => 2, 'x' => 1], 'b' => 2]));
+        self::assertNotSame(PageScope::digest('tool', ['a', 'b']), PageScope::digest('tool', ['b', 'a']));
+    }
+
+    public function testNestedVerdictAndOperationSurviveWithoutRequestArguments(): void
+    {
+        $path = self::scratchPath();
+        $store = new PageStore($path);
+        $scope = new PageScope('/repo', 'p', 'scan', PageScope::digest('review_diff', ['token' => 'SECRET']), 'change.test_files', Answer::partial('time_limit'), 'generation', 'review_diff', Answer::complete());
+        $cursor = $store->put($scope, self::ROWS, 0);
+        self::assertNotNull($cursor);
+        self::assertNull($store->resolve(self::PROJECT, $cursor));
+        self::assertEquals($scope, $store->resolve(self::PROJECT, $cursor, 'generation'));
+        self::assertStringNotContainsString('SECRET', file_get_contents($path));
+        self::assertNull($store->put($scope, self::ROWS, -1));
+        self::assertNull($store->put($scope, self::ROWS, count(self::ROWS)));
+        self::assertSame([], $store->read($scope, $cursor, 0));
+        self::assertNull($store->advance($scope, $cursor, -1));
+    }
+
+    public function testOnlySafeProjectionsAndReferencedLegendsReachDisk(): void
+    {
+        $path = self::scratchPath();
+        $store = new PageStore($path);
+        $scope = $this->scope();
+        $legends = ['component_legend' => ['C' => ['kind' => 'class', 'boundaries' => ['b']]], 'boundary_legend' => ['b' => ['name' => 'src', 'source' => 'inferred']]];
+        $withExtra = $legends;
+        $withExtra['component_legend']['SECRET'] = ['kind' => 'class'];
+        $cursor = $store->put($scope, self::ROWS, 1, $withExtra);
+        self::assertNotNull($cursor);
+        self::assertSame($legends, $store->read($scope, $cursor, 1)['legends']);
+        $unsafe = new PageScope(...(['section' => 'source_excerpt'] + get_object_vars($scope)));
+        self::assertNull($store->put($unsafe, ['SECRET'], 0));
+        self::assertNull($store->put($unsafe, [['SECRET']], 0));
+        self::assertNull($store->put($scope, [['path' => 'a', 'name' => ['SECRET']]], 0));
+        foreach (['source', 'source_excerpt', 'body', 'attributes', 'credentials', 'authorization', 'token', 'unknown'] as $field) {
+            self::assertNull($store->put($scope, [['path' => 'x', $field => 'SECRET']], 0));
+            self::assertNull($store->put($scope, [['path' => 'x', 'via' => [[$field => 'SECRET']]]], 0));
+        }
+        self::assertNull($store->put($scope, [['path' => ['body' => 'SECRET']]], 0));
+        self::assertNull($store->put($scope, self::ROWS, 1, ['component_legend' => ['C' => ['name' => 'SECRET']]]));
+        self::assertNull($store->put($scope, self::ROWS, 1, ['meta' => ['headers' => ['authorization' => 'SECRET']]]));
+        self::assertNull($store->put($scope, self::ROWS, 1, ['boundary_legend' => ['C' => ['source' => 'SECRET']]]));
+        self::assertNull($store->put($scope, self::ROWS, 1, ['component_legend' => ['C' => ['attributes' => ['body' => 'SECRET']]]]));
+        $legends['component_legend']['C']['signature'] = 'SECRET';
+        self::assertNull($store->put($scope, self::ROWS, 1, $legends));
+        self::assertStringNotContainsString('SECRET', file_get_contents($path));
+    }
+
+    public function testEvictionIsPerProjectOldestFirstAndInvalidatesEveryOffset(): void
+    {
+        $store = new PageStore(self::scratchPath(), static fn(): int => 100);
+        $scope = $this->scope();
+        $other = $this->scope('other');
+        $independent = $store->put($other, self::ROWS, 1);
+        $old = $store->put($scope, self::ROWS, 0);
+        $child = $store->advance($scope, $old, 1);
+        $recent = $store->put($scope, self::ROWS, 0);
+        $rows = array_fill(0, 512, ['path' => str_repeat('x', 65536)]);
+        self::assertNull($store->put($scope, $rows, 0));
+        self::assertNotNull($store->resolve(self::PROJECT, $old));
+        array_pop($rows);
+        $large = $store->put($scope, $rows, 0);
+        self::assertNotNull($large);
+        self::assertNotNull($store->resolve(self::PROJECT, $old));
+        // Fill the remaining bytes exactly after evicting the oldest list.
+        $overhead = strlen($scope->encode()) + 2;
+        $recentBytes = $overhead + array_sum(array_map(static fn(array $row): int => strlen(json_encode($row)), self::ROWS));
+        $remaining = 65536 - 512 * strlen('{"path":""}') - 2 * $overhead - $recentBytes;
+        self::assertNotNull($store->put($scope, [['path' => str_repeat('x', $remaining)]], 0));
+        self::assertNull($store->resolve(self::PROJECT, $old));
+        self::assertNull($store->resolve(self::PROJECT, $child));
+        self::assertNotNull($store->resolve(self::PROJECT, $recent));
+        self::assertNotNull($store->resolve(self::PROJECT, $large));
+        self::assertNotEmpty($store->read($other, $independent, 1));
+    }
+
+    public function testUnavailableOrContendedSidecarIsAnImmediateMiss(): void
+    {
+        $path = self::scratchPath();
+        $scope = $this->scope();
+        $store = new PageStore($path);
+        $cursor = $store->put($scope, self::ROWS, 1);
+        $lock = new PDO('sqlite:' . $path);
+        $lock->exec('BEGIN EXCLUSIVE');
+        $start = microtime(true);
+        self::assertNull($store->put($scope, self::ROWS, 1));
+        self::assertSame([], $store->read($scope, $cursor, 2));
+        self::assertLessThan(1, microtime(true) - $start);
+        $lock->exec('ROLLBACK');
+        self::assertNotEmpty($store->read($scope, $cursor, 2));
+        self::assertNull((new PageStore(self::scratchDirectory()))->put($scope, self::ROWS, 1));
+    }
+
+    public function testFactoryUsesGraphLocationAndDisablesEphemeralStores(): void
+    {
+        $factory = new RuntimeFactory(self::repositoryRoot());
+        $graph = self::scratchPath();
+        $store = $factory->pageStore(new PDO('sqlite:' . $graph));
+        self::assertFileDoesNotExist($graph . '.pages.sqlite');
+        self::assertNotNull($store->put($this->scope(), self::ROWS, 0));
+        self::assertFileExists($graph . '.pages.sqlite');
+        self::assertSame(0600, fileperms($graph . '.pages.sqlite') & 0777);
+        self::assertNull($factory->pageStore(new PDO('sqlite::memory:'))->put($this->scope(), self::ROWS, 0));
+    }
+}

@@ -474,6 +474,8 @@ php	src/Result/AnalyticalProjection.php
 php	src/Result/Answer.php
 php	src/Result/BudgetedResult.php
 php	src/Result/OperationKinds.php
+php	src/Result/PageScope.php
+php	src/Result/PageStore.php
 php	src/Result/PaneStatus.php
 php	src/Result/Presentation.php
 php	src/Result/ResultEnvelope.php
@@ -1241,6 +1243,7 @@ php	tests/phpunit/ReleaseChecksTest.php
 php	tests/phpunit/ResetCoverageTest.php
 php	tests/phpunit/Result/AnswerTest.php
 php	tests/phpunit/Result/OperationKindsTest.php
+php	tests/phpunit/Result/PageStoreTest.php
 php	tests/phpunit/Result/PaneStatusContractTest.php
 php	tests/phpunit/Result/ResultEnvelopeTest.php
 php	tests/phpunit/Result/SurfaceParityTest.php

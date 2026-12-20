@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Runtime;
 
+use Knossos\Result\PageStore;
 use Knossos\Store\MigrationRunner;
 use Knossos\Store\SqliteConnection;
 use PDO;
@@ -39,6 +40,13 @@ final class RuntimeFactory
         (new MigrationRunner($pdo, $this->installationRoot . '/migrations', $lockPath))->migrate();
 
         return $pdo;
+    }
+
+    /** Locate the optional lazy page cache beside the actual graph, including --db overrides. */
+    public static function pageStore(PDO $graph): PageStore
+    {
+        $path = $graph->query('PRAGMA database_list')->fetchColumn(2);
+        return new PageStore($path ? $path . '.pages.sqlite' : null);
     }
 
     /**
