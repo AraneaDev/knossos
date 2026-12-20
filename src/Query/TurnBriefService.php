@@ -167,6 +167,10 @@ final readonly class TurnBriefService
             'impact' => self::withTests((new FileFanInQuery($this->pdo))->forPaths($projectId, $live, self::TOP_DEPENDENTS), (new FileTestReach($this->pdo, services: $queries))->reach($projectId, $live)),
             'tests' => JsTestRunner::annotate($root, $tests['tests']),
             'tests_truncated' => $tests['truncated'],
+            'unresolved_files' => $tests['unresolved_files'] ?? [],
+            'sections' => ['tests' => $tests['answer'] ?? \Knossos\Result\Answer::complete()],
+            'bounds' => ['max_depth' => FileTestReach::DEPTH, 'timeout_ms' => FileTestReach::TESTS_DEADLINE_MS],
+            'presentation' => ['tests' => \Knossos\Result\Presentation::list($tests['found'] ?? 0, count($tests['tests']))],
             'policy' => $unreadable !== null
                 ? ['status' => PaneStatus::POLICY_CONFIG_INVALID, 'message' => $unreadable, 'total' => 0, 'violations' => [], 'truncated' => false]
                 : self::policy($enforcePolicies, $edited, $baseline, $baseline === null ? null : $violations->inFiles($projectId, $policies, $edited)),

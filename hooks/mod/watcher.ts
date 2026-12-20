@@ -7,6 +7,7 @@
 import type { LiveState, RescanState, WatchEvent } from '../../types'
 import { activeBetween, FOLLOWED_SCAN_MS, lookbackMs, scanWindow } from '../lib/activity'
 import type { JobState } from '../lib/band'
+import { UPGRADE } from '../lib/coverage'
 import { memoryGuardSignal, parseActiveScan, parseRescan, parseSessionLedger, parseTurnBrief, rescanReason } from '../lib/envelopes'
 import type { TurnBrief } from '../lib/envelopes'
 import { ledgerFlashKeys } from '../lib/flash'
@@ -160,6 +161,7 @@ async function settleBrief(io: Port, parsed: TurnBrief | null, now: number): Pro
     return false
   }
   if (parsed === null || parsed.status === 'error') {
+    if (parsed?.reason === UPGRADE) io.ui.toast(UPGRADE)
     await io.state.job.update((): JobState => ({ phase: 'failed', lastAttemptAt: now }))
     return false
   }

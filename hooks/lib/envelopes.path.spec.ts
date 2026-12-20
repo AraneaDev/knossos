@@ -1,3 +1,4 @@
+import { paneFacts } from '../__tests__/coverage'
 import { describe, expect, it } from 'vitest'
 import { parsePathBetween } from './envelopes'
 
@@ -5,7 +6,7 @@ const node = (name: string, kind = 'class') => ({ name, canonical_name: `App\\${
 const hop = (type = 'calls') => ({ type })
 const route = (names: string[]) => ({ nodes: names.map(n => node(n)), hops: names.slice(1).map(() => hop()) })
 const envelope = (over: Record<string, unknown> = {}) => ({
-    status: 'ok',
+    ...paneFacts, status: 'ok',
     path: '/r',
     from: node('Controller'),
     to: node('Repository'),
@@ -29,7 +30,7 @@ describe('parsePathBetween', () => {
     })
 
     it('reversed and truncated are true only when the answer says true', () => {
-        const yes = parse({ reversed: true, truncated: true })
+        const yes = parse({ reversed: true, answer: { state: 'partial', reasons: ['depth_horizon'] } })
         expect(yes?.reversed).toBe(true)
         expect(yes?.truncated).toBe(true)
         const loose = parse({ reversed: 'yes', truncated: 1 })

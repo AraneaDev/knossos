@@ -129,9 +129,9 @@ final class CreationBriefRendererTest extends KnossosTestCase
         self::assertLessThanOrEqual(1200, strlen($text));
         self::assertLessThanOrEqual(14, count($lines));
         self::assertStringNotContainsString('ccc', $text);
-        self::assertSame('gates: ' . implode(' · ', array_map(static fn(int $i): string => 'gate' . $i, range(1, 20))) . '. Commands: the "gates" list in knossos.json', $lines[count($lines) - 2]);
-        self::assertStringStartsWith('graph is behind', $lines[count($lines) - 1]);
-        self::assertSame('knossos · new file in Query', $lines[0]);
+        self::assertSame('gates: ' . implode(' · ', array_map(static fn(int $i): string => 'gate' . $i, range(1, 20))) . '. Commands: the "gates" list in knossos.json', $lines[count($lines) - 1]);
+        self::assertStringStartsWith('Snapshot only (stale). The graph is behind', $lines[0]);
+        self::assertSame('knossos · new file in Query', $lines[1]);
     }
 
     /** The fallback gates line survives a body that fills all fourteen lines. */
@@ -159,8 +159,8 @@ final class CreationBriefRendererTest extends KnossosTestCase
         self::assertStringStartsWith('notes:', $lines[7]);
     }
 
-    /** The stale line is the last of the 14 even when the other lines are cut. */
-    public function testAStaleGraphKeepsItsLineAsTheLastOfFourteen(): void
+    /** The stale line is the first of the 14 even when the other lines are cut. */
+    public function testAStaleGraphKeepsItsLineAsTheFirstOfFourteen(): void
     {
         $data = self::brief();
         $data['conventions'] = [];
@@ -175,17 +175,18 @@ final class CreationBriefRendererTest extends KnossosTestCase
         $lines = explode("\n", CreationBriefRenderer::lines($data, ['state' => 'stale', 'age_seconds' => 3 * 86_400 + 5, 'changed_files_since' => 4, 'added_files_since' => 2, 'deleted_files_since' => 1]));
 
         self::assertCount(14, $lines);
-        self::assertSame('graph is behind (scanned 3d ago): 4 changed, 2 added, 1 deleted since the scan', $lines[13]);
+        self::assertSame('Snapshot only (stale). The graph is behind (scanned 3d ago): 4 changed, 2 added, 1 deleted since the scan', $lines[0]);
     }
 
     /** The age reads as the session brief writes it, and an unknown age says so. */
     public function testTheStaleLineGivesTheAgeAsTheSessionBriefDoes(): void
     {
+        self::assertStringStartsWith('Snapshot only (unverified).', CreationBriefRenderer::lines(self::brief(), ['state' => 'unverified']));
         $minutes = CreationBriefRenderer::lines(self::brief(), ['state' => 'stale', 'age_seconds' => 125]);
         $unknown = CreationBriefRenderer::lines(self::brief(), ['state' => 'stale']);
 
-        self::assertStringEndsWith('graph is behind (scanned 2m ago): 0 changed, 0 added, 0 deleted since the scan', $minutes);
-        self::assertStringEndsWith('graph is behind (scanned unknown ago): 0 changed, 0 added, 0 deleted since the scan', $unknown);
+        self::assertStringStartsWith('Snapshot only (stale). The graph is behind (scanned 2m ago): 0 changed, 0 added, 0 deleted since the scan', $minutes);
+        self::assertStringStartsWith('Snapshot only (stale). The graph is behind (scanned unknown ago): 0 changed, 0 added, 0 deleted since the scan', $unknown);
     }
 
     /** A graph that is not stale adds no line. */

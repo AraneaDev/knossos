@@ -538,7 +538,7 @@ export function sessionBlock(changes: ChangesInput, look: LookAt | null, selecte
       const said: Segment[][] = [
         [{ text: `${grouped(changes.files.length)}${plus}`, color: HEADING }, { text: ` ${changes.files.length === 1 ? 'file' : 'files'} ·`, dim: true }],
         [{ text: grouped(dependents), color: HEADING }, { text: ` ${dependents === 1 ? 'dependent' : 'dependents'} ·`, dim: true }],
-        tests === 0 ? [warned(`${REACH.untested.glyph} no test reaches them`)] : [{ text: grouped(tests), color: HEADING }, { text: ` ${tests === 1 ? 'test reaches' : 'tests reach'} them`, dim: true }],
+        tests === 0 ? [warned(changes.truncated ? 'test reach unknown' : `${REACH.untested.glyph} no test reaches them`)] : [{ text: grouped(tests), color: HEADING }, { text: ` ${tests === 1 ? 'test reaches' : 'tests reach'} them`, dim: true }],
         // Of them, the files no test reaches at all: what a change leaves unchecked.
         ...(tests > 0 && changes.untested > 0 ? [[{ text: '· ', dim: true }, warned(`${REACH.untested.glyph} ${untestedText(changes.untested)}`)]] : []),
       ]

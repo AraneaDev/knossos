@@ -1,29 +1,37 @@
 # Response envelopes
 
-Every query returns the same envelope shape, so an agent can read any tool's
-result without learning a per-tool format. Over MCP the envelope is also
-_enriched_: freshness is probed, follow-up steps are suggested, and the payload
-is compacted so the answer spends as little of the agent's context budget as it
-can.
-
-Enrichment happens only on the MCP path (`knossos serve`). The CLI's `--json`
-prints the raw envelope: no compaction, no `staleness`, no `next_steps`, no
-`meta`.
+CLI JSON, MCP structured results and their text equivalents, and JSON resources
+share the version 2 analytical contract. Scans, progress events, administrative
+acknowledgements and formatted exports keep their own shapes. See the
+[field migration and paired examples](../agents/agent-integration.md#migrating-analytical-answers-to-version-2).
 
 ## Envelope fields
 
-| Field         | Always present | Meaning                                                          |
-| ------------- | -------------- | ---------------------------------------------------------------- |
-| `project_id`  | yes            | The project the answer came from.                                |
-| `snapshot_id` | yes            | The exact scan the answer was computed against.                  |
-| `summary`     | yes            | One-line natural-language answer.                                |
-| `data`        | yes            | The tool-specific payload.                                       |
-| `evidence`    | yes            | `path`/`start_line` records backing the answer. May be empty.    |
-| `warnings`    | yes            | Caveats that qualify the answer, such as heuristic blast radius. |
-| `truncated`   | yes            | Whether any list in the result was cut short.                    |
-| `staleness`   | MCP only       | Whether the graph still matches the working tree.                |
-| `next_steps`  | MCP only       | Up to three suggested follow-up calls. Omitted when empty.       |
-| `meta`        | MCP only       | Envelope accounting: size, verbosity, evidence shown vs. total.  |
+| Field                       | Meaning                                                                                        |
+| --------------------------- | ---------------------------------------------------------------------------------------------- |
+| `schema_version`            | The number `2`.                                                                                |
+| `project_id`, `snapshot_id` | Project and scan used for this answer. The scan id can be empty without a graph.               |
+| `summary`                   | One-line claim, qualified first when stale or unverified.                                      |
+| `answer`                    | Coverage of the declared search, with `state` and ordered `reasons`.                           |
+| `freshness`                 | Whether the snapshot matches the checkout, independent of coverage.                            |
+| `presentation`              | Dotted list paths relative to `data`, plus `evidence`. Each holds `found`, `shown` and `more`. |
+| `data`                      | Tool payload, including local answers on independent sections.                                 |
+| `evidence`                  | Supporting records, possibly empty.                                                            |
+| `actions`                   | Suggested queries or CLI commands, possibly empty.                                             |
+| `bounds`                    | Optional search limits.                                                                        |
+| `warnings`                  | Optional caveats.                                                                              |
+| `meta`                      | Optional transport details including size and verbosity.                                       |
+
+A `complete` search finished for its resolved scope. A `partial` search has
+usable evidence but leaves work unresolved. An `inconclusive` search cannot
+support the requested claim. Optional sections can be `not_evaluated` with
+a reason. Read each section before reporting a pass. A complete static search
+does not establish runtime coverage.
+
+`found` counts known matches before display cuts. A stopped walk can only
+supply a lower bound. `shown` counts the rows returned and `more` is true
+exactly when known rows were withheld. An empty preview says nothing about
+unexplored paths.
 
 ### `scan_project` data: `worker_signals`
 
@@ -51,7 +59,7 @@ the gap, so the pane shows the scan as failed with that reason.
 Every tool that returns query results accepts `verbosity`, which is `compact` by
 default. That is every tool except `scan_project`, `server_info`,
 `diagnose_runtime` and the tools that write or remove data. `full` returns a
-lossless superset: nothing is hoisted, trimmed, or shortened.
+detailed representation, still subject to the transport size budget.
 
 `compact` removes structural repetition rather than information:
 
@@ -71,90 +79,10 @@ lossless superset: nothing is hoisted, trimmed, or shortened.
   `"via": "implements"` replaces the edge id, origin, reconstructable
   `explanation` prose, and nested evidence.
 - **Evidence preview.** `evidence` is capped at the first three records;
-  `meta.evidence_total` and `meta.evidence_shown` report what was held back.
+  `presentation.evidence` reports how many records were held back.
 
 Compaction runs before the `max_chars` sizing loop, so budgets and the
 tool-result overflow fallback trip far less often.
-
-## Worked comparison
-
-The same `impact_analysis` call at each verbosity. Compact:
-
-```json
-{
-    "data": {
-        "dependants": [
-            {
-                "node": "App\\Http\\Controllers\\CheckoutController",
-                "distance": 1,
-                "path_confidence": "certain",
-                "via": "extends"
-            }
-        ],
-        "counts": {
-            "by_distance": { "1": 1, "2": 2 },
-            "by_confidence": { "certain": 3, "probable": 0, "possible": 0 }
-        },
-        "component_legend": {
-            "App\\Http\\Controllers\\CheckoutController": {
-                "kind": "class",
-                "confidence": "certain"
-            }
-        }
-    },
-    "staleness": {
-        "state": "fresh",
-        "scanned_at": "2026-10-05T00:02:16Z",
-        "age_seconds": 40,
-        "changed_files_since": 0,
-        "added_files_since": 0,
-        "deleted_files_since": 0
-    },
-    "meta": {
-        "result_bytes": 3271,
-        "verbosity": "compact",
-        "evidence_total": 3,
-        "evidence_shown": 3
-    }
-}
-```
-
-The `dependants` and `component_legend` lists are cut to one entry here. The
-identical dependant under `verbosity: "full"` carries the descriptor and the
-edge inline instead:
-
-```json
-{
-    "node": {
-        "id": "symbol_5f48e9bf...",
-        "kind": "class",
-        "canonical_name": "App\\Http\\Controllers\\CheckoutController",
-        "display_name": "CheckoutController",
-        "confidence": "certain"
-    },
-    "distance": 1,
-    "path_confidence": "certain",
-    "via": {
-        "edge_id": "edge_3fc988a9...",
-        "kind": "extends",
-        "source_id": "symbol_5f48e9bf...",
-        "target_id": "symbol_87b76389...",
-        "origin": "ast",
-        "confidence": "certain",
-        "attributes": [],
-        "explanation": "CheckoutController depends through --extends (certain, ast)--> Controller",
-        "evidence": {
-            "path": "app/Http/Controllers/CheckoutController.php",
-            "start_line": 8,
-            "end_line": 8
-        }
-    }
-}
-```
-
-On this three-dependant call the envelope is 3,271 bytes compact against 5,749
-bytes full. The saving grows with the result, since every repeated descriptor
-and edge is paid for once instead of per row.
 
 ## Size budgets
 
@@ -164,7 +92,7 @@ remaining list, descending into nested lists too, until it fits. It spends three
 tiers in turn: evidence and legends first, then `notes`, then the findings
 themselves. Then:
 
-- `truncated` becomes `true`.
+- `presentation` updates the visible counts. Search coverage stays unchanged.
 - `meta.dropped_items` records how many items were dropped, keyed by dotted path
   (for example `dependants` or `evidence`).
 - `meta.max_chars` echoes the budget that forced the trimming.
@@ -178,26 +106,24 @@ honest overflow rather than a silent lie.
 
 ## Staleness
 
-`staleness.state` is one of four values:
+`freshness.state` is one of four values:
 
-| State        | Meaning                                                                     |
-| ------------ | --------------------------------------------------------------------------- |
-| `fresh`      | No newer scan attempt, and no changed files since the active scan.          |
-| `stale`      | A newer scan attempt exists, or files changed since the active scan.        |
-| `unverified` | Change detection was skipped: root unavailable, or too many files to check. |
-| `missing`    | The project has no active graph, so there is nothing to compare.            |
+| State            | Meaning                                                                     |
+| ---------------- | --------------------------------------------------------------------------- |
+| `fresh`          | No newer scan attempt, and no changed files since the active scan.          |
+| `stale`          | A newer scan attempt exists, or files changed since the active scan.        |
+| `unverified`     | Change detection was skipped: root unavailable, or too many files to check. |
+| `not_applicable` | This result does not depend on a graph, or no active graph exists.          |
 
-`stale` and `unverified` carry a `guidance` string naming the rescan to run.
-`unverified` exists so an unconfirmable graph is never reported as fresh.
-
-`missing` carries `scanned_at` and `age_seconds` as `null` and a `guidance`
-string telling you to call `scan_project` first. Every other state carries
-`scanned_at`, the time the active scan finished.
+A known project with no active graph yields `inconclusive` with reason
+`missing_graph` and an action to scan. A snapshot that differs from the one
+probed is `unverified`. When scan timing is available, `scanned_at` and
+`age_seconds` describe the snapshot.
 
 In a Git repository Git names the candidate files and the hashes the scan stored
 decide which of them drifted. Without Git, or when the scan recorded no usable
 commit, Knossos walks the tree instead and hashes every tracked file on each
-probe. When change detection ran, `staleness` also carries:
+probe. When change detection ran, `freshness` also carries:
 
 - `changed_files_since`: tracked files whose content hash differs from the one
   the scan stored. Content decides drift, so a `touch` that moves an mtime
@@ -213,7 +139,7 @@ probe. When change detection ran, `staleness` also carries:
   below rather than from the method: a new directory is only seen when its
   parent holds a tracked file, so one created in a subtree with no tracked file
   in it is invisible. When the walk stops at its ceiling the count is a floor,
-  and `staleness` adds `added_files_truncated: true`.
+  and `freshness` adds `added_files_lower_bound: true`.
 - `deleted_files_since`: tracked files that no longer exist.
 
 All three are omitted, and the state is `unverified`, above 20,000 tracked files
@@ -250,7 +176,7 @@ declined and the stored graph answers instead. A declined or failed
 refresh adds one line to `warnings`, prefixed `refresh_if_stale:`, naming the
 reason and, when relevant, pointing you at `scan_project`. A refresh that
 succeeds adds no warning at all: staleness is probed again after the rescan, so
-`staleness.state` on the same result already reads `fresh`, and a second
+`freshness.state` on the same result already reads `fresh`, and a second
 announcement would land on every call for the one case that needs no attention.
 It can still read `stale` if the tree moved again while the rescan was running,
 which is the honest answer rather than a stale one.
@@ -280,19 +206,8 @@ makes a particular call read-only.
 
 ## Next steps
 
-`next_steps` offers at most three follow-up calls, each with the `tool`, the
-`args` to pass (including the `project_id` of the result they follow), and a
-`why`. They are emitted after `find_component`,
-`inspect_component`, `impact_analysis`, and `architecture_health`: the tools
-whose results most often lead to an obvious next question (for example, an
-ambiguous `find_component` match set suggests `inspect_component` on the top
-candidate). They are suggestions, not instructions, and nothing is executed on
-the agent's behalf.
-
-One step is not a tool call. A `full` `scan_project` suggests installing the
-[session brief](../claude-code/session-brief.md) plugin, and that entry carries
-`shell` and `why` instead of `tool` and `args`, because it is a command a person
-runs in a terminal: it installs a Claude Code plugin into the user's own
-configuration, which is not the server's to do on anyone's behalf. A caller
-walking `next_steps` mechanically has to key on which of the two keys is present
-rather than assume `tool`.
+Each entry in `actions` has a `kind`. A `query` names a `tool` and its
+`args`. A `cli` action gives a `command` for an authorized caller to review.
+Keep an explicit `refresh_if_stale: false` on follow-up reads. To check a
+dependency path, follow the dependant toward its target and inspect the hop
+evidence. Actions are suggestions and do not execute automatically.

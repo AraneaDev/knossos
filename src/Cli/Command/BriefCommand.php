@@ -9,6 +9,7 @@ use Knossos\Cli\CliCommandContext;
 use Knossos\Cli\CliOptionParser;
 use Knossos\Cli\ProjectDatabaseLocator;
 use Knossos\Query\PaneCommands;
+use Knossos\Query\PaneCoverage;
 use Knossos\Query\RescanService;
 use Knossos\Roots\AllowedRoots;
 use Knossos\Runtime\RuntimeFactory;
@@ -74,7 +75,7 @@ final class BriefCommand implements CliCommand
         try {
             $result = is_file($databasePath) || ($command === 'rescan' && $this->isExactAllowedRoot($path, $databasePath))
                 ? $this->answer($command, $path, $name, $databasePath, $options, $context)
-                : ['status' => 'unscanned', 'path' => realpath($path) ?: $path];
+                : PaneCoverage::project($command, ['status' => 'unscanned', 'path' => realpath($path) ?: $path], null);
             $context->output($result, $json, (string) $result['status']);
         } catch (Throwable $failure) {
             // A database that cannot be opened fails every command; for the ones that scan, the reason is kept

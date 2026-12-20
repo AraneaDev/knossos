@@ -70,6 +70,50 @@ page. A project scanned, added or removed between pages does not shift the
 others. Every field of every tool is in
 [the MCP tool reference](../reference/mcp-tools.md).
 
+## Migrating analytical answers to version 2
+
+Read `schema_version` before consuming a CLI JSON answer, MCP tool result or
+JSON resource. Commands that manage scans or write notes keep their native
+status. The pane uses its own `pane_format: 2` and retains command `status`.
+
+| Earlier field                                               | Version 2                                        | How to use it                                                                             |
+| ----------------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `truncated`, `partial`, `complete`                          | `answer.state` and `answer.reasons`              | Check whether the search finished. Read the local answer for each section or gate check.  |
+| `bounds.truncation_reasons`                                 | `answer.reasons`, `bounds`                       | Use reasons for stopped work and bounds for the limits applied.                           |
+| List cut flags and evidence previews                        | `presentation.<list>.found`, `shown`, `more`     | Look up the dotted path relative to `data`, or `evidence`. A hidden row is already known. |
+| `staleness`, `added_files_truncated`                        | `freshness`, `freshness.added_files_lower_bound` | Qualify stale and unverified claims as snapshot only in the first line.                   |
+| `next_steps`                                                | `actions`                                        | Dispatch a query by `kind`, `tool` and `args`. Review a CLI `command` before running it.  |
+| CLI top-level lists for diagnostics, policies and dead code | `data`                                           | Read the tool payload inside the envelope.                                                |
+
+Consider two excerpts from test impact answers. The first search finished and
+the preview shows one of three known test files.
+
+```json
+{
+    "schema_version": 2,
+    "answer": { "state": "complete", "reasons": [] },
+    "freshness": { "state": "fresh" },
+    "presentation": { "test_files": { "found": 3, "shown": 1, "more": true } }
+}
+```
+
+The second search reached its depth limit. All three known files are visible.
+Report **at least three** and check deeper callers before drawing conclusions.
+
+```json
+{
+    "schema_version": 2,
+    "answer": { "state": "partial", "reasons": ["depth_horizon"] },
+    "freshness": { "state": "fresh" },
+    "presentation": { "test_files": { "found": 3, "shown": 3, "more": false } }
+}
+```
+
+An inconclusive result cannot establish an absence. Resolve missing paths or
+ambiguous symbols, keep the same project and filters, then repeat the query.
+For a missing graph, scan the authorized root. A complete zero applies only
+to the resolved static scope. See the [response contract](../reference/response-envelopes.md).
+
 ## Refreshing a stale graph
 
 Most read tools accept `refresh_if_stale`, which defaults to `true`. A call that
@@ -245,8 +289,8 @@ types and line counts does not carry over to a new folder. Without a
 `knossos.json` that can be read, placement and gates are empty and a warning
 carries the loader's message. The CLI prints the brief as text, at most 14
 lines and 1,200 characters, or the envelope with `--json`. The text is cut
-from the bottom, with two lines kept through the cut: on a stale graph,
-`graph is behind (scanned 2h ago): ...` with the files changed since, and,
+from the bottom, with two lines kept through the cut: on a stale graph, the first line starts with
+`Snapshot only (stale). The graph is behind` with the files changed since, and,
 when the gate commands do not fit, the gate names with a pointer to the `gates`
 list in `knossos.json`. A path that names a directory, the project root
 included, is refused, and a companion whose file has been deleted is not named.

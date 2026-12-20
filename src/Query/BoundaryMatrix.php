@@ -63,7 +63,7 @@ final readonly class BoundaryMatrix
      * not, so the axes' shares of it can be told; `flows` lists the strongest
      * dependencies from one boundary to another (see {@see self::flows()}).
      *
-     * @return array{boundaries: list<string>, members: list<int>, labelled: int, boundaries_truncated: bool, cells: list<list<int>>, forbidden: list<array{int, int}>, flows: list<array{from: int, to: int, edges: int, forbidden: bool}>, edges: int, truncated: bool, truncation_reasons: list<string>}
+     * @return array{boundaries: list<string>, members: list<int>, labelled: int, boundaries_found: int, boundaries_truncated: bool, cells: list<list<int>>, forbidden: list<array{int, int}>, flows: list<array{from: int, to: int, edges: int, forbidden: bool}>, edges: int, truncated: bool, truncation_reasons: list<string>}
      */
     public function build(string $projectId, BoundaryLabels $labels, array $policies, int $limit = self::AXES, ?array $labelled = null): array
     {
@@ -94,7 +94,7 @@ final readonly class BoundaryMatrix
             'boundaries' => $names,
             'members' => array_map(static fn(string $name): int => $members[$name], $names),
             'labelled' => count($labelled),
-            'boundaries_truncated' => count($ranked) > $limit,
+            'boundaries_found' => count($ranked), 'boundaries_truncated' => count($ranked) > $limit,
             'cells' => $cells,
             'forbidden' => $forbidden,
             'flows' => self::flows($cells, $forbidden),
@@ -112,7 +112,7 @@ final readonly class BoundaryMatrix
      * as {@see self::build()}, so `edges` matches the cell and `truncated`
      * says when both are floors.
      *
-     * @return array{edges: int, couplings: list<array{source: array{name: string, canonical_name: string, kind: string, path: string|null, line: int|null}, target: array{name: string, canonical_name: string, kind: string, path: string|null, line: int|null}, edges: int}>, truncated: bool, truncation_reasons: list<string>}
+     * @return array{edges: int, presentation: array<string, mixed>, couplings: list<array{source: array{name: string, canonical_name: string, kind: string, path: string|null, line: int|null}, target: array{name: string, canonical_name: string, kind: string, path: string|null, line: int|null}, edges: int}>, truncated: bool, truncation_reasons: list<string>}
      */
     public function couplings(string $projectId, BoundaryLabels $labels, string $from, string $to, int $limit = 5): array
     {
@@ -129,7 +129,7 @@ final readonly class BoundaryMatrix
         unset($labelled);
         $listed = $this->strongest($pairs, $limit);
 
-        return ['edges' => $edges, 'couplings' => $listed, 'truncated' => $reasons !== [], 'truncation_reasons' => $reasons];
+        return ['edges' => $edges, 'couplings' => $listed, 'presentation' => ['couplings' => \Knossos\Result\Presentation::list(count($pairs), count($listed))], 'truncated' => $reasons !== [], 'truncation_reasons' => $reasons];
     }
 
     /**

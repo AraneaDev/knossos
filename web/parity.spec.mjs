@@ -27,6 +27,40 @@ beforeEach(() => {
 });
 
 describe("the web host draws whatever the shared layout lays out", () => {
+    it.each([
+        ["complete", [], 2, ""],
+        ["partial", ["depth_horizon"], 2, "Partial · depth horizon"],
+        ["complete", [], 7, "Showing 2 of 7"],
+    ])(
+        "projects %s coverage and %i observed items through the browser frame",
+        async (state, reasons, found, text) => {
+            const hub = new Hub();
+            const io = webPort({
+                root: "/work/app",
+                pluginRoot: fixturePluginRoot(),
+                storeFile: join(scratch(), "store.json"),
+                hub,
+            });
+            hub.attach(io);
+            const answer = { state, reasons };
+            await io.state.dashboard.update(() => ({
+                ...fixtureDashboard("/work/app"),
+                answer,
+                sections: { hubs: answer },
+                presentation: { hubs: { found, shown: 2, more: found > 2 } },
+            }));
+            await io.state.view.update((v) => ({ ...v, tab: "hubs" }));
+            const frames = [];
+            hub.connect("a", { columns: 100, rows: 30 }, (event) => {
+                if (event.type === "frame") frames.push(event);
+            });
+            await vi.waitFor(() => expect(frames).toHaveLength(1));
+            const rows = frames[0].body.filter((row) => row.key === "coverage");
+            if (!text) expect(rows).toEqual([]);
+            else expect(drawRows(rows)[0].html).toContain(text);
+        },
+    );
+
     it("sends a row and a card it has never seen to the page, and the page draws both", async () => {
         laid.next = {
             body: [

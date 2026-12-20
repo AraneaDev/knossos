@@ -26,6 +26,7 @@ final class AgentBriefTest extends KnossosTestCase
 
         assertSame($markdown, $queries->services()->briefQueries->exportAgentBrief($ids['project'], 4000)->data['markdown']); // deterministic
         assertSame(true, str_starts_with($markdown, '# Fixture Shop'));
+        assertSame(true, str_contains(explode("\n", $markdown, 2)[0], 'Snapshot only'));
         assertSame(true, str_contains($markdown, 'Backend'));
         assertSame(true, str_contains($markdown, 'Checkout'));
         assertSame(true, str_contains($markdown, 'scan_project')); // closing pointer

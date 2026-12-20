@@ -1,3 +1,4 @@
+import { paneFacts } from '../__tests__/coverage'
 import { describe, expect, it } from 'vitest'
 import type { ChurnState, Dashboard, DetailState, Inspected, KnossosView } from '../../types'
 import { NO_CHANGES } from '../lib/session-changes'
@@ -9,9 +10,9 @@ import { mod, reset } from './state'
 
 const ROOT = '/work/app'
 const dashboard = (snapshot: string): Dashboard =>
-  ({ status: 'ok', path: ROOT, project_root: ROOT, project_id: 'p1', snapshot_id: snapshot, freshness: { state: 'fresh', age_seconds: 1, drift_files: 0 }, hubs: [], hubs_truncated: false, hubs_truncation_reasons: [], hotspots: [], dead_code_candidates: 0, dead_code_truncated: false, cycles: { count: 0, truncated: false, truncation_reasons: [], largest: [] }, trend: [], fan_in: [], fan_in_truncated: false }) as Dashboard
+  ({ ...paneFacts, status: 'ok', path: ROOT, project_root: ROOT, project_id: 'p1', snapshot_id: snapshot, freshness: { state: 'fresh', age_seconds: 1, drift_files: 0 }, hubs: [], hubs_truncated: false, hubs_truncation_reasons: [], hotspots: [], dead_code_candidates: 0, dead_code_truncated: false, cycles: { count: 0, truncated: false, truncation_reasons: [], largest: [] }, trend: [], fan_in: [], fan_in_truncated: false }) as Dashboard
 const view = (over: Partial<KnossosView> = {}): KnossosView => ({ inspect: null, isBandHidden: false, tab: 'churn', selected: 0, showKeys: false, filter: '', filtering: false, sort: 'in', ...over })
-const churnOk = JSON.stringify({ status: 'ok', files: [] })
+const churnOk = JSON.stringify({ ...paneFacts, status: 'ok', files: [] })
 
 /**
  * A port over plain values: the cells the loaders read and write, a clock
@@ -72,7 +73,7 @@ function fakePort(initial: Record<string, unknown>, answers: Record<string, stri
 const options = { fanInThreshold: 20, enforcePolicies: true, agentNotes: true, watch: false, watchPollMs: 1000, notifications: true }
 
 describe('the Notes tab loader', () => {
-  const notesOk = JSON.stringify({ status: 'ok', groups: { missing: [], stale: [], rest: [] }, counts: { total: 0, missing: 0, stale: 0, flagged: 0 }, truncated: false })
+  const notesOk = JSON.stringify({ ...paneFacts, status: 'ok', groups: { missing: [], stale: [], rest: [] }, counts: { total: 0, missing: 0, stale: 0, flagged: 0 }, truncated: false })
 
   it('reads the notes while the tab is open, narrowed as the view says, the filter before the text', async () => {
     reset(options)
@@ -113,7 +114,7 @@ describe('the Notes tab loader', () => {
 describe('the keyed loader', () => {
   it('reads what the cell wants on a timer, keeps the last answer on show meanwhile, and stores the new one', async () => {
     reset(options)
-    const before: ChurnState = { head: 'a', phase: 'done', answer: { status: 'ok', files: [] } as never }
+    const before: ChurnState = { head: 'a', phase: 'done', answer: { ...paneFacts, status: 'ok', files: [] } as never }
     const port = fakePort({ dashboard: dashboard('s1'), gitHead: { rev: 'b', branch: 'main' }, churn: before }, { churn: churnOk })
     await request(port.io, 'churn')
     // Not inside the request: the read waits for the timer.
@@ -121,7 +122,7 @@ describe('the keyed loader', () => {
     expect(port.values.get('churn')).toEqual({ head: 'b', phase: 'loading', answer: before.answer })
     await port.advance()
     expect(port.runs).toEqual([['sh', '/plugin/hooks/scripts/knossos-run.sh', 'churn', ROOT]])
-    expect(port.values.get('churn')).toEqual({ head: 'b', phase: 'done', answer: { status: 'ok', files: [] } })
+    expect(port.values.get('churn')).toEqual({ head: 'b', phase: 'done', answer: { ...paneFacts, status: 'ok', files: [] } })
   })
 
   it('starts nothing while the cell holds or reads what is wanted, nor where there is nothing to read', async () => {

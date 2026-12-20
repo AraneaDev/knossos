@@ -270,9 +270,9 @@ describe('changesRows', () => {
     }
     expect(plainText(changesRows(many, 0, 90).find(r => r.key.startsWith('changes-reach'))!)).toContain('reaching ■ tests ■ core ■ php-worker +3 more')
   })
-  it('warns when no test reaches the changes', () => {
-    const none = accumulate(NO_CHANGES, brief({ tests: [] }))
-    expect(textOf(changesRows(changesInput(none, ROOT), 0, 60))).toContain('▲ no test reaches these changes')
+  it.each([[false, '▲ no test reaches these changes'], [true, 'test reach unknown']] as const)('reports an empty test list with stopped search %s', (stopped, message) => {
+    const none = accumulate(NO_CHANGES, brief({ tests: [], tests_truncated: stopped }))
+    expect(textOf(changesRows(changesInput(none, ROOT), 0, 60))).toContain(message)
   })
   it('never draws wider than the columns', () => {
     const long = accumulate(

@@ -60,6 +60,27 @@ final readonly class FileContextService
     }
 
     /**
+     * File detail with the test walk's own verdict and observed counts.
+     * @return array<string, mixed>
+     */
+    public function pane(string $path): array
+    {
+        [$result, $tests, $boundaries] = $this->withCoverage($path);
+        if ($tests === null) {
+            return $result;
+        }
+        unset($result['file']['tests']['more']);
+        $file = $result['file'];
+        $found = $tests->presentation['test_files']['found'] + $tests->presentation['test_files_via_wiring']['found'];
+        return $result + [
+            'sections' => ['file' => \Knossos\Result\Answer::complete(), 'tests' => $tests->answer],
+            'presentation' => QueryCoverage::lists($file['tests'], ['items' => $found], 'file.tests.')
+                + QueryCoverage::lists($file['dependents'], ['top' => $file['dependents']['count'], 'boundaries' => $boundaries], 'file.dependents.'),
+            'bounds' => $tests->bounds,
+        ];
+    }
+
+    /**
      * Keep the test search and boundary count available before the pane preview.
      * @return array{array<string, mixed>, ?\Knossos\Result\ResultEnvelope, int}
      */

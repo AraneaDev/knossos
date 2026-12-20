@@ -306,7 +306,7 @@ function testsSection(input: ChangesInput, columns: number, limit: number, hues:
   const title = 'Tests that reach these changes'
   if (input.tests.length === 0) {
     // With some file's reach known, the files none reaches are listed on their own by the press.
-    const said = 'no test reaches these changes'
+    const said = input.truncated ? 'test reach unknown' : 'no test reaches these changes'
     const warn: Segment = input.untested > 0 ? button('untested-none', said, undefined, { color: STATUS_COLOURS.warn }) : { text: said, color: STATUS_COLOURS.warn }
     return { key: 'tests', title, body: [{ key: 'tests-none', segments: [...gutter(false, mark(REACH.untested)), warn] }] }
   }

@@ -48,6 +48,7 @@ export type FileHub = { path: string; dependents: number; boundary: string | nul
 /** Everything the pane draws, read from state once per render. */
 export type PaneInput = {
   project: string
+  coverage?: string
   status: PaneStatus
   canRescan: boolean
   summary: string[]

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Knossos\Tests\Phpunit\Result;
 
+use Knossos\Query\DashboardService;
+use Knossos\Query\PaneCommands;
 use Knossos\Result\PaneStatus;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PHPUnit\Framework\Attributes\Group;
@@ -17,6 +19,26 @@ use ReflectionClass;
  */
 final class PaneStatusContractTest extends KnossosTestCase
 {
+    /** A cache version only governs the picture, never the active graph or user notes. */
+    #[Group('query')]
+    public function testFormatOneIsACacheMissWithoutLosingScansOrNotes(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $repository->completeScan($ids['project'], $ids['scan']);
+        $root = (string) $pdo->query('SELECT root_realpath FROM projects')->fetchColumn();
+        $pdo->prepare("INSERT INTO annotations(project_id, canonical_name, kind, value, author, created_at, updated_at) VALUES (?, 'Target', 'note', 'Keep', 'user', 'now', 'now')")->execute([$ids['project']]);
+        $service = new DashboardService($pdo);
+        $service->dashboard($root);
+        $pdo->exec('UPDATE dashboard_pictures SET format = 1');
+        self::assertSame('none', $service->stored($root)['status']);
+        self::assertSame('Keep', $pdo->query('SELECT value FROM annotations')->fetchColumn());
+        $live = (new PaneCommands($pdo))->answer('dashboard', $root, static fn() => null, static fn() => false, ['integer' => static fn(string $key, int $default) => $default]);
+        self::assertSame($ids['scan'], $live['snapshot_id']);
+        self::assertSame(2, $live['pane_format']);
+        self::assertSame('complete', $live['sections']['cycles']['state']);
+        self::assertSame($live['answer'], $service->stored($root)['answer']);
+    }
+
     /** Every status set the pane parses with is one the core lists, with the same members. */
     #[Group('quality')]
     public function testThePanesStatusSetsAreTheCoresSets(): void

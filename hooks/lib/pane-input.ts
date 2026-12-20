@@ -6,6 +6,7 @@
 import type { AllowState, BranchState, ChurnState, CouplingState, Dashboard, Feedback, GitHead, KnossosView, LiveState, NotesState, NoteState, RefreshState, RescanState, RingsState, RouteState, SearchState, SessionChanges, TurnBrief } from '../../types'
 import { boundariesInput, couplingView, markedCell } from './boundaries'
 import type { BoundariesInput, CouplingView } from './boundaries'
+import { paneCaption } from './coverage'
 import { changesInput, lookAtOf } from './changes'
 import { NO_CHANGES } from './session-changes'
 import { driftInput } from './files'
@@ -33,6 +34,7 @@ import { mergeRanked } from './pane-list'
 
 /** The pane's state the layout does not read from the dashboard: where the checkout stands, the footer's word, and the Boundaries tab's cell. */
 export type PaneExtras = {
+  detailCaption?: string
   git?: GitHead | undefined
   /** `'web'` when the pane is drawn outside Claude Code (see {@link PaneInput.host}). */
   host?: 'web'
@@ -98,8 +100,11 @@ export function paneInput(args: PaneInputArgs): PaneInput {
   const motion = extras.motion ?? NO_MOTION
   const allowing = allowInput(brief, rescan, allow)
   const route = view.route ?? null
+  const active = route ? extras.route : view.finding ? extras.search : detail ? extras.rings : view.tab === 'branch' ? extras.branch : view.tab === 'churn' ? extras.churn : view.tab === 'notes' ? extras.notes : view.tab === 'boundaries' ? extras.couplings : null
+  const coverage = refresh.upgrade || paneCaption(active?.answer) || extras.detailCaption || (view.tab === 'changes' ? paneCaption(session, view.tab) || paneCaption(brief, view.tab) : paneCaption(d, view.tab))
   return {
     project: baseName(d.project_root ?? d.path) || (d.project_root ?? d.path),
+    coverage,
     status: paneStatus(d, refresh, rescan, now, live),
     // Always on offer, fresh or not: freshness is the snapshot's own account,
     // and a person who knows the code moved should not have to wait for it to

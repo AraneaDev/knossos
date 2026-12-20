@@ -4,6 +4,7 @@
  * of the rows laid out. Plain TypeScript, so a host without the engine's
  * bundler draws from the same decisions as the hooks module.
  */
+import { UPGRADE } from '../lib/coverage'
 import { allowInput, emptyRows, noGraphOf } from '../lib/empty-state'
 import { tierOf } from '../lib/table'
 import { progressLabel } from '../lib/scan-progress'
@@ -39,6 +40,7 @@ export async function paneSource(io: Port, columns: number, terminal: boolean): 
   // Whether the pane is wide enough for the detail beside the tab: the lookup it needs runs from the next press or tick.
   mod.pane.wide = tierOf(columns) === 'wide'
   if (d === null || d.status !== 'ok') {
+    if (d?.reason === UPGRADE) return { kind: 'empty', rows: [{ key: 'upgrade', segments: [{ text: UPGRADE }] }] }
     const rescan = await io.state.rescan.read()
     const offer = allowInput(await io.state.brief.read(), rescan, await io.state.allow.read())
     mod.pane.emptyShown = true

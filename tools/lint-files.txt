@@ -359,6 +359,7 @@ php	src/Query/LedgeredScanner.php
 php	src/Query/LocationSuggestionService.php
 php	src/Query/LocationTokenMatcher.php
 php	src/Query/MagicMethods.php
+php	src/Query/MissingGraph.php
 php	src/Query/NewCycles.php
 php	src/Query/NoTestNeeded.php
 php	src/Query/NoteMoveSearchStopped.php
@@ -368,6 +369,7 @@ php	src/Query/ObjectLiteralContracts.php
 php	src/Query/OneTypeCycles.php
 php	src/Query/Page.php
 php	src/Query/PaneCommands.php
+php	src/Query/PaneCoverage.php
 php	src/Query/PaneProject.php
 php	src/Query/PathBetweenService.php
 php	src/Query/PluginHarness.php
@@ -382,6 +384,7 @@ php	src/Query/PropertyOwners.php
 php	src/Query/QualityGateFindings.php
 php	src/Query/QualityGateQueryService.php
 php	src/Query/QueryBounds.php
+php	src/Query/QueryCoverage.php
 php	src/Query/QueryServices.php
 php	src/Query/ReExportFacades.php
 php	src/Query/ReadProgress.php
@@ -460,7 +463,11 @@ php	src/Reconciliation/RouteTemplates.php
 php	src/Reconciliation/ScannerSetHash.php
 php	src/Reconciliation/TypeMemberLookup.php
 php	src/Reconciliation/UrlTemplate.php
+php	src/Result/AnalyticalProjection.php
+php	src/Result/Answer.php
+php	src/Result/OperationKinds.php
 php	src/Result/PaneStatus.php
+php	src/Result/Presentation.php
 php	src/Result/ResultEnvelope.php
 php	src/Roots/AllowedRoots.php
 php	src/Roots/RootException.php
@@ -972,6 +979,7 @@ php	tests/phpunit/Protocol/ProtocolTest.php
 php	tests/phpunit/QualitySkipsTest.php
 php	tests/phpunit/Query/AgentBriefBoundsTest.php
 php	tests/phpunit/Query/AgentBriefTest.php
+php	tests/phpunit/Query/AnalyticalCoverageTest.php
 php	tests/phpunit/Query/AnnotationBoundsTest.php
 php	tests/phpunit/Query/AnnotationCheckTest.php
 php	tests/phpunit/Query/AnnotationModuleStalenessTest.php
@@ -1218,8 +1226,11 @@ php	tests/phpunit/Reconciliation/UrlTemplateTest.php
 php	tests/phpunit/Reconciliation/WatchTest.php
 php	tests/phpunit/ReleaseChecksTest.php
 php	tests/phpunit/ResetCoverageTest.php
+php	tests/phpunit/Result/AnswerTest.php
+php	tests/phpunit/Result/OperationKindsTest.php
 php	tests/phpunit/Result/PaneStatusContractTest.php
 php	tests/phpunit/Result/ResultEnvelopeTest.php
+php	tests/phpunit/Result/SurfaceParityTest.php
 php	tests/phpunit/Roots/AllowedRootsTest.php
 php	tests/phpunit/Roots/LauncherRootsRoundTripTest.php
 php	tests/phpunit/Roots/RootExceptionTest.php
@@ -1698,6 +1709,7 @@ php	workers/php/src/VariableTypeScope.php
 php	workers/php/src/WorkerInputException.php
 php	workers/php/src/WorkerServer.php
 js	eslint.config.js
+js	hooks/__tests__/coverage.ts
 js	hooks/__tests__/streamed.ts
 js	hooks/__tests__/watcher-port.ts
 js	hooks/__tests__/world.ts
@@ -1732,6 +1744,7 @@ js	hooks/lib/chrome.keys.spec.ts
 js	hooks/lib/chrome.ts
 js	hooks/lib/churn.spec.ts
 js	hooks/lib/churn.ts
+js	hooks/lib/coverage.ts
 js	hooks/lib/cycles.spec.ts
 js	hooks/lib/cycles.ts
 js	hooks/lib/dead-marks.spec.ts
@@ -1940,6 +1953,8 @@ js	tools/eval/backtest.mjs
 js	tools/eval/backtest.spec.mjs
 js	tools/eval/calibrate.mjs
 js	tools/eval/calibrate.spec.mjs
+js	tools/eval/clients.mjs
+js	tools/eval/clients.spec.mjs
 js	tools/eval/config.mjs
 js	tools/eval/corpus.mjs
 js	tools/eval/corpus.real.spec.mjs
@@ -1955,6 +1970,8 @@ js	tools/eval/keygen.spec.mjs
 js	tools/eval/ledger.mjs
 js	tools/eval/ledger.spec.mjs
 js	tools/eval/lock.mjs
+js	tools/eval/probe.mjs
+js	tools/eval/probe.spec.mjs
 js	tools/eval/provenance.mjs
 js	tools/eval/report.mjs
 js	tools/eval/report.spec.mjs
@@ -1967,6 +1984,13 @@ js	tools/eval/stats.mjs
 js	tools/eval/stats.spec.mjs
 js	tools/eval/transcript.mjs
 js	tools/eval/transcript.spec.mjs
+js	tools/eval/trial-graph.mjs
+js	tools/eval/workflow-ledger.mjs
+js	tools/eval/workflow-ledger.spec.mjs
+js	tools/eval/workflow-run.mjs
+js	tools/eval/workflow-run.spec.mjs
+js	tools/eval/workflows.mjs
+js	tools/eval/workflows.spec.mjs
 js	tools/jsx-runtime-stub.mjs
 js	tools/lint-md.mjs
 js	tools/lint-md.spec.mjs

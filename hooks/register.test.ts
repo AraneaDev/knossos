@@ -1,8 +1,8 @@
+import { ledgerFacts, paneFacts, stopped } from './__tests__/coverage'
 import { describe, expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { RenderPropsOf } from 'claude-code'
 import { ROOT, START, TURN, brief, dashboard, edit, world } from './__tests__/world'
-
 const BAND_PROPS: RenderPropsOf['AbovePrompt'] = {
   hasSurvey: false,
   isWorking: false,
@@ -67,7 +67,7 @@ const paneDashboard = (over: Record<string, unknown> = {}) =>
 /** What `component-detail --json` prints for a component that exists. */
 const detailOf = (name: string) =>
   JSON.stringify({
-    status: 'ok',
+    ...paneFacts, status: 'ok',
     path: ROOT,
     name,
     project_id: 'p1',
@@ -204,7 +204,7 @@ const fullDetailOf = (name: string) =>
 /** What `file-detail --json` prints for a file two others depend on (fourteen in all). */
 const fileDetailOf = (path: string) =>
   JSON.stringify({
-    status: 'ok',
+    ...paneFacts, status: 'ok',
     path: `${ROOT}/${path}`,
     project_id: 'p1',
     snapshot_id: 's1',
@@ -436,7 +436,7 @@ describe('knossos mod', () => {
     const touched = brief({ changed_files: Array.from({ length: 30 }, (_, i) => path(i)), impact: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [path(i), { path: path(i), dependent_files: 300 - i, boundaries: bounds.slice(0, 4), boundary: bounds[i % 12] }])), tests: Array.from({ length: 30 }, (_, i) => ({ path: `tests/${name(i)}Test.php`, distance: 1 })) })
     const placed = (i: number) => ({ name: name(i), canonical_name: `App\\${name(i)}`, kind: 'method', path: path(i), line: i + 1, boundary: bounds[i % 12] })
     const branched = JSON.stringify({
-      status: 'no-snapshot',
+      ...paneFacts, status: 'no-snapshot',
       branch: 'feat/a-branch-with-a-very-long-name-indeed',
       default_branch: 'origin/main',
       merge_base: { rev: 'fd137146c3bbdbe4a2ef4756cd2394a670441a58', at: 1_790_953_266 },
@@ -451,15 +451,15 @@ describe('knossos mod', () => {
       },
       files: { count: 9_000, items: Array.from({ length: 8 }, (_, i) => ({ path: path(i), added: 12_000 + i, deleted: 9_000 + i, dependents: 900 - i, boundary: bounds[i % 12] })) },
     })
-    const found = JSON.stringify({ status: 'ok', query: 'x', truncated: true, results: Array.from({ length: 20 }, (_, i) => ({ type: i % 2 === 0 ? 'component' : 'file', ...placed(i), ...(i % 2 === 0 ? {} : { name: path(i), canonical_name: path(i), kind: 'file', line: null }) })) })
-    const churned = JSON.stringify({ status: 'ok', days: 30, head: 'a'.repeat(40), commits: 500, truncated: true, files: Array.from({ length: 40 }, (_, i) => ({ path: path(i), commits: 90 - i, dependents: 900 - i * 20, score: (90 - i) * (900 - i * 20), boundary: bounds[i % 12] })) })
+    const found = JSON.stringify({ ...paneFacts, status: 'ok', query: 'x', truncated: true, results: Array.from({ length: 20 }, (_, i) => ({ type: i % 2 === 0 ? 'component' : 'file', ...placed(i), ...(i % 2 === 0 ? {} : { name: path(i), canonical_name: path(i), kind: 'file', line: null }) })) })
+    const churned = JSON.stringify({ ...paneFacts, status: 'ok', days: 30, head: 'a'.repeat(40), commits: 500, truncated: true, files: Array.from({ length: 40 }, (_, i) => ({ path: path(i), commits: 90 - i, dependents: 900 - i * 20, score: (90 - i) * (900 - i * 20), boundary: bounds[i % 12] })) })
     const ringed = JSON.stringify({
-      status: 'ok',
+      ...paneFacts, status: 'ok',
       component: { ...placed(0), kind: 'class' },
       truncated: true,
       rings: [1, 2, 3].map(hop => ({ hop, count: 1_500, tested: 700, items: Array.from({ length: 12 }, (_, i) => ({ ...placed(i + hop * 12), tested: i % 2 === 0 })), tests: { count: 400, items: Array.from({ length: 12 }, (_, i) => ({ path: `tests/${name(i)}Test.php`, hop })) } })),
     })
-    const routed = JSON.stringify({ status: 'ok', from: placed(0), to: placed(7), reversed: true, truncated: true, routes: Array.from({ length: 5 }, (_, r) => ({ nodes: Array.from({ length: 7 }, (_, i) => placed(i + r)), hops: Array.from({ length: 6 }, (_, i) => ({ kind: 'dispatches', confidence: 'possible', path: path(i), line: i + 1 })) })) })
+    const routed = JSON.stringify({ ...paneFacts, status: 'ok', from: placed(0), to: placed(7), reversed: true, truncated: true, routes: Array.from({ length: 5 }, (_, r) => ({ nodes: Array.from({ length: 7 }, (_, i) => placed(i + r)), hops: Array.from({ length: 6 }, (_, i) => ({ kind: 'dispatches', confidence: 'possible', path: path(i), line: i + 1 })) })) })
     const w = world(on, { dashboard: [{ stdout: big }], brief: [{ stdout: touched }], detail: [{ stdout: fullDetailOf('Router') }], file: [{ stdout: fileDetailOf(path(0)) }], branch: [{ stdout: branched }], search: [{ stdout: found }], churn: [{ stdout: churned }], rings: [{ stdout: ringed }], route: [{ stdout: routed }] })
     await $.session.start(START)
     await w.clock.settle()
@@ -520,7 +520,7 @@ describe('knossos mod', () => {
     const touched = brief({ changed_files: [path], impact: { [path]: { path, dependent_files: 123_456, boundaries: ['Core', 'Http'], boundary: 'Core' } } })
     const placed = (n: (typeof nodes)[number]) => ({ ...n, path, line: 123_456 })
     const branched = JSON.stringify({
-      status: 'ok',
+      ...paneFacts, status: 'ok',
       branch: `feat/${long}`,
       default_branch: 'origin/main',
       merge_base: { rev: 'fd137146c3bbdbe4a2ef4756cd2394a670441a58', at: 1_790_953_266 },
@@ -1148,7 +1148,7 @@ describe('knossos mod', () => {
   })
 
   test('a walk cut short marks hubs and hotspots partial', async ($, on) => {
-    const w = world(on, { dashboard: [{ stdout: paneDashboard({ hubs_truncated: true, hubs_truncation_reasons: ['time_limit'] }) }] })
+    const w = world(on, { dashboard: [{ stdout: paneDashboard({ answer: stopped, sections: { hubs: stopped } }) }] })
     await $.session.start(START)
     await w.clock.settle()
     const ui = await mountPane($)
@@ -1305,7 +1305,7 @@ describe('knossos mod', () => {
 
   test('truncated counts read as lower bounds', async ($, on) => {
     const cycles = { count: 50, truncated: true, truncation_reasons: ['cycle_limit'], largest: [] }
-    const w = world(on, { dashboard: [{ stdout: paneDashboard({ cycles, dead_code_candidates: 100, dead_code_truncated: true }) }] })
+    const w = world(on, { dashboard: [{ stdout: paneDashboard({ cycles, dead_code_candidates: 100, answer: stopped, sections: { cycles: stopped, dead_code: stopped } }) }] })
     await $.session.start(START)
     await w.clock.settle()
     const ui = await mountPane($)
@@ -1663,7 +1663,7 @@ describe('knossos mod', () => {
     const first = JSON.stringify({ ...(JSON.parse(policedDashboard()) as object), cycles: cycles(12, []) })
     const later = JSON.stringify({ ...(JSON.parse(policedDashboard()) as object), snapshot_id: 's2', cycles: { ...cycles(13, []), largest: [{ size: 2, members: ['New', 'Cycle'] }, ...cycles(13, []).largest.slice(0, 9)] } })
     // Since the session began: the Router changed by this session, the Kernel by someone else.
-    const ledger = JSON.stringify({ status: 'ok', since: 's1', complete: true, files: { 'src/Router.php': { status: 'changed', dependents: 41, boundaries: ['Http'], boundary: 'core', tests: 0 }, 'src/Kernel.php': { status: 'changed', dependents: 3, boundaries: [], boundary: 'core', tests: 0 } }, files_truncated: false, tests: [], tests_truncated: false })
+    const ledger = JSON.stringify({ ...ledgerFacts, status: 'ok', since: 's1', complete: true, files: { 'src/Router.php': { status: 'changed', dependents: 41, boundaries: ['Http'], boundary: 'core', tests: 0 }, 'src/Kernel.php': { status: 'changed', dependents: 3, boundaries: [], boundary: 'core', tests: 0 } }, files_truncated: false, tests: [], tests_truncated: false })
     const w = world(on, { dashboard: [{ stdout: first }, { stdout: later }], brief: [{ stdout: turn }], ledger: [{ stdout: ledger }], bashOutput: committing, git: committed, watch: [[{ event: 'ready', project_id: 'p1', snapshot_id: 's1', files: 3, scanned: false }]] })
     await $.session.start(START)
     await w.clock.settle()
@@ -2636,7 +2636,7 @@ describe('knossos mod', () => {
   test('f finds any component or file by its letters, after a pause in the typing, and Enter or a click opens a match', async ($, on) => {
     const found = (query: string) =>
       JSON.stringify({
-        status: 'ok',
+        ...paneFacts, status: 'ok',
         query,
         truncated: false,
         results: [
@@ -2699,7 +2699,7 @@ describe('knossos mod', () => {
   test('the Branch tab compares the branch with its merge base only while open, once per graph, and opens what it lists', async ($, on) => {
     const item = (name: string, boundary: string) => ({ name, canonical_name: `App\\${name}`, kind: 'class', path: `src/${name}.php`, line: 4, boundary })
     const diff = JSON.stringify({
-      status: 'no-snapshot',
+      ...paneFacts, status: 'no-snapshot',
       branch: 'feat/x',
       default_branch: 'main',
       merge_base: { rev: 'fd137146c3bbdbe4a2ef4756cd2394a670441a58', at: 1_790_953_266 },
@@ -3874,7 +3874,7 @@ describe('the live watcher', () => {
   })
 
   const LEDGER = JSON.stringify({
-    status: 'ok',
+    ...ledgerFacts, status: 'ok',
     path: ROOT,
     project_root: ROOT,
     project_id: 'p1',
@@ -3928,7 +3928,7 @@ describe('the live watcher', () => {
   })
 
   test("a scan record that does not reach back to the session's start says so with the date, and lists every change since the oldest point it holds", async ($, on) => {
-    const reached = JSON.stringify({ ...(JSON.parse(LEDGER) as object), complete: false, reached: { snapshot_id: 's1b', at: 1_791_100_000 } })
+    const reached = JSON.stringify({ ...(JSON.parse(LEDGER) as object), answer: stopped, sections: { history: { state: 'partial', reasons: ['history_gap'] } }, reached: { snapshot_id: 's1b', at: 1_791_100_000 } })
     const w = world(on, { dashboard: [{ stdout: paneDashboard() }], watch: [[READY]], ledger: [{ stdout: reached }] })
     await $.session.start(START)
     await w.clock.settle()
@@ -3947,7 +3947,7 @@ describe('the live watcher', () => {
   })
 
   test("a scan record from an older knossos that names no point it reaches falls back to the turns, with the session's start date", async ($, on) => {
-    const older = JSON.stringify({ ...(JSON.parse(LEDGER) as object), complete: false, files: {}, tests: [] })
+    const older = JSON.stringify({ ...(JSON.parse(LEDGER) as object), answer: stopped, sections: { history: { state: 'partial', reasons: ['history_gap'] } }, files: {}, tests: [] })
     const w = world(on, { dashboard: [{ stdout: paneDashboard() }], watch: [[READY]], ledger: [{ stdout: older }] })
     await $.session.start(START)
     await w.clock.settle()
@@ -4541,7 +4541,7 @@ describe("the pane's header, marked rows, hover cards and heat map cells", () =>
   test('the marked heat map cell is read on a timer, spelled out, and l steps it to the next dependency', async ($, on) => {
     const couplings = (from: string, to: string, edges: number) =>
       JSON.stringify({
-        status: 'ok',
+        ...paneFacts, status: 'ok',
         from,
         to,
         snapshot_id: 's1',
@@ -4588,7 +4588,7 @@ describe("the pane's header, marked rows, hover cards and heat map cells", () =>
 
   test("the Changes tab draws the session's scans as a timeline over the files", async ($, on) => {
     const ledger = JSON.stringify({
-      status: 'ok',
+      ...ledgerFacts, status: 'ok',
       since: 's1',
       snapshot_id: 's3',
       complete: true,
@@ -4619,7 +4619,7 @@ describe("the pane's header, marked rows, hover cards and heat map cells", () =>
 describe('round 13: churn, blast radius, routes, notifications and notes', () => {
   const ringItem = (name: string, tested: boolean) => ({ name, canonical_name: `App\\${name}`, kind: 'class', path: `src/${name}.php`, line: 3, boundary: 'Core', tested })
   const RINGS = JSON.stringify({
-    status: 'ok',
+    ...paneFacts, status: 'ok',
     component: { name: 'Greeter', canonical_name: 'App\\Greeter', kind: 'class', boundary: 'Core' },
     truncated: false,
     rings: [
@@ -4630,7 +4630,7 @@ describe('round 13: churn, blast radius, routes, notifications and notes', () =>
   })
 
   test('the Churn tab reads the history while open, once per commit the checkout is at, and opens what it ranks', async ($, on) => {
-    const churned = JSON.stringify({ status: 'ok', days: 30, head: 'a'.repeat(40), commits: 12, truncated: false, files: [{ path: 'src/Http/Router.php', commits: 9, dependents: 12, score: 108, boundary: 'Http' }, { path: 'src/Core/Kernel.php', commits: 3, dependents: 2, score: 6, boundary: 'Core' }] })
+    const churned = JSON.stringify({ ...paneFacts, status: 'ok', days: 30, head: 'a'.repeat(40), commits: 12, truncated: false, files: [{ path: 'src/Http/Router.php', commits: 9, dependents: 12, score: 108, boundary: 'Http' }, { path: 'src/Core/Kernel.php', commits: 3, dependents: 2, score: 6, boundary: 'Core' }] })
     const head = (rev: string) => ({ stdout: JSON.stringify({ status: 'ok', rev, branch: 'main' }) })
     const w = world(on, { dashboard: [{ stdout: issuesDashboard() }], churn: [{ stdout: churned }], head: [head('a'.repeat(40)), head('a'.repeat(40)), head('b'.repeat(40))], file: [{ stdout: fileDetailOf('src/Http/Router.php') }] })
     await $.session.start(START)
@@ -4693,9 +4693,9 @@ describe('round 13: churn, blast radius, routes, notifications and notes', () =>
   })
 
   test('p picks where a route ends in the finder and draws it; b goes back to the detail it began on', async ($, on) => {
-    const found = JSON.stringify({ status: 'ok', query: 'kern', truncated: false, results: [{ type: 'file', name: 'src/Core/Kernel.php', canonical_name: 'src/Core/Kernel.php', kind: 'file', path: 'src/Core/Kernel.php', line: null, boundary: 'Core' }, { type: 'component', name: 'Kernel', canonical_name: 'App\\Core\\Kernel', kind: 'class', path: 'src/Core/Kernel.php', line: 4, boundary: 'Core' }] })
+    const found = JSON.stringify({ ...paneFacts, status: 'ok', query: 'kern', truncated: false, results: [{ type: 'file', name: 'src/Core/Kernel.php', canonical_name: 'src/Core/Kernel.php', kind: 'file', path: 'src/Core/Kernel.php', line: null, boundary: 'Core' }, { type: 'component', name: 'Kernel', canonical_name: 'App\\Core\\Kernel', kind: 'class', path: 'src/Core/Kernel.php', line: 4, boundary: 'Core' }] })
     const node = (name: string) => ({ name, canonical_name: `App\\${name}`, kind: 'class', boundary: 'Core' })
-    const routed = JSON.stringify({ status: 'ok', from: node('Greeter'), to: node('Kernel'), reversed: false, truncated: false, routes: [{ nodes: [node('Greeter'), node('Router'), node('Kernel')], hops: [{ kind: 'calls', confidence: 'certain', path: 'src/Greeter.php', line: 7 }, { kind: 'constructs', confidence: 'certain', path: 'src/Router.php', line: 9 }] }] })
+    const routed = JSON.stringify({ ...paneFacts, status: 'ok', from: node('Greeter'), to: node('Kernel'), reversed: false, truncated: false, routes: [{ nodes: [node('Greeter'), node('Router'), node('Kernel')], hops: [{ kind: 'calls', confidence: 'certain', path: 'src/Greeter.php', line: 7 }, { kind: 'constructs', confidence: 'certain', path: 'src/Router.php', line: 9 }] }] })
     const w = world(on, { dashboard: [{ stdout: paneDashboard() }], detail: [{ stdout: fullDetailOf('Greeter') }], search: [{ stdout: found }], route: [{ stdout: routed }] })
     await $.session.start(START)
     await w.clock.settle()
@@ -4798,7 +4798,7 @@ describe('a turn that changed files only through the shell', () => {
   const violation = { policy_id: 'no-http-in-domain', source: 'src/Domain/A.php', target: 'src/Http/B.php', source_boundaries: [], target_boundaries: [] }
   const shelled = brief({ changed_files: ['src/Domain/A.php'], impact: {}, policy: { status: 'evaluated', total: 1, violations: [violation], truncated: false } })
   /** The scan ledger once the watcher took the command's change in: one file, changed by the scan that made s2. */
-  const ledger = JSON.stringify({ status: 'ok', since: 's1', complete: true, files: { 'src/Domain/A.php': { status: 'changed', dependents: 1, boundaries: [], boundary: null, scans: ['s2'] } }, files_truncated: false, tests: [], tests_truncated: false })
+  const ledger = JSON.stringify({ ...ledgerFacts, status: 'ok', since: 's1', complete: true, files: { 'src/Domain/A.php': { status: 'changed', dependents: 1, boundaries: [], boundary: null, scans: ['s2'] } }, files_truncated: false, tests: [], tests_truncated: false })
 
   test('a file a Bash command wrote while the watcher ran is briefed at the turn end, and its violation reaches the model', async ($, on) => {
     const w = world(on, { watch: [[READY]], bashMs: 1_000, brief: [{ stdout: shelled }], ledger: [{ stdout: ledger }], appendRows: true })

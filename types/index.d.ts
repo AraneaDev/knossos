@@ -16,7 +16,20 @@ export type Violation = {
   target_boundaries: BoundaryRef[]
 }
 /** `no-binary` comes from the wrapper, not knossos: no binary to run, so the mod turns itself off. */
-export type TurnBrief = {
+export type PaneAnswer = { state: 'complete' | 'partial' | 'inconclusive' | 'not_evaluated'; reasons: readonly string[] }
+export type PaneList = { found: number; shown: number; more: boolean }
+/** Required on analytical reads. Lifecycle replies and local pending states have no verdict. */
+export type PaneFacts = {
+  pane_format: 2
+  answer: PaneAnswer
+  sections: Record<string, PaneAnswer>
+  presentation: Record<string, PaneList>
+  freshness: { state: string; age_seconds?: number | null }
+  bounds?: Record<string, unknown>
+  unresolved_files?: string[]
+  reason?: string | null
+}
+export type TurnBrief = Partial<PaneFacts> & {
   status: 'ok' | 'not-allowed' | 'missing' | 'unscanned' | 'scan-failed' | 'error' | 'no-binary'
   project_root: string | null
   project_id: string | null
@@ -129,7 +142,7 @@ export type DeadCodeMark = {
   path: string | null
   line: number | null
 }
-export type Dashboard = {
+export type Dashboard = Partial<PaneFacts> & {
   /** `none` only from `dashboard-stored`: a scanned project with no stored picture to open on. */
   status: 'ok' | 'unscanned' | 'error' | 'no-binary' | 'none'
   /** The last dashboard read, shown until this session's own read lands; its freshness is current. */
@@ -144,7 +157,7 @@ export type Dashboard = {
    * `deleted`) and its own boundary label; `drifted_truncated` when there are
    * more than it names.
    */
-  freshness: { state: string; age_seconds: number | null; drift_files: number; drifted?: Drifted[]; drifted_truncated?: boolean }
+  freshness: { state: string; age_seconds: number | null; drift_files: number; drifted?: Drifted[]; drifted_truncated?: boolean; added_files_lower_bound?: boolean }
   hubs: (Ranked & { in_degree: number; out_degree: number; cross_boundary_degree: number })[]
   /** The degree walk stopped at a node, edge or time limit: hubs and hotspots rank only what it reached. */
   hubs_truncated: boolean
@@ -324,7 +337,7 @@ export type Counterpart = Listed & { boundary: string | null; edges: number }
  * older knossos), and `truncated` when the counts are floors.
  */
 export type Related = { count: number; truncated: boolean; names: string[]; items?: Counterpart[] }
-export type ComponentDetail = {
+export type ComponentDetail = Partial<PaneFacts> & {
   status: 'ok' | 'unscanned' | 'not-found' | 'ambiguous' | 'error' | 'no-binary'
   path: string
   name: string
@@ -359,7 +372,7 @@ export type Drifted = { path: string; change: 'changed' | 'added' | 'deleted'; b
  * each with how many components in other files use it). `truncated` when a
  * list holds fewer than its count.
  */
-export type FileDetail = {
+export type FileDetail = Partial<PaneFacts> & {
   status: 'ok' | 'unscanned' | 'not-found' | 'error' | 'no-binary'
   path: string
   project_id: string | null
@@ -386,7 +399,7 @@ export type DetailState = { snapshot_id: string | null; name: string; file?: tru
 export type JobState = { phase: 'idle' | 'scanning' | 'failed'; lastAttemptAt: number | null }
 
 /** When the dashboard was last stored (mod clock, ms), whether the latest refresh since failed, and whether one is on its way now. */
-export type RefreshState = { fetchedAt: number | null; failed: boolean; loading?: boolean; progress?: ScanProgress }
+export type RefreshState = { upgrade?: string; fetchedAt: number | null; failed: boolean; loading?: boolean; progress?: ScanProgress }
 
 /** The component (or, with `file`, the file) the pane shows: `name` is what it is looked up by, `label` what the pane prints. */
 export type Inspected = {
@@ -429,7 +442,7 @@ export type GitHead = { rev: string; branch: string | null } | null
  * out, the component pairs from boundary `from` to boundary `to` with the
  * most dependency edges first, and how many edges the cell holds.
  */
-export type BoundaryCouplings = {
+export type BoundaryCouplings = Partial<PaneFacts> & {
   status: 'ok' | 'unscanned' | 'error' | 'no-binary'
   from?: string
   to?: string
@@ -447,7 +460,7 @@ export type BoundaryCouplings = {
  * the notes on names no component holds that the words match. `truncated`
  * when a read stopped at its bound.
  */
-export type GraphSearch = {
+export type GraphSearch = Partial<PaneFacts> & {
   status: 'ok' | 'unscanned' | 'error' | 'no-binary'
   query?: string
   results: { type: 'component' | 'file'; name: string; canonical_name: string; kind: string; path: string | null; line: number | null; boundary: string | null }[]
@@ -471,7 +484,7 @@ export type BranchItem = { name: string; canonical_name: string; kind: string; p
  * files the graph holds the most depended on first; it needs no snapshot,
  * and is null on the default branch or when git cannot say.
  */
-export type BranchDiff = {
+export type BranchDiff = Partial<PaneFacts> & {
   status: 'ok' | 'no-snapshot' | 'on-default' | 'no-git' | 'no-default' | 'unscanned' | 'error' | 'no-binary'
   branch?: string | null
   default_branch?: string | null
@@ -520,7 +533,7 @@ export type BranchState = { snapshot: string | null; phase: 'loading' | 'done'; 
  * there or did not answer; `unreadable` when git named the commit but could
  * not print its log, so nothing was read.
  */
-export type Churn = {
+export type Churn = Partial<PaneFacts> & {
   status: 'ok' | 'no-git' | 'unreadable' | 'unscanned' | 'error' | 'no-binary'
   days?: number
   head?: string | null
@@ -549,7 +562,7 @@ export type Confidence = 'certain' | 'probable' | 'possible'
  * `truncated` is the core's: a bound cut the walk, named in
  * `truncation_reasons`.
  */
-export type BlastRadius = {
+export type BlastRadius = Partial<PaneFacts> & {
   status: 'ok' | 'not-found' | 'unscanned' | 'error' | 'no-binary'
   component: RingItem | null
   rings: {
@@ -579,7 +592,7 @@ export type RingsState = { name: string; snapshot: string | null; phase: 'loadin
  * the hop is written). `reversed` when only the other way had a route:
  * `from` and `to` stay as asked.
  */
-export type PathBetween = {
+export type PathBetween = Partial<PaneFacts> & {
   status: 'ok' | 'not-found' | 'ambiguous' | 'unscanned' | 'error' | 'no-binary'
   unresolved?: 'from' | 'to'
   from: RingItem | null
@@ -669,7 +682,7 @@ export type NoteCounts = { total: number; missing: number; stale: number; flagge
  * before the model's), narrowed by `filter` and `text`; the counts never
  * narrow. `refused` with why for a filter it does not know.
  */
-export type Notes = {
+export type Notes = Partial<PaneFacts> & {
   status: 'ok' | 'refused' | 'unscanned' | 'error' | 'no-binary'
   filter?: NotesFilter
   text?: string
@@ -692,7 +705,7 @@ export type TouchStatus = 'changed' | 'added' | 'deleted'
  * violations introduced, by `source → target`. `truncated` when a cap
  * stopped a list growing, so the counts are floors.
  */
-export type SessionChanges = {
+export type SessionChanges = Partial<PaneFacts> & {
   turns: number
   /** `boundaries` are the dependents' (where a change reaches), `boundary` the file's own label; `tests` how many test files reach it, absent when not known. */
   files: Record<string, { status: TouchStatus; dependents: number; boundaries: string[]; boundary: string | null; tests?: number }>
@@ -725,7 +738,7 @@ export type SessionChanges = {
  * its dependents and boundaries, and the tests that reach them. `complete`
  * false (and no files) when the ledger cannot account for every scan since.
  */
-export type SessionLedger = {
+export type SessionLedger = Partial<PaneFacts> & {
   /** `no-git` only for the working tree (`--working-tree`): the project is in no git work tree. */
   status: 'ok' | 'unscanned' | 'error' | 'no-binary' | 'no-git'
   since?: string

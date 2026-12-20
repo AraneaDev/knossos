@@ -1,3 +1,4 @@
+import { paneFacts } from './coverage'
 import { expect, mock } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
@@ -7,7 +8,7 @@ export const ROOT = '/repo'
 export type Answer = { stdout: string; hold?: number }
 
 export const dashboard = JSON.stringify({
-  status: 'ok',
+  ...paneFacts, status: 'ok',
   path: ROOT,
   project_root: ROOT,
   project_id: 'p1',
@@ -27,7 +28,7 @@ export const dashboard = JSON.stringify({
 
 export const brief = (over: Record<string, unknown> = {}) =>
   JSON.stringify({
-    status: 'ok',
+    ...paneFacts, status: 'ok',
     path: ROOT,
     project_root: ROOT,
     project_id: 'p1',

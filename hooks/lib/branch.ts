@@ -170,7 +170,7 @@ export function branchInput(state: BranchState | null, root: string | null, fold
   const checks = ['no new cycles', 'no new crossings', 'no hubs grew', 'no dead code', ...(policies ? ['no violations'] : [])]
   const total = counted.reduce((s, [, n]) => s + n, 0)
   const notes = unreadable ? { said: [...said, unreadableText(reason)], warn: true } : { said, warn }
-  return { heading, ...notes, loading, verdict: { state: total === 0 && !partial ? 'clean' : 'findings', checks }, findings, unlisted, policies, partial, changed }
+  return { heading, ...notes, loading, verdict: { state: total === 0 && !partial && (!answer.answer || answer.answer.state === 'complete') ? 'clean' : 'findings', checks }, findings, unlisted, policies, partial, changed }
 }
 
 /** How many things the comparison found: what the tab's badge counts (the touched files are no finding). */

@@ -91,6 +91,7 @@ final readonly class ChurnService
         }
         [$head, $commits, $counts, $cut] = $log;
         arsort($counts);
+        $bounded = count($counts) > self::FILES;
         $counts = array_slice($counts, 0, self::FILES, true);
         $query = new FileFanInQuery($this->pdo);
         $known = $query->held($id, array_map('strval', array_keys($counts)));
@@ -109,6 +110,8 @@ final readonly class ChurnService
             'commits' => $commits,
             'truncated' => $cut || $commits >= self::COMMITS,
             'files' => array_slice($files, 0, self::LIMIT),
+            'sections' => ['files' => QueryCoverage::search([...($bounded ? ['file_limit'] : []), ...($cut || $commits >= self::COMMITS ? ['commit_limit'] : [])], $files !== [])],
+            'presentation' => ['files' => \Knossos\Result\Presentation::list(count($files), min(count($files), self::LIMIT))],
         ] + $envelope;
     }
 

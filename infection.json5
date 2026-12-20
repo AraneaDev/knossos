@@ -41,7 +41,7 @@
     // as the cap, so they stay counted whether or not that test exists yet.
     //
     // A `break N;` level is not a value, it is a count of enclosing loops, and
-    // every one of the six in src (`break 2;` or `continue 2;`) sits at a
+    // every one of the eight in src (`break 2;` or `continue 2;`) sits at a
     // nesting depth of exactly two. Raising it emits `break 3;`, which PHP
     // rejects at COMPILE time ("Cannot 'break' 3 levels"), so the mutant can
     // never run, let alone be killed by a test. Measured: the 2026-08-09
@@ -88,10 +88,9 @@
     // streamBounded(), which stops on the first row past $maxRows and so never
     // reads a second spare row either.
     // IncrementInteger only: DecrementInteger turns `+ 1` into `+ 0`, which
-    // does break overflow detection, and stays reported. The same holds for
-    // ChangeImpactQueryService's direct-component query, which spells its
-    // look-ahead as `LIMIT %d` over `self::MAX_DIRECT_COMPONENTS + 1` and
-    // slices to the bound before use.
+    // does break overflow detection, and stays reported. The direct-component query in
+    // ChangeImpactQueryService counts observed rows before the slice. Reading
+    // one more changes presentation.direct_components.found and stays tested.
     //
     // Deliberately NOT excluded: `$deadline = <clock> + ($timeoutMs *
     // 1_000_000)`. Eight of the nine sites read the injectable query clock, and
@@ -124,7 +123,6 @@
         "(?:break|continue) \\d+;",
         ".*\\(int\\) \\(\\(hrtime\\(true\\) - \\$\\w+\\) / 1_000_000\\);",
         ".*bindValue\\(':limit', \\$\\w+ \\+ 1, PDO::PARAM_INT\\).*",
-        ".*LIMIT %d', self::\\w+ \\+ 1\\).*",
         ".*implode\\(',', array_fill\\(0, count\\(.*",
         ".*array_chunk\\(\\$\\w+, \\d+\\).*",
       ],

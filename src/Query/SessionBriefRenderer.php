@@ -62,6 +62,9 @@ final readonly class SessionBriefRenderer
     {
         $budget = self::BUDGETS[$brief->state] ?? self::BUDGETS['unscanned'];
         $verdict = $this->verdict($brief);
+        if (in_array($brief->state, ['stale', 'unverified'], true)) {
+            $verdict .= ' Snapshot only.';
+        }
         $gates = SessionGatesRenderer::lines($brief->gates);
         if ($brief->state === 'unscanned') {
             // The gates follow the pointer here too, kept whatever the budget, as in a scanned brief.

@@ -4,6 +4,16 @@ How do I move an installed Knossos to a newer release, undo that, and what does
 the update notice send over the network? This page covers a release installed
 with `install.sh`, in native or container mode, and a checkout.
 
+## Coordinated major upgrade
+
+Version 2 analytical JSON and pane format 2 ship together in a breaking major
+release. Upgrade the CLI, MCP server, Claude Code plugin, terminal and web
+hosts, and installed agent skills together. Restart running hosts and reconnect
+clients. Update custom parsers using the [field map](../agents/agent-integration.md#migrating-analytical-answers-to-version-2).
+An incompatible live result prompts an upgrade. A format-1 dashboard picture
+is ignored and rebuilt on the next read. Existing scans and notes remain in
+place. The scanner protocol, graph bundles and CLI exit codes are unchanged.
+
 ## Update to the latest release
 
 ```sh

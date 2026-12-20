@@ -122,7 +122,9 @@ final readonly class PaneCommands
     {
         $required = static fn(string $name): string => $single($name) ?? throw new InvalidArgumentException(sprintf('--%s is required.', $name));
 
-        return (self::command($command)['answer'])($this, $path, $single, $flag, $required, $more);
+        $payload = (self::command($command)['answer'])($this, $path, $single, $flag, $required, $more);
+
+        return PaneCoverage::project($command, $payload, $this->pdo);
     }
 
     /**
@@ -179,7 +181,7 @@ final readonly class PaneCommands
             )],
             'component-detail' => ['options' => [], 'target' => self::NAMED, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array => (new ComponentDetailService($p->pdo))->detail($path, (string) ($more['name'] ?? ''))],
             'file-detail' => ['options' => [], 'target' => self::FILE, 'answer' => static fn(self $p, string $path): array => (new FileDetailService($p->pdo))->detail($path)],
-            'file-context' => ['options' => [], 'target' => self::FILE, 'answer' => static fn(self $p, string $path): array => (new FileContextService($p->pdo))->context($path)],
+            'file-context' => ['options' => [], 'target' => self::FILE, 'answer' => static fn(self $p, string $path): array => (new FileContextService($p->pdo))->pane($path)],
             'session-changes' => ['options' => ['since', 'working-tree'], 'target' => self::PATH, 'answer' => static function (self $p, string $path, Closure $single, Closure $flag): array {
                 $since = $single('since');
                 $working = $flag('working-tree');

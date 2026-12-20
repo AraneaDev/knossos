@@ -25,7 +25,7 @@ final readonly class DashboardPictures
      * reads changes its meaning or type; a field that is only added needs no
      * new number, since the pane takes a dashboard without it.
      */
-    public const FORMAT = 1;
+    public const FORMAT = 2;
 
     /** @param PDO $pdo a migrated graph database */
     public function __construct(private PDO $pdo) {}

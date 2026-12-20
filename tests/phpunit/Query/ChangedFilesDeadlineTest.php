@@ -54,7 +54,16 @@ final class ChangedFilesDeadlineTest extends KnossosTestCase
             'synthetic, three files, limit 5' => [300, 5, $several, '91f397293eb540634559c1b7e0523f1b13f803730e69df408b0b48df300f68ca', ['result_limit']],
         ] as $case => [$nodes, $limit, $files, $hash, $reasons]) {
             $answer = $this->changedFiles($nodes, $still, 1000, $limit, $files);
-            $result = $answer->jsonSerialize();
+            $wire = $answer->jsonSerialize();
+            self::assertSame(2, $wire['schema_version']);
+            self::assertSame($reasons !== [], $wire['presentation']['impacted_components']['more']);
+            self::assertArrayNotHasKey('truncation_reasons', $wire['data']['bounds']);
+            // Recreate the original field order for the pinned pre-deadline digest only.
+            $result = [
+                'project_id' => $answer->projectId, 'snapshot_id' => $answer->snapshotId,
+                'summary' => $answer->summary, 'data' => $answer->data, 'evidence' => $answer->evidence,
+                'warnings' => $answer->warnings, 'truncated' => $answer->truncated,
+            ];
             $found = $answer->presentation['impacted_components']['found'];
             self::assertStringContainsString("$found impacted component", $answer->summary, $case);
             // The old digest covers the displayed count. Check that the rows
@@ -92,6 +101,7 @@ final class ChangedFilesDeadlineTest extends KnossosTestCase
         self::assertLessThan(10, $reads);
         self::assertSame(true, $result->truncated);
         self::assertSame(1_000, count($result->data['direct_components']));
+        self::assertSame(['found' => 1_001, 'shown' => 1_000, 'more' => true], $result->presentation['direct_components']);
         self::assertSame([], $result->data['impacted_components']);
         self::assertSame([], $result->data['entry_points']);
         self::assertStringContainsString('time_limit', $result->summary);

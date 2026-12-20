@@ -68,7 +68,7 @@ Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`
 
 ## `snapshot_diff`
 
-See what changed architecturally between two scans. Use after a rescan to review added/removed components and relationships instead of eyeballing a code diff. `test_findings` counts the test findings each side has that the other lacks (`not_recorded` when a side kept none), counted as distinct keys rather than the dashboard's one row per finding; `bounds.changes_truncated` says whether the graph's own changes were cut; `suppressions_invalid` says why a malformed knossos.json suppressed nothing.
+Compare added, removed and changed graph facts between two scans. Read presentation for omitted rows. The test_findings section counts distinct keys and reports findings_not_recorded in sections.test_findings.reasons when a side kept none. suppressions_invalid explains configuration errors.
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
@@ -95,7 +95,7 @@ Check architecture budgets against a baseline in CI. Use to fail a build on regr
 | `baseline_snapshot` | string | yes | minLength=1 | none |
 | `budgets` | object | yes | none | none |
 | `policies` | array | no | maxItems=50 | none |
-| `sarif` | boolean | no | default=false | none |
+| `sarif` | boolean | no | default=false | Include the whole SARIF log. If it exceeds the response budget, meta.omitted_artifacts lists sarif and actions gives the CLI export command. |
 | `propose_baseline` | boolean | no | default=false | none |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
@@ -529,7 +529,7 @@ Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`
 
 ## `changed_files_impact`
 
-Map changed files to the components they affect, to scope review or tests to what a change touches. Pass either files, or working_tree: true (optionally with base_ref) to let Git supply them. bounds.truncation_reasons names each bound that cut the answer (time_limit, result_limit, direct_component_limit, changed_file_limit).
+Map changed files to the components they affect, to scope review or tests to what a change touches. Pass either files, or working_tree: true (optionally with base_ref) to let Git supply them. Read answer.reasons for unfinished work and presentation for omitted rows.
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
@@ -550,7 +550,7 @@ Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`
 
 ## `test_impact`
 
-Map a change set to the test files that statically exercise it, ranked by distance. Use to run the relevant tests first in an edit-test loop; the list is a lower bound, so the full suite still has to run. A `launches` hop (a test driving a script in another process) costs no depth; when the search stops at max_depth with dependants unread, bounds.truncation_reasons names depth_horizon.
+Map a change set to the test files that statically exercise it, ranked by distance. Use to run the relevant tests first in an edit-test loop; the list is a lower bound, so the full suite still has to run. A `launches` hop (a test driving a script in another process) costs no depth; when the search stops at max_depth with dependants unread, answer.reasons includes depth_horizon. Read presentation for observed and displayed test counts.
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
@@ -571,7 +571,7 @@ Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`
 
 ## `review_diff`
 
-One-call architectural review of a change set: blast radius, boundary-policy violations touching the change, quality-gate delta vs the last snapshot, and cycles the change participates in. Defaults to the working tree; policies/budgets default to knossos.json. The change's dependants are read by one walk from all its components; limit caps only the change.impacted_components listed, change.impacted_total counts them all (direct components apart), and the policy and cycle sections match the whole set; cycles_touching_change lists at most 100 cycles and cycles_total counts them all once its search finished. A change whose reading was cut (its time share, Git's or the components' cap) is status truncated, with change.truncation_reasons naming the bounds; so are policy_check and cycles_touching_change when their own check was cut (the policy counts then lower bounds, the cycle section without cycles_total), and quality_gate when the budget ran out before it finished (no passed).
+One-call architectural review of a change set: blast radius, boundary-policy violations touching the change, quality-gate delta vs the last snapshot, and cycles the change participates in. Defaults to the working tree; policies/budgets default to knossos.json. The change's dependants are read by one walk from all its components; limit caps only the change.impacted_components listed, change.impacted_total counts them all (direct components apart), and the policy and cycle sections match the whole set; cycles_touching_change lists at most 100 cycles and cycles_total counts them all once its search finished. Read answer.state and answer.reasons in each section. Unfinished counts are lower bounds. An optional check without a baseline reports not_evaluated.
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
@@ -587,7 +587,7 @@ One-call architectural review of a change set: blast radius, boundary-policy vio
 | `max_depth` | integer | no | minimum=1; maximum=8; default=4 | none |
 | `limit` | integer | no | minimum=1; maximum=100; default=100 | none |
 | `min_confidence` | string | no | default="possible"; enum=certain, probable, possible | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=30000; default=15000 | Budget for the whole review, in milliseconds. The quality gate runs last with what the other sections left; once that is spent it reports status truncated (reason time_limit) instead of a verdict. |
+| `timeout_ms` | integer | no | minimum=1; maximum=30000; default=15000 | Budget for the whole review, in milliseconds. The quality gate runs last with what the other sections left; once that is spent its answer is inconclusive with reason time_limit. |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 

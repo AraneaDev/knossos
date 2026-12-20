@@ -15,6 +15,7 @@ import type { Openable } from '../lib/views'
 import type { PaneInput } from '../lib/pane-types'
 import { huesOf } from '../lib/palette'
 import { presentPythons, shownChanges } from './port'
+import { paneCaption } from '../lib/coverage'
 import type { Port } from './port'
 import { mod } from './state'
 
@@ -43,6 +44,7 @@ export async function currentInput(io: Port, terminal: boolean): Promise<PaneInp
   // The full detail opens its diff as far as the person pressed; the panel beside a tab draws it closed.
   if (shown !== null && v.inspect !== null) shown.diff = diffView(v.inspect, await io.state.fileDiff.read(), await io.state.sessionRev.read(), await io.state.diffFold.read(), host)
   const extras = {
+    detailCaption: v.inspect && stored?.name === v.inspect.name && stored.snapshot_id === d.snapshot_id ? paneCaption(v.inspect.file ? stored.fileDetail : stored.detail) : '',
     git: await io.state.gitHead.read(),
     feedback: await io.state.feedback.read(),
     couplings: await io.state.couplings.read(),

@@ -75,10 +75,10 @@ final readonly class ProjectFindings
         return [
             'components' => array_sum($kinds),
             'kinds' => self::top($kinds, 'kind', 'count'),
-            'kinds_truncated' => count($kinds) > self::CATEGORIES,
+            'kinds_found' => count($kinds), 'kinds_truncated' => count($kinds) > self::CATEGORIES,
             'files' => array_sum($languages),
             'languages' => self::top($languages, 'language', 'files'),
-            'languages_truncated' => count($languages) > self::CATEGORIES,
+            'languages_found' => count($languages), 'languages_truncated' => count($languages) > self::CATEGORIES,
         ];
     }
 

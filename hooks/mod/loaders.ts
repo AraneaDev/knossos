@@ -7,6 +7,7 @@
  * it is still the one wanted.
  */
 import type { BranchState, ChurnState, ComponentDetail, NotesFilter, NotesState, CouplingState, Dashboard, DetailState, DiffState, FileDetail, Inspected, KnossosView, RefreshState, RescanState, RingsState, RouteState } from '../../types'
+import { UPGRADE } from '../lib/coverage'
 import { alertKeys, freshAlerts, readAgain } from '../lib/alerts'
 import { BASELINES_KEY, baselinesOf, remember } from '../lib/baseline'
 import type { JobState } from '../lib/band'
@@ -98,7 +99,7 @@ async function loadDashboard(io: Port): Promise<void> {
   try {
     await readDashboard(io)
   } finally {
-    await io.state.refresh.update((r): RefreshState => ({ fetchedAt: r.fetchedAt, failed: r.failed }))
+    await io.state.refresh.update((r): RefreshState => ({ fetchedAt: r.fetchedAt, failed: r.failed, ...(r.upgrade ? { upgrade: r.upgrade } : {}) }))
   }
 }
 
@@ -130,7 +131,7 @@ async function readDashboard(io: Port): Promise<void> {
     mod.loads.dashboardTriedAt = await io.clock.now()
   } else mod.loads.dashboardMisses = 0
   if (parsed === null || (parsed.status === 'error' && (await io.state.dashboard.read())?.status === 'ok')) {
-    await io.state.refresh.update(r => ({ ...r, failed: true }))
+    await io.state.refresh.update(r => ({ ...r, failed: true, upgrade: parsed?.reason === UPGRADE ? UPGRADE : undefined }))
     return
   }
   const now = await io.clock.now()

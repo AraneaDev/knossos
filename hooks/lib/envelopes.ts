@@ -1,4 +1,6 @@
 import type { AllowRoot, Annotate, Claim, BlastRadius, NoteWrite, Notes, NotesExport, NotesImport, BoundaryCouplings, BoundaryRef, BranchDiff, BranchItem, Churn, ComponentDetail, Dashboard, FanIn, FileDetail, GitHead, GraphSearch, Listed, PathBetween, Related, Rescan, ScanProgress, SessionDiff, SessionLedger, SessionRev, TurnBrief, Violation } from '../../types'
+import { paneRecord } from './coverage'
+export { coverageCaption } from './coverage'
 import { printableDeep } from './printable'
 import { stalledReason } from './scan-progress'
 
@@ -48,6 +50,9 @@ function parse(
     const record = value as Record<string, unknown>
     if (status === 'ok' && !(arrays.every(k => Array.isArray(record[k])) && objects.every(k => isObject(record[k])))) {
       return null
+    }
+    if ((status === 'ok' || status === 'no-snapshot') && [BRIEF, DASH, DETAIL, FILE, LEDGER, STORED, BRANCH, NOTES, CHURN, PATH].includes(statuses)) {
+      return paneRecord(record, statuses === STORED)
     }
     return record
   } catch {
@@ -148,6 +153,7 @@ export function detailLines(detail: ComponentDetail, name: string): string[] {
       relatedLine('uses', c.uses),
     ]
   }
+  if (detail.status === 'error' && detail.reason) return [detail.reason]
   if (detail.status === 'not-found') return [`No component matched "${name}".`]
   if (detail.status === 'ambiguous') return [`"${name}" names more than one component: ${detail.candidates.join(', ')}`]
   if (detail.status === 'unscanned') return ['No Knossos data for this project. Scan it with knossos scan.']
@@ -167,6 +173,7 @@ export function parseFileDetail(stdout: string): FileDetail | null {
 
 /** What the pane says instead of a file's detail, by the status knossos answered with; `path` is the file asked about. */
 export function fileDetailLines(detail: FileDetail, path: string): string[] {
+  if (detail.status === 'error' && detail.reason) return [detail.reason]
   if (detail.status === 'not-found') return [`${path} is not in the graph: never scanned, ignored, or gone before the snapshot.`]
   if (detail.status === 'unscanned') return ['No Knossos data for this project. Scan it with knossos scan.']
   return [`knossos could not read ${path}.`]

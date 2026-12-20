@@ -266,6 +266,19 @@ final readonly class SessionChangesService
             'files_truncated' => $cut || count($files) > self::MAX_FILES || count($live) > self::MAX_TEST_SOURCES,
             'tests' => JsTestRunner::annotate($root, $tests['tests']),
             'tests_truncated' => $tests['truncated'],
+            'unresolved_files' => $tests['unresolved_files'] ?? [],
+            'sections' => [
+                'files' => QueryCoverage::search($cut ? ['working_tree_limit'] : [], $files !== []),
+                'tests' => \Knossos\Result\Answer::aggregate([
+                    $tests['answer'] ?? \Knossos\Result\Answer::complete(),
+                    ...($cut || count($live) > self::MAX_TEST_SOURCES ? [\Knossos\Result\Answer::inconclusive('source_limit')] : []),
+                ]),
+            ],
+            'bounds' => ['max_depth' => FileTestReach::DEPTH, 'timeout_ms' => FileTestReach::TESTS_DEADLINE_MS],
+            'presentation' => [
+                'files' => \Knossos\Result\Presentation::list(count($files), min(count($files), self::MAX_FILES)),
+                'scans' => \Knossos\Result\Presentation::list(count($chain), min(count($chain), self::MAX_TIMELINE)),
+                'tests' => \Knossos\Result\Presentation::list($tests['found'] ?? 0, count($tests['tests']))],
             'scans' => array_slice($chain, -self::MAX_TIMELINE),
             'scans_truncated' => count($chain) > self::MAX_TIMELINE,
         ];

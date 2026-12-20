@@ -11,6 +11,23 @@ Knossos scans a repository once and answers structural questions from a graph
 where every fact points at a file and a line. The point is to stop re-deriving
 the same structure by reading the same files.
 
+## Read the answer before claiming a result
+
+- Expect `schema_version: 2` on analytical answers. Check `freshness.state`
+  separately. Lead stale or unverified claims with “Snapshot only” and name the
+  state. Preserve an explicit `refresh_if_stale: false`.
+- Check `answer.state` and each local answer. Only `complete` supports a zero
+  for the resolved scope. Static reachability cannot guarantee runtime coverage.
+  Report partial counts as lower bounds, name `answer.reasons` and unresolved
+  paths, and avoid absence or pass claims when inconclusive. An optional
+  `not_evaluated` check did not run.
+- Compare `presentation` counts. `more` means known rows are hidden. Check
+  `found` and `shown` before asking for a larger preview. A larger preview
+  cannot finish a stopped search.
+- Follow query `actions` with their project and filters. Check paths from the
+  dependant toward the target using actual hop evidence. Review CLI actions
+  for authorization. Scan a missing graph only with permission.
+
 ## Route these questions to the graph
 
 | About to                                       | Ask instead                                                |
