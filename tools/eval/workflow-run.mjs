@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { ORIGINAL, runBlock, trialPlan } from "./workflow-ledger.mjs";
 import { provenance } from "./provenance.mjs";
 import { probe, selfTargets } from "./probe.mjs";
 import { prepareWorkflow, SIZING_WORKFLOW_IDS } from "./workflows.mjs";
@@ -274,32 +275,89 @@ async function run(checkout, out, root) {
     return meta.exitCode;
 }
 
+export async function trials(args, env = process.env) {
+    const { stage, checkout, original, out, execute } = args;
+    if (!checkout || !out) throw Error("Expected --checkout PATH --out DIR");
+    if (stage === "candidate" && !original)
+        throw Error("Candidate requires --original PATH");
+    if (stage === "baseline" && original)
+        throw Error("Baseline uses --checkout for the original build");
+    const models = { claude: args["claude-model"], codex: args["codex-model"] };
+    const schedule = trialPlan(stage, models);
+    if (!execute) return schedule;
+    if (env.CI || env.GITHUB_ACTIONS)
+        throw Error("Trial execution disabled in CI");
+    if (
+        !/^claude-[a-z0-9.-]*\d[a-z0-9.-]*$/.test(models.claude) ||
+        !/^gpt-[a-z0-9.-]*\d[a-z0-9.-]*$/.test(models.codex)
+    )
+        throw Error("Specify full --claude-model and --codex-model IDs");
+    const checkouts = { original: path.resolve(original ?? checkout) };
+    if ((await revision(checkouts.original)).commit !== ORIGINAL)
+        throw Error("Wrong original build, expected " + ORIGINAL);
+    let candidate = null;
+    if (stage === "candidate") {
+        checkouts.candidate = path.resolve(checkout);
+        candidate = (await revision(checkouts.candidate)).commit;
+        if (candidate === ORIGINAL)
+            throw Error("Candidate must differ from original");
+    }
+    const pinned = {
+        ...trialPlan(stage, models, candidate),
+        runner: (await revision(runner)).commit,
+    };
+    const rows = await runBlock({
+        out: path.resolve(out),
+        plan: pinned,
+        checkouts,
+    });
+    return {
+        units: rows.length,
+        statuses: rows.reduce((counts, row) => {
+            counts[row.status] = (counts[row.status] ?? 0) + 1;
+            return counts;
+        }, {}),
+    };
+}
+
 if (
     process.argv[1] &&
     path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-    const {
-        values: { checkout, out },
-        positionals,
-    } = parseArgs({
+    const string = { type: "string" };
+    const { values, positionals } = parseArgs({
         allowPositionals: true,
-        options: { checkout: { type: "string" }, out: { type: "string" } },
+        options: {
+            checkout: string,
+            out: string,
+            stage: string,
+            original: string,
+            "claude-model": string,
+            "codex-model": string,
+            execute: { type: "boolean" },
+        },
     });
-    if (
-        positionals.length !== 1 ||
-        positionals[0] !== "probe" ||
-        !checkout ||
-        !out
-    )
-        throw Error("Expected probe --checkout PATH --out DIR");
-    const root = await mkdtemp(path.join(os.tmpdir(), "workflow-run-"));
-    try {
-        process.exitCode = await run(
-            path.resolve(checkout),
-            path.resolve(out),
-            root,
+    const { checkout, out } = values;
+    if (positionals.length !== 1 || !checkout || !out)
+        throw Error("Expected probe or trials --checkout PATH --out DIR");
+    if (positionals[0] === "trials") {
+        const summary = await trials(values);
+        console.log(JSON.stringify(summary, null, 2));
+        if (values.execute && summary.statuses.ok !== summary.units)
+            process.exitCode = 1;
+    } else if (positionals[0] === "probe" && Object.keys(values).length === 2) {
+        const root = await mkdtemp(path.join(os.tmpdir(), "workflow-run-"));
+        try {
+            process.exitCode = await run(
+                path.resolve(checkout),
+                path.resolve(out),
+                root,
+            );
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    } else
+        throw Error(
+            "Expected probe --checkout PATH --out DIR or trials --stage baseline|candidate --checkout PATH --out DIR",
         );
-    } finally {
-        await rm(root, { recursive: true, force: true });
-    }
 }

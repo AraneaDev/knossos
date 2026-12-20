@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { verdict, exitCode } from "./workflow-run.mjs";
+import { verdict, exitCode, trials } from "./workflow-run.mjs";
 
 const original = "dc88ad0520c4c4a68ec74a63c42d58805d0d3d14";
 const target = "App\\Price::cost";
@@ -131,3 +131,20 @@ it.each(["trace", ...SIZING_WORKFLOW_IDS])(
         );
     },
 );
+
+it("previews trials without touching a checkout or client", async () => {
+    const args = { stage: "baseline", checkout: "missing", out: "missing" };
+    const plan = await trials(args);
+    expect(plan.units).toHaveLength(60);
+    expect(plan.maxCostUsd).toBe(60);
+    expect(plan.budgets.claude.timeoutMs).toBe(600000);
+    await expect(trials({ ...args, stage: "candidate" })).rejects.toThrow(
+        /original/,
+    );
+    await expect(
+        trials({ ...args, execute: true }, { CI: "true" }),
+    ).rejects.toThrow(/CI/);
+    await expect(trials({ ...args, execute: true }, {})).rejects.toThrow(
+        /model/,
+    );
+});
