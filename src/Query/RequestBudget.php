@@ -46,7 +46,10 @@ final class RequestBudget
         return min($this->workEnd, ($this->nowNs)() + $timeoutMs * 1_000_000);
     }
 
-    /** Whether only the formatting reserve remains. */
+    /**
+     * Whether only the formatting reserve remains.
+     * @phpstan-impure
+     */
     public function spent(): bool
     {
         return ($this->nowNs)() >= $this->workEnd;
@@ -113,6 +116,21 @@ final class RequestBudget
             }
         }
         return null;
+    }
+
+    /**
+     * Check the clock and counters before each auxiliary graph read.
+     * @phpstan-impure
+     */
+    public function stopReason(): ?string
+    {
+        return $this->spent() ? 'time_limit' : $this->workLimit();
+    }
+
+    /** Supply a per-chunk checkpoint without coupling storage to query services. */
+    public function checkpoint(): Closure
+    {
+        return $this->stopReason(...);
     }
 
     /** Only an unread direct chunk can use the last tenth of work time, capped at 25 ms. */

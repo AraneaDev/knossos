@@ -60,14 +60,20 @@ final class UnseenDispatch
      * @param list<string> $ids
      * @return array<string, list<string>> method id => stand-in ids, for the ids that are such methods
      */
-    public function ofMethods(string $projectId, array $ids): array
+    public function ofMethods(string $projectId, array $ids, ?RequestBudget $budget = null): array
     {
         $known = $this->asked[$projectId] ?? [];
         $new = array_values(array_filter(array_unique($ids), static fn(string $id): bool => !isset($known[$id])));
         if ($new !== []) {
-            $found = array_intersect_key($this->traitImpls->of($projectId), array_flip($new));
+            $found = array_intersect_key($this->traitImpls->of($projectId, $budget), array_flip($new));
             foreach (array_chunk($new, self::CHUNK) as $chunk) {
-                $found += $this->seeded($projectId, $chunk);
+                if ($budget !== null && $budget->stopReason() !== null) {
+                    return [];
+                }
+                $found += $this->seeded($projectId, $chunk, $budget);
+            }
+            if ($budget !== null && $budget->stopReason() !== null) {
+                return [];
             }
             foreach ($new as $id) {
                 $known[$id] = $found[$id] ?? [];
@@ -86,7 +92,7 @@ final class UnseenDispatch
      * @param list<string> $ids
      * @return array<string, list<string>>
      */
-    private function seeded(string $projectId, array $ids): array
+    private function seeded(string $projectId, array $ids, ?RequestBudget $budget = null): array
     {
         $statement = $this->pdo->prepare(
             'SELECT e.target_id, e.source_id, h.kind, h.language, h.canonical_name, m.canonical_name FROM edges e INDEXED BY edges_project_target_idx '
@@ -110,8 +116,14 @@ final class UnseenDispatch
             }
         }
 
-        return ObjectLiteralContracts::of($this->pdo, $projectId, array_map('strval', array_keys($objects)))
-            + AnonymousVendorOverrides::of($this->pdo, $projectId, array_map('strval', array_keys($anonymous)))
-            + MagicMethods::forMethods($this->pdo, $projectId, $magic);
+        if ($budget !== null && $budget->stopReason() !== null) {
+            return [];
+        }
+        $found = ObjectLiteralContracts::of($this->pdo, $projectId, array_map('strval', array_keys($objects)), $budget);
+        if ($budget !== null && $budget->stopReason() !== null) {
+            return [];
+        }
+        return $found + AnonymousVendorOverrides::of($this->pdo, $projectId, array_map('strval', array_keys($anonymous)))
+            + MagicMethods::forMethods($this->pdo, $projectId, $magic, $budget);
     }
 }

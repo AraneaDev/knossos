@@ -10,6 +10,7 @@ use InvalidArgumentException;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Scanner\Protocol\ConfidenceRank;
+use Knossos\Store\ChunkedInQuery;
 
 /**
  * What depends on a component: `impact_analysis`'s conservative static blast radius.
@@ -244,14 +245,10 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
                 $edges = $this->impactEdges($projectId, $current['id'], $edgeKinds, $minimumRank, $edgePageTruncation);
             } else {
                 // The trait's default methods call the hook, so this crossing requires calls.
-                $hookOf = in_array('calls', $edgeKinds, true) ? self::hookOf($projectId, $current, $traitImpls) : [];
+                $hookOf = in_array('calls', $edgeKinds, true) ? $this->hookOf($projectId, $current, $traitImpls) : [];
                 $edges = $this->dependantEdges($projectId, $current, $edgeKinds, $minimumRank, $frameworkHooks, $hookOf, $edgePageTruncation, $expired);
             }
-            foreach ($edges as $index => $edge) {
-                if ($index % 64 === 0 && $this->budget?->spent()) {
-                    $truncation->add('time_limit');
-                    break 2;
-                }
+            foreach ($edges as $edge) {
                 if ($this->budget?->charge('edges', 1) === false) {
                     $truncation->add('edge_limit');
                     break 2;
@@ -274,10 +271,10 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
                     $this->relaxRank($edge, $distance, $pathConfidence, $bestRank, $dependants, $recordIndex);
                     continue;
                 }
-                $node = $this->node($edge['source_id']);
-                if ($node === null) {
-                    continue;
-                }
+                $node = [
+                    'id' => $edge['source_id'], 'kind' => $edge['source_kind'], 'canonical_name' => $edge['source_canonical_name'],
+                    'display_name' => $edge['source_name'], 'confidence' => $edge['source_confidence'],
+                ];
                 if ($this->budget?->charge('paths', 1) === false) {
                     $truncation->add('path_limit');
                     break 2;
@@ -311,13 +308,13 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
      * @param array<string, mixed> $node
      * @return list<string>
      */
-    private static function hookOf(string $projectId, array $node, ExternalTraitImpls $traitImpls): array
+    private function hookOf(string $projectId, array $node, ExternalTraitImpls $traitImpls): array
     {
         if ($node['kind'] !== 'method' || !str_contains((string) $node['canonical_name'], '<impl ')) {
             return [];
         }
 
-        return $traitImpls->of($projectId)[(string) $node['id']] ?? [];
+        return $traitImpls->of($projectId, $this->budget)[(string) $node['id']] ?? [];
     }
 
     /**
@@ -346,6 +343,9 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
         // each of them as well, and what it finds through one names that member.
         $throughMember = [];
         foreach ($seedMembers ? $targets : [] as $target) {
+            if ($this->budget?->stopReason() !== null) {
+                break;
+            }
             foreach ($this->members($projectId, $target) as $member) {
                 if (isset($seen[$member['id']])) {
                     continue;
@@ -368,9 +368,9 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
      * @param list<string> $hookOf when `$current` is a method of a type's impl of a trait outside the project,
      *                             the type and its inherent methods ({@see ExternalTraitImpls}), else none
      * @param (Closure(): bool)|null $expired every edge of each node, until this says the deadline passed; null, a page
-     * @return list<array<string, mixed>>
+     * @return Generator<int, array<string, mixed>>
      */
-    private function dependantEdges(string $projectId, array $current, array $edgeKinds, int $minimumRank, bool $frameworkHooks, array $hookOf, Truncation $edgePageTruncation, ?Closure $expired = null): array
+    private function dependantEdges(string $projectId, array $current, array $edgeKinds, int $minimumRank, bool $frameworkHooks, array $hookOf, Truncation $edgePageTruncation, ?Closure $expired = null): Generator
     {
         // A call through an interface or a parent goes to the supertype's method, so what calls that may
         // run this one: its edges count as this node's, the supertype method itself never listed for it.
@@ -378,42 +378,70 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
         // the other languages record none: the class's methods may read it, so what uses the class may use it.
         // Which implementation runs, or which use touches the property, is a guess, so such an edge is
         // probable at best.
-        $edges = $this->impactEdges($projectId, $current['id'], $edgeKinds, $minimumRank, $edgePageTruncation, expired: $expired);
-        $standIns = StandInExpansion::of($this->pdo, $projectId, [(string) $current['id']], $edgeKinds);
+        yield from $this->impactEdges($projectId, $current['id'], $edgeKinds, $minimumRank, $edgePageTruncation, expired: $expired);
+        if (!$this->canExpand($edgePageTruncation)) {
+            return;
+        }
+        $standIns = StandInExpansion::of($this->pdo, $projectId, [(string) $current['id']], $edgeKinds, $this->budget);
+        if (!$this->canExpand($edgePageTruncation)) {
+            return;
+        }
         // A trait outside the project (syn's `Visit`) runs the type's hook from its default methods, which the
         // graph cannot see: the type depends on the hook, through the impl it holds, and what uses the type or
         // one of its inherent methods may run it. Which use runs it is a guess.
         if ($hookOf !== []) {
             foreach ($this->impactEdges($projectId, (string) $current['id'], ['contains'], $minimumRank, $edgePageTruncation, expired: $expired) as $edge) {
                 if ($edge['source_id'] === $hookOf[0]) {
-                    $edges[] = StandInExpansion::downgradeCertain($edge);
+                    yield StandInExpansion::downgradeCertain($edge);
                 }
             }
         }
         foreach ([...array_column($standIns['through'], 0), ...$hookOf] as $standIn) {
+            if (!$this->canExpand($edgePageTruncation)) {
+                return;
+            }
             foreach ($this->impactEdges($projectId, (string) $standIn, $edgeKinds, $minimumRank, $edgePageTruncation, expired: $expired) as $edge) {
-                $edges[] = StandInExpansion::downgradeCertain($edge);
+                yield StandInExpansion::downgradeCertain($edge);
             }
         }
         // Constructing a class runs its constructor, and the graph records that against the class: what
         // constructs it is this constructor's dependant, at the construction's own confidence. Only that edge:
         // a type in a signature constructs nothing. The class itself is never listed for it.
         foreach ($standIns['constructed'] as [$class]) {
-            array_push($edges, ...$this->impactEdges($projectId, $class, [ConstructedClasses::EDGE_KIND], $minimumRank, $edgePageTruncation, expired: $expired));
+            if (!$this->canExpand($edgePageTruncation)) {
+                return;
+            }
+            yield from $this->impactEdges($projectId, $class, [ConstructedClasses::EDGE_KIND], $minimumRank, $edgePageTruncation, expired: $expired);
         }
         // The framework calls a hook (`booted`, `newFactory`) whenever its class is used, so nothing names it:
         // what uses the class or one of its members depends on the hook. Which use runs it is a guess.
-        if ($frameworkHooks && $current['kind'] === 'method' && FrameworkHookMethods::isHookName((string) $current['display_name'])) {
-            foreach (FrameworkHookMethods::among($this->pdo, $projectId, [(string) $current['id']]) as $class) {
+        if ($this->canExpand($edgePageTruncation) && $frameworkHooks && $current['kind'] === 'method' && FrameworkHookMethods::isHookName((string) $current['display_name'])) {
+            $hooks = FrameworkHookMethods::among($this->pdo, $projectId, [(string) $current['id']], $this->budget);
+            if (!$this->canExpand($edgePageTruncation)) {
+                return;
+            }
+            foreach ($hooks as $class) {
                 foreach ($this->impactEdges($projectId, $class, $edgeKinds, $minimumRank, $edgePageTruncation, withMembers: true, expired: $expired) as $edge) {
                     if ($edge['source_id'] !== $current['id']) {
-                        $edges[] = StandInExpansion::downgradeCertain($edge);
+                        yield StandInExpansion::downgradeCertain($edge);
                     }
                 }
             }
         }
+    }
 
-        return $edges;
+    /**
+     * Admit the next expansion only after the previous page has been retained.
+     * @phpstan-impure
+     */
+    private function canExpand(Truncation $truncation): bool
+    {
+        $reason = $this->budget?->stopReason();
+        if ($reason !== null) {
+            $truncation->add($reason);
+            return false;
+        }
+        return true;
     }
 
     /**
@@ -528,15 +556,23 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
      */
     private function impactEnvelope(array $project, array $target, array $dependants, array $bounds, Truncation $truncation): ResultEnvelope
     {
-        // Resolve roles for all dependants in one batched pass rather than one
-        // query per accepted dependant during the BFS.
-        $roleMap = $this->roles(array_map(static fn(array $record): string => $record['node']['id'], $dependants));
-        foreach ($dependants as &$dependant) {
-            $dependant['roles'] = $roleMap[$dependant['node']['id']] ?? [];
+        // A saved hop already has its source and proof. Enrich it only
+        // while time remains, one bounded group of dependants at a time.
+        $roleMap = $boundaryMap = [];
+        foreach (array_chunk(array_column(array_column($dependants, 'node'), 'id'), ChunkedInQuery::SIZE) as $ids) {
+            if ($this->budget?->spent()) {
+                $truncation->add('time_limit');
+                break;
+            }
+            $roleMap += $this->roles($ids);
+            if ($this->budget?->spent()) {
+                $truncation->add('time_limit');
+                break;
+            }
+            $boundaryMap += $this->boundaryNames($ids);
         }
-        unset($dependant);
-        $boundaryMap = $this->boundaryNames(array_map(static fn(array $record): string => $record['node']['id'], $dependants));
         foreach ($dependants as &$record) {
+            $record['roles'] = $roleMap[$record['node']['id']] ?? [];
             $record['boundaries'] = $boundaryMap[$record['node']['id']] ?? [];
         }
         unset($record);
@@ -599,6 +635,10 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
      */
     private function impactEdges(string $projectId, string $targetId, array $edgeKinds, int $minimumConfidence, Truncation $truncation, bool $withMembers = false, ?Closure $expired = null): array
     {
+        if ($this->budget?->spent()) {
+            $truncation->add('time_limit');
+            return [];
+        }
         if ($expired !== null) {
             return EdgePage::fetchAll($this->pdo, $projectId, $targetId, $edgeKinds, $minimumConfidence, $expired, $truncation, $withMembers);
         }

@@ -35,20 +35,20 @@ final class StandInExpansion
      * @return array{through: list<array{0: string, 1: string}>, constructed: list<array{0: string, 1: string}>}
      *         each entry is [stand-in id, id it stands in for]
      */
-    public static function of(PDO $pdo, string $projectId, array $ids, array $edgeKinds): array
+    public static function of(PDO $pdo, string $projectId, array $ids, array $edgeKinds, ?RequestBudget $budget = null): array
     {
         $through = [];
-        foreach (SupertypeMethods::of($pdo, $projectId, $ids) as $method => $supertypes) {
+        foreach (SupertypeMethods::of($pdo, $projectId, $ids, $budget) as $method => $supertypes) {
             foreach ($supertypes as $supertype) {
                 $through[] = [$supertype, (string) $method];
             }
         }
-        foreach (PropertyOwners::of($pdo, $projectId, $ids) as $property => $class) {
+        foreach (PropertyOwners::of($pdo, $projectId, $ids, $budget) as $property => $class) {
             $through[] = [$class, (string) $property];
         }
         $constructed = [];
         if (in_array(ConstructedClasses::EDGE_KIND, $edgeKinds, true)) {
-            foreach (ConstructedClasses::of($pdo, $projectId, $ids) as $constructor => $classes) {
+            foreach (ConstructedClasses::of($pdo, $projectId, $ids, $budget) as $constructor => $classes) {
                 foreach ($classes as $class) {
                     $constructed[] = [$class, (string) $constructor];
                 }

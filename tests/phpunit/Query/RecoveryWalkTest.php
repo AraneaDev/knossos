@@ -15,6 +15,8 @@ use Knossos\Query\EdgeWalk;
 use Knossos\Query\ReportableComponent;
 use Knossos\Query\RequestBudget;
 use Knossos\Query\StalenessProbe;
+use Knossos\Query\StandInExpansion;
+use Knossos\Query\TestReachSearch;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Store\StableId;
 use Knossos\Tests\Phpunit\KnossosTestCase;
@@ -25,6 +27,74 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('query')]
 final class RecoveryWalkTest extends KnossosTestCase
 {
+    public function testImpactKeepsTheCompletedPageWhenTimeRunsOut(): void
+    {
+        foreach ([0, 91_000_000] as $initial) {
+            [$pdo, $project, $reads, $checkout] = $this->graph();
+            $clock = static fn(): int => $reads->count === 0 ? $initial : 100_000_000;
+            $budget = RequestBudget::start(100, $clock, 0);
+            $result = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->forRequest($budget)
+                ->services()->impactQueries->impactAnalysis($project, $checkout, edgeKinds: ['calls'], minConfidence: 'probable');
+            self::assertSame('partial', $result->answer?->state);
+            self::assertSame(['Direct'], array_column(array_column($result->data['dependants'], 'node'), 'display_name'));
+            self::assertSame($initial === 0 ? null : 1, $result->data['recovery']['recovered_dependants'] ?? null);
+            self::assertSame(1, $reads->count);
+            self::assertSame([], $reads->afterEdge);
+        }
+    }
+
+    public function testNoClassificationReadAfterEdgeExpiry(): void
+    {
+        [$pdo, $project, $reads, $checkout] = $this->graph();
+        $clock = static fn(): int => $reads->count === 0 ? 0 : 100_000_000;
+        $budget = RequestBudget::start(100, $clock);
+        $result = (new TestReachSearch($pdo, $clock))->search($project, [$checkout], 4, ['calls'], 2, $budget->deadline(100), budget: $budget);
+        self::assertSame([StableId::symbol($project, 'php', 'class', 'Direct') => 1], $result['tests']);
+        self::assertSame(['time_limit'], $result['truncation_reasons']);
+        self::assertSame([], $reads->afterEdge);
+    }
+
+    public function testStandInExpansionStopsAtTheFirstExpiredChunk(): void
+    {
+        [$pdo, $project, $reads, $checkout] = $this->graph();
+        $clock = static fn(): int => $reads->total === 0 ? 0 : 100_000_000;
+        $budget = RequestBudget::start(100, $clock);
+        $ids = [$checkout, ...array_map('strval', range(1, 600))];
+        StandInExpansion::of($pdo, $project, $ids, ['constructs'], $budget);
+        self::assertSame(1, $reads->total);
+    }
+
+    public function testInheritanceExpansionChargesTheParentAllowance(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $project = $ids['project'];
+        $method = StableId::symbol($project, 'php', 'method', 'Checkout::run');
+        $owner = 'php:file:src/Checkout.php';
+        $repository->saveNode($method, $project, 'php', 'method', 'Checkout::run', 'run', null, $ids['file'], 1, 1, 'ast', 'certain', [], $owner, $ids['scan']);
+        foreach (['contains' => $method, 'extends' => $ids['invoice']] as $kind => $target) {
+            $id = StableId::edge($project, $kind, $ids['checkout'], $target, 'reach');
+            $repository->saveEdge($id, $project, $kind, $ids['checkout'], $target, $ids['file'], 1, 1, 'ast', 'certain', [], $owner, $ids['scan']);
+        }
+        $repository->completeScan($project, $ids['scan']);
+        $reads = (object) ['count' => 0, 'total' => 0, 'afterEdge' => []];
+        $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [RecoveryReadCounter::class, [$reads]]);
+        $budget = RequestBudget::start(100, static fn(): int => 0);
+        $budget->charge('edges', $budget->allowance('edges') - 1);
+        StandInExpansion::of($pdo, $project, [$method], ['calls'], $budget);
+        self::assertSame(0, $budget->allowance('edges'));
+        self::assertSame(2, $reads->total, 'Only the method owner and its first ancestor page fit.');
+    }
+
+    public function testDirectRecoveryDoesNotSpendItsWindowExpandingStandIns(): void
+    {
+        [$pdo, $project, $reads, $checkout] = $this->graph();
+        $clock = static fn(): int => $reads->total > 2 ? 100_000_000 : 91_000_000;
+        $budget = RequestBudget::start(100, $clock, 0);
+        $result = (new TestReachSearch($pdo, $clock))->search($project, [$checkout], 4, ['calls'], 2, $budget->deadline(100), budget: $budget);
+        self::assertSame([StableId::symbol($project, 'php', 'class', 'Direct') => 1], $result['tests']);
+        self::assertSame(1, $reads->count);
+    }
+
     public function testOnlyOneDirectFallback(): void
     {
         [$pdo, $project, $reads] = $this->graph();
@@ -181,7 +251,7 @@ final class RecoveryWalkTest extends KnossosTestCase
         self::assertSame(0, $budget->allowance('edges'));
     }
 
-    /** @return array{PDO, string, object{count: int}, string} */
+    /** @return array{PDO, string, object{count: int, total: int, afterEdge: list<string>}, string} */
     private function graph(): array
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
@@ -211,7 +281,7 @@ final class RecoveryWalkTest extends KnossosTestCase
             $edge('Root', $service, 'constructs');
         }
         $repository->completeScan($project, $scan);
-        $reads = (object) ['count' => 0];
+        $reads = (object) ['count' => 0, 'total' => 0, 'afterEdge' => []];
         $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [RecoveryReadCounter::class, [$reads]]);
         return [$pdo, $project, $reads, $ids['checkout']];
     }
@@ -223,7 +293,11 @@ final class RecoveryReadCounter extends PDOStatement
 
     public function execute(?array $params = null): bool
     {
-        if (str_starts_with($this->queryString, 'SELECT e.target_id, e.source_id, e.kind FROM edges') || str_contains($this->queryString, 'target.display_name AS target_name FROM edges e JOIN nodes source')) {
+        ++$this->reads->total;
+        if ($this->reads->count > 0) {
+            $this->reads->afterEdge[] = substr($this->queryString, 0, 55);
+        }
+        if (str_starts_with($this->queryString, 'SELECT e.target_id, e.source_id, e.kind') || str_contains($this->queryString, 'target.display_name AS target_name FROM edges e JOIN nodes source')) {
             ++$this->reads->count;
         }
         return parent::execute($params);

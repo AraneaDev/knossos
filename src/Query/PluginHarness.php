@@ -64,7 +64,7 @@ final class PluginHarness
      * @param list<string> $ids
      * @return array<string, list<string>> entry id => the test module ids loading it
      */
-    public function ofEntries(string $projectId, array $ids): array
+    public function ofEntries(string $projectId, array $ids, ?RequestBudget $budget = null): array
     {
         $rows = ChunkedInQuery::rows(
             $this->pdo,
@@ -73,9 +73,10 @@ final class PluginHarness
             [$projectId, PluginHooksEntryRule::ROLE],
             mode: PDO::FETCH_NUM,
             size: self::CHUNK,
+            stopReason: $budget?->checkpoint(),
         );
 
-        return $this->loaded($projectId, $rows);
+        return $this->loaded($projectId, $rows, $budget);
     }
 
     /**
@@ -85,7 +86,7 @@ final class PluginHarness
      * @param iterable<mixed> $rows [entry id, attributes json]
      * @return array<string, list<string>>
      */
-    private function loaded(string $projectId, iterable $rows): array
+    private function loaded(string $projectId, iterable $rows, ?RequestBudget $budget = null): array
     {
         $entries = [];
         foreach ($rows as $row) {
@@ -99,7 +100,17 @@ final class PluginHarness
             }
             $prefix = $root === '' ? '' : $root . '/';
             $tests = [];
-            foreach ($this->harnessTests[$projectId] ??= $this->readHarnessTests($projectId) as [$test, $path]) {
+            if ($budget !== null && $budget->stopReason() !== null) {
+                break;
+            }
+            if (!isset($this->harnessTests[$projectId])) {
+                $read = $this->readHarnessTests($projectId, $budget);
+                if ($budget !== null && $budget->stopReason() !== null) {
+                    break;
+                }
+                $this->harnessTests[$projectId] = $read;
+            }
+            foreach ($this->harnessTests[$projectId] as [$test, $path]) {
                 if (str_starts_with($path, $prefix)) {
                     $tests[] = $test;
                 }
@@ -119,7 +130,7 @@ final class PluginHarness
      *
      * @return list<array{0: string, 1: string}>
      */
-    private function readHarnessTests(string $projectId): array
+    private function readHarnessTests(string $projectId, ?RequestBudget $budget): array
     {
         // The package's node first, then its importers by target: joined in one
         // statement, SQLite read every edge of the project by its target index.
@@ -134,6 +145,9 @@ final class PluginHarness
         );
         $tests = [];
         foreach ($package->fetchAll(PDO::FETCH_COLUMN) as $id) {
+            if ($budget !== null && $budget->stopReason() !== null) {
+                break;
+            }
             $importers->execute([$projectId, (string) $id, 'imports', ReportableComponent::TEST_ROLE]);
             foreach ($importers->fetchAll(PDO::FETCH_ASSOC) as $row) {
                 if (!ErasedTypeEdge::matches($row)) {

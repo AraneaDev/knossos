@@ -41,7 +41,7 @@ final readonly class ChunkedInQuery
      *
      * @throws InvalidArgumentException when `$sql` does not carry exactly one `%s`
      */
-    public static function rows(PDO $pdo, string $sql, array $values, array $before = [], array $after = [], int $mode = PDO::FETCH_ASSOC, int $size = self::SIZE): Generator
+    public static function rows(PDO $pdo, string $sql, array $values, array $before = [], array $after = [], int $mode = PDO::FETCH_ASSOC, int $size = self::SIZE, ?callable $stopReason = null): Generator
     {
         // Replaced as text rather than through sprintf, so a `%` in a quoted
         // constant cannot be read as a conversion and corrupt the statement.
@@ -49,6 +49,9 @@ final readonly class ChunkedInQuery
             throw new InvalidArgumentException('A chunked IN query must carry exactly one %s placeholder list.');
         }
         foreach (array_chunk($values, $size) as $chunk) {
+            if ($stopReason !== null && $stopReason() !== null) {
+                break;
+            }
             $statement = $pdo->prepare(str_replace('%s', implode(',', array_fill(0, count($chunk), '?')), $sql));
             $statement->execute([...$before, ...$chunk, ...$after]);
             foreach ($statement->fetchAll($mode) as $row) {

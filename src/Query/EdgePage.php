@@ -20,6 +20,9 @@ use PDO;
  */
 final class EdgePage
 {
+    /** Keep the source proof with the page even when its read exhausts the deadline. */
+    private const SOURCE_COLUMNS = 'source.kind AS source_kind, source.canonical_name AS source_canonical_name, source.confidence AS source_confidence, ';
+
     /** The most edges read for one node; the query reads one more to tell a full page from a cut one. */
     public const LIMIT = 500;
 
@@ -42,7 +45,7 @@ final class EdgePage
      */
     public static function fetch(PDO $pdo, string $projectId, Direction $direction, string $nodeId, array $kinds, int $minRank, Truncation $truncation, bool $withMembers = false): array
     {
-        $columns = 'e.*, ' . EdgeEvidencePath::sql() . ' AS relative_path, source.display_name AS source_name, target.display_name AS target_name';
+        $columns = 'e.*, ' . ($direction === Direction::Incoming ? self::SOURCE_COLUMNS : '') . EdgeEvidencePath::sql() . ' AS relative_path, source.display_name AS source_name, target.display_name AS target_name';
         if ($direction === Direction::Outgoing) {
             $columns .= ', target.kind AS target_kind, target.canonical_name AS target_canonical_name, '
                 . 'target.display_name AS target_display_name, target.confidence AS target_confidence';
@@ -99,7 +102,7 @@ final class EdgePage
             $targets = array_values(array_unique([...$targets, ...array_map('strval', $members->fetchAll(PDO::FETCH_COLUMN))]));
         }
         $statement = $pdo->prepare(
-            'SELECT e.rowid AS page_key, e.*, ' . EdgeEvidencePath::sql() . ' AS relative_path, source.display_name AS source_name, target.display_name AS target_name ' .
+            'SELECT e.rowid AS page_key, e.*, ' . self::SOURCE_COLUMNS . EdgeEvidencePath::sql() . ' AS relative_path, source.display_name AS source_name, target.display_name AS target_name ' .
             'FROM edges e INDEXED BY edges_target_idx JOIN nodes source ON source.id = e.source_id JOIN nodes target ON target.id = e.target_id ' .
             'LEFT JOIN files f ON f.id = e.file_id WHERE e.target_id = ? AND e.rowid > ? AND e.project_id = ? ' .
             'AND ' . EdgeQueries::kindIn('e.kind', $kinds) . ' AND ' . ConfidenceRank::atLeast('e.confidence') . ' ' .
@@ -109,7 +112,7 @@ final class EdgePage
         foreach ($targets as $target) {
             $after = 0;
             do {
-                if ($rows !== [] && $expired()) {
+                if (($rows !== [] || $withMembers) && $expired()) {
                     $truncation->add('time_limit');
                     break 2;
                 }

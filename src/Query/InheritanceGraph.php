@@ -60,15 +60,18 @@ final class InheritanceGraph
      *
      * @param list<string> $classIds
      */
-    public static function load(PDO $pdo, string $projectId, array $classIds): self
+    public static function load(PDO $pdo, string $projectId, array $classIds, bool $ancestorsOnly = false, ?RequestBudget $budget = null): self
     {
-        $subtypes = self::inheritingSubtypes($pdo, $projectId, $classIds);
+        $subtypes = $ancestorsOnly ? [] : self::inheritingSubtypes($pdo, $projectId, $classIds);
         $subtypeIds = array_merge(...array_values($subtypes) ?: [[]]);
-        $parents = self::ancestorEdges($pdo, $projectId, array_values(array_unique([...$classIds, ...$subtypeIds])));
+        $parents = self::ancestorEdges($pdo, $projectId, array_values(array_unique([...$classIds, ...$subtypeIds])), $budget);
         $ancestorIds = array_values(array_unique(array_merge(...array_values($parents) ?: [[]])));
         $meta = [];
-        foreach (ChunkedInQuery::rows($pdo, 'SELECT id, kind, canonical_name, display_name, origin FROM nodes WHERE project_id = ?' . EnrichedFacts::nativeCondition('nodes') . ' AND id IN (%s)', $ancestorIds, [$projectId]) as $row) {
+        foreach (ChunkedInQuery::rows($pdo, 'SELECT id, kind, canonical_name, display_name, origin FROM nodes WHERE project_id = ?' . EnrichedFacts::nativeCondition('nodes') . ' AND id IN (%s)', $ancestorIds, [$projectId], stopReason: $budget?->checkpoint()) as $row) {
             $meta[$row['id']] = $row;
+        }
+        if ($ancestorsOnly) {
+            return new self($parents, [], $meta, [], []);
         }
         $internalAncestors = array_values(array_filter($ancestorIds, static fn(string $id): bool => !self::externalMeta($meta[$id] ?? null)));
         $memberNames = self::memberNamesOf($pdo, $projectId, array_values(array_unique([...$internalAncestors, ...$subtypeIds])));
@@ -238,7 +241,7 @@ final class InheritanceGraph
      * @param list<string> $frontier
      * @return array<string, list<string>> type id => direct parent ids
      */
-    private static function ancestorEdges(PDO $pdo, string $projectId, array $frontier): array
+    private static function ancestorEdges(PDO $pdo, string $projectId, array $frontier, ?RequestBudget $budget): array
     {
         // `returns` joins the walk because a factory returning an object
         // literal is how a language without classes writes an
@@ -249,7 +252,7 @@ final class InheritanceGraph
         // the contract it satisfies, which is exactly what `extends` and
         // `implements` say for a class. Only a function carries a
         // `returns` edge, so the class case is untouched.
-        return EdgeWalk::reach($pdo, $projectId, ['implements', 'extends', 'returns'], Direction::Outgoing, $frontier, self::MAX_ANCESTOR_DEPTH);
+        return EdgeWalk::reach($pdo, $projectId, ['implements', 'extends', 'returns'], Direction::Outgoing, $frontier, self::MAX_ANCESTOR_DEPTH, budget: $budget);
     }
 
     /**
