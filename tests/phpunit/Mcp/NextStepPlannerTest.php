@@ -100,6 +100,21 @@ final class NextStepPlannerTest extends KnossosTestCase
         self::assertSame('App\\Invoice', $steps[0]['args']['from']);
     }
 
+    public function testRouteIdentitySurvivesANameCollisionWithTheTarget(): void
+    {
+        $route = 'route_' . str_repeat('a', 64);
+        $target = 'symbol_' . str_repeat('b', 64);
+        $steps = $this->plan('impact_analysis', [
+            'target' => ['id' => $target, 'canonical_name' => 'checkout'],
+            'dependants' => [[
+                'node' => ['id' => $route, 'canonical_name' => 'checkout'],
+                'via' => ['kind' => 'routes_to', 'target_id' => $target],
+            ]],
+        ]);
+        self::assertSame($route, $steps[0]['args']['from']);
+        self::assertSame($target, $steps[0]['args']['to']);
+    }
+
     public function testImpactSkipsUnusableAndUnsupportedDependantsForAFlow(): void
     {
         $steps = $this->planner->plan('impact_analysis', new ResultEnvelope('p1', 's1', 'summary', [
@@ -177,13 +192,13 @@ final class NextStepPlannerTest extends KnossosTestCase
         self::assertSame('Outer.Inner.run', $outer->data['dependants'][0]['via_member']);
         $inspect = $outer->nextSteps[0];
         self::assertSame('inspect_component', $inspect['tool']);
-        self::assertSame('App\\Checkout', $inspect['args']['component']);
+        self::assertSame($ids['checkout'], $inspect['args']['component']);
         $tools->call($inspect['tool'], $inspect['args']);
 
         $inner = $tools->call('impact_analysis', $scope + ['symbol' => 'Outer.Inner']);
         $flow = $inner->nextSteps[0];
         self::assertSame('explain_flow', $flow['tool']);
-        self::assertSame('Outer.Inner', $flow['args']['to']);
+        self::assertSame(StableId::symbol($project, 'php', 'class', 'Outer.Inner'), $flow['args']['to']);
         $replay = $tools->call($flow['tool'], $flow['args']);
         self::assertSame($edge, $replay->data['paths'][0]['hops'][0]['edge_id']);
     }

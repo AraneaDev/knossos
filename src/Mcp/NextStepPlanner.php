@@ -121,7 +121,7 @@ final readonly class NextStepPlanner
      */
     private function afterImpact(array $data, array $arguments): array
     {
-        $target = $this->nameOf($data['target'] ?? ($data['symbol'] ?? null));
+        $target = $this->impactEndpoint($data['target'] ?? ($data['symbol'] ?? null));
         $dependants = $data['dependants'] ?? $data['impacted'] ?? [];
         if ($target === null || !is_array($dependants)) {
             return [];
@@ -136,7 +136,7 @@ final readonly class NextStepPlanner
 
         $inspect = null;
         foreach ($dependants as $row) {
-            $from = $this->nameOf($row);
+            $from = $this->impactEndpoint($row);
             if ($from === null || $from === $target) {
                 continue;
             }
@@ -165,6 +165,18 @@ final readonly class NextStepPlanner
             'args' => ['component' => $inspect],
             'why' => 'inspect the dependant because flow cannot trace the reported relationship',
         ]];
+    }
+
+    /** Preserve the resolved declaration even when several nodes share its name. */
+    private function impactEndpoint(mixed $row): ?string
+    {
+        $node = $row['node'] ?? $row['component'] ?? $row;
+        $id = $node['id'] ?? null;
+        if (is_string($id) && preg_match('/^(symbol|route)_[a-f0-9]{64}$/D', $id)) {
+            return $id;
+        }
+
+        return $this->nameOf($row);
     }
 
     /**

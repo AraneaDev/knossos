@@ -189,26 +189,17 @@ final class McpTest extends KnossosTestCase
     public function testImpactStepReplaysToAnEvidenceBackedFlow(): void
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
-        $repository->saveEdge(
-            StableId::edge($ids['project'], 'references', $ids['checkout'], $ids['invoice'], 'src/Checkout.php:13'),
-            $ids['project'],
-            'references',
-            $ids['checkout'],
-            $ids['invoice'],
-            $ids['file'],
-            13,
-            13,
-            'ast',
-            'certain',
-            [],
-            'php:file:src/Checkout.php',
-            $ids['scan'],
-        );
+        foreach (['App\\Checkout', 'App\\InvoiceService'] as $name) {
+            $twin = StableId::symbol($ids['project'], 'php', 'interface', $name);
+            $repository->saveNode($twin, $ids['project'], 'php', 'interface', $name, $name, null, $ids['file'], 1, 2, 'ast', 'certain', [], 'php:file:src/Checkout.php', $ids['scan']);
+        }
+        $reference = StableId::edge($ids['project'], 'references', $ids['checkout'], $ids['invoice'], 'src/Checkout.php:13');
+        $repository->saveEdge($reference, $ids['project'], 'references', $ids['checkout'], $ids['invoice'], $ids['file'], 13, 13, 'ast', 'certain', [], 'php:file:src/Checkout.php', $ids['scan']);
         $repository->completeScan($ids['project'], $ids['scan']);
         $tools = $this->fixtureTools($pdo);
         $scope = ['project_id' => $ids['project'], 'refresh_if_stale' => false];
         $impact = $tools->call('impact_analysis', $scope + [
-            'symbol' => 'Invoice', 'max_depth' => 2, 'timeout_ms' => 1200, 'min_confidence' => ' certain ',
+            'symbol' => $ids['invoice'], 'max_depth' => 2, 'timeout_ms' => 1200, 'min_confidence' => ' certain ',
             'edge_kinds' => [' calls '], 'rings' => true, 'limit' => 1,
         ]);
         self::assertSame('complete', $impact->answer?->state);
@@ -216,7 +207,7 @@ final class McpTest extends KnossosTestCase
         $step = $impact->nextSteps[0];
         self::assertSame('explain_flow', $step['tool']);
         self::assertEquals($scope + [
-            'from' => 'App\\Checkout', 'to' => 'App\\InvoiceService', 'max_depth' => 2, 'timeout_ms' => 1200,
+            'from' => $ids['checkout'], 'to' => $ids['invoice'], 'max_depth' => 2, 'timeout_ms' => 1200,
             'min_confidence' => 'certain', 'edge_kinds' => ['calls'],
         ], $step['args']);
         $flow = $tools->call($step['tool'], $step['args']);
@@ -226,12 +217,13 @@ final class McpTest extends KnossosTestCase
         self::assertSame('src/Checkout.php', $flow->evidence[0]['path']);
         self::assertSame(12, $flow->evidence[0]['start_line']);
 
-        $unsupported = $tools->call('impact_analysis', $scope + ['symbol' => 'Invoice', 'edge_kinds' => ['references']]);
+        $unsupported = $tools->call('impact_analysis', $scope + ['symbol' => $ids['invoice'], 'edge_kinds' => ['references']]);
         $inspect = $unsupported->nextSteps[0];
         self::assertSame('inspect_component', $inspect['tool']);
-        self::assertEquals($scope + ['component' => 'App\\Checkout'], $inspect['args']);
-        $tools->call($inspect['tool'], $inspect['args']);
-        self::assertSame([], $tools->call('impact_analysis', $scope + ['symbol' => 'Checkout'])->nextSteps);
+        self::assertEquals($scope + ['component' => $ids['checkout']], $inspect['args']);
+        $detail = $tools->call($inspect['tool'], $inspect['args']);
+        self::assertSame($ids['checkout'], $detail->data['component']['id']);
+        self::assertSame([], $tools->call('impact_analysis', $scope + ['symbol' => $ids['checkout']])->nextSteps);
     }
 
     #[Group('mcp')]
