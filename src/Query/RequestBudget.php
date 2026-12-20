@@ -6,6 +6,7 @@ namespace Knossos\Query;
 
 use Closure;
 use InvalidArgumentException;
+use Knossos\Cancellation\CancellationToken;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use PDO;
@@ -13,6 +14,7 @@ use PDO;
 /** One admission clock and work allowance shared by the request's child queries. */
 final class RequestBudget
 {
+    private ?CancellationToken $cancellation = null;
     private bool $claimed = false;
     private readonly int $end;
     private readonly int $workEnd;
@@ -102,9 +104,40 @@ final class RequestBudget
         return true;
     }
 
+    /** The first work allowance that prevents another impact read. */
+    public function workLimit(): ?string
+    {
+        foreach (['nodes' => 'node_limit', 'edges' => 'edge_limit', 'paths' => 'path_limit'] as $counter => $reason) {
+            if ($this->allowance($counter) === 0) {
+                return $reason;
+            }
+        }
+        return null;
+    }
+
+    /** Only an unread direct chunk can use the last tenth of work time, capped at 25 ms. */
+    public function directWindow(int $now, int $deadline): bool
+    {
+        $remaining = min($this->workEnd, $deadline) - $now;
+        return $remaining >= 1_000_000 && $remaining <= min(25_000_000, $this->timeoutMs * 100_000);
+    }
+
+    /** Poll the transport again before starting recovery. */
+    public function watchCancellation(CancellationToken $token): void
+    {
+        $this->cancellation = $token;
+    }
+
+    /** Sibling walks must keep their saved evidence once a direct fallback runs. */
+    public function fallbackClaimed(): bool
+    {
+        return $this->claimed;
+    }
+
     /** Allow one cheaper retry only while work and a full millisecond remain. */
     public function claimFallback(): bool
     {
+        $this->cancellation?->throwIfCancelled();
         if ($this->claimed || $this->waitMs() === 0 || min($this->left) === 0) {
             return false;
         }

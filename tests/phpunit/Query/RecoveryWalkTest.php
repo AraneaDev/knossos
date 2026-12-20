@@ -1,0 +1,231 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Knossos\Tests\Phpunit\Query;
+
+use Knossos\Cancellation\CancellationToken;
+use Knossos\Cancellation\ScanCancelledException;
+use Knossos\Maintenance\DatabaseMaintenanceService;
+use Knossos\Mcp\ResultEnricher;
+use Knossos\Mcp\ToolService;
+use Knossos\Query\ArchitectureQueryService;
+use Knossos\Query\Direction;
+use Knossos\Query\EdgeWalk;
+use Knossos\Query\ReportableComponent;
+use Knossos\Query\RequestBudget;
+use Knossos\Query\StalenessProbe;
+use Knossos\Scan\ProjectScanService;
+use Knossos\Store\StableId;
+use Knossos\Tests\Phpunit\KnossosTestCase;
+use PDO;
+use PDOStatement;
+use PHPUnit\Framework\Attributes\Group;
+
+#[Group('query')]
+final class RecoveryWalkTest extends KnossosTestCase
+{
+    public function testOnlyOneDirectFallback(): void
+    {
+        [$pdo, $project, $reads] = $this->graph();
+        $clock = static fn(): int => 91_000_000;
+        $budget = RequestBudget::start(100, $clock, 0);
+        $queries = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->forRequest($budget);
+        $result = $queries->services()->changeQueries->testImpact($project, ['src/Checkout.php'], edgeKinds: ['calls', 'launches'], minConfidence: 'probable');
+        self::assertSame(['Launch.php', 'Direct.php'], array_column($result->data['test_files'], 'path'));
+        self::assertSame([0, 1], array_column($result->data['test_files'], 'distance'));
+        self::assertSame('partial', $result->answer?->state);
+        self::assertSame(['strategy' => 'direct_only', 'recovered_tests' => 2, 'remaining_reasons' => ['time_limit']], $result->data['recovery']);
+        self::assertSame(1, $reads->count);
+        self::assertFalse($budget->claimFallback());
+        $again = $queries->services()->changeQueries->testImpact($project, ['src/Checkout.php']);
+        self::assertSame('inconclusive', $again->answer?->state);
+        self::assertSame(1, $reads->count);
+    }
+
+    public function testLaunchContinuationKeepsWiringAndCompletedChunk(): void
+    {
+        [$pdo, $project, $reads] = $this->graph();
+        $clock = static fn(): int => $reads->count > 0 ? 91_000_000 : 0;
+        $budget = RequestBudget::start(100, $clock);
+        $result = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->forRequest($budget)
+            ->services()->changeQueries->testImpact($project, ['src/Checkout.php'], edgeKinds: ['calls', 'launches'], minConfidence: 'probable');
+        self::assertSame(['Launch.php', 'Direct.php'], array_column($result->data['test_files'], 'path'));
+        self::assertSame(['Wired.php'], array_column($result->data['test_files_via_wiring'], 'path'));
+        self::assertSame(2, $reads->count);
+        self::assertSame(1, $result->data['recovery']['recovered_tests']);
+        self::assertSame('partial', $result->answer?->state);
+    }
+
+    public function testSpentAndCompleteDoNotRetry(): void
+    {
+        foreach ([0, 1, PHP_INT_MAX] as $stop) {
+            [$pdo, $project, $reads] = $this->graph();
+            $clock = static fn(): int => $reads->count >= $stop ? 100_000_000 : 0;
+            $budget = RequestBudget::start(100, $clock, 0);
+            $result = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->forRequest($budget)
+                ->services()->changeQueries->testImpact($project, ['src/Checkout.php'], edgeKinds: ['calls'], minConfidence: 'probable');
+            self::assertSame(['inconclusive', 'partial', 'complete'][min($stop, 2)], $result->answer?->state);
+            self::assertSame(min($stop, 3), $reads->count);
+            self::assertArrayNotHasKey('recovery', $result->data);
+            self::assertSame(array_slice(['Direct.php', 'Deep.php'], 0, min($stop, 2)), array_column($result->data['test_files'], 'path'));
+            if ($stop === PHP_INT_MAX) {
+                self::assertTrue($budget->claimFallback());
+            }
+        }
+    }
+
+    public function testImpactKeepsTheOriginalHopAndFilter(): void
+    {
+        [$pdo, $project, $reads] = $this->graph();
+        $clock = static fn(): int => 91_000_000;
+        $budget = RequestBudget::start(100, $clock, 0);
+        $result = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->forRequest($budget)
+            ->services()->changeQueries->changedFilesImpact($project, ['src/Checkout.php'], edgeKinds: ['calls'], minConfidence: 'probable');
+        self::assertSame('partial', $result->answer?->state);
+        self::assertSame(1, $reads->count);
+        self::assertSame(['strategy' => 'direct_only', 'recovered_dependants' => 1, 'remaining_reasons' => ['time_limit']], $result->data['recovery']);
+        self::assertSame('Direct', $result->data['impacted_components'][0]['node']['display_name']);
+        self::assertSame('probable', $result->data['impacted_components'][0]['path_confidence']);
+        self::assertSame('calls', $result->data['impacted_components'][0]['via']['kind']);
+        self::assertFalse($budget->claimFallback());
+    }
+
+    public function testFallbackContinuesFromNextComponent(): void
+    {
+        [$pdo, $project, $reads] = $this->graph();
+        $clock = static fn(): int => $reads->count === 0 ? 0 : 91_000_000;
+        $budget = RequestBudget::start(100, $clock);
+        $result = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->forRequest($budget)
+            ->services()->changeQueries->changedFilesImpact($project, ['src/Checkout.php'], edgeKinds: ['calls'], minConfidence: 'probable');
+        self::assertSame(['Checkout', 'Direct'], array_column(array_column($result->data['impacted_components'], 'node'), 'display_name'));
+        self::assertSame(2, $reads->count);
+        self::assertSame(1, $result->data['recovery']['recovered_dependants']);
+        self::assertSame('partial', $result->answer?->state);
+    }
+
+    public function testDirectComponentsPrecedeDeeperWork(): void
+    {
+        [$pdo, $project, $reads] = $this->graph();
+        $clock = static fn(): int => 0;
+        $budget = RequestBudget::start(100, $clock);
+        $budget->charge('nodes', $budget->allowance('nodes') - 2);
+        $result = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->forRequest($budget)
+            ->services()->changeQueries->changedFilesImpact($project, ['src/Checkout.php'], edgeKinds: ['calls'], minConfidence: 'probable');
+        self::assertSame(['Checkout', 'Direct'], array_column(array_column($result->data['impacted_components'], 'node'), 'display_name'));
+        self::assertSame(2, $reads->count);
+        self::assertSame(['node_limit'], $result->answer?->reasons);
+        self::assertArrayNotHasKey('recovery', $result->data);
+    }
+
+    public function testExhaustedCountersAndEmptyRecoveryAreInconclusive(): void
+    {
+        foreach (['nodes', 'edges', 'paths', null] as $counter) {
+            [$pdo, $project, $reads] = $this->graph();
+            $clock = static fn(): int => 91_000_000;
+            $budget = RequestBudget::start(100, $clock, 0);
+            if ($counter !== null) {
+                $budget->charge($counter, $budget->allowance($counter));
+            }
+            $result = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->forRequest($budget)
+                ->services()->changeQueries->changedFilesImpact($project, ['src/Checkout.php'], edgeKinds: ['imports']);
+            self::assertSame('inconclusive', $result->answer?->state);
+            self::assertSame($counter === null ? 1 : 0, $reads->count);
+            self::assertSame($counter === null ? 0 : null, $result->data['recovery']['recovered_dependants'] ?? null);
+        }
+    }
+
+    public function testEdgeWalkSavesTheAdmittedSubsetOfALargeFrontier(): void
+    {
+        [$pdo, $project, , $checkout] = $this->graph();
+        $budget = RequestBudget::start(100, static fn(): int => 0);
+        $budget->charge('nodes', $budget->allowance('nodes') - 1);
+        $links = EdgeWalk::reach($pdo, $project, ['calls'], Direction::Incoming, [$checkout, 'unread'], 4, '', $budget);
+        self::assertSame([$checkout], array_keys($links));
+        self::assertSame(0, $budget->allowance('nodes'));
+    }
+
+    public function testCancellationBeforeClaimPreventsRead(): void
+    {
+        [$pdo, $project, $reads] = $this->graph();
+        $now = 0;
+        $clock = static function () use (&$now): int {
+            return $now;
+        };
+        $tools = new ToolService(
+            new ProjectScanService($pdo, self::repositoryRoot(), [self::repositoryRoot() . '/tests/Fixtures/mixed']),
+            ArchitectureQueryService::forDatabase($pdo, $clock),
+            new DatabaseMaintenanceService($pdo, ':memory:'),
+            new ResultEnricher(new StalenessProbe($pdo)),
+        );
+        $polls = 0;
+        $token = new CancellationToken(static function () use (&$now, &$polls): bool {
+            $now = 91_000_000;
+            return ++$polls > 2;
+        });
+        try {
+            $tools->call('impact_analysis', ['project_id' => $project, 'symbol' => 'App\Checkout', 'timeout_ms' => 100, 'refresh_if_stale' => false], $token);
+            self::fail('Cancellation must propagate.');
+        } catch (ScanCancelledException) {
+            self::assertSame(0, $reads->count);
+        }
+    }
+
+    public function testEdgeWalkStopsAtSharedAllowance(): void
+    {
+        [$pdo, $project, , $checkout] = $this->graph();
+        $budget = RequestBudget::start(100, static fn(): int => 0);
+        $budget->charge('edges', $budget->allowance('edges') - 1);
+        $links = EdgeWalk::reach($pdo, $project, ['calls'], Direction::Incoming, [$checkout], 4, '', $budget);
+        self::assertCount(1, $links[$checkout]);
+        self::assertSame(0, $budget->allowance('edges'));
+    }
+
+    /** @return array{PDO, string, object{count: int}, string} */
+    private function graph(): array
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $project = $ids['project'];
+        $scan = $ids['scan'];
+        $nodes = ['Checkout' => $ids['checkout']];
+        foreach (['Direct', 'Deep', 'Excluded', 'Weak', 'Launch', 'Root', 'Wired'] as $name) {
+            $file = StableId::file($project, "$name.php");
+            $repository->saveFile($file, $project, "$name.php", hash('sha256', $name), 100, 1, 'php', '0.1.0', $scan);
+            $id = $nodes[$name] = StableId::symbol($project, 'php', 'class', $name);
+            $repository->saveNode($id, $project, 'php', 'class', $name, $name, null, $file, 1, 1, 'ast', 'certain', [], "php:file:$name.php", $scan);
+            if ($name !== 'Root') {
+                $repository->saveClassification(StableId::classification($project, $id, ReportableComponent::TEST_ROLE, 'test.roles'), $project, $id, ReportableComponent::TEST_ROLE, 'derived', 'probable', 'test.roles', $file, 1, 1, [], $scan);
+            }
+        }
+        $edge = static function (string $from, string $to, string $kind = 'calls', string $rank = 'certain') use ($nodes, $repository, $ids, $project, $scan): void {
+            $repository->saveEdge(StableId::edge($project, $kind, $nodes[$from], $nodes[$to], 'reach'), $project, $kind, $nodes[$from], $nodes[$to], $ids['file'], 1, 1, 'ast', $rank, [], 'php:file:src/Checkout.php', $scan);
+        };
+        $edge('Direct', 'Checkout', 'calls', 'probable');
+        $edge('Deep', 'Direct');
+        $edge('Weak', 'Checkout', 'calls', 'possible');
+        $edge('Excluded', 'Checkout', 'references');
+        $edge('Launch', 'Checkout', 'launches');
+        $edge('Root', 'Checkout', 'launches');
+        $edge('Wired', 'Root');
+        foreach (['Direct', 'Deep', 'Excluded', 'Weak', 'Launch', 'Wired'] as $service) {
+            $edge('Root', $service, 'constructs');
+        }
+        $repository->completeScan($project, $scan);
+        $reads = (object) ['count' => 0];
+        $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [RecoveryReadCounter::class, [$reads]]);
+        return [$pdo, $project, $reads, $ids['checkout']];
+    }
+}
+
+final class RecoveryReadCounter extends PDOStatement
+{
+    protected function __construct(private object $reads) {}
+
+    public function execute(?array $params = null): bool
+    {
+        if (str_starts_with($this->queryString, 'SELECT e.target_id, e.source_id, e.kind FROM edges') || str_contains($this->queryString, 'target.display_name AS target_name FROM edges e JOIN nodes source')) {
+            ++$this->reads->count;
+        }
+        return parent::execute($params);
+    }
+}

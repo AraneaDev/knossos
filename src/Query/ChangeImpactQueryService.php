@@ -140,15 +140,16 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         } elseif ($history['truncated']) {
             $reasons[] = 'commit_limit';
         }
+        $answer = QueryCoverage::search($reasons, true);
         return new ResultEnvelope(
             $projectId,
             $project['active_scan_id'],
             !$gitMetadata['available'] ? 'Git history unavailable. Ranked components by static impact only.' : sprintf('Ranked %d statically impacted component%s with recent Git change signals.', count($ranking), count($ranking) === 1 ? '' : 's'),
-            ['target' => $target, 'git' => $gitMetadata, 'risk_ranking' => $ranking, 'static_impact' => $impact->data],
+            [...self::recovery($impact->data, $answer), 'target' => $target, 'git' => $gitMetadata, 'risk_ranking' => $ranking, 'static_impact' => $impact->data],
             $evidence,
             $warnings,
             $impact->truncated || $history['truncated'],
-            answer: QueryCoverage::search($reasons, true),
+            answer: $answer,
             presentation: QueryCoverage::lists(['risk_ranking' => $ranking]) + QueryCoverage::lists($impact->data, array_map(static fn(array $counts): int => $counts['found'], $impact->presentation), 'static_impact.'),
             bounds: $impact->bounds + ['since_days' => $sinceDays, 'max_commits' => $maxCommits],
         );
@@ -184,12 +185,32 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         $timedOut = false;
         // The direct components whose impact was read in full.
         $read = 0;
+        $walks = [];
+        $recovery = [];
         foreach ($direct as $node) {
-            if ($this->now() > $deadline) {
+            if ($this->now() > $deadline || $this->budget?->spent() || $this->budget?->fallbackClaimed()) {
                 $timedOut = true;
                 break;
             }
-            $impact = $this->impactQueries->impactAnalysis($projectId, $node['id'], $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, $deadline, overflowId: $overflowId);
+            $workLimit = $this->budget?->workLimit();
+            if ($workLimit !== null) {
+                $truncated = true;
+                $searchReasons[] = $reasons[] = $workLimit;
+                break;
+            }
+            $walk = $this->impactQueries->impactWalk($projectId, $node['id'], $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, $deadline);
+            $walk->rewind();
+            $walks[] = $walk;
+        }
+        // Release each frontier as soon as its result has been folded into the union.
+        for ($index = 0; isset($walks[$index]); ++$index) {
+            $walk = $walks[$index];
+            unset($walks[$index]);
+            $walk->next();
+            [$impact, $overflowId] = $walk->getReturn();
+            if (isset($impact->data['recovery'])) {
+                $recovery = ['recovery' => $impact->data['recovery']];
+            }
             if ($overflowId !== null) {
                 $overflow[$overflowId] = true;
             }
@@ -208,7 +229,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $reasons[] = $impact->data['bounds']['truncation_reason'] ?? null;
             if (($impact->data['bounds']['truncation_reason'] ?? null) === 'time_limit') {
                 $timedOut = true;
-            } else {
+            } elseif ($impact->answer->state !== 'inconclusive') {
                 ++$read;
             }
         }
@@ -236,7 +257,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $project['active_scan_id'],
             self::changeSummary($answer, count($files), count($direct), $found)
                 . ($stopped === null ? '' : ' ' . $stopped . '.'),
-            $data = ['changed_files' => $files, 'unresolved_files' => $unresolved, 'direct_components' => $direct,
+            $data = [...self::recovery($recovery, $answer), 'changed_files' => $files, 'unresolved_files' => $unresolved, 'direct_components' => $direct,
                 'impacted_components' => $impacted, 'entry_points' => array_values($entryPoints), 'git' => $git,
                 'bounds' => ['max_files' => self::MAX_FILES, 'max_direct_components' => self::MAX_DIRECT_COMPONENTS, 'limit' => $limit, 'max_depth' => $maxDepth, 'timeout_ms' => $timeoutMs,
                     'truncation_reasons' => array_values(array_unique(array_filter($reasons, static fn(?string $reason): bool => $reason !== null)))]],
@@ -282,7 +303,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $projectId,
             $changeSet['project']['active_scan_id'],
             self::changeSummary($answer, count($changeSet['files']), count($direct), count($impacted)),
-            $data = ['changed_files' => $changeSet['files'], 'unresolved_files' => $changeSet['unresolved'], 'direct_components' => $direct,
+            $data = [...self::recovery($reach, $answer), 'changed_files' => $changeSet['files'], 'unresolved_files' => $changeSet['unresolved'], 'direct_components' => $direct,
                 'impacted_components' => array_slice($impacted, 0, $limit), 'git' => $changeSet['git'],
                 'bounds' => ['max_files' => self::MAX_FILES, 'max_direct_components' => self::MAX_DIRECT_COMPONENTS, 'limit' => $limit, 'max_depth' => $maxDepth, 'timeout_ms' => $timeoutMs, 'truncation_reasons' => $reasons]],
             array_map(static fn(array $node): array => [
@@ -317,13 +338,8 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         // One deadline for the whole request, Git included.
         $deadline = $this->deadline($timeoutMs);
         $changeSet = $this->changeSet($projectId, $files, $workingTree, $baseRef, $deadline);
-        $nodes = min(TestReachSearch::MAX_VISITED, $this->budget?->allowance('nodes') ?? PHP_INT_MAX, $this->budget?->allowance('paths') ?? PHP_INT_MAX);
-        $edges = $this->budget?->allowance('edges') ?? TestReachSearch::MAX_EDGES;
-        $search = (new TestReachSearch($this->pdo, $this->clock, $nodes, $edges))
-            ->search($projectId, array_column($changeSet['direct'], 'id'), $maxDepth, $edgeKinds, $minimumRank, $deadline);
-        $this->budget?->charge('nodes', $search['visited']);
-        $this->budget?->charge('paths', $search['visited']);
-        $this->budget?->charge('edges', $search['edges_examined']);
+        $search = (new TestReachSearch($this->pdo, $this->clock))
+            ->search($projectId, array_column($changeSet['direct'], 'id'), $maxDepth, $edgeKinds, $minimumRank, $deadline, budget: $this->budget);
         // A file holding any test that reaches the change by a call is a direct one;
         // the rest reach it only because they build the application.
         $testFiles = $this->testFiles(array_diff_key($search['tests'], $search['wired']));
@@ -336,7 +352,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         $answer = self::changeAnswer(
             $search['depth_horizon'] ? [...$reasons, 'depth_horizon'] : $reasons,
             $changeSet['unresolved'],
-            $testFiles !== [] || $wiredFiles !== [] || $search['edges_examined'] > 0 || ($changeSet['direct'] !== [] && $reasons === []),
+            $testFiles !== [] || $wiredFiles !== [] || ($search['edges_examined'] > 0 && !in_array('time_limit', $reasons, true)) || ($changeSet['direct'] !== [] && $reasons === []),
         );
         return compact('changeSet', 'search', 'testFiles', 'wiredFiles', 'reasons', 'answer');
     }
@@ -391,6 +407,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $data = [
                 'changed_files' => $changeSet['files'],
                 'unresolved_files' => $changeSet['unresolved'],
+                ...self::recovery($search, $answer),
                 'test_files' => $testFiles,
                 'test_files_via_wiring' => $wiredFiles,
                 'bounds' => [
@@ -420,6 +437,12 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $reasons[] = 'unresolved_files';
         }
         return QueryCoverage::search($reasons, $hasEvidence);
+    }
+
+    /** @param array<string, mixed> $search @return array<string, mixed> */
+    private static function recovery(array $search, Answer $answer): array
+    {
+        return isset($search['recovery']) ? ['recovery' => [...$search['recovery'], 'remaining_reasons' => $answer->reasons]] : [];
     }
 
     /** Describe the observed impact or the cause of an unsupported answer. */

@@ -45,6 +45,8 @@ use PDOStatement;
  * without using one. Reached by any other edge on the same level, it is not.
  * A start component is never taken as a composition root: a change to the
  * wiring itself is what its tests exercise.
+ *
+ * @phpstan-type Walk array{maxVisited: int, maxEdges: int, beforeRecovery?: array<string, true>, seen: array<string, true>, passed: array<string, true>, wired: array<string, bool>, tests: array<string, int>, examined: int}
  */
 final readonly class TestReachSearch extends AbstractArchitectureQueryService
 {
@@ -85,12 +87,14 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
      * @param list<string> $startIds direct components, distance 0
      * @param list<string> $edgeKinds validated impact edge kinds
      * @param bool $first stop after the level the first test is met at: enough to say whether any test reaches
-     * @return array{tests: array<string, int>, wired: array<string, true>, visited: int, edges_examined: int, truncation_reasons: list<string>, depth_horizon: bool}
+     * @return array{tests: array<string, int>, wired: array<string, true>, visited: int, edges_examined: int, truncation_reasons: list<string>, depth_horizon: bool, recovery?: array<string, mixed>}
      *         tests: test-role node id => shortest distance; wired: the tests among them reached only through wiring;
      *         depth_horizon: the walk stopped at max_depth with a dependant of its last level still unread
      */
-    public function search(string $projectId, array $startIds, int $maxDepth, array $edgeKinds, int $minimumRank, int $deadline, bool $first = false): array
+    public function search(string $projectId, array $startIds, int $maxDepth, array $edgeKinds, int $minimumRank, int $deadline, bool $first = false, ?RequestBudget $budget = null): array
     {
+        $maxVisited = min($this->maxVisited, $budget?->allowance('nodes') ?? PHP_INT_MAX, $budget?->allowance('paths') ?? PHP_INT_MAX);
+        $maxEdges = min($this->maxEdges, $budget?->allowance('edges') ?? PHP_INT_MAX);
         $seen = [];
         $tests = [];
         $frontier = [];
@@ -101,7 +105,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
             if (isset($seen[$id])) {
                 continue;
             }
-            if (count($seen) >= $this->maxVisited) {
+            if (count($seen) >= $maxVisited) {
                 $reason = 'visit_limit';
                 break;
             }
@@ -113,22 +117,25 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
         $this->markTests($projectId, $frontier, 0, $tests);
         // `passed`: supertype methods and constructed classes already read through, apart from `seen`,
         // so one found later as a dependant in its own right still counts.
-        $walk = ['seen' => $seen, 'passed' => [], 'wired' => $wired, 'tests' => $tests, 'examined' => 0];
+        $walk = ['maxVisited' => $maxVisited, 'maxEdges' => $maxEdges, 'seen' => $seen, 'passed' => [], 'wired' => $wired, 'tests' => $tests, 'examined' => 0];
         for ($level = 0; $reason === null && $level < $maxDepth && $frontier !== [] && !($first && $walk['tests'] !== []); ++$level) {
-            [$frontier, $reason] = $this->readLevel($projectId, $frontier, $level, $starts, $edgeKinds, $minimumRank, $deadline, $walk);
+            [$frontier, $reason] = $this->readLevel($projectId, $frontier, $level, $starts, $edgeKinds, $minimumRank, $deadline, $walk, recover: $level === 0 && $maxDepth > 1, budget: $budget);
         }
         // The last level's launches spend no depth either: what launches one of its nodes is at the same distance.
         if ($reason === null && $frontier !== [] && $level >= $maxDepth && in_array(self::LAUNCH, $edgeKinds, true)) {
             $before = $walk['seen'];
-            [, $reason] = $this->readLevel($projectId, $frontier, $maxDepth, $starts, [self::LAUNCH], $minimumRank, $deadline, $walk, launchesOnly: true);
+            [, $reason] = $this->readLevel($projectId, $frontier, $maxDepth, $starts, [self::LAUNCH], $minimumRank, $deadline, $walk, launchesOnly: true, budget: $budget);
             $frontier = [...$frontier, ...array_map('strval', array_keys(array_diff_key($walk['seen'], $before)))];
         }
         // The walk stopped at max_depth with dependants of its last level still unread: tests may lie beyond it.
         $horizon = false;
         if ($reason === null && $frontier !== [] && $level >= $maxDepth) {
-            [$horizon, $reason] = $this->hasUnreadDependant($projectId, $frontier, $edgeKinds, $minimumRank, $walk['seen'], $deadline, $walk['examined']);
+            [$horizon, $reason] = $this->hasUnreadDependant($projectId, $frontier, $edgeKinds, $minimumRank, $walk['seen'], $deadline, $walk['examined'], $maxEdges, $budget);
         }
 
+        $budget?->charge('nodes', count($walk['seen']));
+        $budget?->charge('paths', count($walk['seen']));
+        $budget?->charge('edges', $walk['examined']);
         $wiredTests = [];
         foreach (array_keys($walk['tests']) as $id) {
             if ($walk['wired'][(string) $id] ?? false) {
@@ -136,7 +143,16 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
             }
         }
 
-        return ['tests' => $walk['tests'], 'wired' => $wiredTests, 'visited' => count($walk['seen']), 'edges_examined' => $walk['examined'], 'truncation_reasons' => $reason === null ? [] : [$reason], 'depth_horizon' => $horizon];
+        $result = ['tests' => $walk['tests'], 'wired' => $wiredTests, 'visited' => count($walk['seen']), 'edges_examined' => $walk['examined'], 'truncation_reasons' => $reason === null ? [] : [$reason], 'depth_horizon' => $horizon];
+        if (isset($walk['beforeRecovery'])) {
+            $result['recovery'] = [
+                'strategy' => 'direct_only',
+                'recovered_tests' => count(array_diff_key($walk['tests'], $walk['beforeRecovery'])),
+                'remaining_reasons' => array_values(array_unique(['time_limit', ...$result['truncation_reasons']])),
+            ];
+            $result['truncation_reasons'] = $result['recovery']['remaining_reasons'];
+        }
+        return $result;
     }
 
     /**
@@ -148,17 +164,21 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
      * @param list<string> $frontier the nodes at distance `$level`
      * @param array<string, true> $starts
      * @param list<string> $edgeKinds
-     * @param array{seen: array<string, true>, passed: array<string, true>, wired: array<string, bool>, tests: array<string, int>, examined: int} $walk
+     * @param Walk $walk
      * @param bool $launchesOnly read only the launches into the frontier, no stand-ins: the last level's launch hop
      * @return array{0: list<string>, 1: ?string} the next level's frontier, and the bound that stopped the walk
      */
-    private function readLevel(string $projectId, array $frontier, int $level, array $starts, array $edgeKinds, int $minimumRank, int $deadline, array &$walk, bool $launchesOnly = false): array
+    private function readLevel(string $projectId, array $frontier, int $level, array $starts, array $edgeKinds, int $minimumRank, int $deadline, array &$walk, bool $launchesOnly = false, bool $recover = false, ?RequestBudget $budget = null): array
     {
         $reason = null;
         // Next level's node id => true, so a launch met later on this level can take it back.
         $next = [];
         $found = [];
         for ($reading = $frontier; $reading !== [] && $reason === null;) {
+            if ($budget?->spent() || $budget?->fallbackClaimed()) {
+                $reason = 'time_limit';
+                break;
+            }
             $launched = [];
             // A call through an interface or a parent goes to the supertype's method, and a property use the scan
             // could not attribute to the property is recorded against its class: what calls the supertype method
@@ -176,15 +196,19 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
             $roots = array_diff_key(CompositionRoots::of($this->pdo, $projectId, [...$targets, ...$constructed]), $starts);
             $reads = [...array_map(static fn(array $chunk): array => [$chunk, $edgeKinds], array_chunk($targets, self::CHUNK)), ...array_map(static fn(array $chunk): array => [$chunk, [ConstructedClasses::EDGE_KIND]], array_chunk($constructed, self::CHUNK))];
             foreach ($reads as [$chunk, $kinds]) {
-                $rows = $this->dependantRows($projectId, $chunk, $kinds, $minimumRank);
+                $reason = $this->admitChunk($walk, $deadline, $recover, $budget);
+                if ($reason !== null) {
+                    break;
+                }
+                $rows = $this->dependantRows($projectId, $chunk, $kinds, $minimumRank, isset($walk['beforeRecovery']));
                 $row = 0;
                 while (($edge = $rows->fetch(PDO::FETCH_NUM)) !== false) {
                     [$targetId, $sourceId, $kind] = $edge;
-                    if ($row++ % self::CLOCK_EVERY === 0 && $this->now() > $deadline) {
+                    if ($row++ % self::CLOCK_EVERY === 0 && ($row > 1 || $budget === null) && $this->now() > $deadline) {
                         $reason = 'time_limit';
                         break;
                     }
-                    if ($walk['examined'] >= $this->maxEdges) {
+                    if ($walk['examined'] >= $walk['maxEdges']) {
                         $reason = 'edge_limit';
                         break;
                     }
@@ -204,7 +228,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
                         }
                         continue;
                     }
-                    if (count($walk['seen']) >= $this->maxVisited) {
+                    if (count($walk['seen']) >= $walk['maxVisited']) {
                         $reason = 'visit_limit';
                         break;
                     }
@@ -220,9 +244,15 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
                 // Abandoned mid-result when a bound stops the walk; SQLite holds
                 // its read lock until the cursor is closed.
                 $rows->closeCursor();
+                if (isset($walk['beforeRecovery'])) {
+                    $reason ??= 'time_limit';
+                }
                 if ($reason !== null) {
                     break;
                 }
+            }
+            if ($reason === null && $budget?->spent()) {
+                $reason = 'time_limit';
             }
             $reason ??= $launchesOnly ? null : $this->meetLoaders($projectId, $reading, $roots, $walk, $found, $next);
             $this->markTests($projectId, $launched, $level, $walk['tests']);
@@ -236,13 +266,42 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
     }
 
     /**
+     * A fallback consumes the next unread chunk only. Snapshot its starting
+     * nodes so a later test classification cannot inflate the recovered count.
+     * @param Walk $walk
+     */
+    private function admitChunk(array &$walk, int $deadline, bool $recover, ?RequestBudget $budget): ?string
+    {
+        if ($budget === null) {
+            return null;
+        }
+        $now = $this->now();
+        if ($now >= $deadline || $budget->spent()) {
+            return 'time_limit';
+        }
+        if ($walk['examined'] >= $walk['maxEdges']) {
+            return 'edge_limit';
+        }
+        if (count($walk['seen']) >= $walk['maxVisited']) {
+            return 'visit_limit';
+        }
+        if ($recover && $budget->directWindow($now, $deadline)) {
+            if (!$budget->claimFallback()) {
+                return 'time_limit';
+            }
+            $walk['beforeRecovery'] = $walk['seen'];
+        }
+        return null;
+    }
+
+    /**
      * Meet the tests that load a hooks entry among `$reading` through the
      * engine's harness ({@see PluginHarness}) as its dependants, on the next
      * level as a caller would be; the bound that cut it, or null.
      *
      * @param list<string> $reading
      * @param array<string, mixed> $roots the composition roots among what this level reads
-     * @param array{seen: array<string, true>, passed: array<string, true>, wired: array<string, bool>, tests: array<string, int>, examined: int} $walk
+     * @param Walk $walk
      * @param array<string, true> $found
      * @param array<string, true> $next
      */
@@ -257,7 +316,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
                     }
                     continue;
                 }
-                if (count($walk['seen']) >= $this->maxVisited) {
+                if (count($walk['seen']) >= $walk['maxVisited']) {
                     return 'visit_limit';
                 }
                 $walk['seen'][$test] = true;
@@ -283,7 +342,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
      * @param int $examined the walk's edges examined so far, advanced by the rows read here
      * @return array{0: bool, 1: ?string} whether an unread dependant was met, and the bound that cut the check
      */
-    private function hasUnreadDependant(string $projectId, array $frontier, array $edgeKinds, int $minimumRank, array $seen, int $deadline, int &$examined): array
+    private function hasUnreadDependant(string $projectId, array $frontier, array $edgeKinds, int $minimumRank, array $seen, int $deadline, int &$examined, int $maxEdges, ?RequestBudget $request): array
     {
         if ($this->now() > $deadline) {
             return [true, null];
@@ -303,9 +362,12 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
             $ids = array_values(array_unique(array_map('strval', $ids)));
             sort($ids, SORT_STRING);
             foreach (array_chunk($ids, self::CHUNK) as $chunk) {
+                if ($request?->spent()) {
+                    return [false, 'time_limit'];
+                }
                 $rows = $this->dependantRows($projectId, $chunk, $kinds, $minimumRank);
                 while (($edge = $rows->fetch(PDO::FETCH_NUM)) !== false) {
-                    if ($examined >= $this->maxEdges) {
+                    if ($examined >= $maxEdges) {
                         $rows->closeCursor();
 
                         return [false, 'edge_limit'];
@@ -407,12 +469,12 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
      *
      * @param list<string> $targetIds @param list<string> $edgeKinds
      */
-    private function dependantRows(string $projectId, array $targetIds, array $edgeKinds, int $minimumRank): PDOStatement
+    private function dependantRows(string $projectId, array $targetIds, array $edgeKinds, int $minimumRank, bool $recover = false): PDOStatement
     {
         $statement = $this->pdo->prepare(sprintf(
             'SELECT e.target_id, e.source_id, e.kind FROM edges e INDEXED BY edges_project_target_idx WHERE e.project_id = ? AND e.target_id IN (%s) AND e.kind IN (%s) ' .
             'AND ' . ConfidenceRank::atLeast('e.confidence') . ' ' .
-            'ORDER BY e.target_id, e.source_id, e.id',
+            'ORDER BY e.target_id, e.source_id, e.id' . ($recover ? ' LIMIT ' . self::CHUNK : ''),
             implode(',', array_fill(0, count($targetIds), '?')),
             implode(',', array_fill(0, count($edgeKinds), '?')),
         ));

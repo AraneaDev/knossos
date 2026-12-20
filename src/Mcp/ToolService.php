@@ -143,6 +143,9 @@ final readonly class ToolService
             [$refreshWarnings, $probed] = $this->refresher->refreshIfStale($arguments, $cancellation, $budget);
         }
         $cancellation?->throwIfCancelled();
+        if ($cancellation !== null) {
+            $budget?->watchCancellation($cancellation);
+        }
         $envelope = $run();
         $cancellation?->throwIfCancelled();
         if ($refreshWarnings !== []) {
