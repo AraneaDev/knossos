@@ -17,6 +17,7 @@ final class DigQuestionToolsTest extends KnossosTestCase
      * a scan or a note, is listed here as `writes`.
      */
     private const NOT_QUESTIONS = [
+        'continue_result' => 'reads retained rows of the original answer without asking another question',
         'server_info' => 'runtime',
         'diagnose_runtime' => 'runtime',
         'list_projects' => 'inventory',

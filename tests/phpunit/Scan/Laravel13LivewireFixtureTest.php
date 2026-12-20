@@ -39,8 +39,14 @@ final class Laravel13LivewireFixtureTest extends KnossosTestCase
             new ResultEnricher(new StalenessProbe($pdo), new NextStepPlanner()),
         );
 
-        $health = $tools->call('architecture_health', ['project_id' => $result->projectId])->jsonSerialize()['data'];
-        $candidates = array_column($health['dead_code_candidates'], 'component');
+        $preview = $tools->call('architecture_health', ['project_id' => $result->projectId])->jsonSerialize();
+        $candidates = $this->candidates($tools, $result->projectId);
+        self::assertSame('standard', $preview['meta']['response_profile']);
+        self::assertSame('complete', $preview['answer']['state']);
+        $rows = $preview['data']['dead_code_candidates'];
+        $shown = count($rows);
+        self::assertSame(['found' => 3, 'shown' => $shown, 'more' => $shown < 3], $preview['presentation']['dead_code_candidates']);
+        self::assertSame(array_slice($candidates, 0, $shown), array_column($rows, 'component'));
         sort($candidates);
         $routes = $pdo->query("SELECT canonical_name FROM nodes WHERE kind = 'route' ORDER BY canonical_name")->fetchAll(\PDO::FETCH_COLUMN);
 
@@ -92,8 +98,10 @@ final class Laravel13LivewireFixtureTest extends KnossosTestCase
      */
     private function candidates(ToolService $tools, string $projectId): array
     {
-        $health = $tools->call('architecture_health', ['project_id' => $projectId])->jsonSerialize()['data'];
+        $health = $tools->call('architecture_health', ['project_id' => $projectId, 'response_profile' => 'full'])->jsonSerialize();
+        $rows = $health['data']['dead_code_candidates'];
+        self::assertSame(['found' => count($rows), 'shown' => count($rows), 'more' => false], $health['presentation']['dead_code_candidates']);
 
-        return array_column($health['dead_code_candidates'], 'component');
+        return array_map(static fn(array $row): string => $row['component']['canonical_name'], $rows);
     }
 }
