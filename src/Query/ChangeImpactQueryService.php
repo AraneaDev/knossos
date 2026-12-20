@@ -145,7 +145,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $projectId,
             $project['active_scan_id'],
             !$gitMetadata['available'] ? 'Git history unavailable. Ranked components by static impact only.' : sprintf('Ranked %d statically impacted component%s with recent Git change signals.', count($ranking), count($ranking) === 1 ? '' : 's'),
-            [...self::recovery($impact->data, $answer), 'target' => $target, 'git' => $gitMetadata, 'risk_ranking' => $ranking, 'static_impact' => $impact->data],
+            [...ChangeImpactReport::recovery($impact->data, $answer), 'target' => $target, 'git' => $gitMetadata, 'risk_ranking' => $ranking, 'static_impact' => $impact->data],
             $evidence,
             $warnings,
             $impact->truncated || $history['truncated'],
@@ -242,7 +242,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         }
         uasort($impacted, static fn(array $a, array $b): int => ($a['distance'] <=> $b['distance']) ?: ($a['node']['canonical_name'] <=> $b['node']['canonical_name']));
         $found = count($impacted) + count(array_diff_key($overflow, $impacted));
-        $answer = self::changeAnswer($searchReasons, $unresolved, $read > 0 || $found > 0);
+        $answer = ChangeImpactReport::answer($searchReasons, $unresolved, $read > 0 || $found > 0);
         [$impacted, $cut] = Page::cut(array_values($impacted), $limit);
         $truncated = $truncated || $cut;
         $reasons[] = $cut ? 'result_limit' : null;
@@ -255,9 +255,9 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         return new ResultEnvelope(
             $projectId,
             $project['active_scan_id'],
-            self::changeSummary($answer, count($files), count($direct), $found)
+            ChangeImpactReport::summary($answer, count($files), count($direct), $found)
                 . ($stopped === null ? '' : ' ' . $stopped . '.'),
-            $data = [...self::recovery($recovery, $answer), 'changed_files' => $files, 'unresolved_files' => $unresolved, 'direct_components' => $direct,
+            $data = [...ChangeImpactReport::recovery($recovery, $answer), 'changed_files' => $files, 'unresolved_files' => $unresolved, 'direct_components' => $direct,
                 'impacted_components' => $impacted, 'entry_points' => array_values($entryPoints), 'git' => $git,
                 'bounds' => ['max_files' => self::MAX_FILES, 'max_direct_components' => self::MAX_DIRECT_COMPONENTS, 'limit' => $limit, 'max_depth' => $maxDepth, 'timeout_ms' => $timeoutMs,
                     'truncation_reasons' => array_values(array_unique(array_filter($reasons, static fn(?string $reason): bool => $reason !== null)))]],
@@ -267,7 +267,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             answer: $answer,
             presentation: QueryCoverage::lists($data, ['impacted_components' => $found, 'direct_components' => $changeSet['direct_found']])
                 + ['evidence' => Presentation::list($changeSet['direct_found'], min(count($direct), self::MAX_EVIDENCE))],
-            bounds: self::bounds($data['bounds']),
+            bounds: ChangeImpactReport::bounds($data['bounds']),
         );
     }
 
@@ -298,12 +298,12 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $warnings[] = sprintf('Stopped at time_limit before every dependant of the %d direct components was read: those not reached are not listed. Raise timeout_ms to read them all.', count($direct));
         }
 
-        $answer = self::changeAnswer($reasons, $changeSet['unresolved'], $impacted !== [] || ($direct !== [] && $reach['truncation_reasons'] === []));
+        $answer = ChangeImpactReport::answer($reasons, $changeSet['unresolved'], $impacted !== [] || ($direct !== [] && $reach['truncation_reasons'] === []));
         return [new ResultEnvelope(
             $projectId,
             $changeSet['project']['active_scan_id'],
-            self::changeSummary($answer, count($changeSet['files']), count($direct), count($impacted)),
-            $data = [...self::recovery($reach, $answer), 'changed_files' => $changeSet['files'], 'unresolved_files' => $changeSet['unresolved'], 'direct_components' => $direct,
+            ChangeImpactReport::summary($answer, count($changeSet['files']), count($direct), count($impacted)),
+            $data = [...ChangeImpactReport::recovery($reach, $answer), 'changed_files' => $changeSet['files'], 'unresolved_files' => $changeSet['unresolved'], 'direct_components' => $direct,
                 'impacted_components' => array_slice($impacted, 0, $limit), 'git' => $changeSet['git'],
                 'bounds' => ['max_files' => self::MAX_FILES, 'max_direct_components' => self::MAX_DIRECT_COMPONENTS, 'limit' => $limit, 'max_depth' => $maxDepth, 'timeout_ms' => $timeoutMs, 'truncation_reasons' => $reasons]],
             array_map(static fn(array $node): array => [
@@ -315,7 +315,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             answer: $answer,
             presentation: QueryCoverage::lists($data, ['impacted_components' => count($impacted), 'direct_components' => $changeSet['direct_found']])
                 + ['evidence' => Presentation::list($changeSet['direct_found'], min(count($direct), self::MAX_EVIDENCE))],
-            bounds: self::bounds($data['bounds']),
+            bounds: ChangeImpactReport::bounds($data['bounds']),
         ), array_map(static fn(array $record): string => (string) $record['node']['id'], $impacted)];
     }
 
@@ -349,7 +349,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             static fn(array $entry): bool => !isset($direct[$entry['path']]),
         ));
         $reasons = [...$changeSet['truncation_reasons'], ...$search['truncation_reasons']];
-        $answer = self::changeAnswer(
+        $answer = ChangeImpactReport::answer(
             $search['depth_horizon'] ? [...$reasons, 'depth_horizon'] : $reasons,
             $changeSet['unresolved'],
             $testFiles !== [] || $wiredFiles !== [] || ($search['edges_examined'] > 0 && !in_array('time_limit', $reasons, true)) || ($changeSet['direct'] !== [] && $reasons === []),
@@ -407,7 +407,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $data = [
                 'changed_files' => $changeSet['files'],
                 'unresolved_files' => $changeSet['unresolved'],
-                ...self::recovery($search, $answer),
+                ...ChangeImpactReport::recovery($search, $answer),
                 'test_files' => $testFiles,
                 'test_files_via_wiring' => $wiredFiles,
                 'bounds' => [
@@ -423,45 +423,8 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             answer: $answer,
             presentation: QueryCoverage::lists($data, ['test_files' => $found, 'test_files_via_wiring' => $foundWired]) + $routes
                 + ['evidence' => Presentation::list($found, min(count($testFiles), self::MAX_EVIDENCE))],
-            bounds: self::bounds($data['bounds']),
+            bounds: ChangeImpactReport::bounds($data['bounds']),
         );
-    }
-
-    /**
-     * Include unresolved inputs alongside any limits on the traversal.
-     * @param list<string> $reasons @param list<string> $unresolved
-     */
-    private static function changeAnswer(array $reasons, array $unresolved, bool $hasEvidence): Answer
-    {
-        if ($unresolved !== []) {
-            $reasons[] = 'unresolved_files';
-        }
-        return QueryCoverage::search($reasons, $hasEvidence);
-    }
-
-    /** @param array<string, mixed> $search @return array<string, mixed> */
-    private static function recovery(array $search, Answer $answer): array
-    {
-        return isset($search['recovery']) ? ['recovery' => [...$search['recovery'], 'remaining_reasons' => $answer->reasons]] : [];
-    }
-
-    /** Describe the observed impact or the cause of an unsupported answer. */
-    private static function changeSummary(Answer $answer, int $files, int $direct, int $found): string
-    {
-        if ($answer->state === 'inconclusive') {
-            return QueryCoverage::cause($answer);
-        }
-        return sprintf('Mapped %d changed file%s to %d direct and %s%d impacted component%s.', $files, $files === 1 ? '' : 's', $direct, $answer->state === 'partial' ? 'at least ' : '', $found, $found === 1 ? '' : 's');
-    }
-
-    /**
-     * Keep traversal limits and counts separate from legacy cut reasons.
-     * @param array<string, mixed> $bounds @return array<string, mixed>
-     */
-    private static function bounds(array $bounds): array
-    {
-        unset($bounds['truncation_reasons']);
-        return $bounds;
     }
 
     /**

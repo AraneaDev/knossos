@@ -293,6 +293,7 @@ php	src/Query/BoundaryMatrix.php
 php	src/Query/BranchDiffService.php
 php	src/Query/CandidateGraphFacts.php
 php	src/Query/ChangeImpactQueryService.php
+php	src/Query/ChangeImpactReport.php
 php	src/Query/ChurnService.php
 php	src/Query/ComponentDetailService.php
 php	src/Query/ComponentQueryService.php
@@ -354,6 +355,7 @@ php	src/Query/GraphSearchService.php
 php	src/Query/GraphSizedBudget.php
 php	src/Query/GraphSummaryQuery.php
 php	src/Query/ImpactAnalysisQuery.php
+php	src/Query/ImpactReport.php
 php	src/Query/IncompleteWalk.php
 php	src/Query/InheritanceGraph.php
 php	src/Query/JsTestRunner.php
@@ -1904,6 +1906,7 @@ js	hooks/mod/render.tsx
 js	hooks/mod/rings.pane.spec.ts
 js	hooks/mod/scan-stream.ts
 js	hooks/mod/session-baseline.ts
+js	hooks/mod/session-ledger.ts
 js	hooks/mod/session.command.spec.ts
 js	hooks/mod/session.end-session.spec.ts
 js	hooks/mod/session.end-turn.spec.ts

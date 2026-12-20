@@ -173,7 +173,11 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
         );
     }
 
-    /** @param list<string> $files */
+    /**
+     * Validate the review scope and timeout before reading the diff.
+     *
+     * @param list<string> $files
+     */
     public static function assertReviewRequest(array $files, ?string $baseRef, int $timeoutMs): void
     {
         if ($files !== [] && $baseRef !== null) {

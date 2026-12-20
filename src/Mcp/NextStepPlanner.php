@@ -77,6 +77,8 @@ final readonly class NextStepPlanner
     }
 
     /**
+     * Choose recovery steps from the reasons the tool could not complete its answer.
+     *
      * @param array<string, mixed> $arguments
      * @param list<string> $reasons
      * @return list<array<string, mixed>>
