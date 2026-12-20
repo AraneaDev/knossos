@@ -23,7 +23,7 @@ final readonly class StalenessProbe
 {
     private Closure $wallClock;
 
-    private DriftOracle $oracle;
+    private ?DriftOracle $oracle;
 
     /**
      * @param Closure(string): bool|null $rootAdmitted whether a project root may be read; null (the
@@ -32,7 +32,7 @@ final readonly class StalenessProbe
     public function __construct(private PDO $pdo, ?Closure $wallClock = null, ?DriftOracle $oracle = null, private ?Closure $rootAdmitted = null)
     {
         $this->wallClock = $wallClock ?? static fn(): int => time();
-        $this->oracle = $oracle ?? new FirstAnsweringDriftOracle(new GitDriftOracle($pdo), new WalkDriftOracle($pdo));
+        $this->oracle = $oracle;
     }
 
     /**
@@ -56,7 +56,7 @@ final readonly class StalenessProbe
      * the graph the verdict describes, and a scan completing in between makes
      * that false without anything observable changing.
      */
-    public function snapshot(string $projectId): StalenessSnapshot
+    public function snapshot(string $projectId, ?RequestBudget $budget = null): StalenessSnapshot
     {
         // 'catalog' and 'server' are scopes, not projects: the tools using them
         // describe the server itself. Probing them found no project row and
@@ -83,7 +83,11 @@ final readonly class StalenessProbe
             // runs. A newer scan attempt is a database fact and still counts.
             return new StalenessSnapshot($projectId, $this->outsideRoots($newerAttempt, $finishedAt, $ageSeconds), $activeScanId);
         }
-        $drift = $this->oracle->drift($projectId, $activeScanId, $root, $finishedAt);
+        $oracle = $this->oracle ?? new FirstAnsweringDriftOracle(
+            new GitDriftOracle($this->pdo, budget: $budget),
+            new WalkDriftOracle($this->pdo, budget: $budget),
+        );
+        $drift = $budget?->spent() ? null : $oracle->drift($projectId, $activeScanId, $root, $finishedAt);
         $drifted = $drift?->total();
 
         // 'unverified' when no newer scan attempt exists but content-change

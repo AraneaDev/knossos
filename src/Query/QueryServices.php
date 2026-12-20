@@ -51,6 +51,8 @@ final readonly class QueryServices
         public FixtureCheckService $fixtureChecks,
         public MockSynthesisService $mockSynthesis,
         public RefreshPolicy $refreshPolicy,
+        public Closure $clock,
+        private Closure $forRequest,
     ) {}
 
     /**
@@ -71,20 +73,21 @@ final readonly class QueryServices
         ?GitHistoryProvider $gitHistory = null,
         ?GitWorkingTreeProvider $gitWorkingTree = null,
         ?DriftOracle $driftOracle = null,
+        ?RequestBudget $budget = null,
     ): self {
         $refreshPolicy = new RefreshPolicy($pdo);
-        $policyQueries = new ArchitecturePolicyQueryService($pdo, $clock);
-        $locationQueries = new LocationSuggestionService($pdo, $clock, $semanticRanker);
+        $policyQueries = new ArchitecturePolicyQueryService($pdo, $clock, budget: $budget);
+        $locationQueries = new LocationSuggestionService($pdo, $clock, $semanticRanker, budget: $budget);
         $summaryQueries = new GraphSummaryQuery($pdo, $clock);
-        $cycleQueries = new DependencyCycleQuery($pdo, $clock);
-        $healthQueries = new ArchitectureHealthQuery($pdo, $clock, $cycleQueries, new DeadCodeCandidates($pdo, $clock));
-        $flowQueries = new FlowQuery($pdo, $clock);
-        $impactQueries = new ImpactAnalysisQuery($pdo, $clock);
+        $cycleQueries = new DependencyCycleQuery($pdo, $clock, budget: $budget);
+        $healthQueries = new ArchitectureHealthQuery($pdo, $clock, $cycleQueries, new DeadCodeCandidates($pdo, $clock), budget: $budget);
+        $flowQueries = new FlowQuery($pdo, $clock, budget: $budget);
+        $impactQueries = new ImpactAnalysisQuery($pdo, $clock, budget: $budget);
         $componentQueries = new ComponentQueryService($pdo, $clock);
         $catalogQueries = new ProjectCatalogQueryService($pdo, $clock);
         $diffQueries = new SnapshotDiffQuery($pdo, $clock);
-        $gateQueries = new QualityGateQueryService($pdo, $clock, $policyQueries, $catalogQueries, $diffQueries);
-        $changeQueries = new ChangeImpactQueryService($pdo, $clock, $impactQueries, $gitHistory, $gitWorkingTree);
+        $gateQueries = new QualityGateQueryService($pdo, $clock, $policyQueries, $catalogQueries, $diffQueries, budget: $budget);
+        $changeQueries = new ChangeImpactQueryService($pdo, $clock, $impactQueries, $gitHistory, $gitWorkingTree, budget: $budget);
         $fixtureChecks = new FixtureCheckService($pdo, $clock);
         $symbols = new SymbolResolution($pdo, $componentQueries);
 
@@ -102,23 +105,31 @@ final readonly class QueryServices
             policyQueries: $policyQueries,
             locationQueries: $locationQueries,
             changeQueries: $changeQueries,
-            contextQueries: new ArchitectureContextService($pdo, $clock, $summaryQueries, $changeQueries, $componentQueries, $locationQueries),
-            reviewQueries: new ReviewDiffService($pdo, $clock, $changeQueries, $policyQueries, $gateQueries, $cycleQueries),
+            contextQueries: new ArchitectureContextService($pdo, $clock, $summaryQueries, $changeQueries, $componentQueries, $locationQueries, budget: $budget),
+            reviewQueries: new ReviewDiffService($pdo, $clock, $changeQueries, $policyQueries, $gateQueries, $cycleQueries, budget: $budget),
             diagramQueries: new DiagramExportService($pdo, $clock),
             fileMetricsQueries: new FileMetricsQueryService($pdo, $clock),
-            untestedQueries: new UntestedQueryService($pdo, $clock),
+            untestedQueries: new UntestedQueryService($pdo, $clock, budget: $budget),
             stalenessProbe: new StalenessProbe($pdo, oracle: $driftOracle),
             briefQueries: new AgentBriefService($pdo, $clock, $healthQueries),
             annotationQueries: new AnnotationService($pdo, $clock),
             fileContextQueries: new FileContextQueryService($pdo, $clock),
             creationBriefQueries: new CreationBriefQueryService($pdo, $clock),
             diagnosticsQueries: new DiagnosticsQueryService($pdo, $clock),
-            testFidelityQueries: new TestFidelityQueryService($pdo, $clock, $gitWorkingTree, $fixtureChecks),
+            testFidelityQueries: new TestFidelityQueryService($pdo, $clock, $gitWorkingTree, $fixtureChecks, budget: $budget),
             doublesOfSymbol: new DoublesOfSymbol($pdo, $clock, $symbols),
             fixtureChecks: $fixtureChecks,
             mockSynthesis: new MockSynthesisService($pdo, $clock, $symbols),
             refreshPolicy: $refreshPolicy,
+            clock: $clock ?? static fn(): int => hrtime(true),
+            forRequest: static fn(RequestBudget $request): self => self::wire($pdo, $clock, $semanticRanker, $gitHistory, $gitWorkingTree, $driftOracle, $request),
         );
+    }
+
+    /** Reuse the connection and providers, never a previous request's counters. */
+    public function forRequest(RequestBudget $budget): ArchitectureQueryService
+    {
+        return new ArchitectureQueryService(($this->forRequest)($budget));
     }
 
     /**

@@ -31,8 +31,9 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
         private ArchitecturePolicyQueryService $policyQueries,
         private QualityGateQueryService $gateQueries,
         private DependencyCycleQuery $cycleQueries,
+        ?RequestBudget $budget = null,
     ) {
-        parent::__construct($pdo, $clock);
+        parent::__construct($pdo, $clock, $budget);
     }
 
     /**
@@ -93,7 +94,7 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
         if ($timeoutMs < 1 || $timeoutMs > self::MAX_TIMEOUT_MS) {
             throw new InvalidArgumentException(sprintf('timeout_ms must be between 1 and %d.', self::MAX_TIMEOUT_MS));
         }
-        $deadline = $this->now() + $timeoutMs * 1_000_000;
+        $deadline = $this->deadline($timeoutMs);
         $project = $this->project($projectId);
         [$change, $impactedIds] = $this->changeQueries->changeReach(
             $projectId,
@@ -117,11 +118,14 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
         foreach ($impactedIds as $id) {
             $touched[$id] = true;
         }
-        foreach ($this->fileComponents($projectId, $change->data['changed_files']) as $id) {
+        $files = $this->budget?->spent() ? [] : $change->data['changed_files'];
+        foreach ($this->fileComponents($projectId, $files) as $id) {
             $touched[$id] = true;
         }
         $requestedGate = $baselineSnapshot !== null || ($budgets ?? []) !== [];
-        [$policies, $budgets, $configReason] = $this->withProjectConfig($project, $policies, $budgets);
+        [$policies, $budgets, $configReason] = $this->budget?->spent()
+            ? [$policies ?? [], $budgets ?? [], 'The review deadline expired.']
+            : $this->withProjectConfig($project, $policies, $budgets);
         $touchingIds = array_map('strval', array_keys($touched));
         [$policyCheck, $wholeCheck] = $this->policySection($projectId, $policies, $touchingIds, $minConfidence, $deadline, $configReason);
         $cycles = $this->cyclesSection($projectId, $touchingIds, $minConfidence, $this->msLeft($deadline));
@@ -227,6 +231,9 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
      */
     private function policySection(string $projectId, array $policies, array $touchingIds, string $minConfidence, int $deadline, ?string $configReason): array
     {
+        if (($reason = $this->stopped()) !== null) {
+            return [self::skipped($reason), null];
+        }
         if ($policies === []) {
             return [ReviewSection::notEvaluated($configReason ?? 'No boundary policies declared in knossos.json or supplied.'), null];
         }
@@ -241,7 +248,8 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
             // thousands): every edge is read again and those with neither end among them are left out.
             $narrow = count($touchingIds) <= ArchitecturePolicyQueryService::MAX_TOUCHING_IDS;
             $touchingSet = $narrow ? [] : array_fill_keys($touchingIds, true);
-            $touching = $touchingIds === [] ? null : $this->policyQueries->checkArchitecture(
+            $blocked = $touchingIds === [] ? null : $this->stopped();
+            $touching = $touchingIds === [] || $blocked !== null ? null : $this->policyQueries->checkArchitecture(
                 $projectId,
                 $policies,
                 $minConfidence,
@@ -257,7 +265,7 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
 
         // What cut either check short: both counts are then lower bounds. A list cut at its 100 is not one.
         $wholeAnswer = $check->answer ?? throw new \LogicException();
-        $touchingAnswer = $touching === null ? Answer::complete() : ($touching->answer ?? throw new \LogicException());
+        $touchingAnswer = $blocked !== null ? Answer::inconclusive($blocked) : ($touching->answer ?? Answer::complete());
         $answer = Answer::aggregate([$wholeAnswer, $touchingAnswer]);
         $reasons = $answer->reasons;
 
@@ -290,6 +298,9 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
      */
     private function gateSection(string $projectId, array $project, array $budgets, array $policies, ?string $baselineSnapshot, ?string $baseRef, ?string $configReason, int $deadline, bool $requested, ?ResultEnvelope $wholeCheck): ReviewSection
     {
+        if (($reason = $this->stopped()) !== null) {
+            return self::skipped($reason);
+        }
         if ($budgets === []) {
             return ReviewSection::notEvaluated($configReason ?? 'No quality budgets declared in knossos.json or supplied.', 'missing_budgets', $requested);
         }
@@ -341,12 +352,36 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
     }
 
     /**
+     * A later graph walk may only use the allowance left by earlier sections.
+     * @phpstan-impure
+     */
+    private function stopped(): ?string
+    {
+        return match (true) {
+            $this->budget?->spent() => 'time_limit',
+            $this->budget?->allowance('edges') === 0 => 'edge_limit',
+            $this->budget?->allowance('nodes') === 0 => 'node_limit',
+            $this->budget?->allowance('paths') === 0 => 'path_limit',
+            default => null,
+        };
+    }
+
+    /** A requested check which earlier sections left no allowance to start. */
+    private static function skipped(string $reason): ReviewSection
+    {
+        return new ReviewSection(Answer::inconclusive($reason), ['status' => 'truncated', 'reason' => $reason], truncated: true);
+    }
+
+    /**
      * The dependency cycles the change takes part in.
      *
      * @param list<string> $touchingIds
      */
     private function cyclesSection(string $projectId, array $touchingIds, string $minConfidence, int $timeoutMs): ReviewSection
     {
+        if (($reason = $this->stopped()) !== null) {
+            return self::skipped($reason);
+        }
         // Filtered inside the search, before its limit of 100, so a touching
         // cycle is found however many others sort ahead of it. An empty
         // filter means every cycle, so a change touching nothing skips it.

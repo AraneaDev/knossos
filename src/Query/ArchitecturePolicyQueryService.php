@@ -100,7 +100,8 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
         $allKinds = array_values(array_unique(array_merge([], ...array_column($compiled, 'edge_kinds'))));
         sort($allKinds, SORT_STRING);
 
-        $deadline = $this->now() + ($timeoutMs * 1_000_000);
+        $deadline = $this->deadline($timeoutMs);
+        $maxEdges = min($maxEdges, $this->budget?->allowance('edges') ?? $maxEdges);
         // One read transaction over the stream and the reads that fill in what
         // it lists, so a scan that commits in between cannot take a row away.
         $own = !$this->pdo->inTransaction() && $this->pdo->beginTransaction();
@@ -117,6 +118,7 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
         $truncation = $walk['truncation'];
         $violationCount = $walk['violation_count'];
         $edgesExamined = $walk['edges_examined'];
+        $this->budget?->charge('edges', $edgesExamined);
 
         return new ResultEnvelope(
             $projectId,

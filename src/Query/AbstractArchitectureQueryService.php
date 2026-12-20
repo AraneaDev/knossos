@@ -61,6 +61,7 @@ abstract readonly class AbstractArchitectureQueryService
     public function __construct(
         protected PDO $pdo,
         protected ?Closure $clock = null,
+        protected ?RequestBudget $budget = null,
     ) {}
 
     /**
@@ -264,6 +265,12 @@ abstract readonly class AbstractArchitectureQueryService
     {
         return BoundaryAliases::split(self::decode($json));
     }
+    /** Bound every section by both its own cap and the request's absolute deadline. */
+    protected function deadline(int $timeoutMs): int
+    {
+        return $this->budget?->deadline($timeoutMs) ?? $this->now() + $timeoutMs * 1_000_000;
+    }
+
     /** The clock, injectable so time-dependent results are testable. */
 
     protected function now(): int

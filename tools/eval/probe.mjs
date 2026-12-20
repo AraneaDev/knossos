@@ -228,6 +228,25 @@ async function replay(call, project_id, name) {
     });
 }
 
+// An admission timeout cannot attest to a scan. Keep the last verified
+// snapshot for the next call without attributing this row to it.
+export function beforeDispatch(caseId, envelope) {
+    return (
+        caseId === "deadline" &&
+        envelope?.schema_version === 2 &&
+        envelope.snapshot_id === "" &&
+        envelope.answer?.state === "inconclusive" &&
+        envelope.answer.reasons?.length === 1 &&
+        envelope.answer.reasons[0] === "time_limit" &&
+        envelope.freshness?.state === "unverified" &&
+        envelope.bounds?.timeout_ms === 1 &&
+        envelope.data != null &&
+        Object.keys(envelope.data).length === 0 &&
+        Array.isArray(envelope.evidence) &&
+        envelope.evidence.length === 0
+    );
+}
+
 async function execute(ctx) {
     const rows = [];
     let snapshot;
@@ -235,13 +254,15 @@ async function execute(ctx) {
         const id = rows.length + 1;
         const start = performance.now();
         const { bytes, envelope } = await work(id);
+        const skipped = beforeDispatch(caseId, envelope);
         if (
-            !envelope?.data ||
-            !envelope.snapshot_id ||
-            (snapshot && envelope.snapshot_id !== snapshot)
+            !skipped &&
+            (!envelope?.data ||
+                !envelope.snapshot_id ||
+                (snapshot && envelope.snapshot_id !== snapshot))
         )
             throw new Error("Invalid snapshot for " + caseId);
-        snapshot = envelope.snapshot_id;
+        if (!skipped) snapshot = envelope.snapshot_id;
         rows.push({
             id,
             caseId,
@@ -250,7 +271,8 @@ async function execute(ctx) {
             status: "ok",
             elapsedMs: performance.now() - start,
             bytes,
-            snapshot,
+            snapshot: skipped ? null : snapshot,
+            ...(skipped ? { beforeDispatch: true } : {}),
             observations: observations(envelope),
         });
         return envelope;

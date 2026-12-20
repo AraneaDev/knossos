@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Mcp;
 
 use Closure;
+use Knossos\Query\RequestBudget;
 use Knossos\Query\StalenessProbe;
 use Knossos\Query\StalenessSnapshot;
 use Knossos\Result\ResultEnvelope;
@@ -51,18 +52,12 @@ final readonly class ResultEnricher
      * caller withholds it whenever a rescan of its own has run in between,
      * because the answer has changed by then.
      *
-     * The project id alone was not enough. Any scan completing between the
-     * caller's probe and its dispatch — another session's, a watcher's, a
-     * concurrent tool call's — leaves the two naming the same project and
-     * describing different graphs, and the result then carries the new
-     * snapshot id beside the old graph's verdict. Nothing in the response says
-     * so, and the verdict is exactly the field a caller consults to decide
-     * whether to trust the rest. Matching the scan ids costs a re-probe in the
-     * rare case they differ and makes the mismatch impossible in every case.
+     * Another scan can finish between probe and dispatch. Reuse requires
+     * the same project and snapshot to avoid attributing drift to a newer graph.
      *
      * @param array<string, mixed> $arguments Normalized originating scope for follow-up calls.
      */
-    public function enrich(ResultEnvelope $envelope, string $toolName, string $verbosity, ?int $maxChars = null, ?StalenessSnapshot $probed = null, array $arguments = []): ResultEnvelope
+    public function enrich(ResultEnvelope $envelope, string $toolName, string $verbosity, ?int $maxChars = null, ?StalenessSnapshot $probed = null, array $arguments = [], ?RequestBudget $budget = null): ResultEnvelope
     {
         $total = $envelope->evidenceTotal();
         $base = $verbosity === 'compact' ? $this->compact($toolName === 'dependency_cycles' ? self::namedCycles($envelope) : $envelope) : $envelope;
@@ -71,7 +66,9 @@ final readonly class ResultEnricher
             && $probed->projectId === $envelope->projectId
             && $probed->activeScanId === $envelope->snapshotId
             ? $probed
-            : $this->probe->snapshot($envelope->projectId);
+            : ($budget?->spent()
+                ? new StalenessSnapshot($envelope->projectId, ['state' => 'unverified', 'guidance' => 'The request deadline expired.'], $envelope->snapshotId)
+                : $this->probe->snapshot($envelope->projectId, $budget));
         $staleness = $envelope->answer === null ? $snapshot->staleness : $snapshot->forScan($envelope->snapshotId);
         $steps = $this->planner->plan($toolName, $envelope, $arguments);
         $enriched = $base->with(staleness: $staleness, nextSteps: $steps);
@@ -83,6 +80,10 @@ final readonly class ResultEnricher
         $evidence = $enriched->evidence;
         if ($maxChars !== null) {
             while (true) {
+                if ($budget?->remainingMs() === 0) {
+                    $met = false;
+                    break;
+                }
                 self::resumeAfterTrim($data, array_keys($trimmedLists));
                 $size = $this->measure($this->candidate($enriched, $data, $evidence, $verbosity, $total, $dropped, $maxChars));
                 if ($size <= $maxChars) {
@@ -168,6 +169,10 @@ final readonly class ResultEnricher
         // describes; two passes settle it for any payload, and the loop is
         // bounded so a pathological oscillation cannot spin.
         for ($pass = 0; $pass < 4; ++$pass) {
+            if ($budget?->remainingMs() === 0) {
+                unset($meta['result_bytes']);
+                break;
+            }
             $measured = $this->measure($final->with(meta: $meta));
             if ($measured === $meta['result_bytes']) {
                 break;

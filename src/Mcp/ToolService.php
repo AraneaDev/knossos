@@ -9,6 +9,7 @@ use Knossos\Cancellation\CancellationToken;
 use Knossos\Maintenance\DatabaseMaintenanceService;
 use Knossos\Mcp\Protocol\ProtocolNegotiator;
 use Knossos\Query\ArchitectureQueryService;
+use Knossos\Query\RequestBudget;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Roots\RootGuard;
 use Knossos\Runtime\ServerEnvironment;
@@ -71,6 +72,7 @@ final readonly class ToolService
      */
     public function call(string $name, array $arguments, ?CancellationToken $cancellation = null): ResultEnvelope
     {
+        $admitted = ($this->queries->services()->clock)();
         $schema = ToolCatalog::schemaFor($name);
         if ($schema === null) {
             throw new ToolInputException(sprintf('Unknown tool: %s', $name));
@@ -107,11 +109,23 @@ final readonly class ToolService
         // Validate the request's keys before any (potentially expensive) rescan
         // so a malformed request cannot trigger a refresh it will never use.
         self::validateKeys($arguments, $schema);
+        $cancellation?->throwIfCancelled();
         $this->assertWithinRoots($name, $arguments);
+        $refresh = $refreshRequested && in_array('refresh_if_stale', $declared, true);
         // Every value is validated here too, before the refresh below, so a
         // call that is going to be refused costs no rescan.
-        [$run, $scope] = $this->prepare($name, $arguments, $cancellation);
+        [$run, $scope, $budget] = $this->prepare($name, $arguments, $cancellation, $admitted, $refresh);
+        $dispatch = fn(): ResultEnvelope => $this->dispatch($name, $arguments, $scope + $refreshOption, $response, $run, $refresh, $cancellation, $budget);
+        return $budget === null ? $dispatch() : $budget->run($this->queries->services()->pdo, $dispatch);
+    }
 
+    /**
+     * Run refresh, query and enrichment inside the admitted request.
+     * @param array<string, mixed> $arguments
+     * @param array<string, mixed> $scope
+     */
+    private function dispatch(string $name, array $arguments, array $scope, ResponseOptions $response, \Closure $run, bool $refresh, ?CancellationToken $cancellation, ?RequestBudget $budget): ResultEnvelope
+    {
         $refreshWarnings = [];
         $probed = null;
         // Gated on the tool's own schema, not on an exclude-list: declaring
@@ -121,17 +135,19 @@ final readonly class ToolService
         // never trigger one as a side effect of being called — remove_project
         // triggering a full rescan of the very project it is about to delete
         // is the case this guards against.
-        if ($refreshRequested && in_array('refresh_if_stale', $declared, true)) {
-            [$refreshWarnings, $probed] = $this->refresher->refreshIfStale($arguments, $cancellation);
+        if ($refresh && !$budget?->spent()) {
+            [$refreshWarnings, $probed] = $this->refresher->refreshIfStale($arguments, $cancellation, $budget);
         }
+        $cancellation?->throwIfCancelled();
         $envelope = $run();
+        $cancellation?->throwIfCancelled();
         if ($refreshWarnings !== []) {
             $envelope = $envelope->withWarnings($refreshWarnings);
         }
         // The verdict this call already reached is handed to the enricher
         // rather than derived a second time. It is withheld whenever a rescan
         // ran, because a repaired graph is no longer the graph that was probed.
-        return $this->enricher->enrich($envelope, $name, $response->verbosity, $response->maxChars, $probed, $scope + $refreshOption);
+        return $this->enricher->enrich($envelope, $name, $response->verbosity, $response->maxChars, $probed, $scope, $budget);
     }
 
     /**
@@ -192,13 +208,19 @@ final readonly class ToolService
      * tools it lists as hand-written have an adapter here.
      *
      * @param array<string, mixed> $arguments
-     * @return array{(\Closure(): ResultEnvelope), array<string, mixed>} Work and explicitly supplied, normalized query arguments.
+     * @return array{(\Closure(): ResultEnvelope), array<string, mixed>, ?RequestBudget} Work and explicitly supplied, normalized query arguments.
      */
-    private function prepare(string $name, array $arguments, ?CancellationToken $cancellation): array
+    private function prepare(string $name, array $arguments, ?CancellationToken $cancellation, int $admitted, bool $refresh): array
     {
         if (ToolBindings::binds($name)) {
             $values = ToolBindings::read($name, $arguments);
-            $run = fn(): ResultEnvelope => ToolBindings::call($name, $this->queries, $values);
+            ToolArgumentPreflight::check($name, $arguments);
+            $refreshMs = $refresh && !array_key_exists('timeout_ms', $values)
+                ? $this->refresher->configuredBudget($values['project_id'] ?? '')
+                : null;
+            $budget = QueryAdmission::budget($name, $this->queries, $values, $admitted, $refreshMs);
+            $run = fn(): ResultEnvelope => ToolBindings::call($name, $this->queries, $values, $budget);
+            return [$run, array_intersect_key($values, $arguments), $budget];
         } else {
             $spec = ToolArgumentSpec::for($name);
             $run = match ($name) {
@@ -219,7 +241,7 @@ final readonly class ToolService
         // a call that is going to be refused fails before any rescan.
         ToolArgumentPreflight::check($name, $arguments);
 
-        return [$run, isset($values) ? array_intersect_key($values, $arguments) : []];
+        return [$run, [], null];
     }
 
     /**

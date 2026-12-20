@@ -7,8 +7,8 @@ namespace Knossos\Mcp;
 use Closure;
 use InvalidArgumentException;
 use Knossos\Query\ArchitectureQueryService;
-use Knossos\Query\GraphSizedBudget;
 use Knossos\Query\MissingGraph;
+use Knossos\Query\RequestBudget;
 use Knossos\Result\OperationKinds;
 use Knossos\Result\ResultEnvelope;
 use LogicException;
@@ -123,26 +123,20 @@ final class ToolBindings
     }
 
     /**
-     * Ask the query `$tool` is bound to, with the values {@see self::read()} returned.
-     *
-     * A walk tool's `timeout_ms` reads as null when the caller left it out,
-     * and becomes the project's `limits.walk_timeout_ms` or the budget its
-     * graph is sized for here ({@see GraphSizedBudget}), so the service
-     * reports the budget it ran with.
-     *
+     * Run a validated binding against services scoped to this request.
      * @param array<string, mixed> $values
      */
-    public static function call(string $tool, ArchitectureQueryService $queries, array $values): ResultEnvelope
+    public static function call(string $tool, ArchitectureQueryService $queries, array $values, ?RequestBudget $budget = null): ResultEnvelope
     {
+        if ($budget !== null) {
+            $budget->clampWait($queries->services()->pdo);
+            if ($budget->spent()) {
+                return $budget->exhausted($values['project_id'] ?? '');
+            }
+            $queries = $queries->services()->forRequest($budget);
+        }
         if (array_key_exists('timeout_ms', $values) && $values['timeout_ms'] === null) {
-            $projectId = (string) ($values['project_id'] ?? '');
-            // A project's walk_timeout_ms is held to the tool's own maximum,
-            // and a tool that walks the whole graph scales for it.
-            $maximum = ToolArgumentSpec::for($tool)->range('timeout_ms')['maximum'];
-            $values['timeout_ms'] = min(
-                (new GraphSizedBudget($queries->services()->pdo))->timeoutMs($projectId, $queries->projectRoot($projectId), $maximum === GraphSizedBudget::MAX_MS),
-                $maximum,
-            );
+            $values['timeout_ms'] = $budget->timeoutMs ?? QueryAdmission::timeout($tool, $queries, $values);
         }
 
         try {

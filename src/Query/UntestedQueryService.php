@@ -84,7 +84,7 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
             throw new InvalidArgumentException('timeout_ms must be between 1 and 60000.');
         }
         $project = $this->project($projectId);
-        $deadline = $this->now() + $timeoutMs * 1_000_000;
+        $deadline = $this->deadline($timeoutMs);
         $walk = $this->reached($projectId, $maxNodes, $deadline);
         // Written the way the scan stores paths: `./src` is `src`.
         $prefix = $pathPrefix === null ? '' : (string) preg_replace('#^(?:\./)+#', '', $pathPrefix);

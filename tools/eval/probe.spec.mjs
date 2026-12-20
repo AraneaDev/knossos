@@ -39,7 +39,7 @@ it("replays actions verbatim", async () => {
             const row = rows.find((r) => r.caseId === caseId);
             expect(row).toMatchObject({
                 status: "ok",
-                snapshot,
+                snapshot: row.beforeDispatch ? null : snapshot,
                 operation: "test_impact",
             });
             expect(row.bytes).toBeGreaterThan(0);
@@ -99,4 +99,31 @@ php -r '$db=new PDO("sqlite:lock.sqlite"); $db->exec("BEGIN EXCLUSIVE"); file_pu
         '$db=new PDO("sqlite:".$argv[1]); $db->exec("PRAGMA busy_timeout=100; BEGIN EXCLUSIVE");',
         db,
     ]);
+});
+
+it("accepts only a qualified deadline before a snapshot was read", async () => {
+    const { beforeDispatch } = await import("./probe.mjs");
+    const envelope = {
+        schema_version: 2,
+        snapshot_id: "",
+        answer: { state: "inconclusive", reasons: ["time_limit"] },
+        freshness: { state: "unverified" },
+        bounds: { timeout_ms: 1 },
+        data: {},
+        evidence: [],
+    };
+    expect(beforeDispatch("deadline", envelope)).toBe(true);
+    expect(beforeDispatch("default", envelope)).toBe(false);
+    expect(
+        beforeDispatch("deadline", { ...envelope, snapshot_id: "other" }),
+    ).toBe(false);
+    expect(
+        beforeDispatch("deadline", { ...envelope, data: { test_files: [] } }),
+    ).toBe(false);
+    expect(
+        beforeDispatch("deadline", {
+            ...envelope,
+            answer: { state: "complete", reasons: [] },
+        }),
+    ).toBe(false);
 });

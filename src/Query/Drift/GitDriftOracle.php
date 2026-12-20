@@ -9,6 +9,7 @@ use Knossos\Git\DirtyPathSet;
 use Knossos\Git\GitCommand;
 use Knossos\Git\GitListingRunner;
 use Knossos\Git\GitProcessRunnerInterface;
+use Knossos\Query\RequestBudget;
 use Knossos\Store\ChunkedInQuery;
 use PDO;
 use Throwable;
@@ -156,6 +157,7 @@ final readonly class GitDriftOracle implements DriftOracle
     public function __construct(
         private PDO $pdo,
         ?GitProcessRunnerInterface $runner = null,
+        private ?RequestBudget $budget = null,
     ) {
         $this->runner = $runner ?? GitListingRunner::create();
     }
@@ -484,9 +486,13 @@ final readonly class GitDriftOracle implements DriftOracle
      */
     private function run(string $root, array $arguments): string
     {
+        $wait = min(self::TIMEOUT_MS, $this->budget?->waitMs() ?? self::TIMEOUT_MS);
+        if ($wait === 0) {
+            throw new \RuntimeException('Request deadline expired before git drift check.');
+        }
         return $this->runner->run(
             [...GitCommand::in($root), ...$arguments],
-            self::TIMEOUT_MS,
+            $wait,
             'drift query',
         );
     }

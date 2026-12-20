@@ -20,9 +20,9 @@ use PDO;
  */
 final readonly class ArchitectureContextService extends AbstractArchitectureQueryService
 {
-    public function __construct(PDO $pdo, ?Closure $clock, private GraphSummaryQuery $summaryQueries, private ChangeImpactQueryService $changeQueries, private ComponentQueryService $componentQueries, private LocationSuggestionService $locationQueries)
+    public function __construct(PDO $pdo, ?Closure $clock, private GraphSummaryQuery $summaryQueries, private ChangeImpactQueryService $changeQueries, private ComponentQueryService $componentQueries, private LocationSuggestionService $locationQueries, ?RequestBudget $budget = null)
     {
-        parent::__construct($pdo, $clock);
+        parent::__construct($pdo, $clock, $budget);
     }
 
     /**

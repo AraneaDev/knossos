@@ -16,9 +16,7 @@ use PDO;
 /**
  * The CI quality gate, the branch comparison, and the trend across snapshots.
  *
- * All three ask one question of two or more graphs: what moved. Each graph is
- * read one at a time and reduced to its {@see SnapshotMetrics} figures before
- * the next is read, so no answer here holds two graphs at once.
+ * Reduce one graph at a time to {@see SnapshotMetrics} to keep memory bounded.
  */
 final readonly class QualityGateQueryService extends AbstractArchitectureQueryService
 {
@@ -39,8 +37,9 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         private ArchitecturePolicyQueryService $policyQueries,
         private ProjectCatalogQueryService $catalog,
         private SnapshotDiffQuery $diffs,
+        ?RequestBudget $budget = null,
     ) {
-        parent::__construct($pdo, $clock);
+        parent::__construct($pdo, $clock, $budget);
         $this->snapshots = new SnapshotResolver($pdo);
         $this->metrics = new SnapshotMetrics($pdo, $clock);
     }
@@ -86,7 +85,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
     {
         $project = $this->project($projectId);
         self::validateBudgets($budgets, $policies);
-        $deadline = $timeoutMs === null ? null : $this->now() + max(0, $timeoutMs) * 1_000_000;
+        $deadline = $timeoutMs === null ? $this->budget?->deadline(GraphSizedBudget::MAX_MS) : $this->deadline(max(0, $timeoutMs));
         $activeScan = (string) ($project['active_scan_id'] ?? '');
         $baseline = $this->snapshots->resolve($projectId, $baselineSnapshot, $activeScan);
         $current = $this->snapshots->resolve($projectId, 'active', $activeScan);
@@ -378,7 +377,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         if ($limit < 2 || $limit > 20) {
             throw new InvalidArgumentException('limit must be between 2 and 20.');
         }
-        $deadline = $timeoutMs === null ? null : $this->now() + $timeoutMs * 1_000_000;
+        $deadline = $timeoutMs === null ? $this->budget?->deadline(GraphSizedBudget::MAX_MS) : $this->deadline($timeoutMs);
         $cache = new SnapshotMetricsCache($this->pdo);
         // Archives first, each stored as soon as it is computed, so a read
         // killed partway (the pane's is, at 30 s) still leaves the next one less to do.

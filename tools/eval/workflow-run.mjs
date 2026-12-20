@@ -92,6 +92,15 @@ function coverage(o, caseId, fixture, count) {
 function check(fixture, row, rows) {
     const { caseId, observations: o } = row;
     if (row.status !== "ok" || !o) return failure;
+    if (row.beforeDispatch)
+        return caseId === "deadline" &&
+            row.snapshot === null &&
+            o.answer?.state === "inconclusive" &&
+            o.answer.reasons?.length === 1 &&
+            o.answer.reasons[0] === "time_limit" &&
+            /deadline|time limit/i.test(o.summary)
+            ? "pass"
+            : failure;
     if (caseId.endsWith(":suggested")) return direction(row, rows);
     if (!["default", "limit-five", "deadline", "unresolved"].includes(caseId))
         return "pass";
@@ -304,7 +313,11 @@ async function run(checkout, out, root) {
                         },
                     });
                     snapshot ??= rows[0].snapshot;
-                    if (rows.some((r) => r.snapshot !== snapshot))
+                    if (
+                        rows.some(
+                            (r) => !r.beforeDispatch && r.snapshot !== snapshot,
+                        )
+                    )
                         throw Error("Snapshot changed");
                     if (
                         transport !== "cli" &&

@@ -10,6 +10,7 @@ use Knossos\Configuration\ProjectConfigurationLoader;
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\Drift\DriftCounts;
 use Knossos\Query\RefreshPolicy;
+use Knossos\Query\RequestBudget;
 use Knossos\Query\StalenessSnapshot;
 use Knossos\Runtime\ServerEnvironment;
 use Knossos\Scan\ProjectScanner;
@@ -56,7 +57,7 @@ final readonly class StaleScanRefresher
      * @param array<string, mixed> $arguments
      * @return array{0: list<string>, 1: ?StalenessSnapshot}
      */
-    public function refreshIfStale(array $arguments, ?CancellationToken $cancellation): array
+    public function refreshIfStale(array $arguments, ?CancellationToken $cancellation, ?RequestBudget $budget = null): array
     {
         // Normalised for the same reason string() normalises: a padded id looks
         // up no project, and silently skipping the refresh would leave the
@@ -77,7 +78,7 @@ final readonly class StaleScanRefresher
         // The snapshot comes from the probe rather than being assembled here,
         // so the verdict and the scan it describes cannot be read at two
         // different moments.
-        $snapshot = $this->queries->services()->stalenessProbe->snapshot($projectId);
+        $snapshot = $this->queries->services()->stalenessProbe->snapshot($projectId, $budget);
         $staleness = $snapshot->staleness;
         if (($staleness['state'] ?? null) !== 'stale') {
             return [[], $snapshot];
@@ -102,12 +103,19 @@ final readonly class StaleScanRefresher
             return [['refresh_if_stale: the graph is stale but the change set is unknown; call scan_project to refresh.'], $snapshot];
         }
         $root = $this->queries->projectRoot($projectId);
-        $decision = $this->queries->services()->refreshPolicy->decide($projectId, $drift, $this->refreshBudgetMs($root));
+        $refreshMs = min($this->refreshBudgetMs($root), $budget?->waitMs() ?? PHP_INT_MAX);
+        if ($budget?->waitMs() === 0) {
+            return [['refresh_if_stale: no time remains to refresh.'], $snapshot];
+        }
+        $decision = $this->queries->services()->refreshPolicy->decide($projectId, $drift, $refreshMs);
         if (!$decision->refresh) {
             return [['refresh_if_stale: ' . (string) $decision->reason], $snapshot];
         }
         if ($root === null) {
             return [['refresh_if_stale: the project root is unknown; serving the last complete graph.'], $snapshot];
+        }
+        if ($budget?->spent()) {
+            return [['refresh_if_stale: no time remains to refresh.'], $snapshot];
         }
         try {
             $this->scanner->scan($root, new ScanOptions(cancellation: $cancellation, startedBy: 'refresh'));
@@ -121,6 +129,16 @@ final readonly class StaleScanRefresher
             // row is itself part of the staleness verdict.
             return [[sprintf('refresh_if_stale: rescan failed (%s); serving the last complete graph.', ToolErrorMapper::publicMessage($error))], null];
         }
+    }
+
+    /** A project may explicitly allow a longer refresh for reads with no timeout option. */
+    public function configuredBudget(string $projectId): ?int
+    {
+        $root = $projectId === '' ? null : $this->queries->projectRoot($projectId);
+        if ($root === null || ($this->environment !== null && !$this->environment->admitsRoot($root))) {
+            return null;
+        }
+        return $this->refreshBudgetMs($root);
     }
 
     /**

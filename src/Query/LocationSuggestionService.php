@@ -20,9 +20,9 @@ use Throwable;
  */
 final readonly class LocationSuggestionService extends AbstractArchitectureQueryService
 {
-    public function __construct(PDO $pdo, ?Closure $clock, private ?SemanticRanker $semanticRanker = null)
+    public function __construct(PDO $pdo, ?Closure $clock, private ?SemanticRanker $semanticRanker = null, ?RequestBudget $budget = null)
     {
-        parent::__construct($pdo, $clock);
+        parent::__construct($pdo, $clock, $budget);
     }
 
     /** Rank where a described feature would fit the existing structure. */
@@ -30,7 +30,7 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
     {
         $project = $this->project($projectId);
         $tokens = $this->assertArguments($featureDescription, $limit, $maxMembers, $maxEdges, $timeoutMs, $rankingMode);
-        $deadline = $this->now() + ($timeoutMs * 1_000_000);
+        $deadline = $this->deadline($timeoutMs);
         $truncation = new Truncation();
 
         $boundaryRows = $this->boundaryRows($projectId, $truncation);

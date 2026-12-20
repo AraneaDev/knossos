@@ -21,10 +21,7 @@ use Throwable;
 /**
  * Answers what a change can affect, from the graph and from Git.
  *
- * Impact is a conservative static blast radius, deliberately over- rather than
- * under-inclusive, and every answer says so: a dependant listed here may not
- * actually break. Git churn weights the result so the components that also change
- * often surface first.
+ * Git churn prioritizes frequent changes among the possible static dependants.
  */
 final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryService
 {
@@ -43,9 +40,9 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
     /** Most bytes of a Git failure quoted back, which is plenty to name the cause. */
     private const MAX_REASON_BYTES = 500;
 
-    public function __construct(PDO $pdo, ?Closure $clock, private ImpactAnalysisQuery $impactQueries, private ?GitHistoryProvider $gitHistory = null, private ?GitWorkingTreeProvider $gitWorkingTree = null)
+    public function __construct(PDO $pdo, ?Closure $clock, private ImpactAnalysisQuery $impactQueries, private ?GitHistoryProvider $gitHistory = null, private ?GitWorkingTreeProvider $gitWorkingTree = null, ?RequestBudget $budget = null)
     {
-        parent::__construct($pdo, $clock);
+        parent::__construct($pdo, $clock, $budget);
     }
 
     /**
@@ -68,9 +65,6 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         $impact = $this->impactQueries->impactAnalysis($projectId, $symbol, $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs);
         $target = $impact->data['target'] ?? null;
         if (!is_array($target)) {
-            // Carry through which failure the underlying resolution hit, so the
-            // machine-readable reason does not report ambiguity for a name that
-            // matched nothing.
             $unmatched = ($impact->data['candidates'] ?? null) === [];
             return new ResultEnvelope(
                 $projectId,
@@ -94,9 +88,12 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         $gitMetadata = ['available' => false, 'reason' => 'provider_unavailable', 'since_days' => $sinceDays, 'max_commits' => $maxCommits];
         $history = ['files' => [], 'truncated' => false];
         $warnings = $impact->warnings;
-        if ($this->gitHistory !== null) {
+        $gitMs = min($timeoutMs, $this->budget?->waitMs() ?? $timeoutMs);
+        if ($gitMs === 0) {
+            $gitMetadata['reason'] = 'time_limit';
+        } elseif ($this->gitHistory !== null) {
             try {
-                $history = $this->gitHistory->history($project['root_realpath'], $sinceDays, $maxCommits, $timeoutMs);
+                $history = $this->gitHistory->history($project['root_realpath'], $sinceDays, $maxCommits, $gitMs);
                 $gitMetadata = [
                     'available' => true, 'reason' => null, 'since_days' => $sinceDays, 'max_commits' => $maxCommits,
                     'commits_examined' => $history['commits_examined'], 'truncated' => $history['truncated'],
@@ -115,8 +112,6 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $signal = is_string($path) && isset($history['files'][$path])
                 ? $history['files'][$path]
                 : ['commit_count' => 0, 'authors' => [], 'last_changed_at' => null];
-            // At least 1: impact_analysis stops at max_depth, so the farthest
-            // dependant scores 1 and the target itself max_depth + 1.
             $staticWeight = $maxDepth + 1 - $component['distance'];
             $score = ($signal['commit_count'] * 3) + count($signal['authors']) + $staticWeight;
             $ranking[] = [
@@ -140,7 +135,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         }
         $reasons = $impact->answer->reasons ?? throw new \LogicException();
         if (!$gitMetadata['available']) {
-            $reasons[] = 'git_unavailable';
+            $reasons[] = $gitMetadata['reason'] === 'time_limit' ? 'time_limit' : 'git_unavailable';
         } elseif ($history['truncated']) {
             $reasons[] = 'commit_limit';
         }
@@ -174,10 +169,8 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         }
         $this->confidenceThreshold($timeoutMs, $minConfidence);
         self::selectedEdgeKinds($edgeKinds, self::IMPACT_EDGE_KINDS, 'impact');
-        // One deadline shared across the whole request, Git and fan-out alike,
-        // instead of each per-component analysis resetting its own timeout (which
-        // could otherwise multiply into minutes of wall time for a single call).
-        $deadline = $this->now() + ($timeoutMs * 1_000_000);
+        // Git and the whole fan-out share one deadline.
+        $deadline = $this->deadline($timeoutMs);
         $changeSet = $this->changeSet($projectId, $files, $workingTree, $baseRef, $deadline);
         ['project' => $project, 'files' => $files, 'git' => $git, 'direct' => $direct, 'unresolved' => $unresolved] = $changeSet;
         $impacted = [];
@@ -268,7 +261,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             throw new InvalidArgumentException('max_depth must be between 1 and 8.');
         }
         self::assertLimit($limit);
-        $deadline = $this->now() + ($timeoutMs * 1_000_000);
+        $deadline = $this->deadline($timeoutMs);
         $changeSet = $this->changeSet($projectId, $files, $workingTree, $baseRef, $deadline);
         $direct = $changeSet['direct'];
         $reach = $direct === [] ? ['dependants' => [], 'truncation_reasons' => []]
@@ -321,10 +314,15 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         $minimumRank = $this->confidenceThreshold($timeoutMs, $minConfidence)[$minConfidence];
         $edgeKinds = self::selectedEdgeKinds($edgeKinds, self::IMPACT_EDGE_KINDS, 'impact');
         // One deadline for the whole request, Git included.
-        $deadline = $this->now() + ($timeoutMs * 1_000_000);
+        $deadline = $this->deadline($timeoutMs);
         $changeSet = $this->changeSet($projectId, $files, $workingTree, $baseRef, $deadline);
-        $search = (new TestReachSearch($this->pdo, $this->clock))
+        $nodes = min(TestReachSearch::MAX_VISITED, $this->budget?->allowance('nodes') ?? PHP_INT_MAX, $this->budget?->allowance('paths') ?? PHP_INT_MAX);
+        $edges = $this->budget?->allowance('edges') ?? TestReachSearch::MAX_EDGES;
+        $search = (new TestReachSearch($this->pdo, $this->clock, $nodes, $edges))
             ->search($projectId, array_column($changeSet['direct'], 'id'), $maxDepth, $edgeKinds, $minimumRank, $deadline);
+        $this->budget?->charge('nodes', $search['visited']);
+        $this->budget?->charge('paths', $search['visited']);
+        $this->budget?->charge('edges', $search['edges_examined']);
         // A file holding any test that reaches the change by a call is a direct one;
         // the rest reach it only because they build the application.
         $testFiles = $this->testFiles(array_diff_key($search['tests'], $search['wired']));
@@ -518,8 +516,13 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             if ($this->gitWorkingTree === null) {
                 throw new InvalidArgumentException('Working-tree change discovery is unavailable.');
             }
+            $remaining = $deadline - $this->now();
+            $gitMs = $this->budget === null ? max(1, (int) ceil($remaining / 1_000_000)) : intdiv($remaining, 1_000_000);
+            if ($gitMs < 1) {
+                return ['project' => $project, 'files' => [], 'git' => $git, 'direct' => [], 'unresolved' => [], 'direct_found' => 0, 'truncation_reasons' => ['time_limit']];
+            }
             try {
-                $changes = $this->gitWorkingTree->changes($project['root_realpath'], $baseRef, self::MAX_FILES, max(1, (int) ceil(($deadline - $this->now()) / 1_000_000)));
+                $changes = $this->gitWorkingTree->changes($project['root_realpath'], $baseRef, self::MAX_FILES, $gitMs);
             } catch (Throwable $error) {
                 throw new InvalidArgumentException('Working-tree change discovery failed: ' . substr($error->getMessage(), 0, self::MAX_REASON_BYTES), previous: $error);
             }
@@ -536,13 +539,8 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         $direct = [];
         if ($files !== []) {
             $placeholders = implode(',', array_fill(0, count($files), '?'));
-            // An `external_*` node is a symbol from outside the project (`count`, a vendor
-            // class) and an `endpoint` is a URL; each is filed under whichever file first
-            // named it. Neither is part of that file: counting it would make every other
-            // caller of the built-in or URL depend on the file. Read from the
-            // files to their nodes (CROSS JOIN keeps that order): left to the
-            // planner, every node of the project was read to keep the files'
-            // (the unary + keeps the project out of the node lookup).
+            // Read file first and exclude external symbols and endpoints
+            // merely referenced from this file.
             $statement = $this->pdo->prepare(
                 'SELECT n.id, n.kind, n.canonical_name, n.display_name, n.confidence, f.relative_path, n.start_line, n.end_line ' .
                 'FROM files f CROSS JOIN nodes n ON n.file_id = f.id WHERE f.project_id = ? AND f.relative_path IN (' . $placeholders . ') AND +n.project_id = f.project_id ' .

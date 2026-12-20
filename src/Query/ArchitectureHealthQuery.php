@@ -48,9 +48,9 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
      * @param DeadCodeCandidates|null $candidates the whole-project candidate
      *   search; built over the same connection when the caller holds none.
      */
-    public function __construct(PDO $pdo, ?Closure $clock = null, ?DependencyCycleQuery $cycles = null, ?DeadCodeCandidates $candidates = null)
+    public function __construct(PDO $pdo, ?Closure $clock = null, ?DependencyCycleQuery $cycles = null, ?DeadCodeCandidates $candidates = null, ?RequestBudget $budget = null)
     {
-        parent::__construct($pdo, $clock);
+        parent::__construct($pdo, $clock, $budget);
         $this->cycles = $cycles ?? new DependencyCycleQuery($pdo, $clock);
         $this->candidates = $candidates ?? new DeadCodeCandidates($pdo, $clock);
     }
@@ -84,13 +84,13 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         $pathPrefix = $pathPrefix === null || ltrim($pathPrefix, '/') === '' ? null : ltrim($pathPrefix, '/');
         $candidateBounds = ['limit' => $limit, 'max_nodes' => $maxNodes, 'max_edges' => $maxEdges, 'timeout_ms' => $timeoutMs, 'candidate_confidence' => $candidateConfidence, 'candidate_offset' => $candidateOffset, 'candidate_timeout_ms' => $candidateTimeoutMs, 'candidate_limit' => $candidateLimit, 'path_prefix' => $pathPrefix, 'include_annotated' => $includeAnnotated, 'include_examples' => $includeExamples, 'include_untyped_receiver' => $includeUntypedReceiver];
         if ($candidatesOnly) {
-            $found = $this->candidates->find($projectId, $edgeKinds, $minimumRank, $includeTests, $this->now() + ($candidateTimeoutMs * 1_000_000), $candidateConfidence, $candidateOffset, $candidateLimit, $pathPrefix, $includeAnnotated, $includeExamples, $includeUntypedReceiver);
+            $found = $this->candidates->find($projectId, $edgeKinds, $minimumRank, $includeTests, $this->deadline($candidateTimeoutMs), $candidateConfidence, $candidateOffset, $candidateLimit, $pathPrefix, $includeAnnotated, $includeExamples, $includeUntypedReceiver);
             $cycleListing?->answer($this->cycles->listing($projectId, $cycleListing, null));
 
             return $this->candidatesEnvelope($project, $candidateBounds + ['candidates_only' => true], $found);
         }
 
-        $deadline = $this->now() + ($timeoutMs * 1_000_000);
+        $deadline = $this->deadline($timeoutMs);
         $truncation = new Truncation();
         // The walk keeps three facts per node, not its row: names, files,
         // roles and boundaries are loaded for the reported page alone. A full
@@ -113,7 +113,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         }
 
         $ranked = $this->rankNodes($slice, $walk['metrics'], $cycleMembers, $includeExternal, $includeTests, $limit);
-        $candidateDeadline = $this->now() + ($candidateTimeoutMs * 1_000_000);
+        $candidateDeadline = $this->deadline($candidateTimeoutMs);
         $found = $this->candidates->find($projectId, $edgeKinds, $minimumRank, $includeTests, $candidateDeadline, $candidateConfidence, $candidateOffset, $candidateLimit, $pathPrefix, $includeAnnotated, $includeExamples, $includeUntypedReceiver);
         foreach (['hub_total', 'hotspot_total'] as $total) {
             if ($ranked[$total] > $limit) {
@@ -257,7 +257,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         $cycleScanTruncated = false;
         if ($this->now() <= $deadline) {
             $remainingMs = max(1, min(GraphSizedBudget::MAX_MS, (int) (($deadline - $this->now()) / 1_000_000)));
-            $graph = $this->cycles->searched($graph, $this->now() + ($remainingMs * 1_000_000));
+            $graph = $this->cycles->searched($graph, $this->deadline($remainingMs));
             $cycleResult = $this->cycles->listing($projectId, new CycleListing($edgeKinds, $minConfidence, 100, $graph['read']['max_nodes'], $graph['read']['max_edges'], $remainingMs), $graph);
             $cycleScanTruncated = $cycleResult->answer?->state !== 'complete' || $cycleResult->presentation['cycles']['more'];
             foreach ($cycleResult->data['cycles'] as $cycle) {

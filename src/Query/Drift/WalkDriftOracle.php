@@ -6,6 +6,7 @@ namespace Knossos\Query\Drift;
 
 use Knossos\Discovery\FileFingerprint;
 use Knossos\Discovery\ProjectDiscoverer;
+use Knossos\Query\RequestBudget;
 use PDO;
 
 /**
@@ -62,7 +63,7 @@ final readonly class WalkDriftOracle implements DriftOracle
      *        how often the question is asked, which is the one thing the
      *        per-directory budget bounds and nothing else can observe.
      */
-    public function __construct(private PDO $pdo, private ?TrackedPathPredicate $paths = null) {}
+    public function __construct(private PDO $pdo, private ?TrackedPathPredicate $paths = null, private ?RequestBudget $budget = null) {}
 
     /**
      * What changed on disk since the scan: content edits, additions, and
@@ -78,7 +79,7 @@ final readonly class WalkDriftOracle implements DriftOracle
      */
     public function drift(string $projectId, string $activeScanId, string $root, ?string $finishedAt): ?DriftCounts
     {
-        if (!is_dir($root)) {
+        if ($this->budget?->spent() || !is_dir($root)) {
             return null;
         }
         // A cheap early exit on the rows alone, so a project far past the
@@ -133,6 +134,9 @@ final readonly class WalkDriftOracle implements DriftOracle
         $directories = [];
         $holders = [];
         foreach ($tracked as $relativePath => $contentHash) {
+            if ($this->budget?->spent()) {
+                return null;
+            }
             $absolute = $root . '/' . $relativePath;
             $holders[dirname($absolute)] = true;
             // filemtime() here is only an existence probe, not a comparison: a

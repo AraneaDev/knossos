@@ -80,7 +80,7 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
         $endpointTruncation = new Truncation();
         $sourceSet = $this->flowEndpointSet($projectId, $source, $endpointTruncation);
         $targetSet = $this->flowEndpointSet($projectId, $target, $endpointTruncation);
-        $deadline = $this->now() + ($timeoutMs * 1_000_000);
+        $deadline = $this->deadline($timeoutMs);
         $truncation = new Truncation();
         $search = $this->searchFlows($projectId, $sourceSet, $targetSet, $maxDepth, $maxPaths, $edgeKinds, $minimumRank, $deadline, $truncation, $profile);
         $truncation->add(...$endpointTruncation->reasons());

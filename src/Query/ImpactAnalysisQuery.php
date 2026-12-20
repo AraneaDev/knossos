@@ -13,21 +13,15 @@ use Knossos\Scanner\Protocol\ConfidenceRank;
 /**
  * What depends on a component: `impact_analysis`'s conservative static blast radius.
  *
- * Walks backward along the dependency relationships, the wider set the
- * cycle search reads too, so a change's dependants are everything that could
- * notice it rather than only what a request passes through. It over-reports
- * by design and says so; change impact builds on it, one analysis per
- * changed component, under one shared deadline.
+ * Walk backwards across dependency kinds, sharing a deadline across
+ * the conservative impact estimates for every changed component.
  */
 final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryService
 {
     /** The most members of a class or module the walk starts from. */
     private const MAX_MEMBERS = 500;
 
-    /**
-     * The largest `limit` a caller may set: the pane's rings read up to this
-     * many dependants. The MCP tool keeps its own, smaller bound.
-     */
+    /** Upper bound for pane rings. MCP imposes a smaller limit. */
     public const MAX_LIMIT = 1500;
 
     /**
@@ -61,7 +55,7 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
         // A caller (e.g. changed_files_impact fanning out over many components)
         // can pass one shared deadline so the whole request is bounded, instead
         // of each analysis resetting its own timeout.
-        $deadline ??= $this->now() + ($timeoutMs * 1_000_000);
+        $deadline ??= $this->deadline($timeoutMs);
         $truncation = new Truncation();
         $search = $this->searchDependants($projectId, [$target], $maxDepth, $limit, $edgeKinds, $confidenceRank[$minConfidence], $deadline, $truncation, $seedMembers, $frameworkHooks);
 
@@ -185,8 +179,6 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
         $expired = $wholePages ? fn(): bool => $this->now() > $deadline : null;
         // Read at most once per walk, and only once it meets a trait impl's method.
         $traitImpls = new ExternalTraitImpls($this->pdo);
-        // A head index instead of array_shift, which re-indexes the whole queue
-        // on every pop; the visit order is the same first-in, first-out order.
         $head = 0;
         $dependants = [];
         $recordIndex = [];
@@ -196,11 +188,13 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
         // Every edge read, by "source>target", into the node it counts for.
         $links = [];
         while (isset($queue[$head])) {
-            // No visit bound: only accepted dependants are queued, and at most
-            // $limit are accepted, so at most $limit + 1 states are visited
-            // (without a limit, the components within max_depth, each once).
+            // Accepted dependants are queued once each, plus the seeds.
             if ($this->now() > $deadline) {
                 $truncation->add('time_limit');
+                break;
+            }
+            if ($this->budget?->charge('nodes', 1) === false) {
+                $truncation->add('node_limit');
                 break;
             }
             [$current, $distance] = $queue[$head];
@@ -211,6 +205,10 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
             // The trait's default methods call the hook: the crossing stands in for calls, so it needs them selected.
             $hookOf = in_array('calls', $edgeKinds, true) ? self::hookOf($projectId, $current, $traitImpls) : [];
             foreach ($this->dependantEdges($projectId, $current, $edgeKinds, $minimumRank, $frameworkHooks, $hookOf, $edgePageTruncation, $expired) as $edge) {
+                if ($this->budget?->charge('edges', 1) === false) {
+                    $truncation->add('edge_limit');
+                    break 2;
+                }
                 if ($distance >= $maxDepth) {
                     if (!isset($seen[$edge['source_id']])) {
                         $truncation->add('depth_horizon');
@@ -233,6 +231,10 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
                 if ($node === null) {
                     continue;
                 }
+                if ($this->budget?->charge('paths', 1) === false) {
+                    $truncation->add('path_limit');
+                    break 2;
+                }
                 $seen[$node['id']] = true;
                 $dependants[] = $this->recordDependant($node, $edge, $current, $distance, $pathConfidence, $bestRank, $throughMember);
                 // Keep the overflow row until the caller records its identity.
@@ -244,8 +246,7 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
                 $queue[] = [$node, $distance + 1];
             }
         }
-        // A hub with more than 500 inbound edges of the selected kinds had
-        // some silently dropped; surface it instead of claiming completeness.
+        // Preserve any per-node edge cut alongside the global stop reason.
         $truncation->add(...$edgePageTruncation->reasons());
 
         return ['dependants' => $dependants, 'visited' => $visited, 'links' => array_values($links)];

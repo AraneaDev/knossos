@@ -60,9 +60,9 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
      * @param ?GitWorkingTreeProvider $gitWorkingTree where scope `git-diff` reads the changed files; null makes that scope an error
      * @param ?FixtureCheckService $fixtures what computes `FIXTURE_DRIFT`; one over the same database by default
      */
-    public function __construct(PDO $pdo, ?Closure $clock = null, private ?GitWorkingTreeProvider $gitWorkingTree = null, private ?FixtureCheckService $fixtures = null)
+    public function __construct(PDO $pdo, ?Closure $clock = null, private ?GitWorkingTreeProvider $gitWorkingTree = null, private ?FixtureCheckService $fixtures = null, ?RequestBudget $budget = null)
     {
-        parent::__construct($pdo, $clock);
+        parent::__construct($pdo, $clock, $budget);
     }
 
     /**
@@ -88,7 +88,7 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
     ): ResultEnvelope {
         $project = $this->project($projectId);
         $tier = self::validated($limit, $offset, $confidence, $category, $tier, $scope, $baseRef, $timeoutMs);
-        $deadline = $this->now() + $timeoutMs * 1_000_000;
+        $deadline = $this->deadline($timeoutMs);
         $ref = $baseRef ?? self::DEFAULT_REF;
         [$changed, $born] = $scope === 'git-diff' ? $this->changed((string) $project['root_realpath'], $baseRef, $deadline) : [null, true];
         $suppressions = ActiveTestFindings::suppressionsOf((string) $project['root_realpath']);

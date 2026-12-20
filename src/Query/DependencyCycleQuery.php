@@ -30,13 +30,8 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
     /**
      * Strongly connected components, bounded by node, edge, and time limits.
      *
-     * The search runs in two phases. The whole selected graph is read as bare
-     * endpoint pairs and searched first; names, file paths and lines are loaded
-     * afterwards, and only for the members and edges of the components that are
-     * reported. Reading every edge with both endpoints and its file attached
-     * cost two orders of magnitude more than the search itself, so on a graph of
-     * a few tens of thousands of edges the deadline ran out while rows were
-     * still being read, and the search reported no cycles at all.
+     * Search bare endpoint pairs. Loading names, file paths and lines for
+     * every edge would dominate the deadline, so hydrate only reported cycles.
      *
      * max_nodes counts only the nodes that take part in a selected edge, so a
      * symbol nothing depends on and that depends on nothing never uses it up.
@@ -87,7 +82,9 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             throw new InvalidArgumentException('offset must be at least 0.');
         }
 
-        $deadline = $this->now() + ($timeoutMs * 1_000_000);
+        $deadline = $this->deadline($timeoutMs);
+        $maxNodes = min($maxNodes, $this->budget?->allowance('nodes') ?? $maxNodes);
+        $maxEdges = min($maxEdges, $this->budget?->allowance('edges') ?? $maxEdges);
         // One read transaction over both phases, so the details are loaded
         // from the same snapshot the search ran over; a scan that commits in
         // between cannot take away a row the search counted on.
@@ -107,6 +104,8 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             }
         }
 
+        $this->budget?->charge('nodes', $search['nodes_examined']);
+        $this->budget?->charge('edges', $search['edges_examined']);
         return $this->cyclesEnvelope($project, $search, ['limit' => $limit, 'max_nodes' => $maxNodes, 'max_edges' => $maxEdges, 'timeout_ms' => $timeoutMs], $withinType, $includeFacades, [$edgeKinds, $confidenceRank[$minConfidence], $offset]);
     }
 
@@ -142,7 +141,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             return $this->dependencyCycles($projectId, $listing->edgeKinds, $listing->minConfidence, $listing->limit, $listing->maxNodes, $listing->maxEdges, $listing->timeoutMs, withinType: $listing->withinType, includeFacades: $listing->includeFacades, includeDeferredImports: $listing->includeDeferredImports);
         }
         $project = $this->project($projectId);
-        $search = $this->cycleSearch($graph, $confidenceRank, $listing->limit, $this->now() + ($listing->timeoutMs * 1_000_000), false, [], $listing->withinType);
+        $search = $this->cycleSearch($graph, $confidenceRank, $listing->limit, $this->deadline($listing->timeoutMs), false, [], $listing->withinType);
 
         $timeoutMs = isset($graph['scan']) && $windowMs !== null ? $windowMs : $listing->timeoutMs;
 

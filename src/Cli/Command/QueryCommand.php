@@ -10,13 +10,13 @@ use Knossos\Cli\CliCommandContext;
 use Knossos\Cli\ProjectReference;
 use Knossos\Git\ProcessGitHistoryProvider;
 use Knossos\Git\ProcessGitWorkingTreeProvider;
+use Knossos\Mcp\QueryAdmission;
 use Knossos\Mcp\ResultEnricher;
 use Knossos\Mcp\ToolArgumentPreflight;
 use Knossos\Mcp\ToolArgumentSpec;
 use Knossos\Mcp\ToolBindings;
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\CreationBrief\CreationBriefRenderer;
-use Knossos\Query\StalenessProbe;
 use Knossos\Result\AnalyticalProjection;
 use Knossos\Result\ResultEnvelope;
 
@@ -93,6 +93,7 @@ final class QueryCommand implements CliCommand
     /** {@inheritDoc} */
     public function run(string $command, array $positionals, array $options, CliCommandContext $context): int
     {
+        $admitted = hrtime(true);
         $tool = self::tool($command);
         // Every command but list-projects names its project first: read the graph that holds it.
         if (isset(ToolBindings::arguments($tool)['project_id'], $positionals[0])) {
@@ -101,12 +102,17 @@ final class QueryCommand implements CliCommand
         $arguments = $this->arguments($tool, $positionals, $options, $context);
         $values = ToolBindings::read($tool, $arguments);
         ToolArgumentPreflight::check($tool, $arguments);
-        $result = ToolBindings::call($tool, $this->queries($command, $context), $values);
-
-        if ($result->answer !== null) {
-            $enricher = new ResultEnricher(new StalenessProbe($context->database()));
-            $result = $enricher->enrich($result, $tool, 'full', arguments: array_intersect_key($values, $arguments));
-        }
+        $queries = $this->queries($command, $context);
+        $budget = QueryAdmission::budget($tool, $queries, $values, $admitted);
+        $dispatch = static function () use ($tool, $queries, $values, $budget, $arguments): ResultEnvelope {
+            $result = ToolBindings::call($tool, $queries, $values, $budget);
+            if ($result->answer === null) {
+                return $result;
+            }
+            $enricher = new ResultEnricher($queries->services()->stalenessProbe);
+            return $enricher->enrich($result, $tool, 'full', arguments: array_intersect_key($values, $arguments), budget: $budget);
+        };
+        $result = $budget === null ? $dispatch() : $budget->run($queries->services()->pdo, $dispatch);
         return $this->render($command, $result, $options, $context);
     }
 
@@ -187,9 +193,10 @@ final class QueryCommand implements CliCommand
     private function render(string $command, ResultEnvelope $result, array $options, CliCommandContext $context): int
     {
         $json = $context->options->flag($options, 'json');
-        if ($result->answer?->reasons === ['missing_graph']) {
+        if ($result->answer?->reasons === ['missing_graph'] || ($result->data === [] && $result->answer?->reasons === ['time_limit'])) {
             $context->output($result->jsonSerialize(), $json, $result->summary);
-            return CliCommand::EXIT_ERROR;
+            return $result->answer->reasons === ['time_limit'] && !in_array($command, ['check-architecture', 'quality-gate'], true)
+                ? CliCommand::EXIT_OK : CliCommand::EXIT_ERROR;
         }
         $text = match ($command) {
             'list-projects' => self::projectLines($result),
