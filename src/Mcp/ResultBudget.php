@@ -61,7 +61,7 @@ final readonly class ResultBudget
                     empty($arguments['policies']) ? '' : ' --policies=policies.json',
                 );
                 $why = 'SARIF omitted to fit max_bytes. Save the original budgets and any policies as JSON and run this command with authorized project access.';
-                $enriched = $enriched->with(nextSteps: [['shell' => $command, 'why' => $why]], meta: ['omitted_artifacts' => ['sarif']] + ($enriched->meta ?? []))->withWarnings([$why]);
+                $enriched = $enriched->with(nextSteps: [['shell' => $command, 'why' => $why], ...$enriched->nextSteps], meta: ['omitted_artifacts' => ['sarif']] + ($enriched->meta ?? []))->withWarnings([$why]);
                 continue;
             }
             if ($this->budget?->remainingMs() === 0) {
@@ -141,7 +141,7 @@ final readonly class ResultBudget
 
     /**
      * Once the deadline passes, skip the recursive trimming loop. A single
-     * pass over declared top-level previews preserves the search verdict.
+     * pass over declared preview paths preserves the search verdict.
      *
      * @param array<string, mixed> $data
      * @param list<array<string, mixed>> $evidence
@@ -156,10 +156,10 @@ final readonly class ResultBudget
         if ($final->meta['result_bytes'] <= $maxBytes) {
             return $final;
         }
-        foreach ($enriched->presentation as $name => $counts) {
-            if (!empty($data[$name]) && is_array($data[$name]) && array_is_list($data[$name]) && !in_array($name, self::WHOLE_SEQUENCES, true)) {
-                $dropped[$name] = ($dropped[$name] ?? 0) + count($data[$name]);
-                $data[$name] = [];
+        foreach (array_keys($enriched->presentation) as $name) {
+            $count = self::dropPreview($data, $name);
+            if ($count > 0) {
+                $dropped[$name] = ($dropped[$name] ?? 0) + $count;
             }
         }
         if ($evidence !== []) {
@@ -169,6 +169,32 @@ final readonly class ResultBudget
         self::pruneLegends($data, [], $dropped);
         $final = $this->candidate($enriched, $data, [], $dropped);
         return $final->meta['result_bytes'] <= $maxBytes ? $final : BudgetedResult::error($enriched, $maxBytes, $this->profile);
+    }
+
+    /**
+     * Resolve a declared list without walking its rows. Its parent may already
+     * have been omitted, and decision records are mandatory at every depth.
+     *
+     * @param array<string, mixed> $data
+     */
+    private static function dropPreview(array &$data, string $name): int
+    {
+        $path = explode('.', $name);
+        $paged = self::pagedList($data);
+        $rows = &$data;
+        foreach ($path as $depth => $key) {
+            if (!is_array($rows[$key] ?? null) || in_array($key, self::WHOLE_SEQUENCES, true)
+                || ($depth === 2 && $key === self::WHOLE_PAGED_MEMBERS && $path[0] === $paged)) {
+                return 0;
+            }
+            $rows = &$rows[$key];
+        }
+        if (!array_is_list($rows)) {
+            return 0;
+        }
+        $count = count($rows);
+        $rows = [];
+        return $count;
     }
 
     /**
@@ -354,7 +380,7 @@ final readonly class ResultBudget
      * budget left four names of a 61-member cycle and no way to read the
      * rest, where dropping whole cycles leaves a next_offset to resume at.
      */
-    private const WHOLE_SEQUENCES = ['nodes', 'hops', 'answer', 'sections', 'sarif', 'omitted_sections', 'component_legend', 'boundary_legend', 'bounds', 'profile_filter', 'reasons', 'truncation_reasons', 'candidate_truncation_reasons'];
+    private const WHOLE_SEQUENCES = ['nodes', 'hops', 'answer', 'sections', 'checks', 'sarif', 'omitted_sections', 'component_legend', 'boundary_legend', 'bounds', 'profile_filter', 'reasons', 'truncation_reasons', 'candidate_truncation_reasons'];
 
     /** The key of a paged record's list that stays whole; see WHOLE_SEQUENCES. */
     private const WHOLE_PAGED_MEMBERS = 'members';

@@ -12,6 +12,7 @@ use Knossos\Mcp\ToolService;
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\RequestBudget;
 use Knossos\Query\StalenessProbe;
+use Knossos\Query\StalenessSnapshot;
 use Knossos\Result\Answer;
 use Knossos\Result\Presentation;
 use Knossos\Result\ResultEnvelope;
@@ -22,6 +23,66 @@ use PHPUnit\Framework\Attributes\Group;
 
 final class MaxCharsTest extends KnossosTestCase
 {
+    #[Group('mcp')]
+    public function testExpiryPreservesANestedReviewVerdictAndCounts(): void
+    {
+        $rows = array_fill(0, 100, ['name' => str_repeat('x', 60)]);
+        $result = new ResultEnvelope('p', 's', 'Reviewed changes.', [
+            'change' => ['direct_components' => $rows, 'answer' => Answer::complete()->jsonSerialize()],
+        ], answer: Answer::complete(), presentation: ['change.direct_components' => Presentation::list(125, 100)]);
+        $budget = RequestBudget::start(1, static fn(): int => 2_000_000, 0);
+        $reply = (new ResultEnricher(new StalenessProbe($this->freshTestDatabase())))->enrich($result, 'review_diff', 'full', 2000, budget: $budget);
+        self::assertSame('complete', $reply->answer?->state);
+        self::assertSame('complete', $reply->data['change']['answer']['state']);
+        $shown = count($reply->data['change']['direct_components']);
+        self::assertSame(Presentation::list(125, $shown), $reply->presentation['change.direct_components']);
+        self::assertSame(100 - $shown, $reply->meta['dropped_items']['change.direct_components']);
+        self::assertLessThanOrEqual(2000, strlen(json_encode($reply, \Knossos\Mcp\JsonRpc::WIRE_FLAGS)));
+    }
+
+    #[Group('mcp')]
+    public function testAllGateChecksOutlastCycleDetailsEvenAfterExpiry(): void
+    {
+        $checks = [];
+        foreach (range(1, 8) as $index) {
+            $answer = $index === 8 ? Answer::inconclusive('baseline_has_no_test_findings') : Answer::complete();
+            $checks[] = ['metric' => "m$index", 'actual' => 1, 'limit' => 2, 'passed' => $index !== 8, 'answer' => $answer->jsonSerialize()];
+        }
+        $result = new ResultEnvelope('p', 's', 'Gate incomplete.', [
+            'passed' => false, 'checks' => $checks, 'new_cycle_members' => [['size' => 1, 'members' => [['canonical_name' => str_repeat('x', 1100)]]]],
+        ], answer: Answer::partial('baseline_has_no_test_findings'), presentation: [
+            'checks' => Presentation::list(8, 8), 'new_cycle_members' => Presentation::list(1, 1),
+        ]);
+        $enricher = new ResultEnricher(new StalenessProbe($this->freshTestDatabase()));
+        foreach ([null, RequestBudget::start(1, static fn(): int => 2_000_000, 0)] as $budget) {
+            $reply = $enricher->enrich($result, 'quality_gate', 'full', 2000, budget: $budget);
+            self::assertSame('partial', $reply->answer?->state);
+            self::assertSame($checks, $reply->data['checks']);
+            self::assertSame(Presentation::list(8, 8), $reply->presentation['checks']);
+            self::assertSame([], $reply->data['new_cycle_members']);
+            self::assertLessThanOrEqual(2000, strlen(json_encode($reply, \Knossos\Mcp\JsonRpc::WIRE_FLAGS)));
+        }
+    }
+
+    #[Group('mcp')]
+    public function testSarifRecoveryKeepsStaleRefreshGuidanceAndOptOut(): void
+    {
+        $result = new ResultEnvelope('p', 's', 'Gate', [
+            'baseline_snapshot' => 'b', 'sarif' => ['runs' => [['message' => str_repeat('x', 3000)]]],
+        ], answer: Answer::complete());
+        $snapshot = new StalenessSnapshot('p', ['state' => 'stale'], 's');
+        $enricher = new ResultEnricher(new StalenessProbe($this->freshTestDatabase()));
+        foreach ([[], ['policies' => [['id' => str_repeat('x', 3000)]]]] as $extra) {
+            $reply = $enricher->enrich($result, 'quality_gate', 'full', 2000, $snapshot, $extra + ['refresh_if_stale' => false]);
+            $wire = $reply->jsonSerialize();
+            self::assertSame(['cli', 'refresh'], array_column($wire['actions'], 'kind'));
+            self::assertStringContainsString('--sarif', $wire['actions'][0]['command']);
+            self::assertFalse($wire['actions'][1]['args']['refresh_if_stale']);
+            self::assertSame('stale', $wire['freshness']['state']);
+            self::assertLessThanOrEqual(2000, strlen(json_encode($reply, \Knossos\Mcp\JsonRpc::WIRE_FLAGS)));
+        }
+    }
+
     #[Group('mcp')]
     public function testMinimalInspectionSpendsBytesOnEvidenceBeforeScannerAttributes(): void
     {
