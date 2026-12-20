@@ -15,6 +15,7 @@ use Throwable;
 final readonly class PageStore
 {
     private const QUOTA = 32 * 1024 * 1024;
+    private const UNIT_LIMIT = 2 * 1024 * 1024;
     private const TTL = 600;
     private const MAX_ROWS = 100000;
     private const MAX_PAGE = 1000;
@@ -29,10 +30,8 @@ final readonly class PageStore
         'rank', 'score', 'distance', 'depth', 'count', 'size', 'weight', 'fan_in', 'fan_out',
         'total', 'changed', 'added', 'removed', 'severity', 'status', 'rule_id', 'category',
     ];
-    private const NESTED = [
-        'component', 'node', 'target', 'via', 'members', 'roles', 'boundaries', 'edges',
-        'nodes', 'components', 'files', 'evidence', 'from', 'to', 'location', 'items',
-    ];
+    private const DESCRIPTOR = ['id', 'kind', 'name', 'canonical_name', 'display_name', 'origin', 'confidence', 'type'];
+    private const CITATION = ['path', 'start_line', 'end_line', 'start_column', 'end_column', 'line', 'component_id', 'edge_id', 'file_id', 'source_id', 'target_id', 'kind'];
 
     /** @param (Closure(): int)|null $clock Unix seconds. A null path disables storage. */
     public function __construct(private ?string $path, private ?Closure $clock = null) {}
@@ -51,25 +50,27 @@ final readonly class PageStore
             return null;
         }
         try {
+            $memoryLimit = ini_parse_quantity((string) ini_get('memory_limit'));
+            if (!self::hasHeadroom($memoryLimit)) {
+                return null;
+            }
             $identity = $scope->encode();
             if ($identity === null || !self::safeLegends($legends)) {
                 return null;
             }
             $bytes = strlen($identity);
             $refs = [];
-            $strings = preg_match('/(^|\.)(files|changed_files|unresolved_files|members|via|components|tests|paths|items)$/D', $scope->section);
+            $parts = explode('.', $scope->section);
+            $section = end($parts);
             $encoded = [];
             for ($i = $offset; $i < $total; ++$i) {
-                $remaining = self::QUOTA - $bytes;
+                $remaining = self::UNIT_LIMIT;
                 $row = $rows[$i];
-                if (is_array($row) ? array_is_list($row) : !$strings) {
-                    return null;
-                }
-                if (!self::safeRow($row, $remaining)) {
+                if (!self::hasHeadroom($memoryLimit) || !self::fitsUnit($row, $remaining) || !self::safeRow($row, $section)) {
                     return null;
                 }
                 if ($legends !== []) {
-                    self::references($row, $refs);
+                    self::references($row, $refs, $legends);
                 }
                 $encoded[$i] = self::json($row);
                 $bytes += strlen($encoded[$i]);
@@ -78,6 +79,9 @@ final readonly class PageStore
                 }
             }
 
+            if (!self::hasHeadroom($memoryLimit)) {
+                return null;
+            }
             $legend = self::json(self::referencedLegends($legends, $refs));
             $bytes += strlen($legend);
             if ($bytes > self::QUOTA) {
@@ -267,20 +271,47 @@ final readonly class PageStore
      */
     private static function safeLegends(array $legends): bool
     {
-        $remaining = self::QUOTA;
+        $remaining = self::UNIT_LIMIT;
+        if (!self::fitsUnit($legends, $remaining)) {
+            return false;
+        }
         foreach ($legends as $name => $entries) {
             if (!in_array($name, ['component_legend', 'boundary_legend'], true) || !is_array($entries)) {
                 return false;
             }
             foreach ($entries as $key => $entry) {
-                $remaining -= strlen((string) $key);
-                $identity = $name === 'component_legend' ? 'kind' : 'name';
-                if (!is_array($entry) || !is_string($entry[$identity] ?? null) || !self::safeRow($entry, $remaining)) {
+                if (!self::label((string) $key) || !is_array($entry)) {
+                    return false;
+                }
+                if ($name === 'boundary_legend') {
+                    if (count($entry) !== 2 || !self::label($entry['name'] ?? null) || !in_array($entry['source'] ?? null, ['explicit', 'inferred'], true)) {
+                        return false;
+                    }
+                } elseif (!self::componentLegend($entry)) {
                     return false;
                 }
             }
         }
         return true;
+    }
+
+    /**
+     * Admit only the non-source fields emitted by ComponentLegend.
+     * @param array<string, mixed> $entry
+     */
+    private static function componentLegend(array $entry): bool
+    {
+        foreach ($entry as $key => $value) {
+            $valid = match ($key) {
+                'kind', 'origin', 'confidence', 'id' => self::label($value),
+                'boundaries', 'roles' => self::collection($key, $value),
+                default => false,
+            };
+            if (!$valid) {
+                return false;
+            }
+        }
+        return isset($entry['kind']);
     }
 
     /**
@@ -296,7 +327,7 @@ final readonly class PageStore
             $entries = array_intersect_key($legends[$name] ?? [], $refs);
             if ($entries !== []) {
                 $kept[$name] = $entries;
-                self::references($entries, $refs);
+                self::references($entries, $refs, $legends);
             }
         }
         return $kept;
@@ -305,47 +336,141 @@ final readonly class PageStore
     /**
      * Collect candidate legend keys in the same way as the final result formatter.
      * @param array<string, true> $refs
+     * @param array<string, mixed> $legends
      */
-    private static function references(mixed $value, array &$refs): void
+    private static function references(mixed $value, array &$refs, array $legends): void
     {
-        if (is_string($value)) {
+        if (is_string($value) && (isset($legends['component_legend'][$value]) || isset($legends['boundary_legend'][$value]))) {
             $refs[$value] = true;
         } elseif (is_array($value)) {
             foreach ($value as $item) {
-                self::references($item, $refs);
+                self::references($item, $refs, $legends);
             }
         }
     }
 
-    /** Validate every level before encoding. Lists of names and paths are also valid rows. */
-    private static function safeRow(mixed $row, int &$remaining, int $depth = 0): bool
+    /**
+     * Bound each encoding allocation before calling json_encode. A control
+     * byte can expand to six JSON bytes. Charge overhead for every list
+     * element and key, even when many values share one PHP string.
+     */
+    private static function fitsUnit(mixed $value, int &$remaining, int $depth = 0): bool
     {
-        if (is_string($row)) {
-            $remaining -= strlen($row) + 2;
-            return $remaining >= 0;
+        $remaining -= 32;
+        if (is_string($value)) {
+            $remaining -= 6 * strlen($value);
         }
-        if (!is_array($row) || $depth > 10 || count($row) > self::MAX_ROWS) {
+        if ($remaining < 0 || $depth > 8) {
             return false;
         }
-        $remaining -= 2;
-        $list = array_is_list($row);
-        foreach ($row as $key => $value) {
-            if ($remaining < 0) {
-                return false;
-            }
-            if ($list || in_array($key, self::NESTED, true)) {
-                if (!self::safeRow($value, $remaining, $depth + 1)) {
+        if (is_array($value)) {
+            foreach ($value as $key => $item) {
+                $remaining -= 6 * strlen((string) $key);
+                if (!self::fitsUnit($item, $remaining, $depth + 1)) {
                     return false;
                 }
-            } elseif ($key === 'source' && in_array($value, ['explicit', 'inferred'], true)) {
-                continue;
-            } elseif (!in_array($key, self::FIELDS, true) || (!is_scalar($value) && $value !== null)) {
-                return false;
-            } else {
-                $remaining -= strlen($key) + (is_string($value) ? strlen($value) : 1);
             }
         }
-        return $remaining >= 0;
+        return true;
+    }
+
+    /** Leave room for temporary JSON buffers, the result wrapper and SQLite. */
+    private static function hasHeadroom(int $memoryLimit): bool
+    {
+        return $memoryLimit < 0 || $memoryLimit - memory_get_usage(true) >= 12 * 1024 * 1024;
+    }
+
+    /** Restrict text to bounded, single-line graph identifiers, names and paths. */
+    private static function label(mixed $value): bool
+    {
+        return is_string($value) && strlen($value) <= 65536
+            && preg_match('~\A[\p{L}\p{M}\p{N}_./\\\\:@$#,+()\[\] -]+\z~u', $value) === 1;
+    }
+
+    /**
+     * A nested record can only contain the scalar fields declared for its type.
+     * @param list<string> $fields
+     */
+    private static function record(mixed $value, array $fields): bool
+    {
+        if (!is_array($value) || array_is_list($value)) {
+            return false;
+        }
+        foreach ($value as $key => $item) {
+            if (!in_array($key, $fields, true) || !self::scalar($key, $item)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Never treat string values as records or accept arbitrary text in numeric columns. */
+    private static function scalar(string $key, mixed $value): bool
+    {
+        if (in_array($key, ['line', 'start_line', 'end_line', 'start_column', 'end_column', 'distance', 'depth', 'count', 'rank', 'size'], true)) {
+            return $value === null || is_int($value);
+        }
+        return $value === null || is_bool($value) || is_int($value) || is_float($value) || self::label($value);
+    }
+
+    /** Each citation needs a graph identifier or a path, with optional coordinates. */
+    private static function citation(mixed $item): bool
+    {
+        return self::record($item, self::CITATION)
+            && (is_string($item['path'] ?? null) || is_string($item['component_id'] ?? null) || is_string($item['edge_id'] ?? null));
+    }
+
+    /** Only descriptor lists whose schemas use symbolic references can hold strings. */
+    private static function collection(string $key, mixed $value): bool
+    {
+        if (!is_array($value) || !array_is_list($value)) {
+            return false;
+        }
+        foreach ($value as $item) {
+            $valid = match ($key) {
+                'evidence' => self::citation($item),
+                'roles', 'boundaries' => self::label($item) && !str_contains($item, ' '),
+                'via', 'files' => self::label($item),
+                'members', 'components' => self::label($item) || self::record($item, self::DESCRIPTOR),
+                'nodes' => self::record($item, self::DESCRIPTOR),
+                'edges' => self::record($item, ['id', 'kind', 'source_id', 'target_id', 'edge_id', 'confidence', 'weight']),
+                'items' => self::record($item, self::FIELDS),
+                default => false,
+            };
+            if (!$valid) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Validate each nested field against its own shape, without a generic recursive fallback. */
+    private static function safeRow(mixed $row, string $section): bool
+    {
+        if ($section === 'evidence') {
+            return self::citation($row);
+        }
+        if (!is_array($row)) {
+            return in_array($section, ['files', 'changed_files', 'unresolved_files', 'members', 'via', 'components', 'tests', 'paths', 'items'], true)
+                && self::label($row);
+        }
+        if (array_is_list($row)) {
+            return false;
+        }
+        foreach ($row as $key => $value) {
+            $valid = match ($key) {
+                'component', 'node', 'target', 'from', 'to' => self::record($value, self::DESCRIPTOR),
+                'location' => self::citation($value),
+                'source' => in_array($value, ['explicit', 'inferred'], true),
+                'roles', 'via', 'members', 'components', 'boundaries', 'files', 'evidence',
+                'items', 'nodes', 'edges' => self::collection($key, $value),
+                default => in_array($key, self::FIELDS, true) && self::scalar($key, $value),
+            };
+            if (!$valid) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private const SCHEMA = <<<'SQL'

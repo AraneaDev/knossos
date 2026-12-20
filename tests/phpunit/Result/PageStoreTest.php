@@ -121,6 +121,64 @@ final class PageStoreTest extends KnossosTestCase
         self::assertStringNotContainsString('SECRET', file_get_contents($path));
     }
 
+    public function testNestedFieldsAcceptOnlyTheirOwnRecordShapes(): void
+    {
+        $path = self::scratchPath();
+        $store = new PageStore($path);
+        $scope = $this->scope();
+        $row = ['path' => 'abc', 'evidence' => [['path' => 'src/Example.php', 'start_line' => 1, 'end_line' => null]]];
+        $cursor = $store->put($scope, [$row], 0);
+        self::assertNotNull($cursor);
+        self::assertSame([$row], $store->read($scope, $cursor, 1)['rows']);
+        $text = '<?php echo 123;';
+        foreach (['evidence', 'node', 'component', 'target', 'location', 'items', 'edges', 'nodes', 'via', 'members', 'roles', 'boundaries', 'files'] as $field) {
+            foreach ([$text, [$text], [[$text]]] as $raw) {
+                self::assertNull($store->put($scope, [[$field => $raw, 'path' => 'abc']], 0), $field);
+            }
+        }
+        self::assertNull($store->put($scope, [['credentials' => []]], 0));
+        self::assertNull($store->put($scope, [['roles' => ['Bearer SECRET']]], 0));
+        $citations = new PageScope(...(['section' => 'evidence'] + get_object_vars($scope)));
+        self::assertNull($store->put($citations, [['name' => 'arbitrary']], 0));
+        self::assertNotNull($store->put($citations, $row['evidence'], 0));
+        foreach (['not a citation', ['name' => 'arbitrary'], ['path' => 'a', 'body' => $text], ['path' => $text]] as $invalid) {
+            self::assertNull($store->put($scope, [['evidence' => [$invalid]]], 0));
+        }
+        foreach (['evidence' => [$text], 'roles' => [$text], 'boundaries' => [[$text]], 'path' => 'extra'] as $field => $value) {
+            $legend = ['C' => ['kind' => 'class', $field => $value]];
+            self::assertNull($store->put($scope, self::ROWS, 0, ['component_legend' => $legend]));
+        }
+        self::assertNull($store->put($scope, self::ROWS, 0, ['boundary_legend' => ['C' => ['source' => 'explicit', 'name' => $text]]]));
+        self::assertStringNotContainsString($text, file_get_contents($path));
+    }
+
+    public function testOversizedEscapedValuesCannotExhaustTheFirstAnswerProcess(): void
+    {
+        $script = <<<'CODE'
+            require $argv[1];
+            $store = new Knossos\Result\PageStore($argv[2]);
+            $scope = new Knossos\Result\PageScope('/repo', 'p', 's', str_repeat('a', 64), 'files', Knossos\Result\Answer::complete());
+            $large = str_repeat("\x01", 24 * 1024 * 1024);
+            $many = array_fill(0, 16384, str_repeat('a', 4096));
+            foreach ([
+                [[$large], []],
+                [[['path' => 'a', 'via' => [$large]]], []],
+                [[['path' => 'a', 'via' => $many]], []],
+                [['a'], ['component_legend' => ['a' => ['kind' => 'class', 'roles' => $many]]]],
+                [['a'], ['boundary_legend' => ['a' => ['source' => 'explicit', 'name' => $large]]]],
+            ] as [$rows, $legends]) {
+                if ($store->put($scope, $rows, 0, $legends) !== null) {
+                    exit(1);
+                }
+            }
+            echo 'first answer';
+            CODE;
+        $command = [PHP_BINARY, '-d', 'memory_limit=128M', '-r', $script, self::repositoryRoot() . '/vendor/autoload.php', self::scratchPath()];
+        exec(implode(' ', array_map(escapeshellarg(...), $command)) . ' 2>&1', $output, $status);
+        self::assertSame(0, $status, implode("\n", $output));
+        self::assertSame(['first answer'], $output);
+    }
+
     public function testEvictionIsPerProjectOldestFirstAndInvalidatesEveryOffset(): void
     {
         $store = new PageStore(self::scratchPath(), static fn(): int => 100);
