@@ -244,9 +244,7 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
                 // One capped incoming page only. No stand-ins, hooks or deeper queries.
                 $edges = $this->impactEdges($projectId, $current['id'], $edgeKinds, $minimumRank, $edgePageTruncation);
             } else {
-                // The trait's default methods call the hook, so this crossing requires calls.
-                $hookOf = in_array('calls', $edgeKinds, true) ? $this->hookOf($projectId, $current, $traitImpls) : [];
-                $edges = $this->dependantEdges($projectId, $current, $edgeKinds, $minimumRank, $frameworkHooks, $hookOf, $edgePageTruncation, $expired);
+                $edges = $this->dependantEdges($projectId, $current, $edgeKinds, $minimumRank, $frameworkHooks, $traitImpls, $edgePageTruncation, $expired);
             }
             foreach ($edges as $edge) {
                 if ($this->budget?->charge('edges', 1) === false) {
@@ -365,12 +363,10 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
      *
      * @param array<string, mixed> $current
      * @param list<string> $edgeKinds
-     * @param list<string> $hookOf when `$current` is a method of a type's impl of a trait outside the project,
-     *                             the type and its inherent methods ({@see ExternalTraitImpls}), else none
      * @param (Closure(): bool)|null $expired every edge of each node, until this says the deadline passed; null, a page
      * @return Generator<int, array<string, mixed>>
      */
-    private function dependantEdges(string $projectId, array $current, array $edgeKinds, int $minimumRank, bool $frameworkHooks, array $hookOf, Truncation $edgePageTruncation, ?Closure $expired = null): Generator
+    private function dependantEdges(string $projectId, array $current, array $edgeKinds, int $minimumRank, bool $frameworkHooks, ExternalTraitImpls $traitImpls, Truncation $edgePageTruncation, ?Closure $expired = null): Generator
     {
         // A call through an interface or a parent goes to the supertype's method, so what calls that may
         // run this one: its edges count as this node's, the supertype method itself never listed for it.
@@ -379,6 +375,11 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
         // Which implementation runs, or which use touches the property, is a guess, so such an edge is
         // probable at best.
         yield from $this->impactEdges($projectId, $current['id'], $edgeKinds, $minimumRank, $edgePageTruncation, expired: $expired);
+        if (!$this->canExpand($edgePageTruncation)) {
+            return;
+        }
+        // Save the direct page before looking up implicit calls from a trait's default methods.
+        $hookOf = in_array('calls', $edgeKinds, true) ? $this->hookOf($projectId, $current, $traitImpls) : [];
         if (!$this->canExpand($edgePageTruncation)) {
             return;
         }

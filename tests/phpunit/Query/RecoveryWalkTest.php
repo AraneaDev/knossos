@@ -17,6 +17,7 @@ use Knossos\Query\RequestBudget;
 use Knossos\Query\StalenessProbe;
 use Knossos\Query\StandInExpansion;
 use Knossos\Query\TestReachSearch;
+use Knossos\Query\UnseenDispatch;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Store\StableId;
 use Knossos\Tests\Phpunit\KnossosTestCase;
@@ -27,6 +28,44 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('query')]
 final class RecoveryWalkTest extends KnossosTestCase
 {
+    public function testRustTraitLookupCannotDisplaceTheDirectPage(): void
+    {
+        [$pdo, $project, $reads, $checkout] = $this->graph();
+        $pdo->prepare("UPDATE nodes SET language = 'rust', kind = 'method', canonical_name = ?, attributes_json = ? WHERE id = ?")
+            ->execute(['crate::Calls::<impl Visit>::visit', '{"impl_trait":"Visit"}', $checkout]);
+        $clock = static fn(): int => isset($reads->traitLookup) ? 100_000_000 : 0;
+        $budget = RequestBudget::start(100, $clock);
+        $result = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->forRequest($budget)
+            ->services()->impactQueries->impactAnalysis($project, $checkout, edgeKinds: ['calls'], minConfidence: 'probable');
+        self::assertSame('partial', $result->answer?->state);
+        self::assertSame(['Direct'], array_column(array_column($result->data['dependants'], 'node'), 'display_name'));
+        self::assertSame(1, $reads->count);
+        self::assertSame($reads->traitLookup, $reads->total);
+    }
+
+    public function testAnonymousOverrideStopsBeforeReadingSupertypes(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $project = $ids['project'];
+        $owner = 'php:file:src/Checkout.php';
+        $pdo->prepare("UPDATE nodes SET canonical_name = '{anonymous}@1' WHERE id = ?")->execute([$ids['checkout']]);
+        $pdo->prepare("UPDATE nodes SET origin = 'derived' WHERE id = ?")->execute([$ids['invoice']]);
+        $method = StableId::symbol($project, 'php', 'method', '{anonymous}@1::visit');
+        $repository->saveNode($method, $project, 'php', 'method', '{anonymous}@1::visit', 'visit', null, $ids['file'], 1, 1, 'ast', 'certain', ['overrides' => true], $owner, $ids['scan']);
+        foreach (['contains' => $method, 'extends' => $ids['invoice']] as $kind => $target) {
+            $id = StableId::edge($project, $kind, $ids['checkout'], $target, 'reach');
+            $repository->saveEdge($id, $project, $kind, $ids['checkout'], $target, $ids['file'], 1, 1, 'ast', 'certain', [], $owner, $ids['scan']);
+        }
+        $repository->completeScan($project, $ids['scan']);
+        $reads = (object) ['count' => 0, 'total' => 0, 'afterEdge' => []];
+        $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [RecoveryReadCounter::class, [$reads]]);
+        $budget = RequestBudget::start(100, static fn(): int => isset($reads->overrideLookup) ? 100_000_000 : 0);
+        $dispatch = new UnseenDispatch($pdo);
+        self::assertSame([], $dispatch->ofMethods($project, [$method], $budget));
+        self::assertSame($reads->overrideLookup, $reads->total);
+        self::assertSame([$method => [$ids['checkout']]], $dispatch->ofMethods($project, [$method]));
+    }
+
     public function testImpactKeepsTheCompletedPageWhenTimeRunsOut(): void
     {
         foreach ([0, 91_000_000] as $initial) {
@@ -251,7 +290,7 @@ final class RecoveryWalkTest extends KnossosTestCase
         self::assertSame(0, $budget->allowance('edges'));
     }
 
-    /** @return array{PDO, string, object{count: int, total: int, afterEdge: list<string>}, string} */
+    /** @return array{PDO, string, object{count: int, total: int, afterEdge: list<string>, traitLookup?: int}, string} */
     private function graph(): array
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
@@ -294,6 +333,12 @@ final class RecoveryReadCounter extends PDOStatement
     public function execute(?array $params = null): bool
     {
         ++$this->reads->total;
+        if (str_contains($this->queryString, '$.impl_trait')) {
+            $this->reads->traitLookup ??= $this->reads->total;
+        }
+        if (str_contains($this->queryString, '$.overrides')) {
+            $this->reads->overrideLookup ??= $this->reads->total;
+        }
         if ($this->reads->count > 0) {
             $this->reads->afterEdge[] = substr($this->queryString, 0, 55);
         }

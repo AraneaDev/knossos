@@ -123,7 +123,7 @@ final class UnseenDispatch
         if ($budget !== null && $budget->stopReason() !== null) {
             return [];
         }
-        return $found + AnonymousVendorOverrides::of($this->pdo, $projectId, array_map('strval', array_keys($anonymous)))
+        return $found + AnonymousVendorOverrides::of($this->pdo, $projectId, array_map('strval', array_keys($anonymous)), $budget)
             + MagicMethods::forMethods($this->pdo, $projectId, $magic, $budget);
     }
 }
