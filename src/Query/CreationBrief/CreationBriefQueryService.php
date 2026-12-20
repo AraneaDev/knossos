@@ -68,10 +68,8 @@ final readonly class CreationBriefQueryService extends AbstractArchitectureQuery
 
         $placement = $readable ? (new Placement($this->pdo))->of($projectId, $relative, $configuration->policies) : ['boundary' => null, 'may_not_use' => []];
         [$basis, $population] = $this->basis($facts, $projectId, $directory, $extension, $role);
-        $neighbours = $basis === null ? [] : Neighbours::rank(
-            PathParts::stem($relative),
-            (new NeighbourCandidates($this->pdo))->of($projectId, $basis['directory'], $extension, $role, $relative, $basis['subtree']),
-        );
+        $candidates = $basis === null ? [] : (new NeighbourCandidates($this->pdo))->of($projectId, $basis['directory'], $extension, $role, $relative, $basis['subtree']);
+        $neighbours = Neighbours::rank(PathParts::stem($relative), $candidates);
         $conventions = $population === null ? [] : Conventions::shown($population['files'], $population['facts'], $role);
         $expected = self::expectedTest($relative, $basis, $role, $population);
         $test = $expected === null ? null : ['path' => $expected['path'], 'files' => $expected['files'], 'of' => $expected['of']];
@@ -106,7 +104,7 @@ final readonly class CreationBriefQueryService extends AbstractArchitectureQuery
             [],
             $warnings,
             answer: $readable ? Answer::complete() : Answer::partial('configuration_unavailable'),
-            presentation: QueryCoverage::lists($data) + QueryCoverage::lists($placement, prefix: 'placement.'),
+            presentation: QueryCoverage::lists($data, ['neighbours' => count($candidates)]) + QueryCoverage::lists($placement, prefix: 'placement.'),
         );
     }
 

@@ -273,4 +273,54 @@ final class AnalyticalCoverageTest extends KnossosTestCase
         self::assertFalse($horizon->presentation['dependants']['more']);
     }
 
+
+    /** @return iterable<string, array{bool}> */
+    public static function directComponents(): iterable
+    {
+        yield 'one walk' => [false];
+        yield 'overlapping walks' => [true];
+    }
+
+    #[DataProvider('directComponents')]
+    public function testMergedWalkCountsOverlappingOverflowOnce(bool $both): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $project = $ids['project'];
+        $pdo->exec('DELETE FROM edges');
+        if (!$both) {
+            $pdo->prepare('UPDATE nodes SET file_id = NULL WHERE id = ?')->execute([$ids['invoice']]);
+        }
+        foreach (['Sales', 'Orders'] as $name) {
+            $id = StableId::symbol($project, 'php', 'class', $name);
+            $repository->saveNode($id, $project, 'php', 'class', $name, $name, null, null, null, null, 'ast', 'certain', [], 'php:file:src/Other.php', $ids['scan']);
+            foreach ([$ids['checkout'], $ids['invoice']] as $target) {
+                $repository->saveEdge(StableId::edge($project, 'calls', $id, $target, 'call'), $project, 'calls', $id, $target, $ids['file'], 3, 3, 'ast', 'certain', [], 'php:file:src/Other.php', $ids['scan']);
+            }
+        }
+        $repository->completeScan($project, $ids['scan']);
+        $result = QueryServices::wire($pdo)->changeQueries->changedFilesImpact($project, files: ['src/Checkout.php'], limit: 1);
+        self::assertSame(['found' => 2, 'shown' => 1, 'more' => true], $result->presentation['impacted_components']);
+        self::assertSame('partial', $result->answer?->state);
+    }
+
+    public function testUnresolvedChangeDoesNotDiscardProjectPolicyCount(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $project = $ids['project'];
+        foreach (['checkout', 'invoice'] as $key) {
+            $boundary = StableId::boundary($project, $key, 'explicit');
+            $boundaries[$key] = $boundary;
+            $repository->saveBoundary($boundary, $project, $key, ['path_prefix' => "src/$key"], 'explicit', $ids['scan']);
+            $repository->saveBoundaryMembership($boundary, $project, $ids[$key], $ids['scan']);
+        }
+        $repository->completeScan($project, $ids['scan']);
+        $policy = ['id' => 'deny', 'from_boundary' => $boundaries['checkout'], 'deny_targets' => [$boundaries['invoice']], 'edge_kinds' => ['calls']];
+        $review = QueryServices::wire($pdo)->reviewQueries->reviewDiff($project, files: ['missing.php'], policies: [$policy], budgets: []);
+        $check = $review->data['policy_check'];
+        self::assertSame('complete', $check['sections']['total_violations']['state']);
+        self::assertSame('inconclusive', $check['sections']['touching_violation_count']['state']);
+        self::assertSame('partial', $check['answer']['state']);
+        self::assertSame('partial', $review->answer?->state);
+    }
+
 }

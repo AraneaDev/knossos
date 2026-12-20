@@ -18,6 +18,7 @@ final readonly class ReviewSection
      * @param array<string, mixed> $data the section as the review reports it, `status` first
      * @param list<array<string, mixed>> $evidence
      * @param list<string> $warnings
+     * @param array<string, array{found: int, shown: int, more: bool}> $presentation
      */
     public function __construct(
         public Answer $answer,
@@ -25,6 +26,7 @@ final readonly class ReviewSection
         public array $evidence = [],
         public array $warnings = [],
         public bool $truncated = false,
+        public array $presentation = [],
     ) {}
 
     /** A section left out, with the reason. */

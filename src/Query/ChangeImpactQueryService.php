@@ -180,6 +180,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         $changeSet = $this->changeSet($projectId, $files, $workingTree, $baseRef, $deadline);
         ['project' => $project, 'files' => $files, 'git' => $git, 'direct' => $direct, 'unresolved' => $unresolved] = $changeSet;
         $impacted = [];
+        $overflow = [];
         $entryPoints = [];
         $warnings = [];
         $truncated = $changeSet['truncation_reasons'] !== [];
@@ -193,7 +194,10 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 $timedOut = true;
                 break;
             }
-            $impact = $this->impactQueries->impactAnalysis($projectId, $node['id'], $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, $deadline);
+            $impact = $this->impactQueries->impactAnalysis($projectId, $node['id'], $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, $deadline, overflowId: $overflowId);
+            if ($overflowId !== null) {
+                $overflow[$overflowId] = true;
+            }
             foreach ($impact->data['dependants'] ?? [] as $record) {
                 $id = $record['node']['id'];
                 if (!isset($impacted[$id]) || self::nearerOrSurer($record, $impacted[$id])) {
@@ -221,7 +225,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $warnings[] = $stopped . ': the dependants and entry points of the rest are not listed. Raise timeout_ms to read them all.';
         }
         uasort($impacted, static fn(array $a, array $b): int => ($a['distance'] <=> $b['distance']) ?: ($a['node']['canonical_name'] <=> $b['node']['canonical_name']));
-        $found = count($impacted);
+        $found = count($impacted) + count(array_diff_key($overflow, $impacted));
         $answer = self::changeAnswer($searchReasons, $unresolved, $read > 0 || $found > 0);
         [$impacted, $cut] = Page::cut(array_values($impacted), $limit);
         $truncated = $truncated || $cut;

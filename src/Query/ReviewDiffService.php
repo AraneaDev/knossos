@@ -132,11 +132,13 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
         $changeReasons = $change->data['bounds']['truncation_reasons'];
 
         $scope = $change->answer ?? throw new \LogicException();
-        $policyAnswer = self::scoped($scope, $policyCheck->answer);
+        $policyAnswer = $policyCheck->answer;
         $cycleAnswer = self::scoped($scope, $cycles->answer);
         $policyData = $policyCheck->data;
         if (isset($policyData['sections'])) {
-            $policyData['sections']['touching_violation_count'] = self::scoped($scope, $policyData['sections']['touching_violation_count'])->jsonSerialize();
+            $policyData['sections']['touching_violation_count'] = self::scoped($scope, $policyData['sections']['touching_violation_count']);
+            $policyAnswer = Answer::aggregate($policyData['sections']);
+            $policyData['sections'] = array_map(static fn(Answer $section): array => $section->jsonSerialize(), $policyData['sections']);
         }
         $answer = Answer::aggregate([$scope, $policyAnswer, $qualityGate->answer, $cycleAnswer]);
         return new ResultEnvelope(
@@ -165,7 +167,7 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
             presentation: QueryCoverage::lists($data['change'], ['impacted_components' => count($impactedIds), 'direct_components' => $change->presentation['direct_components']['found']], 'change.')
                 + QueryCoverage::lists($policyCheck->data, ['violations_touching_change' => $policyCheck->data['touching_violation_count'] ?? 0], 'policy_check.')
                 + QueryCoverage::lists($qualityGate->data, prefix: 'quality_gate.')
-                + QueryCoverage::lists($cycles->data, ['cycles' => $cycles->data['cycles_total'] ?? count($cycles->data['cycles'] ?? [])], 'cycles_touching_change.'),
+                + $cycles->presentation,
             bounds: $data['bounds'],
         );
     }
@@ -259,7 +261,7 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
             $answer,
             [
                 'status' => $reasons === [] ? 'evaluated' : 'truncated',
-                'sections' => ['total_violations' => $wholeAnswer->jsonSerialize(), 'touching_violation_count' => $touchingAnswer],
+                'sections' => ['total_violations' => $wholeAnswer, 'touching_violation_count' => $touchingAnswer],
                 'policies_evaluated' => count($check->data['policies_evaluated']),
                 'total_violations' => (int) ($check->data['bounds']['violation_count'] ?? count($check->data['violations'])),
                 'touching_violation_count' => $touching === null ? 0 : (int) ($touching->data['bounds']['violation_count'] ?? count($touching->data['violations'])),
@@ -345,7 +347,7 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
         // cycle is found however many others sort ahead of it. An empty
         // filter means every cycle, so a change touching nothing skips it.
         if ($touchingIds === []) {
-            return new ReviewSection(Answer::complete(), ['status' => 'evaluated', 'cycles' => [], 'cycles_total' => 0, 'truncation_reasons' => []]);
+            return new ReviewSection(Answer::complete(), ['status' => 'evaluated', 'cycles' => [], 'cycles_total' => 0, 'truncation_reasons' => []], presentation: QueryCoverage::lists(['cycles_touching_change.cycles' => []]));
         }
         try {
             $cycleResult = $this->cycleQueries->dependencyCycles($projectId, [], $minConfidence, 100, QueryBounds::MAX_NODES, QueryBounds::MAX_EDGES, $timeoutMs, touchingIds: $touchingIds);
@@ -364,12 +366,18 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
             ? ['status' => 'evaluated', 'cycles' => $cycleResult->data['cycles'], 'cycles_total' => $cycleResult->data['bounds']['touching_total']]
             : ['status' => 'truncated', 'cycles' => $cycleResult->data['cycles']];
 
+        $presentation = [];
+        foreach ($cycleResult->presentation as $path => $counts) {
+            $presentation['cycles_touching_change.' . $path] = $counts;
+        }
+
         return new ReviewSection(
             $answer,
             $section + ['truncation_reasons' => $reasons],
             $cycleResult->evidence,
             $cycleResult->warnings,
             $cycleResult->truncated,
+            $presentation,
         );
     }
 

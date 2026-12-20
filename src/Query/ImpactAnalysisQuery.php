@@ -38,10 +38,12 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
      * @param bool $frameworkHooks count what uses a class as depending on the framework hooks it declares
      *                             ({@see FrameworkHookMethods}): the framework calls them whenever the class is used
      * @param bool $rings add `rings`: the dependants counted one hop out, two, and further, tests apart
+     * @param-out ?string $overflowId the additional observed dependant for deduplication across walks
      * @param bool $links add `links`: every edge the walk read, as `[source id, target id]`, rediscoveries included
      */
-    public function impactAnalysis(string $projectId, string $symbol, int $maxDepth = 6, int $limit = 100, array $edgeKinds = [], string $minConfidence = 'possible', int $timeoutMs = 1000, ?int $deadline = null, bool $seedMembers = true, bool $frameworkHooks = true, bool $rings = false, bool $links = false): ResultEnvelope
+    public function impactAnalysis(string $projectId, string $symbol, int $maxDepth = 6, int $limit = 100, array $edgeKinds = [], string $minConfidence = 'possible', int $timeoutMs = 1000, ?int $deadline = null, bool $seedMembers = true, bool $frameworkHooks = true, bool $rings = false, bool $links = false, ?string &$overflowId = null): ResultEnvelope
     {
+        $overflowId = null;
         $project = $this->project($projectId);
         if ($maxDepth < 1 || $maxDepth > 8) {
             throw new InvalidArgumentException('max_depth must be between 1 and 8.');
@@ -63,6 +65,9 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
         $truncation = new Truncation();
         $search = $this->searchDependants($projectId, [$target], $maxDepth, $limit, $edgeKinds, $confidenceRank[$minConfidence], $deadline, $truncation, $seedMembers, $frameworkHooks);
 
+        if (count($search['dependants']) > $limit) {
+            $overflowId = (string) array_pop($search['dependants'])['node']['id'];
+        }
         $envelope = $this->impactEnvelope(
             $project,
             $target,
@@ -226,10 +231,8 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
                 }
                 $seen[$node['id']] = true;
                 $dependants[] = $this->recordDependant($node, $edge, $current, $distance, $pathConfidence, $bestRank, $throughMember);
-                // limit+1 semantics: keep exactly $limit, flag truncation only
-                // when a further dependant actually exists.
+                // Keep the overflow row until the caller records its identity.
                 if ($limit !== null && count($dependants) > $limit) {
-                    array_pop($dependants);
                     $truncation->add('result_limit');
                     break 2;
                 }
