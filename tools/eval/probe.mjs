@@ -7,7 +7,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 
-const selfTargets = [
+export const selfTargets = [
     "Knossos\\Scan\\LanguageScanRunner",
     "Knossos\\Result\\ResultEnvelope",
     "Knossos\\Mcp\\McpDispatcher",
@@ -270,7 +270,9 @@ async function execute(ctx) {
             record(caseId, operation, args, (id) => rpc(id, operation, args));
         const file = ctx.self
             ? "src/Scan/LanguageScanRunner.php"
-            : "src/Price.php";
+            : ctx.fixtureId === "bulk-history"
+              ? "src/Entry001.php"
+              : "src/Price.php";
         for (const [caseId, options] of [
             ["default", {}],
             ["limit-five", { limit: 5 }],
@@ -283,7 +285,10 @@ async function execute(ctx) {
                 ...options,
             });
         }
-        if (ctx.transport !== "cli") {
+        if (
+            ctx.transport !== "cli" &&
+            !["bulk-history", "fan-in"].includes(ctx.fixtureId)
+        ) {
             for (const name of ctx.self ? selfTargets : ["App\\Price::cost"])
                 await replay(call, project_id, name);
         }
@@ -316,6 +321,7 @@ export async function probe({ checkout, fixture, transport, limits = {} }) {
             checkout: path.resolve(checkout),
             project: await realpath(fixture.project),
             self: fixture.id === "self",
+            fixtureId: fixture.id,
             dataDir,
             transport,
             timeoutMs: limits.timeoutMs ?? 120000,

@@ -1,0 +1,104 @@
+import { it, expect } from "vitest";
+import { verdict, exitCode } from "./workflow-run.mjs";
+
+const original = "dc88ad0520c4c4a68ec74a63c42d58805d0d3d14";
+const target = "App\\Price::cost";
+const suggestion = {
+    caseId: target + ":suggested",
+    status: "ok",
+    args: { from: target, to: "caller" },
+    observations: { paths: 0 },
+};
+const control = {
+    caseId: target + ":swapped",
+    status: "ok",
+    args: { from: "caller", to: target },
+    observations: { paths: 1 },
+};
+it("unexpected regressions fail", () => {
+    const check = (row, other, revision = original) =>
+        verdict(revision, "trace", row, [row, other].filter(Boolean));
+    const known = check(suggestion, control);
+    const error = check({ ...suggestion, status: "transport-error" }, control);
+    const fixed = check(
+        { ...control, caseId: suggestion.caseId },
+        { ...suggestion, caseId: control.caseId },
+    );
+    expect([known, error, fixed]).toEqual([
+        "known-failure",
+        "unexpected-failure",
+        "unexpected-pass",
+    ]);
+    expect(exitCode([known, error])).toBe(1);
+    expect(exitCode([known])).toBe(0);
+    expect(check(suggestion)).toBe("unexpected-failure");
+    expect(check(suggestion, { ...control, observations: { paths: 0 } })).toBe(
+        "unexpected-failure",
+    );
+    expect(check(suggestion, control, "candidate")).toBe("unexpected-failure");
+});
+it("requires the specific wording and evidence", () => {
+    const zero = "0 test files statically exercise the change.";
+    const check = (caseId, obs) =>
+        verdict(
+            original,
+            "self",
+            {
+                status: "ok",
+                caseId,
+                observations: { summary: zero, tests: [], wiring: [], ...obs },
+            },
+            [],
+        );
+    expect(
+        check("unresolved", { unresolved: ["src/Scan/NoSuchFile.php"] }),
+    ).toBe("known-failure");
+    expect(check("unresolved", { unresolved: [] })).toBe("unexpected-failure");
+    expect(
+        check("deadline", {
+            truncated: true,
+            bounds: { truncation_reasons: ["time_limit"] },
+            summary:
+                zero +
+                " The search was truncated (time_limit), so test files beyond that bound are not listed.",
+        }),
+    ).toBe("known-failure");
+    expect(
+        check("deadline", {
+            truncated: true,
+            bounds: { truncation_reasons: ["depth_horizon"] },
+        }),
+    ).toBe("unexpected-failure");
+});
+
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { prepareWorkflow, SIZING_WORKFLOW_IDS } from "./workflows.mjs";
+import { probe } from "./probe.mjs";
+
+it.each(SIZING_WORKFLOW_IDS)(
+    "measures a real input in %s without assuming a flow exists",
+    async (id) => {
+        const root = await mkdtemp(path.join(os.tmpdir(), "size-probe-"));
+        try {
+            const fixture = await prepareWorkflow(id, root, 1);
+            const rows = await probe({
+                fixture,
+                checkout: process.cwd(),
+                transport: "2025-11-25",
+            });
+            expect(rows.map((r) => r.caseId)).toEqual([
+                "scan",
+                "default",
+                "limit-five",
+                "deadline",
+                "unresolved",
+            ]);
+            expect(rows[1].observations.unresolved).toEqual([]);
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    },
+    20000,
+);

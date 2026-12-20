@@ -1,0 +1,305 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+    appendFile,
+    mkdir,
+    mkdtemp,
+    readFile,
+    rm,
+    writeFile,
+} from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { provenance } from "./provenance.mjs";
+import { probe, selfTargets } from "./probe.mjs";
+import { prepareWorkflow, SIZING_WORKFLOW_IDS } from "./workflows.mjs";
+
+const runner = fileURLToPath(new URL("../../", import.meta.url));
+const config = await readFile(path.join(runner, "benchmarks/workflows.json"));
+const plan = JSON.parse(config);
+const failure = "unexpected-failure";
+const zero = "0 test files statically exercise the change.";
+
+function direction(row, rows) {
+    const target = row.caseId.slice(0, -":suggested".length);
+    const control = rows.find((r) => r.caseId === target + ":swapped");
+    if (
+        control?.status !== "ok" ||
+        control.args.from !== row.args.to ||
+        control.args.to !== row.args.from
+    )
+        return failure;
+    const symbol = rows.find((r) => r.caseId === target + ":impact")?.args
+        .symbol;
+    const endpoints = new Set([target, ...(symbol ? [symbol] : [])]);
+    const forward = row.observations.paths,
+        reverse = control.observations.paths;
+    if (
+        ![forward, reverse].every((n) => Number.isSafeInteger(n) && n >= 0) ||
+        endpoints.has(row.args.to) === endpoints.has(row.args.from)
+    )
+        return failure;
+    if (endpoints.has(row.args.to) && forward > 0) return "pass";
+    return endpoints.has(row.args.from) && forward === 0 && reverse > 0
+        ? "defect"
+        : failure;
+}
+
+function check(fixture, row, rows) {
+    const { caseId, observations: o } = row;
+    if (row.status !== "ok" || !o) return failure;
+    if (caseId.endsWith(":suggested")) return direction(row, rows);
+    if (!["default", "limit-five", "deadline", "unresolved"].includes(caseId))
+        return "pass";
+    if (!Array.isArray(o.tests) || !Array.isArray(o.wiring) || !o.summary)
+        return failure;
+    const count = o.tests.length + o.wiring.length;
+    if (caseId === "limit-five" && count > 5) return failure;
+    if (["default", "limit-five"].includes(caseId)) {
+        if (
+            o.unresolved?.length !== 0 ||
+            (["self", "trace"].includes(fixture) && count === 0)
+        )
+            return failure;
+    }
+    if (fixture !== "self") return "pass";
+    if (caseId === "unresolved") {
+        if (
+            count ||
+            o.unresolved?.length !== 1 ||
+            o.unresolved[0] !== "src/Scan/NoSuchFile.php"
+        )
+            return failure;
+        if (o.summary === zero) return "defect";
+        return /unresolved|could not resolve|not resolved|did not resolve/i.test(
+            o.summary,
+        )
+            ? "pass"
+            : failure;
+    }
+    if (caseId === "deadline") {
+        if (
+            !o.truncated ||
+            !o.bounds?.truncation_reasons?.includes("time_limit")
+        )
+            return failure;
+        if (
+            count === 0 &&
+            o.summary ===
+                zero +
+                    " The search was truncated (time_limit), so test files beyond that bound are not listed."
+        )
+            return "defect";
+        return !o.summary.startsWith(zero) &&
+            /time.limit|deadline|timed out|timeout/i.test(o.summary)
+            ? "pass"
+            : failure;
+    }
+    return "pass";
+}
+
+export function verdict(revision, fixture, row, rows) {
+    const expected = plan.expectedFailures[revision]?.[fixture]?.includes(
+        row.caseId,
+    );
+    const outcome = check(fixture, row, rows);
+    if (outcome === "defect") return expected ? "known-failure" : failure;
+    return expected && outcome === "pass" ? "unexpected-pass" : outcome;
+}
+export function exitCode(verdicts) {
+    return verdicts.some((v) => v.startsWith("unexpected-")) ? 1 : 0;
+}
+
+async function revision(sourceRoot) {
+    const { knossosCommit, knossosDirty } = await provenance({
+        sourceRoot,
+        pluginDir: path.join(sourceRoot, ".claude-plugin"),
+    });
+    const tracked = execFileSync(
+        "git",
+        ["status", "--porcelain", "--untracked-files=no"],
+        { cwd: sourceRoot, encoding: "utf8" },
+    );
+    if (!knossosCommit || knossosDirty === null || tracked)
+        throw Error(
+            "Reference runs require clean tracked inputs in " + sourceRoot,
+        );
+    return { commit: knossosCommit, dirty: knossosDirty, trackedDirty: false };
+}
+
+async function benchmark(checkout, out) {
+    const file = path.join(out, "benchmark.json");
+    try {
+        execFileSync("tools/benchmark", ["--report=" + file], {
+            cwd: checkout,
+            stdio: "inherit",
+        });
+    } catch (e) {
+        if (e.status !== 1) throw e;
+    }
+    const { results, passed } = JSON.parse(await readFile(file));
+    const headroom = {};
+    for (const size of ["small", "medium", "large"]) {
+        const { limits, actual } = results[size];
+        headroom[size] = {};
+        for (const metric of [
+            "cold_scan_seconds",
+            "incremental_scan_seconds",
+            "query_seconds",
+            "sqlite_mb",
+        ]) {
+            const remaining = limits[metric] - actual[metric];
+            if (!Number.isFinite(remaining))
+                throw Error("Missing benchmark metric " + metric);
+            headroom[size][metric] = remaining;
+        }
+    }
+    return { passed, headroom };
+}
+
+async function run(checkout, out, root) {
+    const meta = {
+        ...plan,
+        planSha256: createHash("sha256").update(config).digest("hex"),
+        runner: await revision(runner),
+        target: await revision(checkout),
+        runtime: {
+            node: process.version,
+            php: execFileSync("php", ["-r", "echo PHP_VERSION;"], {
+                encoding: "utf8",
+            }),
+            git: execFileSync("git", ["--version"], {
+                encoding: "utf8",
+            }).trim(),
+        },
+        commands: [
+            "node tools/eval/workflow-run.mjs probe --checkout PATH --out DIR",
+            "bin/knossos scan PROJECT --json",
+            "bin/knossos list-projects --include-roots --json",
+            "bin/knossos test-impact PROJECT FILE [--limit=5] [--timeout-ms=1] --json",
+            "tools/mcp-serve --allow-root=PROJECT",
+            "tools/benchmark --report=FILE",
+        ],
+        conditions: {
+            cold: "First queries per transport after one shared CLI scan",
+            warm: "Repeat against the same snapshot",
+        },
+        manifests: {},
+        complete: false,
+    };
+    const fixtures = { self: { id: "self", project: checkout } };
+    for (const [id, digest] of Object.entries(plan.fixtures)) {
+        const fixture = await prepareWorkflow(id, root, plan.seed);
+        if (fixture.manifestDigest !== digest)
+            throw Error("Fixture drift: " + id);
+        meta.manifests[id] = fixture.manifest;
+        fixtures[id] = fixture;
+    }
+    await mkdir(out, { recursive: true });
+    const manifest = path.join(out, "manifest.json"),
+        ledger = path.join(out, "rows.jsonl");
+    const save = (flag) =>
+        writeFile(manifest, JSON.stringify(meta, null, 2) + "\n", { flag });
+    await save("wx");
+    await writeFile(ledger, "", { flag: "wx" });
+    const verdicts = [];
+    async function record(row) {
+        verdicts.push(row.verdict);
+        await appendFile(ledger, JSON.stringify(row) + "\n");
+    }
+    for (const id of ["self", "trace", ...SIZING_WORKFLOW_IDS]) {
+        const fixture = fixtures[id];
+        let snapshot;
+        for (const condition of ["cold", "warm"])
+            for (const transport of plan.transports) {
+                const context = { fixture: id, condition, transport };
+                try {
+                    const rows = await probe({
+                        checkout,
+                        fixture,
+                        transport,
+                        limits: {
+                            dataDir: path.join(root, id + "-data"),
+                            timeoutMs: plan.timeoutMs,
+                            warm: !!snapshot,
+                        },
+                    });
+                    snapshot ??= rows[0].snapshot;
+                    if (rows.some((r) => r.snapshot !== snapshot))
+                        throw Error("Snapshot changed");
+                    if (
+                        transport !== "cli" &&
+                        !SIZING_WORKFLOW_IDS.includes(id)
+                    ) {
+                        for (const target of id === "self"
+                            ? selfTargets
+                            : ["App\\Price::cost"]) {
+                            if (
+                                !rows.some(
+                                    (r) => r.caseId === target + ":suggested",
+                                )
+                            )
+                                throw Error("Missing direction comparison");
+                        }
+                    }
+                    for (const row of rows)
+                        await record({
+                            ...context,
+                            ...row,
+                            verdict: verdict(meta.target.commit, id, row, rows),
+                        });
+                } catch (error) {
+                    await record({
+                        ...context,
+                        status: "error",
+                        verdict: failure,
+                    });
+                    throw error;
+                }
+            }
+    }
+    meta.performance = await benchmark(checkout, out);
+    for (const [source, initial] of [
+        [runner, meta.runner],
+        [checkout, meta.target],
+    ]) {
+        if ((await revision(source)).commit !== initial.commit)
+            throw Error("Checkout changed during run");
+    }
+    meta.complete = true;
+    meta.exitCode = exitCode(verdicts);
+    await save("w");
+    return meta.exitCode;
+}
+
+if (
+    process.argv[1] &&
+    path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+    const {
+        values: { checkout, out },
+        positionals,
+    } = parseArgs({
+        allowPositionals: true,
+        options: { checkout: { type: "string" }, out: { type: "string" } },
+    });
+    if (
+        positionals.length !== 1 ||
+        positionals[0] !== "probe" ||
+        !checkout ||
+        !out
+    )
+        throw Error("Expected probe --checkout PATH --out DIR");
+    const root = await mkdtemp(path.join(os.tmpdir(), "workflow-run-"));
+    try {
+        process.exitCode = await run(
+            path.resolve(checkout),
+            path.resolve(out),
+            root,
+        );
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+}

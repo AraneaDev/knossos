@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "cohort": "phase-0",
+  "seed": 1,
+  "timeoutMs": 240000,
+  "transports": ["cli", "2025-11-25", "2026-07-28"],
+  "fixtures": {
+    "trace": "3ba712163657a6886dcd6235f06d4cc4abab5eb76837e82f67f099d4311c88c0",
+    "select": "704b05b6e959e3ce8ebaa79e2845c7b74368894a16dddb04696620c433b48216",
+    "rename": "1c37c61463c5106c1e1e4997c4fa8b69d6feb464a64207f4f38196164edae662",
+    "recover": "761618a9c1cd1dca864ba9b5e3de6fd5833227a2cc3fb73476d14f8b25be94c1",
+    "review": "06909f2a4850aaffd68cdf2d220d25fe634aa25a4518de8bdb02daf38fd3749e",
+    "fan-in": "051fa17a5cf2b202290015a4ffbeea834c693417076bab34fb295361e38f18ac",
+    "bulk-history": "58832d083a0881e23c39984b2027186b003039cdf63225d92b24e24c48fb4159"
+  },
+  "expectedFailures": {
+    "dc88ad0520c4c4a68ec74a63c42d58805d0d3d14": {
+      "trace": ["App\\Price::cost:suggested"],
+      "self": [
+        "deadline",
+        "unresolved",
+        "Knossos\\Scan\\LanguageScanRunner:suggested",
+        "Knossos\\Result\\ResultEnvelope:suggested",
+        "Knossos\\Mcp\\McpDispatcher:suggested",
+        "Knossos\\Query\\ChangeImpactQueryService::testImpact:suggested",
+        "Knossos\\Mcp\\NextStepPlanner::plan:suggested"
+      ]
+    }
+  }
+}
