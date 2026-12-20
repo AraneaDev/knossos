@@ -56,11 +56,12 @@ it("replays actions verbatim", async () => {
             from: suggested.args.to,
             to: suggested.args.from,
         });
-        expect(
-            Math.max(suggested.observations.paths, swapped.observations.paths),
-        ).toBeGreaterThan(0);
-        if (suggested.args.from === "App\\Price::cost")
-            expect(swapped.observations.paths).toBeGreaterThan(0);
+        const target = new Set(["App\\Price::cost", impact.args.symbol]);
+        const towardPrice = [suggested, swapped].filter((row) =>
+            target.has(row.args.to),
+        );
+        expect(towardPrice).toHaveLength(1);
+        expect(towardPrice[0].observations.paths).toBeGreaterThan(0);
     }
 }, 20000);
 
