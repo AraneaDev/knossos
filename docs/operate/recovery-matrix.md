@@ -25,6 +25,29 @@ CLI execution failures use exit code `2` and a stable diagnostic prefix. MCP
 tool errors carry the same family in structured content. Details after the
 prefix are explanatory and may vary by operating system or SQLite version.
 
+## Recovering a search
+
+In the Claude pane, terminal and browser, the affected view names the
+limitation. Click its action or use Tab and Shift-Tab to focus it, then Enter
+to activate it. A complete answer needs no recovery action.
+
+- **Retry** repeats the affected read with the same scope and limits. If a
+  refresh failed, the view keeps the previous evidence and shows its age
+  when known. A result from an earlier graph is marked as such. Pressing
+  Retry again while the same request is running does not queue another read.
+- **Refresh** requests a scan for a stale snapshot. A refused root needs
+  separate confirmation before Knossos can scan it. The action is unavailable
+  while a scan runs.
+- **Correct input** opens the finder for a missing or ambiguous name. If a
+  session brief reports a missing root directory, choose an existing directory
+  before trying to scan or allow it.
+
+A partial result can still contain useful evidence. An inconclusive search
+does not establish that there are no matches. A display count describes
+what fits in the preview. Neither a limitation nor a retry increases the
+deadline or depth, widens filters or permissions, installs software, or
+overrides a choice to skip scans. A larger search needs a separate request.
+
 ## Worker request batching
 
 The limits in the `worker_execution` block are per request, not per project: a

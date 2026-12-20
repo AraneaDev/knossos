@@ -6,7 +6,7 @@
  */
 import type { Elements, RenderElement, RenderNode, RenderSurface, UiPressArgument } from 'claude-code'
 
-import { paneCaption, snapshotCaution } from '../lib/coverage'
+import { paneCoverage, retryGuidance, snapshotCaution } from '../lib/coverage'
 import { bandModel, testFindingsOf } from '../lib/band'
 import { dimRow, pressLabel, rowsHeight, rowWidth, textStyle } from '../lib/rows'
 import { cells, fit } from '../lib/text'
@@ -314,8 +314,8 @@ export async function drawBand(io: Port, resolve: () => Elements[RenderSurface],
   const d = await io.state.dashboard.read()
   const brief = await io.state.brief.read()
   const model = bandModel(brief, await io.state.job.read(), await io.clock.now(), d?.status === 'ok' ? declaredOf(d) : undefined, d?.status === 'ok' ? huesOf(d) : undefined, await failedWhy(io), testFindingsOf(d))
-  const caption = paneCaption(brief, 'changes')
-  if (model && brief) model.text = snapshotCaution(brief) + [model.text, caption].filter(Boolean).join(' · ')
+  const { caption, answer } = paneCoverage(brief, 'changes')
+  if (model && brief) model.text = snapshotCaution(brief) + [model.text, caption, retryGuidance(answer)].filter(Boolean).join(' · ')
   mod.pane.bandText = model?.text ?? null
   if (model === null) return null
   const { Box, Button, Text } = resolve()

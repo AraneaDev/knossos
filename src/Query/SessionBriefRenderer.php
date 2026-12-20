@@ -64,6 +64,9 @@ final readonly class SessionBriefRenderer
         $verdict = $this->verdict($brief);
         if (in_array($brief->state, ['stale', 'unverified'], true)) {
             $verdict .= ' Snapshot only.';
+            if ($brief->state === 'stale' && $brief->pathExists && $brief->pathAllowed) {
+                $verdict .= ' Refresh only with permission.';
+            }
         }
         $gates = SessionGatesRenderer::lines($brief->gates);
         if ($brief->state === 'unscanned') {
@@ -207,7 +210,7 @@ final readonly class SessionBriefRenderer
             // path that is not an existing directory. Naming both is what
             // stops the reader trying the second after the first fails.
             return sprintf(
-                '%s, and %s does not exist. Neither scan_project nor allow-root will accept it.',
+                '%s, and %s does not exist. Neither scan_project nor allow-root will accept it. Correct input by choosing an existing directory.',
                 $state,
                 $brief->path,
             );

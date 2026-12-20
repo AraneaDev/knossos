@@ -1,3 +1,6 @@
+import { failedDashboard } from '../hooks/__tests__/recovery'
+import { mod } from '../hooks/mod/state'
+import { Hub } from '../web/hub'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Frame } from '../web/hub'
 import type { PageRow, PageSegment } from '../web/page-rows'
@@ -645,4 +648,39 @@ describe('startClient odds and ends', () => {
     client.close()
     expect(urls[0]).toMatch(/^http:\/\/127\.0\.0\.1:1\/events\?/)
   })
+})
+
+it.each([60, 100])('retry is reachable at narrow width (%i columns)', async columns => {
+  const p = await failedDashboard()
+  mod.session.host = 'web'
+  const hub = new Hub()
+  hub.attach(p.io)
+  const size = { columns, rows: 30 }
+  const draw = () => new Promise<Frame>(resolve => hub.connect('a', size, e => {
+    if (e.type === 'frame') resolve(e as Frame)
+  }))
+  const h = harness(await draw(), size)
+  await h.settle()
+  expect(h.text()).toMatch(/refresh failed.*13s/)
+  function focus(id: string) {
+    for (let i = 0; i < 30; i++) {
+      h.client.input('\t')
+      if (h.sent('focus').at(-1)?.element === id) return
+    }
+    throw new Error('Unreachable ' + id)
+  }
+  focus('retry:dashboard')
+  h.client.input('\r')
+  expect(h.sent('press')).toEqual([{ kind: 'press', press: 'retry:dashboard' }])
+  await p.activate(String(h.sent('press')[0]?.press))
+  expect(p.ran('dashboard')).toHaveLength(2)
+  h.written.length = 0
+  h.emit(await draw())
+  await h.settle()
+  expect(h.text()).not.toMatch(/refresh failed|Retry|Partial/)
+  p.values.set('dashboard', { ...p.graph, freshness: { state: 'stale' } })
+  h.emit(await draw())
+  await h.settle()
+  focus('refresh')
+  hub.disconnect('a')
 })

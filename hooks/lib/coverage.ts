@@ -11,6 +11,10 @@ export function coverageCaption(answer?: PaneAnswer, list?: PaneList): string {
   return [work && cause ? `${work} · ${cause}` : work, display].filter(Boolean).join(' · ')
 }
 
+export function retryGuidance(answer?: PaneAnswer): string {
+  return answer?.reasons.includes('time_limit') ? 'Retry with the same scope and limits.' : ''
+}
+
 export function snapshotCaution(facts: Partial<PaneFacts>): string {
   const state = facts.freshness?.state
   return state === 'stale' || state === 'unverified' ? `Snapshot only (${state}). ` : ''
@@ -27,17 +31,23 @@ const fields: Partial<Record<PaneTab, string[]>> = {
 
 /** Prefer a stopped search over a preview. Show the list whose count the user is reading. */
 export function paneCaption(facts: Partial<PaneFacts> | null | undefined, tab?: PaneTab): string {
-  if (facts?.reason === UPGRADE) return UPGRADE
-  if (!facts?.answer) return ''
+  return paneCoverage(facts, tab).caption
+}
+
+export function paneCoverage(facts: Partial<PaneFacts> | null | undefined, tab?: PaneTab): { caption: string; answer?: PaneAnswer } {
+  if (facts?.reason === UPGRADE) return { caption: UPGRADE }
+  if (!facts?.answer) return { caption: '' }
   const names = tab && fields[tab]
   const matches = (name: string) => !names || names.includes(name.split('.')[0]!)
   const entries = Object.entries(facts.sections ?? {}).filter(([name]) => matches(name))
-  const stopped = entries.find(([, a]) => a.state === 'inconclusive' || a.state === 'partial')
+  const limited = entries.filter(([, a]) => a.state === 'inconclusive' || a.state === 'partial')
+  const stopped = limited.find(([, a]) => a.reasons.includes('time_limit')) ?? limited[0]
   const cut = Object.entries(facts.presentation ?? {}).find(([key, p]) => matches(key) && p.more && (!stopped || key.split('.')[0] === stopped[0]))
   const name = stopped?.[0] ?? cut?.[0]
-  const caption = coverageCaption(stopped?.[1] ?? (!names || tab === 'overview' ? facts.answer : undefined), cut?.[1])
+  const answer = stopped?.[1] ?? (!tab || (tab === 'overview' && !Object.keys(facts.sections ?? {}).length) ? facts.answer : undefined)
+  const caption = coverageCaption(answer, cut?.[1])
   const label = name && caption ? `${name.replaceAll(/[._]/g, ' ')} · ${caption}` : caption
-  return tab ? label : (snapshotCaution(facts) + label).trim()
+  return { caption: tab ? label : (snapshotCaution(facts) + label).trim(), answer }
 }
 
 const record = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)

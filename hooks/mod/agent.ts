@@ -2,7 +2,7 @@
  * What the model is told: the note on a Read or an edit, the note after a
  * turn and after a commit, and how a note is delivered.
  */
-import { coverageCaption, snapshotCaution } from '../lib/coverage'
+import { coverageCaption, retryGuidance, snapshotCaution } from '../lib/coverage'
 import { commitNote, cyclesSinceStart, REFLOG_READ, stillReported } from '../lib/agent'
 import { unreadablePolicies } from '../lib/policies'
 import { betweenTypes } from '../lib/envelopes'
@@ -104,7 +104,8 @@ export function turnEndNote(parsed: TurnBrief, cd: string | null, debug: (line: 
     for (const t of tests.tests) mod.agent.testsNamed.add(t)
   }
   const coverage = coverageCaption(parsed.sections?.tests, parsed.presentation?.tests)
-  if (coverage) parts.unshift(`Test search · ${coverage}`)
+  if (coverage) parts.unshift([`Test search · ${coverage}`, retryGuidance(parsed.sections?.tests)].filter(Boolean).join(' · '))
+  if (parsed.freshness?.state === 'stale') parts.push('Refresh the graph only if a scan is allowed.')
   return parts.length === 0 ? null : snapshotCaution(parsed) + parts.join('\n\n')
 }
 

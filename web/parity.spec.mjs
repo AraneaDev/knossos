@@ -1,3 +1,5 @@
+import { failedDashboard } from "../hooks/__tests__/recovery";
+import { pressOrder } from "./public/app.mjs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mod, reset } from "../hooks/mod/state";
@@ -131,4 +133,29 @@ describe("the web host draws whatever the shared layout lays out", () => {
             '<div class="card" data-card="card-orbit" style="width:24ch"><div class="line">3 moons, 1 ring</div></div>',
         );
     });
+});
+
+it.each([60, 100])("retry is reachable at narrow width (%i columns)", async (columns) => {
+    const p = await failedDashboard();
+    mod.session.host = "web";
+    const hub = new Hub();
+    hub.attach(p.io);
+    const frames = [];
+    hub.connect("a", { columns, rows: 30 }, (e) => frames.push(e));
+    await vi.waitFor(() => expect(frames).toHaveLength(1));
+    const html = () => drawRows(frames.at(-1).body).map((r) => r.html).join("");
+    expect(html()).toMatch(/refresh failed.*13s/);
+    const retry = html().match(/data-press="(retry:dashboard)"/)?.[1];
+    expect(retry).toBe("retry:dashboard");
+    expect(pressOrder(frames[0])).toContain(retry);
+    await p.activate(retry);
+    expect(p.ran("dashboard")).toHaveLength(2);
+    hub.changed();
+    await vi.waitFor(() => expect(frames).toHaveLength(2));
+    expect(html()).not.toMatch(/refresh failed|Retry|Partial/);
+    p.values.set("dashboard", { ...p.graph, freshness: { state: "stale" } });
+    hub.changed();
+    await vi.waitFor(() => expect(frames).toHaveLength(3));
+    expect(pressOrder(frames[2])).toContain("refresh");
+    hub.disconnect("a");
 });

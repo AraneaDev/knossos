@@ -4,6 +4,7 @@
  * of the rows laid out. Plain TypeScript, so a host without the engine's
  * bundler draws from the same decisions as the hooks module.
  */
+import { button } from '../lib/rows'
 import { UPGRADE } from '../lib/coverage'
 import { allowInput, emptyRows, noGraphOf } from '../lib/empty-state'
 import { tierOf } from '../lib/table'
@@ -50,7 +51,12 @@ export async function paneSource(io: Port, columns: number, terminal: boolean): 
     const refresh = await io.state.refresh.read()
     const at = scanning ? rescan.progress : refresh.progress
     const where = at === undefined ? '' : progressLabel(at)
-    return { kind: 'empty', rows: emptyRows(noGraphOf(d, refresh), offer, columns, web ? 'web' : undefined, scanning, rescan.phase === 'failed' ? rescan.reason : null, where) }
+    const state = noGraphOf(d, refresh)
+    const rows = emptyRows(state, offer, columns, web ? 'web' : undefined, scanning, rescan.phase === 'failed' ? rescan.reason : null, where)
+    if (state === 'unreadable' && !offer && rescan.phase === 'idle' && !refresh.upgrade) {
+      rows.push({ key: 'retry', segments: [button('retry:dashboard', 'Retry')] })
+    }
+    return { kind: 'empty', rows }
   }
   const input = await currentInput(io, terminal)
   if (input === null) return { kind: 'empty', rows: [] }

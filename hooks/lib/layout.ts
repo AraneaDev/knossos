@@ -20,7 +20,7 @@ import { driftSection, fileDetailArrangement } from './files'
 import { boundaryLabel, FAINT } from './palette'
 import type { Hues } from './palette'
 import { baseName, placeText } from './paths'
-import { blank, clip, rowsHeight, rowWidth, inList } from './rows'
+import { blank, button, clip, rowsHeight, rowWidth, inList } from './rows'
 import { bodyLine, bodyRow } from './spacing'
 import { dependentsTitle, numberWidth, tableHead, tableRow, tableSpec, tierOf, withDependents } from './table'
 import { cells, grouped } from './text'
@@ -333,7 +333,13 @@ export function paneLayout(input: PaneInput, columns: number, height: number = D
   }
   if (!short) rows.push(blank('head-end'))
   rows.push(padded({ key: 'head-rule', segments: [{ text: '─'.repeat(inner), color: FAINT }] }, pad, width))
-  if (input.coverage) rows.push(padded({ key: 'coverage', segments: [{ text: input.coverage }] }, pad, width))
+  if (input.coverage) {
+    // Keep the action whole even when the explanation needs to be cut.
+    const id = input.recovery
+    const action = id === 'find' ? button(id, 'Correct input', 'f') : id ? button(id, id === 'refresh' ? 'Refresh' : 'Retry') : null
+    const segments = action ? [action, { text: '  ' }, { text: input.coverage }] : [{ text: input.coverage }]
+    rows.push(padded({ key: 'coverage', segments: clip(segments, inner) }, pad, width))
+  }
   const header = rows.length
   if (input.allow !== null) rows.push(blank('gap-allow-top'), ...allowRows(input.allow, width))
   const { bar } = footerRows(input, width, list.length > 0, offset >= header)

@@ -1,6 +1,13 @@
+import type { TurnBrief } from '../../types'
+import { turnEndNote } from './agent'
+import { paneSource } from './frame'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { paneFacts, stopped } from '../__tests__/coverage'
 import { dashboard, fakePort, ROOT, settle } from '../__tests__/watcher-port'
+import { failedDashboard } from '../__tests__/recovery'
+import { drawPane } from './render'
+import { currentInput } from './input'
+import { paneLayout } from '../lib/layout'
 import { recoveryAction } from '../lib/envelopes'
 import { handlersOf, pressOf } from './actions'
 import { refreshDashboard, request, showComponent } from './loaders'
@@ -379,4 +386,95 @@ describe('pane recovery', () => {
     expect(p.values.get('search')).toMatchObject({ phase: 'idle', for: 'Foo', evidenceSnapshot: 's1', answer: { status: 'ok' } })
     expect(p.ran('graph-search')).toHaveLength(2)
   })
+})
+
+it.each([60, 100])('retry is reachable at narrow width (%i columns)', async bodyColumns => {
+  const p = await failedDashboard()
+  const draw = () => drawPane(p.io, { Box: 'Box', Button: 'Button', Text: 'Text' } as never, 'terminal', { bodyColumns }, p.act)
+  const first = await draw()
+  expect(JSON.stringify(first)).toContain('refresh failed')
+  expect(JSON.stringify(first)).toContain('13s')
+  let pressed = 0
+  JSON.stringify(first, (_, node) => {
+    if (node?.props?.label === 'Retry') {
+      node.props.onPress({ surface: 'terminal' })
+      pressed++
+    }
+    return node
+  })
+  expect(pressed).toBe(1)
+  await settle()
+  await p.advance()
+  expect(p.ran('dashboard')).toHaveLength(2)
+  expect(JSON.stringify(await draw())).not.toMatch(/refresh failed|Retry|Partial/)
+  p.values.set('dashboard', { ...p.graph, freshness: { state: 'stale' } })
+  expect(JSON.stringify(await draw())).toContain('"label":"Refresh"')
+})
+
+it('only offers a retry for an affected dashboard tab and corrects missing input', async () => {
+  const p = await failedDashboard()
+  const row = async () => paneLayout((await currentInput(p.io, true))!, 60).body.find(r => r.key === 'coverage')
+  p.values.set('refresh', { fetchedAt: 0, failed: false })
+  expect((await row())?.segments.map(s => s.text).join('')).toContain('time limit')
+  expect((await row())?.segments.some(s => s.press?.id === 'retry:dashboard')).toBe(true)
+  p.values.set('view', { tab: 'cycles', inspect: null, selected: 0 })
+  expect(await row()).toBeUndefined()
+  p.values.set('view', view)
+  p.values.set('detail', { name: 'A', snapshot_id: 's0', phase: 'done', detail: { status: 'not-found' } })
+  expect((await row())?.segments.find(s => s.press)?.press).toEqual({ id: 'find', label: 'Correct input', hotkey: 'f' })
+})
+
+it('reports retained search age, ignores a changed query and keeps the previous snapshot visible', async () => {
+  const p = await failedDashboard()
+  p.values.set('refresh', { fetchedAt: 0, failed: false })
+  p.values.set('view', { tab: 'hubs', inspect: null, finding: true })
+  const cell = { phase: 'idle', query: ' Foo ', for: 'Foo', failed: true, fetchedAt: 5000, evidenceSnapshot: 'older', answer: { status: 'ok', results: [] } }
+  p.values.set('search', cell)
+  expect(await currentInput(p.io, true)).toMatchObject({ recovery: 'retry:search', coverage: expect.stringMatching(/7s old.*previous graph/) })
+  p.values.set('search', { ...cell, query: 'Bar' })
+  expect((await currentInput(p.io, true))?.coverage).toBe('')
+})
+
+it('offers a read after an initial dashboard failure without suggesting a scan', async () => {
+  const p = await failedDashboard()
+  p.values.set('dashboard', null)
+  const source = await paneSource(p.io, 60, true)
+  expect(source.kind === 'empty' && source.rows.flatMap(r => r.segments.map(s => s.press?.id).filter(Boolean))).toEqual(['retry:dashboard'])
+})
+
+it('gives a brief the same bounded retry guidance and stays quiet after completion', () => {
+  const brief = { ...paneFacts, tests: [], policy: { total: 0, violations: [] }, sections: { tests: stopped } }
+  expect(turnEndNote(brief as unknown as TurnBrief, null)).toMatch(/time limit.*Retry.*same scope/)
+  expect(turnEndNote({ ...brief, sections: {} } as unknown as TurnBrief, null)).toBeNull()
+})
+
+it('keeps the affected blast-radius retry ahead of a detail preview', async () => {
+  const p = await failedDashboard()
+  const side = { count: 0, names: [], truncated: false }
+  const detail = {
+    ...paneFacts, status: 'ok', presentation: { uses: { shown: 0, found: 5, more: true } },
+    component: { name: 'A', kind: 'class', path: null, boundaries: [], uses: side, used_by: side },
+  }
+  p.values.set('refresh', { fetchedAt: 0, failed: false })
+  p.values.set('view', view)
+  p.values.set('detail', { name: 'A', snapshot_id: 's0', phase: 'done', detail })
+  p.values.set('rings', { name: 'A', snapshot: 's0', phase: 'done', answer: JSON.parse(rings) })
+  expect(await currentInput(p.io, true)).toMatchObject({ recovery: 'retry:rings', coverage: expect.stringContaining('time limit') })
+})
+
+it('offers a stale snapshot refresh only when a scan can start', async () => {
+  const p = await failedDashboard()
+  p.values.set('dashboard', { ...p.graph, freshness: { state: 'stale' } })
+  p.values.set('refresh', { fetchedAt: 0, failed: false })
+  p.values.set('rescan', { phase: 'scanning' })
+  expect((await currentInput(p.io, true))?.recovery).toBeUndefined()
+  p.values.set('rescan', { phase: 'idle' })
+  expect((await currentInput(p.io, true))?.recovery).toBe('refresh')
+})
+
+it('keeps the retry beside the timed-out section when another section is depth-limited', async () => {
+  const p = await failedDashboard()
+  p.values.set('refresh', { fetchedAt: 0, failed: false })
+  p.values.set('dashboard', { ...p.graph, sections: { hubs: { state: 'partial', reasons: ['depth_horizon'] }, hotspots: stopped } })
+  expect(await currentInput(p.io, true)).toMatchObject({ recovery: 'retry:dashboard', coverage: 'hotspots · Partial · time limit' })
 })

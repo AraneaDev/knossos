@@ -1718,6 +1718,7 @@ php	workers/php/src/WorkerInputException.php
 php	workers/php/src/WorkerServer.php
 js	eslint.config.js
 js	hooks/__tests__/coverage.ts
+js	hooks/__tests__/recovery.ts
 js	hooks/__tests__/streamed.ts
 js	hooks/__tests__/watcher-port.ts
 js	hooks/__tests__/world.ts
