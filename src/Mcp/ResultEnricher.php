@@ -59,8 +59,10 @@ final readonly class ResultEnricher
      * so, and the verdict is exactly the field a caller consults to decide
      * whether to trust the rest. Matching the scan ids costs a re-probe in the
      * rare case they differ and makes the mismatch impossible in every case.
+     *
+     * @param array<string, mixed> $arguments Normalized originating scope for follow-up calls.
      */
-    public function enrich(ResultEnvelope $envelope, string $toolName, string $verbosity, ?int $maxChars = null, ?StalenessSnapshot $probed = null): ResultEnvelope
+    public function enrich(ResultEnvelope $envelope, string $toolName, string $verbosity, ?int $maxChars = null, ?StalenessSnapshot $probed = null, array $arguments = []): ResultEnvelope
     {
         $total = count($envelope->evidence);
         $base = $verbosity === 'compact' ? $this->compact($toolName === 'dependency_cycles' ? self::namedCycles($envelope) : $envelope) : $envelope;
@@ -70,7 +72,7 @@ final readonly class ResultEnricher
             && $probed->activeScanId === $envelope->snapshotId
             ? $probed->staleness
             : $this->probe->probe($envelope->projectId);
-        $steps = $this->planner->plan($toolName, $envelope);
+        $steps = $this->planner->plan($toolName, $envelope, $arguments);
         $enriched = $base->with(staleness: $staleness, nextSteps: $steps);
 
         $dropped = [];
@@ -127,6 +129,9 @@ final readonly class ResultEnricher
             $truncated,
             $enriched->staleness,
             $enriched->nextSteps,
+            answer: $enriched->answer,
+            presentation: $enriched->presentation,
+            bounds: $enriched->bounds,
         );
 
         $meta = [
@@ -192,6 +197,9 @@ final readonly class ResultEnricher
             $enriched->staleness,
             $enriched->nextSteps,
             $meta,
+            answer: $enriched->answer,
+            presentation: $enriched->presentation,
+            bounds: $enriched->bounds,
         );
     }
 
@@ -503,6 +511,9 @@ final readonly class ResultEnricher
             $envelope->staleness,
             $envelope->nextSteps,
             $envelope->meta,
+            answer: $envelope->answer,
+            presentation: $envelope->presentation,
+            bounds: $envelope->bounds,
         );
     }
 

@@ -29,7 +29,7 @@ abstract readonly class AbstractArchitectureQueryService
      * stands for. Flow and impact cross it as an identity step, not as a call.
      */
     public const IDENTITY_EDGE_KIND = 'represents';
-    protected const FLOW_EDGE_KINDS = [
+    public const FLOW_EDGE_KINDS = [
         'routes_to', 'calls', 'dispatches', 'handles', 'listens_to', 'constructs',
         'injects', 'binds', 'observes', 'depends_on', 'imports', 'uses_middleware',
         'calls_endpoint', 'resolves_to', 'launches', self::IDENTITY_EDGE_KIND,

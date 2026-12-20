@@ -93,6 +93,7 @@ final readonly class ToolService
         // Consistency between the two operator switches is worth more than
         // accommodating spellings nobody has asked for; if that ever changes,
         // change both switches together, not just one.
+        $refreshOption = array_intersect_key($arguments, ['refresh_if_stale' => true]);
         $refreshRequested = getenv('KNOSSOS_AUTO_REFRESH') !== '0';
         if (in_array('refresh_if_stale', $declared, true) && array_key_exists('refresh_if_stale', $arguments)) {
             $refresh = $arguments['refresh_if_stale'];
@@ -109,7 +110,7 @@ final readonly class ToolService
         $this->assertWithinRoots($name, $arguments);
         // Every value is validated here too, before the refresh below, so a
         // call that is going to be refused costs no rescan.
-        $run = $this->prepare($name, $arguments, $cancellation);
+        [$run, $scope] = $this->prepare($name, $arguments, $cancellation);
 
         $refreshWarnings = [];
         $probed = null;
@@ -130,7 +131,7 @@ final readonly class ToolService
         // The verdict this call already reached is handed to the enricher
         // rather than derived a second time. It is withheld whenever a rescan
         // ran, because a repaired graph is no longer the graph that was probed.
-        return $this->enricher->enrich($envelope, $name, $response->verbosity, $response->maxChars, $probed);
+        return $this->enricher->enrich($envelope, $name, $response->verbosity, $response->maxChars, $probed, $scope + $refreshOption);
     }
 
     /**
@@ -191,9 +192,9 @@ final readonly class ToolService
      * tools it lists as hand-written have an adapter here.
      *
      * @param array<string, mixed> $arguments
-     * @return \Closure(): ResultEnvelope
+     * @return array{(\Closure(): ResultEnvelope), array<string, mixed>} Work and explicitly supplied, normalized query arguments.
      */
-    private function prepare(string $name, array $arguments, ?CancellationToken $cancellation): \Closure
+    private function prepare(string $name, array $arguments, ?CancellationToken $cancellation): array
     {
         if (ToolBindings::binds($name)) {
             $values = ToolBindings::read($name, $arguments);
@@ -218,7 +219,7 @@ final readonly class ToolService
         // a call that is going to be refused fails before any rescan.
         ToolArgumentPreflight::check($name, $arguments);
 
-        return $run;
+        return [$run, isset($values) ? array_intersect_key($values, $arguments) : []];
     }
 
     /**

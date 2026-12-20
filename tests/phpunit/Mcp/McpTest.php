@@ -20,6 +20,17 @@ use RuntimeException;
 
 final class McpTest extends KnossosTestCase
 {
+    /** Wire the fixture graph through the real planner and response compaction. */
+    private function fixtureTools(\PDO $pdo): ToolService
+    {
+        return new ToolService(
+            new ProjectScanService($pdo, self::repositoryRoot(), [self::repositoryRoot() . '/tests/Fixtures/mixed']),
+            ArchitectureQueryService::forDatabase($pdo),
+            new DatabaseMaintenanceService($pdo, ':memory:'),
+            new \Knossos\Mcp\ResultEnricher(new \Knossos\Query\StalenessProbe($pdo), new \Knossos\Mcp\NextStepPlanner()),
+        );
+    }
+
     #[Group('mcp')]
     public function testToolServiceDispatchesEveryArchitectureQueryAndRejectsMalformedArguments(): void
     {
@@ -31,12 +42,7 @@ final class McpTest extends KnossosTestCase
         $repository->saveBoundaryMembership($backend, $ids['project'], $ids['checkout'], $ids['scan']);
         $repository->saveBoundaryMembership($billing, $ids['project'], $ids['invoice'], $ids['scan']);
         $repository->completeScan($ids['project'], $ids['scan']);
-        $tools = new ToolService(
-            new ProjectScanService($pdo, self::repositoryRoot(), [self::repositoryRoot() . '/tests/Fixtures/mixed']),
-            ArchitectureQueryService::forDatabase($pdo),
-            new DatabaseMaintenanceService($pdo, ':memory:'),
-            new \Knossos\Mcp\ResultEnricher(new \Knossos\Query\StalenessProbe($pdo), new \Knossos\Mcp\NextStepPlanner()),
-        );
+        $tools = $this->fixtureTools($pdo);
         $calls = [
             ['find_component', ['project_id' => $ids['project'], 'name' => 'Checkout']],
             ['list_snapshots', ['project_id' => $ids['project']]],
@@ -90,12 +96,7 @@ final class McpTest extends KnossosTestCase
     public function testPollCancellationDropsOversizedUnterminatedFrames(): void
     {
         [$pdo] = $this->storeFixture();
-        $tools = new ToolService(
-            new ProjectScanService($pdo, self::repositoryRoot(), [self::repositoryRoot() . '/tests/Fixtures/mixed']),
-            ArchitectureQueryService::forDatabase($pdo),
-            new DatabaseMaintenanceService($pdo, ':memory:'),
-            new \Knossos\Mcp\ResultEnricher(new \Knossos\Query\StalenessProbe($pdo), new \Knossos\Mcp\NextStepPlanner()),
-        );
+        $tools = $this->fixtureTools($pdo);
         $input = fopen('php://temp', 'w+');
         if (!is_resource($input)) {
             throw new RuntimeException('Unable to allocate cancellation polling stream.');
@@ -118,12 +119,7 @@ final class McpTest extends KnossosTestCase
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
         $repository->completeScan($ids['project'], $ids['scan']);
-        $tools = new ToolService(
-            new ProjectScanService($pdo, self::repositoryRoot(), [self::repositoryRoot() . '/tests/Fixtures/mixed']),
-            ArchitectureQueryService::forDatabase($pdo),
-            new DatabaseMaintenanceService($pdo, ':memory:'),
-            new \Knossos\Mcp\ResultEnricher(new \Knossos\Query\StalenessProbe($pdo), new \Knossos\Mcp\NextStepPlanner()),
-        );
+        $tools = $this->fixtureTools($pdo);
 
         // Common options are honoured only for tools whose schema declares them.
         $gated = captureThrows(
@@ -190,22 +186,61 @@ final class McpTest extends KnossosTestCase
     }
 
     #[Group('mcp')]
+    public function testImpactStepReplaysToAnEvidenceBackedFlow(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $repository->saveEdge(
+            StableId::edge($ids['project'], 'references', $ids['checkout'], $ids['invoice'], 'src/Checkout.php:13'),
+            $ids['project'],
+            'references',
+            $ids['checkout'],
+            $ids['invoice'],
+            $ids['file'],
+            13,
+            13,
+            'ast',
+            'certain',
+            [],
+            'php:file:src/Checkout.php',
+            $ids['scan'],
+        );
+        $repository->completeScan($ids['project'], $ids['scan']);
+        $tools = $this->fixtureTools($pdo);
+        $scope = ['project_id' => $ids['project'], 'refresh_if_stale' => false];
+        $impact = $tools->call('impact_analysis', $scope + [
+            'symbol' => 'Invoice', 'max_depth' => 2, 'timeout_ms' => 1200, 'min_confidence' => ' certain ',
+            'edge_kinds' => [' calls '], 'rings' => true, 'limit' => 1,
+        ]);
+        self::assertSame('complete', $impact->answer?->state);
+        self::assertSame(1, $impact->presentation['dependants']['found']);
+        $step = $impact->nextSteps[0];
+        self::assertSame('explain_flow', $step['tool']);
+        self::assertEquals($scope + [
+            'from' => 'App\\Checkout', 'to' => 'App\\InvoiceService', 'max_depth' => 2, 'timeout_ms' => 1200,
+            'min_confidence' => 'certain', 'edge_kinds' => ['calls'],
+        ], $step['args']);
+        $flow = $tools->call($step['tool'], $step['args']);
+        $hop = $flow->data['paths'][0]['hops'][0];
+        self::assertSame('calls', $hop['kind']);
+        self::assertSame($ids['edge'], $hop['edge_id']);
+        self::assertSame('src/Checkout.php', $flow->evidence[0]['path']);
+        self::assertSame(12, $flow->evidence[0]['start_line']);
+
+        $unsupported = $tools->call('impact_analysis', $scope + ['symbol' => 'Invoice', 'edge_kinds' => ['references']]);
+        $inspect = $unsupported->nextSteps[0];
+        self::assertSame('inspect_component', $inspect['tool']);
+        self::assertEquals($scope + ['component' => 'App\\Checkout'], $inspect['args']);
+        $tools->call($inspect['tool'], $inspect['args']);
+        self::assertSame([], $tools->call('impact_analysis', $scope + ['symbol' => 'Checkout'])->nextSteps);
+    }
+
+    #[Group('mcp')]
     public function testImpactAnalysisReturnsFlatDependantsAndCounts(): void
     {
-        // Not toolServiceWithScannedFixture(): the `mixed` fixture's files carry no
-        // cross-file references (verified directly), so `CheckoutService` would have
-        // zero dependants and the node-compaction assertion below would be vacuous.
-        // storeFixture() ships a real Checkout->InvoiceService `calls` edge, giving
-        // impact_analysis on InvoiceService a genuine distance-1 dependant while still
-        // exercising the same ToolService::call -> ResultEnricher compact path.
+        // storeFixture has a real Checkout → InvoiceService call for node compaction.
         [$pdo, $repository, $ids] = $this->storeFixture();
         $repository->completeScan($ids['project'], $ids['scan']);
-        $svc = new ToolService(
-            new ProjectScanService($pdo, self::repositoryRoot(), [self::repositoryRoot() . '/tests/Fixtures/mixed']),
-            ArchitectureQueryService::forDatabase($pdo),
-            new DatabaseMaintenanceService($pdo, ':memory:'),
-            new \Knossos\Mcp\ResultEnricher(new \Knossos\Query\StalenessProbe($pdo), new \Knossos\Mcp\NextStepPlanner()),
-        );
+        $svc = $this->fixtureTools($pdo);
         $env = $svc->call('impact_analysis', ['project_id' => $ids['project'], 'symbol' => 'InvoiceService'], new \Knossos\Cancellation\CancellationToken(static fn(): bool => false));
         $data = $env->jsonSerialize()['data'];
         assertSame(true, array_key_exists('dependants', $data));
@@ -223,12 +258,7 @@ final class McpTest extends KnossosTestCase
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
         $repository->completeScan($ids['project'], $ids['scan']);
-        $tools = new ToolService(
-            new ProjectScanService($pdo, self::repositoryRoot(), [self::repositoryRoot() . '/tests/Fixtures/mixed']),
-            ArchitectureQueryService::forDatabase($pdo),
-            new DatabaseMaintenanceService($pdo, ':memory:'),
-            new \Knossos\Mcp\ResultEnricher(new \Knossos\Query\StalenessProbe($pdo), new \Knossos\Mcp\NextStepPlanner()),
-        );
+        $tools = $this->fixtureTools($pdo);
 
         $preview = $tools->call('annotate_component', [
             'project_id' => $ids['project'], 'component' => 'App\\Checkout', 'kind' => 'note', 'value' => 'core flow',
@@ -272,12 +302,7 @@ final class McpTest extends KnossosTestCase
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
         $repository->completeScan($ids['project'], $ids['scan']);
-        $tools = new ToolService(
-            new ProjectScanService($pdo, self::repositoryRoot(), [self::repositoryRoot() . '/tests/Fixtures/mixed']),
-            ArchitectureQueryService::forDatabase($pdo),
-            new DatabaseMaintenanceService($pdo, ':memory:'),
-            new \Knossos\Mcp\ResultEnricher(new \Knossos\Query\StalenessProbe($pdo), new \Knossos\Mcp\NextStepPlanner()),
-        );
+        $tools = $this->fixtureTools($pdo);
         $note = ['project_id' => $ids['project'], 'component' => 'App\\Checkout', 'kind' => 'note'];
         $tools->call('annotate_component', [...$note, 'value' => 'core flow', 'evidence_paths' => ['src/Checkout.php'], 'execute' => true]);
         $fresh = (string) $pdo->query('SELECT basis_json FROM annotations')->fetchColumn();
@@ -309,12 +334,7 @@ final class McpTest extends KnossosTestCase
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
         $repository->completeScan($ids['project'], $ids['scan']);
-        $tools = new ToolService(
-            new ProjectScanService($pdo, self::repositoryRoot(), [self::repositoryRoot() . '/tests/Fixtures/mixed']),
-            ArchitectureQueryService::forDatabase($pdo),
-            new DatabaseMaintenanceService($pdo, ':memory:'),
-            new \Knossos\Mcp\ResultEnricher(new \Knossos\Query\StalenessProbe($pdo), new \Knossos\Mcp\NextStepPlanner()),
-        );
+        $tools = $this->fixtureTools($pdo);
         $definitions = array_column($tools->definitions(), null, 'name');
         assertSame('string', $definitions['annotate_component']['inputSchema']['properties']['move_to']['type']);
         $tools->call('annotate_component', ['project_id' => $ids['project'], 'component' => 'App\\Lost', 'kind' => 'note', 'value' => 'kept', 'execute' => true]);
@@ -336,12 +356,7 @@ final class McpTest extends KnossosTestCase
     public function testStdioRunLoopContainsMalformedFramesNotificationsAndResponseCaps(): void
     {
         [$pdo] = $this->storeFixture();
-        $tools = new ToolService(
-            new ProjectScanService($pdo, self::repositoryRoot(), [self::repositoryRoot() . '/tests/Fixtures/mixed']),
-            ArchitectureQueryService::forDatabase($pdo),
-            new DatabaseMaintenanceService($pdo, ':memory:'),
-            new \Knossos\Mcp\ResultEnricher(new \Knossos\Query\StalenessProbe($pdo), new \Knossos\Mcp\NextStepPlanner()),
-        );
+        $tools = $this->fixtureTools($pdo);
         $input = fopen('php://temp', 'w+');
         $output = fopen('php://temp', 'w+');
         $errors = fopen('php://temp', 'w+');
@@ -443,12 +458,7 @@ final class McpTest extends KnossosTestCase
     public function testARequestTheServerCannotHoldDuringAScanIsAnsweredBusy(): void
     {
         [$pdo] = $this->storeFixture();
-        $tools = new ToolService(
-            new ProjectScanService($pdo, self::repositoryRoot(), [self::repositoryRoot() . '/tests/Fixtures/mixed']),
-            ArchitectureQueryService::forDatabase($pdo),
-            new DatabaseMaintenanceService($pdo, ':memory:'),
-            new \Knossos\Mcp\ResultEnricher(new \Knossos\Query\StalenessProbe($pdo), new \Knossos\Mcp\NextStepPlanner()),
-        );
+        $tools = $this->fixtureTools($pdo);
         $input = fopen('php://temp', 'w+');
         $output = fopen('php://temp', 'w+');
         if (!is_resource($input) || !is_resource($output)) {
@@ -487,12 +497,7 @@ final class McpTest extends KnossosTestCase
     public function testARequestCancelledWhileItWaitsInLineNeverRuns(): void
     {
         [$pdo] = $this->storeFixture();
-        $tools = new ToolService(
-            new ProjectScanService($pdo, self::repositoryRoot(), [self::repositoryRoot() . '/tests/Fixtures/mixed']),
-            ArchitectureQueryService::forDatabase($pdo),
-            new DatabaseMaintenanceService($pdo, ':memory:'),
-            new \Knossos\Mcp\ResultEnricher(new \Knossos\Query\StalenessProbe($pdo), new \Knossos\Mcp\NextStepPlanner()),
-        );
+        $tools = $this->fixtureTools($pdo);
         $input = fopen('php://temp', 'w+');
         $output = fopen('php://temp', 'w+');
         if (!is_resource($input) || !is_resource($output)) {
@@ -529,12 +534,7 @@ final class McpTest extends KnossosTestCase
     public function testIdleConnectionEmitsKeepalivePingsAndIgnoresTheirResponses(): void
     {
         [$pdo] = $this->storeFixture();
-        $tools = new ToolService(
-            new ProjectScanService($pdo, self::repositoryRoot(), [self::repositoryRoot() . '/tests/Fixtures/mixed']),
-            ArchitectureQueryService::forDatabase($pdo),
-            new DatabaseMaintenanceService($pdo, ':memory:'),
-            new \Knossos\Mcp\ResultEnricher(new \Knossos\Query\StalenessProbe($pdo), new \Knossos\Mcp\NextStepPlanner()),
-        );
+        $tools = $this->fixtureTools($pdo);
 
         // A keepalive ping expects a reply. The client's reply is a JSON-RPC
         // response (id plus result or error, no method); it must be ignored,

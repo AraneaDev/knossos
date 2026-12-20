@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Knossos\Tests\Phpunit\Mcp;
 
 use Knossos\Mcp\NextStepPlanner;
+use Knossos\Mcp\ToolArgumentPreflight;
+use Knossos\Mcp\ToolBindings;
 use Knossos\Mcp\ToolCatalog;
 use Knossos\Result\ResultEnvelope;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -78,7 +80,7 @@ final class NextStepPlannerTest extends TestCase
         self::assertSame('impact_analysis', $steps[0]['tool']);
     }
 
-    public function testImpactSuggestsTracingTheFlowToADependant(): void
+    public function testImpactSuggestsTracingTheFlowFromADependant(): void
     {
         $steps = $this->plan('impact_analysis', [
             'target' => 'App\\Checkout',
@@ -87,8 +89,58 @@ final class NextStepPlannerTest extends TestCase
 
         self::assertCount(1, $steps);
         self::assertSame('explain_flow', $steps[0]['tool']);
-        self::assertSame('App\\Checkout', $steps[0]['args']['from']);
-        self::assertSame('App\\Invoice', $steps[0]['args']['to']);
+        self::assertSame('App\\Checkout', $steps[0]['args']['to']);
+        self::assertSame('App\\Invoice', $steps[0]['args']['from']);
+    }
+
+    public function testImpactSkipsUnusableAndUnsupportedDependantsForAFlow(): void
+    {
+        $steps = $this->planner->plan('impact_analysis', new ResultEnvelope('p1', 's1', 'summary', [
+            'target' => 'Invoice',
+            'dependants' => [
+                ['node' => ' '],
+                ['node' => 'Invoice'],
+                ['node' => 'Model', 'via' => ['kind' => 'extends']],
+                ['node' => 'Checkout', 'via' => ['kind' => 'calls']],
+            ],
+        ]), ['edge_kinds' => ['extends', 'calls']]);
+
+        self::assertSame('explain_flow', $steps[0]['tool']);
+        self::assertSame('Checkout', $steps[0]['args']['from']);
+        self::assertSame(['calls'], $steps[0]['args']['edge_kinds']);
+    }
+
+    public function testImpactWithoutAnExplicitFilterStillChecksTheRelationship(): void
+    {
+        $steps = $this->plan('impact_analysis', [
+            'target' => 'Invoice',
+            'dependants' => [['node' => 'Model', 'via' => ['kind' => 'extends']]],
+        ]);
+        self::assertSame('inspect_component', $steps[0]['tool']);
+        self::assertSame('Model', $steps[0]['args']['component']);
+    }
+
+    public function testImpactRequiresAProjectAndADistinctNamedDependant(): void
+    {
+        $data = ['target' => 'Invoice', 'dependants' => ['Invoice', ' ']];
+        self::assertSame([], $this->plan('impact_analysis', $data));
+        $data['dependants'][] = 'Checkout';
+        self::assertSame([], $this->planner->plan('impact_analysis', new ResultEnvelope('', 's1', 'summary', $data)));
+    }
+
+    public function testImpactOnlyTracesMembersThatFlowExpandsAndSkipsFrameworkStandIns(): void
+    {
+        $data = [
+            'target' => ['id' => 'invoice', 'canonical_name' => 'Invoice', 'kind' => 'module'],
+            'dependants' => [[
+                'node' => 'Checkout', 'via' => ['kind' => 'calls', 'target_id' => 'member'], 'via_member' => 'Invoice.send',
+            ]],
+        ];
+        self::assertSame('inspect_component', $this->plan('impact_analysis', $data)[0]['tool']);
+        $data['target']['kind'] = 'class';
+        self::assertSame('explain_flow', $this->plan('impact_analysis', $data)[0]['tool']);
+        unset($data['dependants'][0]['via_member']);
+        self::assertSame('inspect_component', $this->plan('impact_analysis', $data)[0]['tool']);
     }
 
     public function testHealthSuggestsInspectingTheTopHotspot(): void
@@ -178,7 +230,7 @@ final class NextStepPlannerTest extends TestCase
             'dependants' => [['node' => ['canonical_name' => 'App\\Invoice']]],
         ]);
 
-        self::assertSame('App\\Real', $steps[0]['args']['from']);
+        self::assertSame('App\\Real', $steps[0]['args']['to']);
     }
 
     public function testDossierWithoutTheHubFlagIsNotTreatedAsAHub(): void
@@ -263,6 +315,8 @@ final class NextStepPlannerTest extends TestCase
             if (!isset($step['tool'])) {
                 continue;
             }
+            ToolBindings::read($step['tool'], $step['args']);
+            ToolArgumentPreflight::check($step['tool'], $step['args']);
             $required = (array) (ToolCatalog::schemaFor($step['tool'])['required'] ?? []);
             self::assertSame([], array_values(array_diff($required, array_keys($step['args']))), $step['tool'] . ' step misses required arguments.');
             self::assertSame('p1', $step['args']['project_id'] ?? null, 'The step targets the project the result came from.');

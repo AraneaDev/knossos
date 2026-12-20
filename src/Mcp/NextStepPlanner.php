@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Mcp;
 
+use Knossos\Query\FlowQuery;
 use Knossos\Result\ResultEnvelope;
 
 /**
@@ -25,15 +26,16 @@ final readonly class NextStepPlanner
      * {@see self::afterScan()}. A caller reading these mechanically must key on
      * which of the two is present rather than assume `tool`.
      *
+     * @param array<string, mixed> $arguments Normalized, explicitly supplied query arguments.
      * @return list<array{tool: string, args: array<string, mixed>, why: string}|array{shell: string, why: string}>
      */
-    public function plan(string $toolName, ResultEnvelope $envelope): array
+    public function plan(string $toolName, ResultEnvelope $envelope, array $arguments = []): array
     {
         $data = $envelope->data;
         $steps = match ($toolName) {
             'find_component' => $this->afterFind($data),
             'inspect_component' => $this->afterInspect($data),
-            'impact_analysis' => $this->afterImpact($data),
+            'impact_analysis' => $this->afterImpact($data, $arguments),
             'architecture_health' => $this->afterHealth($data),
             'scan_project' => $this->afterScan($data),
             default => [],
@@ -41,12 +43,19 @@ final readonly class NextStepPlanner
 
         // Every suggested tool is project-scoped and requires project_id, so a
         // step followed as written targets the project this result came from.
-        return array_map(
-            static fn(array $step): array => isset($step['tool']) && $envelope->projectId !== ''
-                ? ['tool' => $step['tool'], 'args' => ['project_id' => $envelope->projectId] + $step['args'], 'why' => $step['why']]
-                : $step,
-            array_slice($steps, 0, 3),
-        );
+        $scope = ['project_id' => $envelope->projectId] + array_intersect_key($arguments, ['refresh_if_stale' => true]);
+        $result = [];
+        foreach (array_slice($steps, 0, 3) as $step) {
+            if (isset($step['tool'])) {
+                if (trim($envelope->projectId) === '') {
+                    continue;
+                }
+                $step['args'] = $scope + $step['args'];
+            }
+            $result[] = $step;
+        }
+
+        return $result;
     }
 
     /**
@@ -103,29 +112,58 @@ final readonly class NextStepPlanner
     }
 
     /**
-     * After an impact query: narrow to the tests that exercise the affected set.
+     * Impact walks incoming edges. Flow follows them back towards the target.
+     * Only direct dependants have a complete witness in the impact result.
      *
      * @param array<string, mixed> $data
+     * @param array<string, mixed> $arguments
      * @return list<array{tool: string, args: array<string, mixed>, why: string}>
      */
-    private function afterImpact(array $data): array
+    private function afterImpact(array $data, array $arguments): array
     {
-        // Real query emits `target` + `dependants` (flat, BFS-ordered so distance-1
-        // entries come first); tests use `symbol` + `impacted`.
-        $symbol = $this->nameOf($data['target'] ?? ($data['symbol'] ?? null));
-        $impacted = is_array($data['dependants'] ?? null) ? $data['dependants'] : null;
-        $impacted ??= is_array($data['impacted'] ?? null) ? $data['impacted'] : [];
-        if ($symbol === null || $impacted === []) {
+        $target = $this->nameOf($data['target'] ?? ($data['symbol'] ?? null));
+        $dependants = $data['dependants'] ?? $data['impacted'] ?? [];
+        if ($target === null || !is_array($dependants)) {
             return [];
         }
-        $to = $this->nameOf($impacted[array_key_first($impacted)]);
-        if ($to === null) {
-            return [];
+
+        $filters = array_intersect_key($arguments, ['max_depth' => true, 'min_confidence' => true, 'timeout_ms' => true]);
+        $kinds = FlowQuery::FLOW_EDGE_KINDS;
+        if (!empty($arguments['edge_kinds'])) {
+            $kinds = array_values(array_intersect($arguments['edge_kinds'], $kinds));
+            $filters['edge_kinds'] = $kinds;
         }
-        return [[
-            'tool' => 'explain_flow',
-            'args' => ['from' => $symbol, 'to' => $to],
-            'why' => 'trace how the change reaches an affected component',
+
+        $inspect = null;
+        foreach ($dependants as $row) {
+            $from = $this->nameOf($row);
+            if ($from === null || $from === $target) {
+                continue;
+            }
+            $inspect ??= $from;
+            $kind = $row['via']['kind'] ?? null;
+            if ($kinds === [] || ($kind !== null && !in_array($kind, $kinds, true)) || ($row['distance'] ?? 1) !== 1) {
+                continue;
+            }
+            if (isset($row['via_member'])) {
+                if (!in_array($data['target']['kind'] ?? null, ['class', 'interface'], true)) {
+                    continue;
+                }
+            } elseif (($row['via']['target_id'] ?? null) !== ($data['target']['id'] ?? null)) {
+                // A framework hook may have been reached through a stand-in.
+                continue;
+            }
+            return [[
+                'tool' => 'explain_flow',
+                'args' => ['from' => $from, 'to' => $target] + $filters,
+                'why' => 'look for a static path from this dependant to the impacted component',
+            ]];
+        }
+
+        return $inspect === null ? [] : [[
+            'tool' => 'inspect_component',
+            'args' => ['component' => $inspect],
+            'why' => 'inspect the dependant because flow cannot trace the reported relationship',
         ]];
     }
 
@@ -207,13 +245,13 @@ final readonly class NextStepPlanner
     private function nameOf(mixed $value): ?string
     {
         if (is_string($value)) {
-            return $value === '' ? null : $value;
+            return trim($value) === '' ? null : $value;
         }
         if (!is_array($value)) {
             return null;
         }
         foreach (['canonical_name', 'name', 'display_name'] as $key) {
-            if (isset($value[$key]) && is_string($value[$key]) && $value[$key] !== '') {
+            if (isset($value[$key]) && is_string($value[$key]) && trim($value[$key]) !== '') {
                 return $value[$key];
             }
         }
