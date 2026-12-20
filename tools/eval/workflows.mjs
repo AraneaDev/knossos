@@ -180,8 +180,8 @@ function sidebar(label) {
 function review(cents) {
     const commits = [
         {
-            files: { ...shop(cents), "src/Sidebar.php": sidebar("Shop") },
-            message: "Add shop and sidebar",
+            files: shop(cents),
+            message: "Add shop",
         },
     ];
     for (let step = 1; step <= 4; step++) {

@@ -118,6 +118,24 @@ describe("workflow fixtures", () => {
             readFile(path.join(fixtures[3].project, recover.unknownInput)),
         ).rejects.toMatchObject({ code: "ENOENT" });
         expect(review.changedDependants).toContain("src/Cart.php");
+        const [historical] = review.historicalOnly;
+        const priceRevisions = new Set(
+            (
+                await git(
+                    fixtures[4],
+                    "log",
+                    "--format=%H",
+                    "--",
+                    "src/Price.php",
+                )
+            ).split("\n"),
+        );
+        const pairedRevisions = (
+            await git(fixtures[4], "log", "--format=%H", "--", historical.path)
+        )
+            .split("\n")
+            .filter((commit) => priceRevisions.has(commit));
+        expect(pairedRevisions).toHaveLength(historical.sharedCommits);
         expect(
             (
                 await git(
