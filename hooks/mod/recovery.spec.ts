@@ -3,16 +3,16 @@ import { paneFacts, stopped } from '../__tests__/coverage'
 import { dashboard, fakePort, ROOT, settle } from '../__tests__/watcher-port'
 import { recoveryAction } from '../lib/envelopes'
 import { handlersOf, pressOf } from './actions'
-import { request, showComponent } from './loaders'
+import { refreshDashboard, request, showComponent } from './loaders'
 import { mod, reset } from './state'
 
 const component = { name: 'A', label: 'A' }
 const view = { tab: 'hubs', inspect: component, selected: 0 }
-const graph = dashboard({ project_id: 'p1' })
+const graph = dashboard({ ...paneFacts, project_id: 'p1', freshness: { state: 'fresh', age_seconds: 1, drift_files: 0 }, hubs: [], hotspots: [], cycles: { count: 0, truncated: false, truncation_reasons: [], largest: [] }, trend: [], fan_in: [] })
 const rings = JSON.stringify({ ...paneFacts, answer: stopped, status: 'ok', component: { name: 'A', canonical_name: 'A', kind: 'class' }, rings: [] })
 
-function pane() {
-  const port = fakePort({ dashboard: graph, view, rings: null, detail: null, allow: { phase: 'idle', root: null } }, { 'blast-radius': rings })
+function pane(answers: Record<string, string | (() => string)> = {}) {
+  const port = fakePort({ dashboard: graph, sessionStart: 's0', view, rings: null, detail: null, allow: { phase: 'idle', root: null } }, { 'blast-radius': rings, ...answers })
   const press = handlersOf(port.io).press
   return { ...port, press }
 }
@@ -227,5 +227,133 @@ describe('pane recovery', () => {
     await settle()
     expect(p.values.get('rings')).toMatchObject({ failed: true, answer: { status: 'ok' } })
     expect(p.values.get('rings')).not.toHaveProperty('fetchedAt')
+  })
+
+  it.each([{ project_root: '/other', project_id: 'p2' }, { snapshot_id: 's1' }])('invalidates an old retry when the dashboard goes away and back through %o', async change => {
+    let shown = graph
+    const p = pane({ dashboard: () => JSON.stringify(shown) })
+    await request(p.io, 'rings', component)
+    await p.advance()
+    const run = p.io.process.run
+    const release = delay(p, '{"status":"no-binary"}')
+    p.press('retry:rings')
+    await settle()
+    await p.advance()
+    expect(p.ran('blast-radius')).toHaveLength(2)
+    p.io.process.run = run
+    shown = { ...graph, ...change }
+    expect(await refreshDashboard(p.io)).toBe(true)
+    shown = graph
+    expect(await refreshDashboard(p.io)).toBe(true)
+    release()
+    await settle()
+    expect(mod.session.disabled).toBe(false)
+  })
+
+  it('discards a scheduled first scan when another project opens before the timer', async () => {
+    const p = pane()
+    p.values.set('allow', { phase: 'scan-failed', root: ROOT, reason: 'failed' })
+    p.press('allow')
+    await settle()
+    expect(p.pending()).toBe(1)
+    p.io.session.root = async () => '/other'
+    const refused = { phase: 'failed', refusedRoot: '/other' }
+    p.values.set('rescan', refused)
+    p.values.set('allow', { phase: 'idle', root: null })
+    await p.advance()
+    expect(p.spawned).toEqual([])
+    expect(p.values.get('rescan')).toEqual(refused)
+    expect(p.values.get('allow')).toEqual({ phase: 'idle', root: null })
+  })
+
+  it('coalesces retry-help-retry and still accepts the pending reply', async () => {
+    const p = pane()
+    await request(p.io, 'rings', component)
+    await p.advance()
+    const release = delay(p, '{"status":"error"}')
+    p.press('retry:rings')
+    await settle()
+    await p.advance()
+    for (const id of ['keys', 'keys-close', 'copy', 'retry:rings']) {
+      p.press(id)
+      await settle()
+    }
+    await p.advance()
+    expect(p.ran('blast-radius')).toHaveLength(2)
+    release()
+    await settle()
+    expect(p.values.get('rings')).toMatchObject({ failed: true })
+  })
+
+  it('does not let a loading cell block the same name and snapshot in another project', async () => {
+    const p = pane()
+    const run = p.io.process.run
+    const release = delay(p, '{"status":"error"}')
+    await request(p.io, 'rings', component)
+    await p.advance()
+    p.io.process.run = run
+    p.values.set('dashboard', { ...graph, project_root: '/other' })
+    await request(p.io, 'rings', component)
+    await p.advance()
+    release()
+    await settle()
+    expect(p.ran('blast-radius').map(r => r[3])).toEqual([ROOT, '/other'])
+    expect(p.values.get('rings')).toMatchObject({ phase: 'done', answer: { status: 'ok' } })
+  })
+
+  it('retains a restored detail of unknown age on a failed new snapshot load', async () => {
+    const p = pane({ dashboard: JSON.stringify({ ...graph, snapshot_id: 's1' }) })
+    const detail = { status: 'ok', component: { name: 'A' } }
+    p.values.set('detail', { name: 'A', snapshot_id: 's0', phase: 'done', detail })
+    expect(await refreshDashboard(p.io)).toBe(true)
+    await p.advance()
+    expect(p.values.get('detail')).toMatchObject({ phase: 'done', failed: true, snapshot_id: 's1', evidenceSnapshot: 's0', detail })
+    expect(p.values.get('detail')).not.toHaveProperty('fetchedAt')
+  })
+
+  it('restarts an interrupted load when returning to the same snapshot', async () => {
+    let shown = graph
+    const p = pane({ dashboard: () => JSON.stringify(shown) })
+    p.values.set('view', { ...view, inspect: null })
+    await request(p.io, 'rings', component)
+    shown = { ...graph, project_root: '/other' }
+    await refreshDashboard(p.io)
+    shown = graph
+    await refreshDashboard(p.io)
+    await request(p.io, 'rings', component)
+    await p.advance()
+    expect(p.ran('blast-radius')).toHaveLength(1)
+    expect(p.values.get('rings')).toMatchObject({ phase: 'done' })
+  })
+
+  it('follows the snapshot the requested scan created', async () => {
+    const p = pane({ scan: JSON.stringify({ status: 'ok', snapshot_id: 's1' }), dashboard: JSON.stringify({ ...graph, snapshot_id: 's1' }) })
+    Reflect.deleteProperty(p.io.process, 'spawn')
+    p.press('refresh')
+    await settle()
+    await p.advance()
+    expect(p.values.get('dashboard')).toMatchObject({ snapshot_id: 's1' })
+    expect(p.values.get('rescan')).toMatchObject({ phase: 'idle' })
+  })
+
+  it.each(['allow-yes', 'refresh'])('ignores a late %s result after returning to the same project', async id => {
+    let shown = graph
+    const p = pane({ dashboard: () => JSON.stringify(shown) })
+    Reflect.deleteProperty(p.io.process, 'spawn')
+    p.values.set('allow', { phase: 'confirming', root: ROOT, reason: null })
+    const run = p.io.process.run
+    const release = delay(p, '{"status":"no-binary"}')
+    p.press(id)
+    await settle()
+    await p.advance()
+    expect(p.ran(id === 'refresh' ? 'scan' : 'allow-root')).toHaveLength(1)
+    p.io.process.run = run
+    shown = { ...graph, project_root: '/other' }
+    await refreshDashboard(p.io)
+    shown = graph
+    await refreshDashboard(p.io)
+    release()
+    await settle()
+    expect(mod.session.disabled).toBe(false)
   })
 })

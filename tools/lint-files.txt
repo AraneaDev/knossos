@@ -1894,6 +1894,8 @@ js	hooks/mod/other-scan.ts
 js	hooks/mod/port-type.ts
 js	hooks/mod/port.pythons.spec.ts
 js	hooks/mod/port.ts
+js	hooks/mod/recovery.spec.ts
+js	hooks/mod/recovery.ts
 js	hooks/mod/render.band.spec.ts
 js	hooks/mod/render.pane.spec.ts
 js	hooks/mod/render.segments.spec.ts

@@ -21,6 +21,7 @@ import { say } from './port'
 import type { Port } from './port'
 import { currentInput } from './input'
 import type { Handlers } from './input'
+import { viewKey } from './recovery'
 import { mod } from './state'
 import { requestRescan } from './watcher'
 import type { RenderSurface } from 'claude-code'
@@ -205,7 +206,6 @@ export function pressOf(id: string): { key: string; rest: string } | null {
 async function pressAction(io: Port, id: string, surface?: RenderSurface): Promise<unknown> {
   const press = pressOf(id)
   if (press === null) return undefined
-  if (!id.startsWith('retry:') && mod.loads.retries.size) mod.loads.selection++
   // The key list stands in for the whole pane: any other press (a tab, find, a row) closes it first.
   if (press.key !== 'keys' && press.key !== 'keys-close' && (await io.state.view.read()).showKeys) await io.state.view.update(v => ({ ...v, showKeys: false }))
   return PRESSES.get(press.key)!(io, press.rest, surface, id)
@@ -213,21 +213,31 @@ async function pressAction(io: Port, id: string, surface?: RenderSurface): Promi
 
 /** Into the field `field` (the finder's, a note's, the hubs filter's, the Notes tab's): what was typed, kept at once. */
 function typeInto(io: Port, field: string, text: string): Promise<void> {
-  if (mod.loads.retries.size) mod.loads.selection++
   return field === 'find' ? typeQuery(io, text) : field === 'note' ? typeNote(io, text) : field === 'notes-filter' ? typeNotesFilter(io, text) : field === 'notes-reason' ? typeReason(io, text) : typeFilter(io, text)
 }
 
 /** Enter in the field `field`. */
 function submitFrom(io: Port, field: string, text: string): Promise<void> {
-  if (mod.loads.retries.size) mod.loads.selection++
   return field === 'find' ? submitQuery(io, text) : field === 'note' ? submitNote(io, text) : field === 'notes-filter' ? submitNotesFilter(io, text) : field === 'notes-reason' ? submitReason(io, text) : submitFilter(io, text)
+}
+
+/** A help or clipboard action leaves the same read pending. Only changes to the selection invalidate it. */
+async function trackSelection(io: Port, action: () => Promise<void>): Promise<void> {
+  if (!mod.loads.retries.size) return action()
+  const key = async () => {
+    const view = await io.state.view.read()
+    return JSON.stringify([viewKey(view), view.finding ? (await io.state.search.read()).query.trim() : null])
+  }
+  const before = await key()
+  await action()
+  if (before !== await key()) mod.loads.selection++
 }
 
 /** What the pane's elements do, for the pane drawn through `io`: each action's failure (a teardown under it) is swallowed. */
 export function handlersOf(io: Port): Handlers {
   return {
-    press: (id, surface) => void pressPane(io, id, surface).catch(() => undefined),
-    type: (field, value) => void typeInto(io, field, value).catch(() => undefined),
-    submit: (field, value) => void submitFrom(io, field, value).catch(() => undefined),
+    press: (id, surface) => void trackSelection(io, () => pressPane(io, id, surface)).catch(() => undefined),
+    type: (field, value) => void trackSelection(io, () => typeInto(io, field, value)).catch(() => undefined),
+    submit: (field, value) => void trackSelection(io, () => submitFrom(io, field, value)).catch(() => undefined),
   }
 }

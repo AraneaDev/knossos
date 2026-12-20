@@ -1,24 +1,34 @@
-import type { Dashboard, Evidence, PaneFacts, RetrySource } from '../../types'
+import type { Dashboard, Evidence, KnossosView, PaneFacts, RetrySource } from '../../types'
 import { SingleFlight } from '../lib/scheduler'
 import type { Port } from './port'
 import { mod } from './state'
 
 export const projectOf = (d: Dashboard | null): string => JSON.stringify([d?.project_id, d?.project_root])
 
+/** A replacement can restore a previous ID. Its old work must stay invalid. */
+export function graphChanged(before: Dashboard | null, after: Dashboard): void {
+  if (projectOf(before) === projectOf(after) && before?.snapshot_id === after.snapshot_id) return
+  mod.loads.graphGeneration++
+  mod.loads.previousGraph = before?.status === 'ok' ? { project: projectOf(before), snapshot: before.snapshot_id } : null
+}
+
 /** The host can switch working trees before the dashboard for the new project arrives. */
 export async function worktree(io: Port, graph?: Dashboard | null): Promise<string> {
-  const generation = mod.generations.register
+  const generation = [mod.generations.register, mod.loads.graphGeneration]
   const [d, root] = await Promise.all([graph === undefined ? io.state.dashboard.read() : graph, io.session.root().catch(() => null)])
-  return JSON.stringify([generation, root, projectOf(d)])
+  return JSON.stringify([generation, root, projectOf(d), d?.snapshot_id])
 }
 
 export type Current = () => Promise<boolean>
+
+export const viewKey = (v: KnossosView): string =>
+  JSON.stringify([v.tab, v.selected, v.target, v.inspect, v.route, v.finding, v.filter, v.notesText, v.notesFilter, v.sort, v.degree, v.drift])
 
 async function selection(io: Port, source: RetrySource): Promise<string> {
   const v = await io.state.view.read()
   const d = await io.state.dashboard.read()
   const query = source === 'search' ? (await io.state.search.read()).query.trim() : null
-  return JSON.stringify([await worktree(io, d), d?.snapshot_id, v.tab, v.selected, v.target, v.inspect, v.route, v.finding, v.filter, v.notesText, v.notesFilter, query])
+  return JSON.stringify([await worktree(io, d), viewKey(v), query])
 }
 
 /** One press starts a read outside the handler. Repeated presses must not queue SingleFlight's trailing run. */

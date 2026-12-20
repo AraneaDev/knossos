@@ -6,7 +6,7 @@
  * runs on a timer, never inside a render, and stores its answer only while
  * it is still the one wanted.
  */
-import { evidence, missed, projectOf, retryOnce, worktree } from './recovery'
+import { evidence, graphChanged, missed, projectOf, retryOnce, viewKey, worktree } from './recovery'
 import type { Current } from './recovery'
 import type { Evidence, RetrySource, BranchState, ChurnState, ComponentDetail, NotesFilter, NotesState, CouplingState, Dashboard, DetailState, DiffState, FileDetail, Inspected, KnossosView, RefreshState, RescanState, RingsState, RouteState } from '../../types'
 import { UPGRADE } from '../lib/coverage'
@@ -65,12 +65,15 @@ export const dashboardArgs = (): string[] => [`--fan-in-threshold=${mod.session.
  */
 export async function showStored(io: Port): Promise<boolean> {
   if (mod.session.disabled || (await io.state.dashboard.read()) !== null) return false
+  const tree = await worktree(io)
   const stored = parseStoredDashboard(await wrapper(io, 'dashboard-stored', dashboardArgs(), STORED_TIMEOUT_MS))
+  if (tree !== await worktree(io)) return false
   if (stored?.status === 'no-binary') await disable(io)
   if (stored?.status !== 'ok') return false
   const now = await io.clock.now()
   // A read that landed meanwhile is the newer one.
   const shown = await io.state.dashboard.update(d => d ?? { ...stored, stored: true })
+  if (shown?.stored) graphChanged(null, shown)
   await io.state.refresh.update((r): RefreshState => ({ ...r, fetchedAt: r.fetchedAt ?? now }))
   return shown?.stored === true
 }
@@ -144,6 +147,7 @@ async function readDashboard(io: Port, current?: Current): Promise<void> {
   const before = shown?.stored === true ? null : shown
   // The rows the new snapshot changed light up for a moment once it lands, and the pane's motion plays.
   await light(io, flashKeys(before, parsed as Dashboard), now)
+  graphChanged(shown, parsed)
   await io.state.dashboard.update(() => parsed)
   if (parsed.status === 'ok' && before?.status === 'ok' && before.snapshot_id !== parsed.snapshot_id) {
     await startMotion(io, now)
@@ -189,9 +193,10 @@ async function readDashboard(io: Port, current?: Current): Promise<void> {
  * a loading line from state until the answer is stored.
  */
 export async function showComponent(io: Port, shown: Inspected): Promise<void> {
-  mod.loads.selection++
+  const before = mod.loads.retries.size ? await io.state.view.read() : null
   // The detail's marker starts on its first row; the tab's is kept for `b` to put back.
   await io.state.view.update(v => ({ ...v, inspect: shown, selected: 0, opened: v.inspect === null ? v.selected : v.opened, route: null, picking: null }))
+  if (before && viewKey(before) !== viewKey(await io.state.view.read())) mod.loads.selection++
   // A detail opened anew shows its diff closed, even the same file's: what was opened is for the look that opened it.
   await io.state.diffFold.update(() => null)
   await requestDetail(io, shown)
@@ -423,7 +428,7 @@ export type LoaderKey = keyof typeof LOADERS
 
 /** Any loader, as the keyed functions below drive it. */
 type Reply = { status: string } | null
-type ReadCell = Evidence & { snapshot?: string | null; snapshot_id?: string | null; phase?: string; answer?: Reply; detail?: Reply; fileDetail?: Reply }
+type ReadCell = Evidence & { loadingGeneration?: number; snapshot?: string | null; snapshot_id?: string | null; phase?: string; answer?: Reply; detail?: Reply; fileDetail?: Reply }
 type AnyLoader = Loader<ReadCell, unknown, { status: string }>
 
 type Section = Exclude<RetrySource, 'dashboard' | 'search'>
@@ -472,29 +477,40 @@ export async function request(io: Port, key: LoaderKey, shown?: Inspected): Prom
   const cell = loader.cell(io)
   const d = await io.state.dashboard.read()
   // Checked and set with no await between, so two presses in the same tick cannot both start one.
-  const flight = loader.flight && JSON.stringify([projectOf(d), loader.flight.key(want)])
+  const generation = mod.loads.graphGeneration
+  const project = projectOf(d)
+  const stamp = { project, loadingGeneration: generation }
+  const flight = loader.flight && JSON.stringify([generation, project, loader.flight.key(want)])
   if (flight !== undefined) {
     if (mod.loads.fetching.has(flight)) {
-      if (!loader.flight!.same(await cell.read(), want)) await cell.update(c => loader.loading(c, want))
+      if (!loader.flight!.same(await cell.read(), want)) await cell.update(c => ({ ...loader.loading(c, want), ...stamp }))
       return
     }
     mod.loads.fetching.add(flight)
   }
   const previous = await cell.read()
-  const sameProject = !previous?.project || previous.project === projectOf(d)
-  if (sameProject && loader.holds(previous, want)) {
+  const prior = mod.loads.previousGraph
+  const restored = previous?.phase === 'done' && !previous.project && prior && prior.snapshot === (previous.snapshot_id ?? previous.snapshot)
+  const owner = previous?.project ?? (restored ? prior.project : null)
+  const sameProject = owner === project || (!owner && !generation && previous?.phase !== 'loading')
+  const currentLoad = previous?.loadingGeneration === undefined || previous.loadingGeneration === generation
+  if (sameProject && currentLoad && loader.holds(previous, want)) {
     if (flight !== undefined) mod.loads.fetching.delete(flight)
     return
   }
   await cell.update(c => {
-    if (!c?.project) return loader.loading(c, want)
-    if (c.project !== projectOf(d)) return loader.loading(null, want)
+    const fresh = () => ({ ...loader.loading(!owner && !generation ? c : null, want), ...stamp })
+    if (!c || !sameProject || !owner) return fresh()
     // Keep evidence for the same selection across graph revisions. The evidence's own snapshot stays unchanged.
     const revision = 'snapshot_id' in c ? { snapshot_id: d?.snapshot_id } : { snapshot: d?.snapshot_id }
     const refreshed = { ...c, ...revision }
-    return loader.holds(refreshed, want) ? { ...refreshed, phase: 'loading' } : loader.loading(null, want)
+    if (!loader.holds(refreshed, want)) return fresh()
+    return { ...refreshed, ...stamp, ...(restored ? { evidenceSnapshot: prior.snapshot } : {}), phase: 'loading' }
   })
-  const run = () => void load(io, loader, want, flight, d).catch(() => undefined)
+  const run = () => {
+    if (generation === mod.loads.graphGeneration) void load(io, loader, want, flight, d).catch(() => undefined)
+    else if (flight) mod.loads.fetching.delete(flight)
+  }
   if (loader.debounceMs === undefined) {
     io.clock.after(0, run)
     return
@@ -522,9 +538,15 @@ async function load(io: Port, loader: AnyLoader, want: unknown, flight: string |
     if (parsed?.status === 'no-binary') return await disable(io)
     await loader.cell(io).update(c => {
       const next = loader.landed(c, want, parsed)
-      if (!next || next === c || !('answer' in next || 'snapshot_id' in next)) return next
+      if (!next || next === c) return next
+      delete next.loadingGeneration
+      if (!('answer' in next || 'snapshot_id' in next)) return { ...next, project: projectOf(d) }
       const previous = c?.answer ?? c?.fileDetail ?? c?.detail
-      if (c && previous?.status === 'ok' && missed(parsed)) return { ...c, phase: 'done', failed: true }
+      if (c && previous?.status === 'ok' && missed(parsed)) {
+        const kept = { ...c, phase: 'done', failed: true }
+        delete kept.loadingGeneration
+        return kept
+      }
       if (parsed?.status === 'ok') return { ...next, ...evidence(d, now) }
       delete next.fetchedAt
       delete next.evidenceSnapshot

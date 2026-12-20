@@ -119,7 +119,7 @@ describe('the keyed loader', () => {
     await request(port.io, 'churn')
     // Not inside the request: the read waits for the timer.
     expect(port.runs).toEqual([])
-    expect(port.values.get('churn')).toEqual({ head: 'b', phase: 'loading', answer: before.answer })
+    expect(port.values.get('churn')).toEqual({ head: 'b', phase: 'loading', loadingGeneration: 0, project: '["p1","/work/app"]', answer: before.answer })
     await port.advance()
     expect(port.runs).toEqual([['sh', '/plugin/hooks/scripts/knossos-run.sh', 'churn', ROOT]])
     expect(port.values.get('churn')).toEqual({ head: 'b', phase: 'done', fetchedAt: 0, project: '["p1","/work/app"]', evidenceSnapshot: 's1', failed: false, answer: { ...paneFacts, status: 'ok', files: [] } })

@@ -333,7 +333,7 @@ describe('refreshing the dashboard', () => {
         const shown = { name: 'App\\Kernel', label: 'Kernel' }
         const { io, values, runs, advance } = fakePort({ view: view({ inspect: shown }) }, { dashboard: json(dashboard('s2')) })
         await refreshDashboard(io)
-        expect(values.get('detail')).toEqual({ snapshot_id: 's2', name: 'App\\Kernel', detail: null, phase: 'loading' })
+        expect(values.get('detail')).toEqual({ snapshot_id: 's2', name: 'App\\Kernel', detail: null, phase: 'loading', loadingGeneration: 1, project: '["p1","/work/app"]' })
         await advance()
         const asked = runs.filter(r => r[2] !== 'dashboard').map(r => [r[2], ...r.slice(4)])
         expect(asked).toEqual(

@@ -160,6 +160,9 @@ export function initialLoads() {
   return {
     /** A selection can move away and back before a pending retry returns. */
     selection: 0,
+    /** Monotonic across project and snapshot replacements within this load. */
+    graphGeneration: 0,
+    previousGraph: null as { project: string; snapshot: string | null } | null,
     retries: new Map<string, SingleFlight>(),
     /** Dashboard loads, one at a time: an older, slower load can never land over a newer one. */
     dashboardFlight: null as SingleFlight | null,

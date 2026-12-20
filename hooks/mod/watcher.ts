@@ -17,7 +17,7 @@ import { cdFor } from '../lib/test-commands'
 import { isWatching, LIVE_OFF, liveAfter, liveChanged, snapshotOf, watchLines } from '../lib/live'
 import { SingleFlight } from '../lib/scheduler'
 import { deliverNote, turnEndNote } from './agent'
-import { worktree } from './recovery'
+import { projectOf, worktree } from './recovery'
 import { refreshDashboard } from './loaders'
 import { readHeadRev } from './session-baseline'
 import { disable, keepScan, light, presentPythons, shownChanges, sleep, wrapper } from './port'
@@ -296,7 +296,8 @@ export function requestRescan(io: Port): void {
   if (mod.scans.rescanQueued || mod.scans.rescanFlight?.isRunning) return
   const tree = worktree(io).catch(() => null)
   const flight = new SingleFlight(async () => {
-    if (await tree === await worktree(io)) await rescanSafely(io)
+    const expected = await tree
+    if (expected) await rescanSafely(io, { tree: expected })
   })
   mod.scans.rescanFlight = flight
   mod.scans.rescanQueued = true
@@ -311,15 +312,19 @@ export function requestRescan(io: Port): void {
  * The rescan of `root` right after the person allowed it: the first scan, which
  * creates the project there. Shown like any rescan; never throws.
  */
-export async function rescanRoot(io: Port, root: string): Promise<void> {
-  await rescanSafely(io, root)
+export async function rescanRoot(io: Port, root: string, scope?: ScanScope): Promise<void> {
+  await rescanSafely(io, scope ?? { tree: await worktree(io) }, root)
 }
 
+/** A successful scan can advance its own dashboard. Its caller follows only that transition. */
+export type ScanScope = { tree: string }
+
 /** One rescan; a run that throws leaves the header saying it failed rather than scanning forever. */
-async function rescanSafely(io: Port, root?: string): Promise<void> {
+async function rescanSafely(io: Port, scope: ScanScope, root?: string): Promise<void> {
   try {
-    await runRescan(io, root)
+    await runRescan(io, scope, root)
   } catch {
+    if (scope.tree !== await worktree(io)) return
     await io.state.rescan.update((): RescanState => ({ phase: 'failed', reason: null })).catch(() => undefined)
   }
 }
@@ -345,28 +350,28 @@ type Landed = { kind: 'ok'; degraded: string | null; retry: boolean } | { kind: 
  * of for its lock ({@link outwaitOther}), and scans itself only when that one
  * left the graph where it was.
  */
-async function runRescan(io: Port, root?: string): Promise<void> {
-  if (mod.session.disabled) return
-  const tree = await worktree(io)
+async function runRescan(io: Port, scope: ScanScope, root?: string): Promise<void> {
+  if (mod.session.disabled || scope.tree !== await worktree(io)) return
   await io.state.rescan.update((): RescanState => ({ phase: 'scanning', reason: null }))
   await startMotion(io, null)
-  if ((await outwaitOther(io)) === 'landed' || mod.session.disabled) {
+  const otherScan = await outwaitOther(io)
+  if (scope.tree !== await worktree(io)) return
+  if (otherScan === 'landed' || mod.session.disabled) {
     await io.state.rescan.update((): RescanState => ({ phase: 'idle', reason: null }))
     return
   }
-  if (tree !== await worktree(io)) return
-  let landed = await scanOnce(io, root, tree)
+  let landed = await scanOnce(io, root, scope)
   if (!landed) return
   if (landed.kind === 'failed' ? landed.retry : landed.kind === 'ok' && landed.retry) {
     // Still `scanning` while it waits; the watcher's own retry is a separate path.
     const other = await outwaitOther(io)
     if (other === 'none') await sleep(io, RESCAN_RETRY_MS)
+    if (scope.tree !== await worktree(io)) return
     if (mod.session.disabled || other === 'landed') {
       await io.state.rescan.update((): RescanState => ({ phase: 'idle', reason: null }))
       return
     }
-    if (tree !== await worktree(io)) return
-    landed = await scanOnce(io, root, tree)
+    landed = await scanOnce(io, root, scope)
     if (!landed) return
   }
   if (landed.kind === 'off') {
@@ -386,7 +391,8 @@ async function runRescan(io: Port, root?: string): Promise<void> {
  * Streamed where the port can spawn (no time limit, its progress shown, stopped when it goes quiet); a host
  * without spawn keeps the bounded `$.process.run`.
  */
-async function scanOnce(io: Port, root: string | undefined, tree: string): Promise<Landed | null> {
+async function scanOnce(io: Port, root: string | undefined, scope: ScanScope): Promise<Landed | null> {
+  const { tree } = scope
   const started = await io.clock.now()
   // Only a just-allowed root is named: its scan is the project's first, a full one.
   const first = root !== undefined
@@ -412,7 +418,22 @@ async function scanOnce(io: Port, root: string | undefined, tree: string): Promi
       (parsed?.status === 'scan-failed' && (parsed.failure_class === 'lock' || (parsed.failure_class === 'killed' && memoryGuardSignal(parsed.signal))))
     return { kind: 'failed', reason: rescanReason(parsed), refusedRoot: refused, retry }
   }
-  await refreshDashboard(io)
+  if (tree !== await worktree(io)) return null
+  const generation = mod.loads.graphGeneration
+  const session = mod.generations.register
+  const host = await io.session.root().catch(() => null)
+  const prior = await io.state.dashboard.read()
+  const loaded = await refreshDashboard(io)
+  const next = await worktree(io)
+  if (tree !== next) {
+    const d = await io.state.dashboard.read()
+    // A watcher can land an even newer snapshot before the reload. Follow one transition within the scanned project.
+    if (!loaded || session !== mod.generations.register || host !== await io.session.root().catch(() => null) ||
+        mod.loads.graphGeneration !== generation + 1 || d?.status !== 'ok') return null
+    if (root && d.project_root !== root) return null
+    if (!root && prior?.status === 'ok' && projectOf(prior) !== projectOf(d)) return null
+    scope.tree = next
+  }
   const degraded = typeof parsed.degraded_reason === 'string' && parsed.degraded_reason !== '' ? parsed.degraded_reason : null
   return { kind: 'ok', degraded, retry: degraded !== null && memoryGuardSignal(parsed.signal) }
 }
