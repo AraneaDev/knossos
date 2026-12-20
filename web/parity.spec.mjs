@@ -1,3 +1,4 @@
+import { clientHarness } from "../tui/__tests__/client";
 import { failedDashboard } from "../hooks/__tests__/recovery";
 import { pressOfKey, pressOrder } from "./public/app.mjs";
 import { join } from "node:path";
@@ -221,13 +222,39 @@ it("appends a page once and offers explicit restart after expiry", async () => {
     expect(pressOrder(frames[0])).toContain("page:hubs");
     expect(pressOfKey(frames[0], { key: "g" })).toBe("page:hubs");
     expect(html()).toMatch(/data-press="page:hubs" data-hotkey="g".*Show more/);
-    await Promise.all([p.activate("page:hubs"), p.activate("page:hubs")]);
+    const terminal = clientHarness(frames[0], { columns: 60, rows: 30 });
+    await terminal.settle();
+    terminal.client.input("gg");
+    const [first, duplicate] = terminal.sent("press");
+    const deliver = (input) =>
+        p.activate(input.press, hub.pageBinding("a", input.pageToken));
+    await deliver(first);
+    // The second POST is still in transit when the first reply commits.
+    expect(p.ran("pane-page")).toHaveLength(1);
+    await deliver(duplicate);
+    expect(p.ran("pane-page")).toHaveLength(1);
+    expect(first.pageToken).toBeTruthy();
+    expect(JSON.stringify(frames[0])).not.toContain(cursor);
+    const graph = p.values.get("dashboard");
+    p.values.set("dashboard", {
+        ...graph,
+        snapshot_id: "replacement",
+        pages: { hubs: cursor },
+    });
+    await deliver(first);
+    expect(p.ran("pane-page")).toHaveLength(1);
+    p.values.set("dashboard", graph);
     hub.changed();
     await vi.waitFor(() => expect(frames).toHaveLength(2));
     expect(pageRow()).toEqual(initial);
     expect(html()).toContain("Showing 1 of 2");
     expect(p.ran("pane-page")).toHaveLength(1);
-    await p.activate("page:hubs");
+    await deliver(first);
+    expect(p.ran("pane-page")).toHaveLength(1);
+    terminal.emit(frames[1]);
+    await terminal.settle();
+    terminal.client.input("g");
+    await deliver(terminal.sent("press").at(-1));
     hub.changed();
     await vi.waitFor(() => expect(frames).toHaveLength(3));
     expect(html()).toMatch(/Restart.*Showing 1 of 2/);
@@ -235,7 +262,7 @@ it("appends a page once and offers explicit restart after expiry", async () => {
     expect(p.ran("dashboard")).toHaveLength(2);
     expect(pressOfKey(frames[2], { key: "g" })).toBeNull();
     expect(pressOfKey(frames[2], { key: "b" })).toBe("restart:hubs");
-    await p.activate("restart:hubs");
+    await p.activate("restart:hubs", hub.pageBinding("a", frames[2].pageToken));
     expect(p.ran("dashboard")).toHaveLength(3);
     hub.disconnect("a");
 });
@@ -260,7 +287,83 @@ it("labels an unavailable cache as a bounded rerun without passing an invalid cu
     await p.activate("page:hubs");
     expect(p.ran("pane-page")).toHaveLength(0);
     expect(p.ran("dashboard")).toHaveLength(2);
-    await p.activate("rerun:hubs");
+    await p.activate("rerun:hubs", hub.pageBinding("a", frames[0].pageToken));
     expect(p.ran("dashboard")).toHaveLength(3);
     hub.disconnect("a");
 });
+
+it.each([
+    [null, true],
+    ["a".repeat(64), true],
+    ["a".repeat(64), false],
+])(
+    "tries hotspots after unavailable hubs (%s) before restart, retained=%s",
+    async (hubs, retained) => {
+        const p = await failedDashboard();
+        await p.activate("retry:dashboard");
+        const hotspots = "b".repeat(64);
+        const cut = { shown: 0, found: 1, more: true };
+        p.values.set("dashboard", {
+            ...p.graph,
+            pages: { hubs, hotspots },
+            presentation: { hubs: cut, hotspots: cut },
+        });
+        const run = p.io.process.run;
+        p.io.process.run = async (...args) => {
+            const result = await run(...args);
+            if (args[0][2] !== "pane-page") return result;
+            const row = {
+                name: "Foo",
+                canonical_name: "Foo",
+                kind: "class",
+                in_degree: 1,
+                out_degree: 1,
+                cross_boundary_degree: 0,
+                score: 2,
+            };
+            const data =
+                retained && args[0].includes("--cursor=" + hotspots)
+                    ? {
+                          ...p.graph,
+                          section: "hotspots",
+                          offset: 0,
+                          total: 1,
+                          rows: [row],
+                          cursor: hotspots,
+                          next: null,
+                      }
+                    : { status: "error", reason: "continuation_unavailable" };
+            return { ...result, stdout: JSON.stringify(data) };
+        };
+        mod.session.host = "web";
+        const hub = new Hub();
+        hub.attach(p.io);
+        const frames = [];
+        hub.connect("a", { columns: 60, rows: 30 }, (e) => frames.push(e));
+        const press = async (key) => {
+            const frame = frames.at(-1);
+            await p.activate(
+                pressOfKey(frame, { key }),
+                hub.pageBinding("a", frame.pageToken),
+            );
+            hub.changed();
+        };
+        await vi.waitFor(() => expect(frames).toHaveLength(1));
+        if (hubs) {
+            await press("g");
+            await vi.waitFor(() => expect(frames).toHaveLength(2));
+        }
+        expect(pressOfKey(frames.at(-1), { key: "g" })).toBe("page:hotspots");
+        await press("g");
+        await vi.waitFor(() =>
+            expect(pressOfKey(frames.at(-1), { key: "b" })).toBe(
+                hubs ? "restart:hubs" : "rerun:hubs",
+            ),
+        );
+        expect(p.values.get("dashboard").hotspots).toHaveLength(
+            retained ? 1 : 0,
+        );
+        expect(p.ran("dashboard")).toHaveLength(2);
+        hub.disconnect("a");
+    },
+);

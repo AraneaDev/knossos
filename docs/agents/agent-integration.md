@@ -133,9 +133,11 @@ In the pane, TUI or web dashboard, open **Hubs** and press **g** or select
 The displayed component list merges both rankings and keeps your selection
 when sorting. Counts refer to each ranking before filtering and merging.
 A page never expands the search. Handles expire after ten minutes and can be
-evicted earlier under the 32 MiB project quota. After expiry or a snapshot
-change, **Restart** starts a fresh dashboard read. When storage is unavailable,
-**Bounded rerun** repeats the original read. Press **b** to activate either explicitly.
+evicted earlier under the 32 MiB project quota. If one ranking expires, use
+**Show more** to finish any available pages of the other ranking first.
+After expiry or a snapshot change, **Restart** starts a fresh dashboard read.
+When storage is unavailable, **Bounded rerun** repeats the original read.
+Press **b** to activate either explicitly.
 
 ## Refreshing a stale graph
 

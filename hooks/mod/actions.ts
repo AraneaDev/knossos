@@ -72,8 +72,8 @@ async function askScan(io: Port): Promise<void> {
 }
 
 /** What a press on the pane does, then the couplings of the cell it leaves marked, when it marks one. */
-async function pressPane(io: Port, id: string, surface?: RenderSurface): Promise<void> {
-  await pressAction(io, id, surface)
+async function pressPane(io: Port, id: string, surface?: RenderSurface, binding?: string): Promise<void> {
+  await pressAction(io, id, surface, binding)
   if (pagePress(id) || id.startsWith('retry:') || id === 'refresh') return
   await request(io, 'couplings')
   await request(io, 'branch')
@@ -83,7 +83,7 @@ async function pressPane(io: Port, id: string, surface?: RenderSurface): Promise
 }
 
 /** What one press does: `rest` is what follows the colon of a prefixed id (`row:3` gives `3`), `id` the whole id. */
-type Press = (io: Port, rest: string, surface: RenderSurface | undefined, id: string) => unknown
+type Press = (io: Port, rest: string, surface: RenderSurface | undefined, id: string, binding?: string) => unknown
 
 const retries = new Map<string, Press>([
   ['search', retrySearch],
@@ -175,7 +175,7 @@ export const PRESSES: ReadonlyMap<string, Press> = new Map<string, Press>([
     if (refusedRoot(await io.state.brief.read(), await io.state.rescan.read())) return offerAllow(io)
     requestRescan(io)
   }],
-  ...(['page:', 'restart:', 'rerun:'] as const).map((prefix): [string, Press] => [prefix, (io, _, __, id) => readPage(io, id)]),
+  ...(['page:', 'restart:', 'rerun:'] as const).map((prefix): [string, Press] => [prefix, (io, _, __, id, binding) => readPage(io, id, binding)]),
   ['retry:', (io, rest, surface, id) => retries.get(rest)?.(io, rest, surface, id)],
   ['copy', (io, _, surface) => copySubject(io, surface)],
   ['ask', io => askClaude(io)],
@@ -207,12 +207,13 @@ export function pressOf(id: string): { key: string; rest: string } | null {
 }
 
 /** What a press on the pane does, by the pressed element's id; `surface` is where the press came from. */
-async function pressAction(io: Port, id: string, surface?: RenderSurface): Promise<unknown> {
+async function pressAction(io: Port, id: string, surface?: RenderSurface, binding?: string): Promise<unknown> {
   const press = pressOf(id)
   if (press === null) return undefined
+  if (pagePress(id) && (!binding || (await io.state.view.read()).showKeys)) return undefined
   // The key list stands in for the whole pane: any other press (a tab, find, a row) closes it first.
   if (press.key !== 'keys' && press.key !== 'keys-close' && (await io.state.view.read()).showKeys) await io.state.view.update(v => ({ ...v, showKeys: false }))
-  return PRESSES.get(press.key)!(io, press.rest, surface, id)
+  return PRESSES.get(press.key)!(io, press.rest, surface, id, binding)
 }
 
 /** Into the field `field` (the finder's, a note's, the hubs filter's, the Notes tab's): what was typed, kept at once. */
@@ -240,7 +241,7 @@ async function trackSelection(io: Port, action: () => Promise<void>): Promise<vo
 /** What the pane's elements do, for the pane drawn through `io`: each action's failure (a teardown under it) is swallowed. */
 export function handlersOf(io: Port): Handlers {
   return {
-    press: (id, surface) => void trackSelection(io, () => pressPane(io, id, surface)).catch(() => undefined),
+    press: (id, surface, binding) => void trackSelection(io, () => pressPane(io, id, surface, binding)).catch(() => undefined),
     type: (field, value) => void trackSelection(io, () => typeInto(io, field, value)).catch(() => undefined),
     submit: (field, value) => void trackSelection(io, () => submitFrom(io, field, value)).catch(() => undefined),
   }

@@ -20,8 +20,8 @@ export async function failedDashboard() {
   await refreshDashboard(port.io)
   reply = JSON.stringify(graph)
   const act = handlersOf(port.io)
-  async function activate(id: string) {
-    act.press(id)
+  async function activate(id: string, binding?: string) {
+    act.press(id, undefined, binding)
     await settle()
     await port.advance()
   }

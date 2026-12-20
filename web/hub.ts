@@ -5,6 +5,7 @@
  * change is always drawn. Frames are laid out one at a time, as the pane's
  * module state (its width, the rows the wheel reads) holds one layout.
  */
+import { randomUUID } from 'node:crypto'
 import { paneLayout } from '../hooks/lib/layout'
 import type { Row } from '../hooks/lib/types'
 import { CARD_BG } from '../hooks/lib/palette'
@@ -29,12 +30,12 @@ export type PageEvent = { type: string; [field: string]: unknown }
  * and ink, a hover card's ground and a hotkey's accent, as Claude Code
  * draws a Button's.
  */
-export type Frame = { type: 'frame'; body: PageRow[]; footer: PageRow[]; pinned: boolean; theme: WebTheme; colours: Record<keyof typeof PAGE_KEYS, string> }
+export type Frame = { type: 'frame'; pageToken?: string; body: PageRow[]; footer: PageRow[]; pinned: boolean; theme: WebTheme; colours: Record<keyof typeof PAGE_KEYS, string> }
 
 /** The page's own colours, by what it names them: the theme key of each. */
 const PAGE_KEYS = { ground: 'ground', text: 'text', card: CARD_BG, suggestion: 'suggestion' } as const
 
-type Page = { size: Size; theme: WebTheme; send: (event: PageEvent) => void; rows: Row[]; last: number; timer: ReturnType<typeof setTimeout> | null; drawing: boolean; dirty: boolean }
+type Page = { activation?: { token: string; binding: string }; size: Size; theme: WebTheme; send: (event: PageEvent) => void; rows: Row[]; last: number; timer: ReturnType<typeof setTimeout> | null; drawing: boolean; dirty: boolean }
 
 /** The colour of a theme key under `theme`: the shared table, or the raster's heat steps. */
 function colourIn(theme: WebTheme): Colour {
@@ -102,6 +103,12 @@ export class Hub implements PortHub {
     return this.pages.get(id)?.rows ?? []
   }
 
+  /** Each client can redeem only its own displayed activation. The handle stays on the server. */
+  pageBinding(id: string, token: unknown): string | undefined {
+    const activation = this.pages.get(id)?.activation
+    return activation && activation.token === token ? activation.binding : undefined
+  }
+
   /** The state changed: every page is drawn again. */
   changed(): void {
     for (const id of this.pages.keys()) this.schedule(id)
@@ -166,6 +173,9 @@ export class Hub implements PortHub {
     const colour = colourIn(page.theme)
     const ready = (row: Row) => pageRow(spunRow(row, spinFrame), colour, columns)
     const colours = Object.fromEntries(Object.entries(PAGE_KEYS).map(([name, key]) => [name, colour(key)!])) as Frame['colours']
-    return { rows: laid.body, frame: { type: 'frame', body: laid.body.map(ready), footer: laid.footer.map(ready), pinned: laid.pinned, theme: page.theme, colours } }
+    const binding = source.kind === 'pane' ? source.input.pageBinding : undefined
+    if (binding !== page.activation?.binding) page.activation = binding ? { token: randomUUID(), binding } : undefined
+    const activation = page.activation ? { pageToken: page.activation.token } : {}
+    return { rows: laid.body, frame: { type: 'frame', ...activation, body: laid.body.map(ready), footer: laid.footer.map(ready), pinned: laid.pinned, theme: page.theme, colours } }
   }
 }

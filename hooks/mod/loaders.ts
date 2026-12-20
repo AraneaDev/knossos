@@ -436,7 +436,7 @@ type AnyLoader = Loader<ReadCell, unknown, { status: string }>
 type Section = Exclude<RetrySource, 'dashboard' | 'search'>
 
 /** A page miss can only restart the original bounded dashboard read. */
-export const readPage = (io: Port, id: string) => loadPage(io, id, () => retryRead(io, 'dashboard'))
+export const readPage = (io: Port, id: string, binding?: string) => loadPage(io, id, binding, () => retryRead(io, 'dashboard'))
 
 /** Rebuild the call from the current pane, through the same bounded loader used on first opening it. */
 export async function retryRead(io: Port, key: Section | 'dashboard'): Promise<void> {

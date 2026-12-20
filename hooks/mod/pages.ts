@@ -5,11 +5,12 @@ import { retryOnce, viewKey } from './recovery'
 import { wrapper, type Port } from './port'
 
 /** Only a currently visible action can run. Capture the cursor before scheduling any work. */
-export async function readPage(io: Port, id: string, restart: () => Promise<void>): Promise<void> {
+export async function readPage(io: Port, id: string, binding: string | undefined, restart: () => Promise<void>): Promise<void> {
   const section = id.split(':')[1]
   if (section !== 'hubs' && section !== 'hotspots') return
   const d = await io.state.dashboard.read()
-  if (!d?.project_id || !d.snapshot_id || (await currentInput(io, true))?.pageAction !== id) return
+  const input = await currentInput(io, true)
+  if (!binding || !d?.project_id || !d.snapshot_id || input?.pageAction !== id || input.pageBinding !== binding) return
   if (!id.startsWith('page:')) return restart()
   const cursor = d.pages?.[section]
   if (!validCursor(cursor)) return
@@ -28,7 +29,7 @@ export async function readPage(io: Port, id: string, restart: () => Promise<void
       if (!matches(graph)) return graph
       const next = parsePage(stdout, graph, section, cursor)
       appended = !!next && next !== graph
-      return next ?? { ...graph, pageExpired: section }
+      return next ?? { ...graph, pageExpired: { ...graph.pageExpired, [section]: true } }
     })
     // The merged list can re-sort when new rows arrive. Keep the same subject marked.
     if (!appended || !marked || !updated) return

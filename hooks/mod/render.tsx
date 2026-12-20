@@ -376,17 +376,11 @@ export async function drawPane(io: Port, ui: Elements[RenderSurface], surface: R
     )
   }
   const { input, key } = source
-  // Native buttons can outlive a render. A stale callback must never follow a newer handle.
-  if (input.pageAction && input.pageCursor) {
-    const { pageAction, pageCursor } = input
-    const section = pageAction.endsWith(':hubs') ? 'hubs' : 'hotspots'
+  // The key stays stable for focus. A native callback still belongs to the page it displayed.
+  if (input.pageAction) {
+    const { pageAction, pageBinding } = input
     const press = act.press
-    act = { ...act, press: (id, from) => {
-      if (id !== pageAction) return press(id, from)
-      void io.state.dashboard.read().then(d => {
-        if (d?.pages?.[section] === pageCursor) press(id, from)
-      }).catch(() => undefined)
-    } }
+    act = { ...act, press: (id, from) => press(id, from, id === pageAction ? pageBinding : undefined) }
   }
   // No loop variable may be called `h`: JSX compiles to h(...), and a
   // parameter of that name shadows the element factory inside its callback.

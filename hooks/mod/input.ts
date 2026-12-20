@@ -31,7 +31,7 @@ import { mod } from './state'
  * outlives the session (a teardown under it) must.
  */
 export type Handlers = {
-  press: (id: string, surface?: RenderSurface) => void
+  press: (id: string, surface?: RenderSurface, pageBinding?: string) => void
   type: (field: string, value: string) => void
   submit: (field: string, value: string) => void
 }

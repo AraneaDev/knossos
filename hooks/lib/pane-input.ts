@@ -113,9 +113,13 @@ export function paneInput(args: PaneInputArgs): PaneInput {
   const recovery = !refresh.upgrade && !view.showKeys && id && (id !== 'refresh' || canRescan) ? id : undefined
   if (refresh.failed) coverage = ['dashboard · refresh failed', refresh.fetchedAt === null ? 'age unknown' : '', coverage].filter(Boolean).join(' · ')
   else if (recovery === 'refresh') coverage = ['stale snapshot', coverage].filter(Boolean).join(' · ')
-  const page = dashboardTab && view.tab === 'hubs' && !refresh.upgrade && !refresh.failed && !view.filtering
-    ? (['hubs', 'hotspots'] as const).find(k => d.presentation?.[k]?.more && d.pages?.[k] !== undefined) : undefined
-  const action = page && d.pageExpired === page ? 'restart' : page && validCursor(d.pages?.[page]) ? 'page' : 'rerun'
+  const cuts = dashboardTab && view.tab === 'hubs' && !refresh.upgrade && !refresh.failed && !view.filtering
+    ? (['hubs', 'hotspots'] as const).filter(k => d.presentation?.[k]?.more && d.pages?.[k] !== undefined) : []
+  // A rerun replaces both rankings, so offer every usable page before restarting.
+  const usable = cuts.find(k => !d.pageExpired?.[k] && validCursor(d.pages?.[k]))
+  const expired = cuts.find(k => d.pageExpired?.[k])
+  const page = usable ?? expired ?? cuts[0]
+  const action = usable ? 'page' : expired ? 'restart' : 'rerun'
   if (page && section !== page) {
     const counts = d.presentation![page]!
     coverage = [coverage, page, `Showing ${counts.shown} of ${counts.found}`].filter(Boolean).join(' · ')
@@ -123,7 +127,7 @@ export function paneInput(args: PaneInputArgs): PaneInput {
   const done = dashboardTab && view.tab === 'hubs' && d.pageComplete
   if (done && !coverage) coverage = `${done} · Showing ${d[done].length} of ${d[done].length}`
   return {
-    pageCursor: page ? d.pages?.[page] : undefined,
+    pageBinding: page ? JSON.stringify([project, d.snapshot_id, page, action, d.pages?.[page]]) : undefined,
     pageAction: page ? `${action}:${page}` : undefined,
     project: baseName(d.project_root ?? d.path) || (d.project_root ?? d.path),
     coverage: refresh.upgrade || coverage,

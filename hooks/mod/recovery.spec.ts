@@ -574,7 +574,7 @@ it('appends a page once', async () => {
 
 it.each([{ project_id: 'other' }, { snapshot_id: 's1' }, { offset: 2 }, { cursor: page.next }, { section: 'hotspots' }, { total: 4 }])('refuses a mismatched page %o', async change => {
   const p = paging({ ...page, ...change })
-  p.press('page:hubs')
+  p.press('page:hubs', undefined, (await currentInput(p.io, true))?.pageBinding)
   await settle()
   await p.advance()
   expect(p.ran('pane-page')).toHaveLength(1)
@@ -584,7 +584,7 @@ it.each([{ project_id: 'other' }, { snapshot_id: 's1' }, { offset: 2 }, { cursor
 it('preserves a replacement snapshot when an old page lands', async () => {
   const p = paging(page)
   const release = delay(p, JSON.stringify(page))
-  p.press('page:hubs')
+  p.press('page:hubs', undefined, (await currentInput(p.io, true))?.pageBinding)
   await settle()
   await p.advance()
   expect(p.ran('pane-page')).toHaveLength(1)

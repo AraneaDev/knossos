@@ -51,7 +51,7 @@ export type PaneInput = {
   coverage?: string
   recovery?: RecoveryId
   pageAction?: PageAction
-  pageCursor?: string | null
+  pageBinding?: string
   status: PaneStatus
   canRescan: boolean
   summary: string[]
