@@ -1,0 +1,424 @@
+import { execFile } from "node:child_process";
+import os from "node:os";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { armArgv, contamination } from "./arms.mjs";
+import { evalEnv, evalPaths, seedConfig } from "./env.mjs";
+import { runSession } from "./session.mjs";
+import { parseTranscript, finalText } from "./transcript.mjs";
+import { GRAPH_TOOLS } from "./trial-graph.mjs";
+import {
+    prepareWorkflow,
+    applyWorkflowEdit,
+    verifyWorkflowState,
+} from "./workflows.mjs";
+
+export { GRAPH_TOOLS };
+export const REPOSITORY_TOOLS = ["Read", "Glob", "Grep"];
+const exec = promisify(execFile);
+const gateway = fileURLToPath(new URL("./trial-graph.mjs", import.meta.url));
+const handoff =
+    "Open a fresh desktop-supported Codex session with an isolated profile, read-only fixture access and only the specified MCP configuration. Verify client version, tool inventory and usage before accepting results.";
+const unavailable = (reason) => ({
+    status: "unavailable",
+    reason,
+    metrics: null,
+});
+
+async function prepareGraph({ checkout, project, paths, env, timeoutMs }) {
+    const options = { cwd: checkout, env, timeout: timeoutMs };
+    const build = (
+        await exec("git", ["rev-parse", "HEAD"], options)
+    ).stdout.trim();
+    const version = (
+        await readFile(path.join(checkout, "version.txt"), "utf8")
+    ).trim();
+    const scan = JSON.parse(
+        (
+            await exec(
+                path.join(checkout, "bin/knossos"),
+                ["scan", project, "--json"],
+                options,
+            )
+        ).stdout,
+    );
+    if (!scan.snapshot_id || !scan.project_id || !scan.data)
+        throw new Error("Missing scan");
+    const receipt = path.join(paths.data, "server-version");
+    const knossos = {
+        command: process.execPath,
+        args: [
+            gateway,
+            checkout,
+            project,
+            scan.project_id,
+            paths.data,
+            receipt,
+        ],
+    };
+    await writeFile(
+        paths.mcpConfig,
+        JSON.stringify({ mcpServers: { knossos } }),
+    );
+    return {
+        build,
+        version: async () => {
+            const observed = await readFile(receipt, "utf8").catch(() => null);
+            await rm(receipt, { force: true });
+            return observed === version ? observed : null;
+        },
+    };
+}
+
+async function claudeVersion(options) {
+    const { stdout } = await exec("claude", ["--version"], options);
+    return stdout.match(/^([\d.]+) \(Claude Code\)/)?.[1];
+}
+
+// Keep the harness's noninteractive restrictions, but never expose a shell or
+// Skill to a trial. Supply the review history through the harness instead.
+function flags(arm, budget, paths, tools) {
+    const argv = armArgv(arm, { ...budget, mcpConfigPath: paths.mcpConfig });
+    argv[argv.indexOf("--tools") + 1] = REPOSITORY_TOOLS.join(",");
+    // Glob and Grep use the client's read policy. A blanket Read grant
+    // could expose files beyond the working directory.
+    argv.splice(
+        argv.indexOf("--allowedTools") + 1,
+        Infinity,
+        "Read(./**)",
+        ...tools.filter((t) => t.startsWith("mcp__knossos__")),
+    );
+    return [...argv, "--effort", budget.effort, "--setting-sources", ""];
+}
+
+function outsideFixture(call, cwd) {
+    if (!REPOSITORY_TOOLS.includes(call.name)) return false;
+    const input = call.input;
+    const target = call.name === "Read" ? input.file_path : (input.path ?? ".");
+    const inside = (file) => {
+        if (typeof file !== "string" || file.startsWith("~")) return false;
+        const relative = path.relative(cwd, path.resolve(cwd, file));
+        return relative !== ".." && !relative.startsWith("../");
+    };
+    return !inside(target) || (call.name === "Glob" && !inside(input.pattern));
+}
+
+function assess(output, { tools, arm, clientVersion, model, cwd }) {
+    const { lines, timedOut, exitCode } = output;
+    if (timedOut) return { status: "timeout", reason: "session deadline" };
+    const record = parseTranscript(lines);
+    if (record.unparsed || !record.init)
+        return { status: "failed", reason: "invalid transcript" };
+    const events = lines
+        .filter((line) => line.trim())
+        .map((line) => JSON.parse(line));
+    const starts = events.filter(
+        (e) => e.type === "system" && e.subtype === "init",
+    );
+    const results = events.filter((e) => e.type === "result");
+    const init = starts[0];
+    const problems = contamination(record, arm);
+    if (init.permissionMode !== "dontAsk")
+        problems.push("unexpected permission mode");
+    if (
+        starts.length !== 1 ||
+        init.claude_code_version !== clientVersion ||
+        record.init.model !== model
+    )
+        problems.push("unexpected client version or model");
+    if (!Array.isArray(init.mcp_servers) || !Array.isArray(init.plugins))
+        problems.push("missing registration inventory");
+    if (
+        tools.some((t) => !record.init.tools.includes(t)) ||
+        record.init.tools.some((t) => !tools.includes(t)) ||
+        record.toolCalls.some(
+            (c) => !tools.includes(c.name) || outsideFixture(c, cwd),
+        )
+    )
+        problems.push("unexpected or missing tool");
+    if (problems.length)
+        return { status: "contaminated", reason: problems.join(", ") };
+    const result = results[0];
+    if (/budget/.test(result?.subtype + " " + result?.terminal_reason))
+        return { status: "budget", reason: "client cost ceiling" };
+    if (
+        exitCode !== 0 ||
+        results.length !== 1 ||
+        result.is_error ||
+        result.subtype !== "success" ||
+        !finalText(record).trim()
+    )
+        return { status: "failed", reason: "incomplete session" };
+    const usage = result.usage;
+    if (
+        ![
+            usage?.input_tokens,
+            usage?.output_tokens,
+            usage?.cache_read_input_tokens ?? 0,
+            usage?.cache_creation_input_tokens ?? 0,
+            output.wallMs,
+        ].every((n) => Number.isSafeInteger(n) && n >= 0) ||
+        !Number.isFinite(result.total_cost_usd) ||
+        result.total_cost_usd < 0
+    )
+        return { status: "missing-usage", reason: "missing tokens or cost" };
+    return { record };
+}
+
+// A desktop bridge must attest these properties before receiving any prompt.
+// It supplies fresh sessions normalized to the harness's stream events. The
+// standalone CLI has no such bridge and never launches a Codex subprocess.
+async function adapter(client, deps, options) {
+    if (client === "codex") {
+        const bridge = deps.desktop;
+        const caps = await bridge?.capabilities();
+        if (
+            !caps?.version ||
+            caps.hostAllowed !== true ||
+            caps.freshSession !== true ||
+            caps.isolatedProfile !== true ||
+            caps.readOnly !== true ||
+            caps.strictTools !== true ||
+            typeof bridge.openFresh !== "function"
+        )
+            return null;
+        return {
+            version: caps.version,
+            invoke: (request) => bridge.openFresh(request),
+        };
+    }
+    const version = await (deps.version ?? claudeVersion)(options);
+    if (!version) return null;
+    return {
+        version,
+        invoke: ({ cwd, prompt, budget, tools, arm, paths }) =>
+            runClaude(
+                { cwd, prompt, budget, tools, arm, paths },
+                options.env,
+                deps.session ?? runSession,
+            ),
+    };
+}
+
+async function runClaude(
+    { cwd, prompt, budget, tools, arm, paths },
+    env,
+    session,
+) {
+    const argv = flags(arm, budget, paths, tools);
+    return session({
+        claudeBin: "claude",
+        argv,
+        prompt,
+        cwd,
+        env,
+        transcriptPath: "/dev/null",
+        timeoutMs: budget.timeoutMs,
+    });
+}
+
+// The caller owns a fresh prepareWorkflow fixture and disposes its root.
+// Only metadata and metrics may go into the ledger. Scoring stays in memory.
+export async function runTrial(options, deps = {}) {
+    if (options.fixture) return runPrepared(options, deps);
+    const root = await mkdtemp(path.join(os.tmpdir(), "knossos-trial-"));
+    try {
+        const fixture = await prepareWorkflow(
+            options.task,
+            root,
+            options.repeat,
+        );
+        return await runPrepared({ ...options, fixture }, deps);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+}
+
+async function runPrepared(
+    { client, condition, task, fixture, checkout, budget },
+    deps,
+) {
+    if (
+        !["claude", "codex"].includes(client) ||
+        !["none", "original", "candidate"].includes(condition) ||
+        !fixture?.scoringPath ||
+        task !== fixture.id ||
+        !budget?.model ||
+        !budget.effort ||
+        !Number.isFinite(budget.budgetUsd) ||
+        budget.budgetUsd <= 0 ||
+        !Number.isSafeInteger(budget.timeoutMs) ||
+        budget.timeoutMs <= 0
+    )
+        return unavailable("invalid trial configuration");
+    const paths = evalPaths(fixture.agentRoot);
+    const cwd = fixture.project;
+    const enabled = condition !== "none";
+    const tools = [
+        ...REPOSITORY_TOOLS,
+        ...(enabled ? GRAPH_TOOLS.map((t) => "mcp__knossos__" + t) : []),
+    ];
+    const arm = enabled ? "tools" : "baseline";
+    let stage = "fixture";
+    try {
+        await verifyWorkflowState(fixture);
+        const expected = JSON.parse(
+            await readFile(fixture.scoringPath, "utf8"),
+        );
+        await rm(fixture.scoringPath);
+        const env = await evalEnv(paths, {
+            base: {
+                PATH: process.env.PATH,
+                GIT_CONFIG_GLOBAL: "/dev/null",
+                GIT_CONFIG_NOSYSTEM: "1",
+            },
+        });
+        stage = "client isolation";
+        const selected = await adapter(client, deps, {
+            cwd,
+            env,
+            timeout: budget.timeoutMs,
+        });
+        if (!selected)
+            return {
+                ...unavailable("client isolation or version unavailable"),
+                ...(client === "codex" ? { handoff } : {}),
+            };
+        // Never import a user's credentials or settings from their home.
+        await seedConfig(paths, [cwd], { realHome: paths.home });
+        stage = "graph preparation";
+        const graph = enabled
+            ? await (deps.graph ?? prepareGraph)({
+                  checkout: path.resolve(checkout),
+                  project: cwd,
+                  paths,
+                  env,
+                  timeoutMs: budget.timeoutMs,
+              })
+            : null;
+        if (client === "claude" && !deps.session) {
+            const key = process.env.ANTHROPIC_API_KEY;
+            if (!key)
+                return unavailable(
+                    "isolated Claude API credential unavailable",
+                );
+            env.ANTHROPIC_API_KEY = key;
+        }
+        const history =
+            task === "review"
+                ? (
+                      await exec(
+                          "git",
+                          ["log", "--name-status", "--format=%h %s"],
+                          { cwd, env },
+                      )
+                  ).stdout +
+                  (await exec("git", ["diff", "HEAD^", "HEAD"], { cwd, env }))
+                      .stdout
+                : "";
+        const records = [];
+        const metadata = {
+            clientVersion: selected.version,
+            build: graph?.build ?? null,
+            graphVersion: null,
+        };
+        const metrics = {
+            inputTokens: 0,
+            outputTokens: 0,
+            wallMs: 0,
+            costUsd: 0,
+        };
+        for (const [index, text] of fixture.prompts.entries()) {
+            stage = "fixture";
+            if (index) await applyWorkflowEdit(fixture);
+            const prompt = history ? text + "\nGit history:\n" + history : text;
+            const remaining = {
+                ...budget,
+                budgetUsd: budget.budgetUsd - metrics.costUsd,
+                timeoutMs: budget.timeoutMs - metrics.wallMs,
+            };
+            if (remaining.budgetUsd <= 0 || remaining.timeoutMs <= 0)
+                return {
+                    status: remaining.budgetUsd <= 0 ? "budget" : "timeout",
+                    reason: "trial limit",
+                    metrics: null,
+                };
+            stage = "session";
+            const output = await selected.invoke({
+                cwd,
+                prompt,
+                budget: remaining,
+                tools,
+                arm,
+                ...(client === "claude"
+                    ? { paths }
+                    : { mcpConfigPath: enabled ? paths.mcpConfig : null }),
+            });
+            stage = "fixture";
+            await verifyWorkflowState(fixture, { edited: index > 0 });
+            stage = "transcript";
+            const checked = assess(output, {
+                tools,
+                arm,
+                ...metadata,
+                cwd,
+                model: budget.model,
+            });
+            if (!checked.record)
+                return { ...metadata, ...checked, metrics: null };
+            if (graph) {
+                const version = await graph.version();
+                if (
+                    !version ||
+                    (metadata.graphVersion && metadata.graphVersion !== version)
+                )
+                    return {
+                        ...unavailable("unverified graph version"),
+                        ...metadata,
+                    };
+                metadata.graphVersion = version;
+            }
+            records.push(checked.record);
+            const r = checked.record.result;
+            metrics.inputTokens +=
+                r.inputTokens + r.cacheReadTokens + r.cacheCreationTokens;
+            metrics.outputTokens += r.outputTokens;
+            metrics.wallMs += output.wallMs;
+            metrics.costUsd += r.costUsd;
+            if (
+                metrics.costUsd > budget.budgetUsd ||
+                metrics.wallMs > budget.timeoutMs
+            )
+                return {
+                    ...metadata,
+                    status:
+                        metrics.costUsd > budget.budgetUsd
+                            ? "budget"
+                            : "timeout",
+                    reason: "trial limit exceeded",
+                    metrics: null,
+                };
+        }
+        return {
+            ...metadata,
+            status: "ok",
+            metrics,
+            records,
+            answers: records.map(finalText),
+            expected,
+        };
+    } catch {
+        if (stage === "fixture" || stage === "transcript")
+            return {
+                status: "failed",
+                reason: stage + " verification failed",
+                metrics: null,
+            };
+        return {
+            ...unavailable(stage + " unavailable"),
+            ...(client === "codex" ? { handoff } : {}),
+        };
+    }
+}
