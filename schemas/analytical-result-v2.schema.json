@@ -90,6 +90,12 @@
           {
             "properties": { "kind": { "enum": ["cli"] } },
             "required": ["command"]
+          },
+          {
+            "properties": {
+              "kind": { "enum": ["input", "refresh", "guidance"] }
+            },
+            "required": ["why", "args"]
           }
         ]
       }

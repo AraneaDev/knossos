@@ -120,7 +120,16 @@ final readonly class ToolService
             $budget?->clampWait($services->pdo);
             return $this->dispatch($name, $arguments, $scope + $refreshOption, $response, $run, $refresh, $cancellation, $budget);
         };
-        return $early === null ? $dispatch() : $early->run($services->pdo, $dispatch, ToolArguments::normalized($arguments['project_id'] ?? null));
+        if ($early === null) {
+            return $dispatch();
+        }
+        $result = $early->run($services->pdo, $dispatch, ToolArguments::normalized($arguments['project_id'] ?? null));
+        // A lock wait during root lookup can expire before dispatch and enrichment.
+        // Plan from the admitted arguments without touching the locked database again.
+        if ($result->nextSteps === [] && $result->answer?->reasons === ['time_limit']) {
+            return $result->with(nextSteps: (new NextStepPlanner())->plan($name, $result, $arguments + $refreshOption));
+        }
+        return $result;
     }
 
     /**

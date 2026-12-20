@@ -212,6 +212,9 @@ final class RequestBudgetTest extends KnossosTestCase
         }
         self::assertLessThan(500_000_000, hrtime(true) - $start);
         self::assertSame(['time_limit'], $result->answer?->reasons);
+        self::assertSame('query', $result->nextSteps[0]['kind'] ?? null);
+        self::assertSame(['a.php'], $result->nextSteps[0]['args']['files']);
+        self::assertGreaterThan(10, $result->nextSteps[0]['args']['timeout_ms']);
         self::assertSame(1000, (int) $pdo->query('PRAGMA busy_timeout')->fetchColumn());
     }
 

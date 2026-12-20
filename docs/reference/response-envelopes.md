@@ -17,7 +17,7 @@ acknowledgements and formatted exports keep their own shapes. See the
 | `presentation`              | Dotted list paths relative to `data`, plus `evidence`. Each holds `found`, `shown` and `more`. |
 | `data`                      | Tool payload, including local answers on independent sections.                                 |
 | `evidence`                  | Supporting records, possibly empty.                                                            |
-| `actions`                   | Suggested queries or CLI commands, possibly empty.                                             |
+| `actions`                   | Suggested queries, corrections, manual steps or CLI commands.                                  |
 | `bounds`                    | Optional search limits.                                                                        |
 | `warnings`                  | Optional caveats.                                                                              |
 | `meta`                      | Optional transport details including size and verbosity.                                       |
@@ -206,8 +206,15 @@ makes a particular call read-only.
 
 ## Next steps
 
-Each entry in `actions` has a `kind`. A `query` names a `tool` and its
-`args`. A `cli` action gives a `command` for an authorized caller to review.
+Only a `query` action can be replayed as a tool call. It names the `tool`,
+the scoped `args` and a reason in `why`. A higher timeout or depth requires
+a new call. At the maximum, narrow the selection or inspect a component.
+
+An `input` action asks for a correction, a `refresh` action suggests a
+separate scan, and `guidance` describes a manual remedy. Their `args` retain
+the original scope for reference. A `cli` action gives a `command` for an
+authorized caller to review.
+
 Keep an explicit `refresh_if_stale: false` on follow-up reads. To check a
 dependency path, follow the dependant toward its target and inspect the hop
 evidence. Actions are suggestions and do not execute automatically.

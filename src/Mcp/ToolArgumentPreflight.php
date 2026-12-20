@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use Knossos\Query\ArchitecturePolicyQueryService;
 use Knossos\Query\FlowQuery;
 use Knossos\Query\QualityGateQueryService;
+use Knossos\Result\OperationKinds;
 
 /**
  * The argument rules a tool's service would apply, checked before any work.
@@ -20,6 +21,35 @@ use Knossos\Query\QualityGateQueryService;
  */
 final class ToolArgumentPreflight
 {
+    /**
+     * Check a suggested analytical call without constructing services or dispatching it.
+     * @param array<string, mixed> $arguments
+     */
+    public static function acceptsQuery(string $tool, array $arguments): bool
+    {
+        $schema = ToolCatalog::schemaFor($tool);
+        if ($schema === null || OperationKinds::for('tool', $tool) !== 'analytical'
+            || array_diff($schema['required'], array_keys($arguments)) !== []
+            || array_diff(array_keys($arguments), $schema['properties']) !== []) {
+            return false;
+        }
+        try {
+            [, $arguments] = ResponseOptions::take($tool, $schema['properties'], $arguments);
+            if (array_key_exists('refresh_if_stale', $arguments) && !is_bool($arguments['refresh_if_stale'])) {
+                return false;
+            }
+            $values = ToolBindings::read($tool, $arguments);
+            if (in_array($tool, ['test_impact', 'changed_files_impact'], true)
+                && ($values['working_tree'] === ($values['files'] !== []) || (!$values['working_tree'] && $values['base_ref'] !== null))) {
+                return false;
+            }
+            self::check($tool, $arguments);
+            return true;
+        } catch (InvalidArgumentException) {
+            return false;
+        }
+    }
+
     /**
      * Refuse a call whose enums, flow profile, policies or budgets the service would refuse.
      *

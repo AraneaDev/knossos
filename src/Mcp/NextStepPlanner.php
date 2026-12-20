@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Mcp;
 
 use Knossos\Query\FlowQuery;
+use Knossos\Query\GraphSizedBudget;
 use Knossos\Result\ResultEnvelope;
 
 /**
@@ -21,17 +22,31 @@ final readonly class NextStepPlanner
     /**
      * Suggest the calls that usually follow this result, so an agent is not left guessing.
      *
-     * Almost every entry names a registered tool and the `args` to call it
-     * with. The one exception carries `shell` instead of `tool` and `args`: see
-     * {@see self::afterScan()}. A caller reading these mechanically must key on
-     * which of the two is present rather than assume `tool`.
+     * Analytical actions are typed. Only a query can be replayed as a tool call.
+     * A full scan keeps its legacy shell suggestion.
      *
      * @param array<string, mixed> $arguments Normalized, explicitly supplied query arguments.
-     * @return list<array{tool: string, args: array<string, mixed>, why: string}|array{shell: string, why: string}>
+     * @return list<array<string, mixed>>
      */
     public function plan(string $toolName, ResultEnvelope $envelope, array $arguments = []): array
     {
         $data = $envelope->data;
+        $result = [];
+        if ($envelope->answer !== null) {
+            $arguments['project_id'] = $envelope->projectId;
+            $reasons = $envelope->answer->reasons;
+            $freshness = $envelope->staleness;
+            if (($freshness['reason'] ?? null) === 'root_denied' || array_intersect($reasons, ['root_denied', 'permission_denied'])) {
+                return [['kind' => 'guidance', 'args' => $arguments, 'why' => 'Ask the project owner to verify access to this root before retrying.']];
+            }
+            if (in_array('missing_graph', $reasons, true)) {
+                return [StaleScanRefresher::scanGuidance($arguments, true)];
+            }
+            $result = $this->recovery($toolName, $arguments, $reasons, $envelope->bounds);
+            if (($freshness['state'] ?? null) === 'stale') {
+                $result[] = StaleScanRefresher::scanGuidance($arguments, false);
+            }
+        }
         $steps = match ($toolName) {
             'find_component' => $this->afterFind($data),
             'inspect_component' => $this->afterInspect($data),
@@ -44,18 +59,70 @@ final readonly class NextStepPlanner
         // Every suggested tool is project-scoped and requires project_id, so a
         // step followed as written targets the project this result came from.
         $scope = ['project_id' => $envelope->projectId] + array_intersect_key($arguments, ['refresh_if_stale' => true]);
-        $result = [];
-        foreach (array_slice($steps, 0, 3) as $step) {
+        foreach (array_slice($steps, 0, 3 - count($result)) as $step) {
             if (isset($step['tool'])) {
                 if (trim($envelope->projectId) === '') {
                     continue;
                 }
                 $step['args'] = $scope + $step['args'];
+                if (!ToolArgumentPreflight::acceptsQuery($step['tool'], $step['args'])) {
+                    continue;
+                }
+                $step['kind'] = 'query';
             }
             $result[] = $step;
         }
 
         return $result;
+    }
+
+    /**
+     * @param array<string, mixed> $arguments
+     * @param list<string> $reasons
+     * @param array<string, mixed> $bounds
+     * @return list<array<string, mixed>>
+     */
+    private function recovery(string $tool, array $arguments, array $reasons, array $bounds): array
+    {
+        $result = [];
+        if (array_intersect($reasons, ['ambiguous_target', 'unmatched_target'])) {
+            return [['kind' => 'input', 'args' => $arguments, 'why' => 'Use find_component to choose a unique component ID for the target.']];
+        }
+        if (in_array('unsupported_operation', $reasons, true)) {
+            return [['kind' => 'guidance', 'args' => $arguments, 'why' => 'Choose an operation supported by this server from tools/list.']];
+        }
+        if (in_array('unresolved_files', $reasons, true)) {
+            $result[] = ['kind' => 'input', 'args' => $arguments, 'why' => 'Check unresolved paths against the project root and correct the file selection.'];
+        }
+        if (in_array('time_limit', $reasons, true)) {
+            $result[] = $this->retry($tool, $arguments, $bounds, 'timeout_ms');
+        } elseif (in_array('depth_horizon', $reasons, true)) {
+            $result[] = $this->retry($tool, $arguments, $bounds, 'max_depth');
+        }
+        return $result;
+    }
+
+    /**
+     * Increase one exhausted bound only on a deliberate new call.
+     * @param array<string, mixed> $arguments
+     * @param array<string, mixed> $bounds
+     * @return array<string, mixed>
+     */
+    private function retry(string $tool, array $arguments, array $bounds, string $key): array
+    {
+        $narrow = ['kind' => 'guidance', 'args' => $arguments, 'why' => "Cannot increase $key further. Narrow the selection or inspect individual components."];
+        if (!in_array($key, ToolCatalog::schemaFor($tool)['properties'] ?? [], true)) {
+            return $narrow;
+        }
+        $spec = ToolArgumentSpec::for($tool);
+        $maximum = $spec->range($key)['maximum'];
+        $current = $arguments[$key] ?? $bounds[$key] ?? $spec->read([], $key) ?? GraphSizedBudget::FLOOR_MS;
+        if (!is_int($current) || $current >= $maximum || !ToolArgumentPreflight::acceptsQuery($tool, $arguments)) {
+            return $narrow;
+        }
+        $next = $key === 'timeout_ms' ? max(GraphSizedBudget::FLOOR_MS, 2 * $current) : $current + 2;
+        $arguments[$key] = min($maximum, $next);
+        return ['kind' => 'query', 'tool' => $tool, 'args' => $arguments, 'why' => "Retry with $key raised from $current to {$arguments[$key]}."];
     }
 
     /**

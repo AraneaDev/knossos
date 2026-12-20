@@ -133,6 +133,7 @@ final readonly class StalenessProbe
     {
         return [
             'state' => $newerAttempt ? 'stale' : 'unverified',
+            'reason' => 'root_denied',
             'scanned_at' => $finishedAt,
             'age_seconds' => $ageSeconds,
             // scan_project refuses a root outside the allowed roots, so the

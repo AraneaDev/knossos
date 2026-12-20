@@ -194,9 +194,9 @@ final readonly class ResultEnvelope implements JsonSerializable
                 $freshness['added_files_lower_bound'] = $freshness['added_files_truncated'];
                 unset($freshness['added_files_truncated']);
             }
-            $actions = array_map(static fn(array $step): array => isset($step['tool'])
-                ? ['kind' => 'query'] + $step
-                : ['kind' => 'cli', 'command' => $step['shell'], 'why' => $step['why']], $this->nextSteps);
+            $actions = array_map(static fn(array $step): array => isset($step['shell'])
+                ? ['kind' => 'cli', 'command' => $step['shell'], 'why' => $step['why']]
+                : $step + ['kind' => 'query'], $this->nextSteps);
             $out = $this->v2($freshness, $actions);
             $out['presentation'] = AnalyticalProjection::presentation($this, $this->meta['dropped_items'] ?? [], $this->evidenceTotal());
             return $out;

@@ -70,7 +70,7 @@ final readonly class ResultEnricher
                 ? new StalenessSnapshot($envelope->projectId, ['state' => 'unverified', 'guidance' => 'The request deadline expired.'], $envelope->snapshotId)
                 : $this->probe->snapshot($envelope->projectId, $budget));
         $staleness = $envelope->answer === null ? $snapshot->staleness : $snapshot->forScan($envelope->snapshotId);
-        $steps = $this->planner->plan($toolName, $envelope, $arguments);
+        $steps = $this->planner->plan($toolName, $envelope->with(staleness: $staleness), $arguments);
         $enriched = $base->with(staleness: $staleness, nextSteps: $steps);
 
         $dropped = [];

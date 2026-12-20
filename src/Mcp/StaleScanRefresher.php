@@ -39,6 +39,21 @@ final readonly class StaleScanRefresher
     ) {}
 
     /**
+     * A manual operation only. Never change the caller’s refresh setting.
+     * @param array<string, mixed> $scope
+     * @return array{kind: string, args: array<string, mixed>, why: string}
+     */
+    public static function scanGuidance(array $scope, bool $missing): array
+    {
+        return [
+            'kind' => 'refresh',
+            'args' => $scope,
+            'why' => ($missing ? 'No graph exists.' : 'The graph is stale.')
+                . ' Run scan_project separately on the authorized project root before retrying.',
+        ];
+    }
+
+    /**
      * Repair a stale graph before answering, when that fits the budget.
      *
      * Returns warnings and never throws for a scan fault: a query answerable
