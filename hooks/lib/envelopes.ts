@@ -51,7 +51,7 @@ function parse(
     if (status === 'ok' && !(arrays.every(k => Array.isArray(record[k])) && objects.every(k => isObject(record[k])))) {
       return null
     }
-    if ((status === 'ok' || status === 'no-snapshot') && [BRIEF, DASH, DETAIL, FILE, LEDGER, STORED, BRANCH, NOTES, CHURN, PATH].includes(statuses)) {
+    if (['ok', 'no-snapshot', 'not-found', 'ambiguous'].includes(status) && [BRIEF, DASH, DETAIL, FILE, LEDGER, STORED, BRANCH, NOTES, CHURN, PATH].includes(statuses)) {
       return paneRecord(record, statuses === STORED)
     }
     return record

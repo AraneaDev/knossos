@@ -4338,7 +4338,7 @@ describe('the live watcher', () => {
 
   test("a deleted file's detail still shows its change, whole as removed, and a new snapshot reads it again", async ($, on) => {
     const gone = JSON.stringify({ ...(JSON.parse(ROUTER_DIFF) as object), kind: 'deleted', diff: '@@ -1,2 +0,0 @@\n-<?php\n-final class Router {}\n' })
-    const notFound = JSON.stringify({ status: 'not-found', path: `${ROOT}/src/Router.php`, file: null })
+    const notFound = JSON.stringify({ ...paneFacts, status: 'not-found', path: `${ROOT}/src/Router.php`, file: null })
     const later = paneDashboard({ snapshot_id: 's3' })
     const w = world(on, { dashboard: [{ stdout: paneDashboard() }, { stdout: paneDashboard({ snapshot_id: 's2' }) }, { stdout: later }], watch: [[READY]], ledger: [{ stdout: LEDGER }], head: [{ stdout: HEAD }], diff: [{ stdout: gone }], file: [{ stdout: notFound }] })
     await $.session.start(START)

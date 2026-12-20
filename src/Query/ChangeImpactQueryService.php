@@ -305,17 +305,19 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
     }
 
     /**
-     * Find tests that statically reach the change. Search beyond production hubs
-     * before limiting the direct and wiring lists. Data-driven tests and glob-only
-     * discovery can remain invisible even after a complete graph walk.
-     * @param list<string> $files @param list<string> $edgeKinds
+     * Return every observed test before display limits so pane readers can merge overlapping chunks.
+     * @param list<string> $files
+     * @param list<string> $edgeKinds
+     * @return array{changeSet: array, search: array,
+     *     testFiles: list<array{path: string, distance: int, via: list<string>}>,
+     *     wiredFiles: list<array{path: string, distance: int, via: list<string>}>,
+     *     reasons: list<string>, answer: Answer}
      */
-    public function testImpact(string $projectId, array $files = [], bool $workingTree = false, ?string $baseRef = null, int $maxDepth = 4, int $limit = 100, array $edgeKinds = [], string $minConfidence = 'possible', int $timeoutMs = 1000): ResultEnvelope
+    public function testReach(string $projectId, array $files, int $maxDepth, int $timeoutMs, bool $workingTree = false, ?string $baseRef = null, array $edgeKinds = [], string $minConfidence = 'possible'): array
     {
         if ($maxDepth < 1 || $maxDepth > self::MAX_TEST_DEPTH) {
             throw new InvalidArgumentException(sprintf('max_depth must be between 1 and %d.', self::MAX_TEST_DEPTH));
         }
-        self::assertLimit($limit);
         $minimumRank = $this->confidenceThreshold($timeoutMs, $minConfidence)[$minConfidence];
         $edgeKinds = self::selectedEdgeKinds($edgeKinds, self::IMPACT_EDGE_KINDS, 'impact');
         // One deadline for the whole request, Git included.
@@ -331,14 +333,28 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $this->testFiles(array_intersect_key($search['tests'], $search['wired'])),
             static fn(array $entry): bool => !isset($direct[$entry['path']]),
         ));
-        $found = count($testFiles);
-        $foundWired = count($wiredFiles);
         $reasons = [...$changeSet['truncation_reasons'], ...$search['truncation_reasons']];
         $answer = self::changeAnswer(
             $search['depth_horizon'] ? [...$reasons, 'depth_horizon'] : $reasons,
             $changeSet['unresolved'],
-            $found + $foundWired > 0 || $search['edges_examined'] > 0 || ($changeSet['direct'] !== [] && $reasons === []),
+            $testFiles !== [] || $wiredFiles !== [] || $search['edges_examined'] > 0 || ($changeSet['direct'] !== [] && $reasons === []),
         );
+        return compact('changeSet', 'search', 'testFiles', 'wiredFiles', 'reasons', 'answer');
+    }
+
+    /**
+     * Find tests that statically reach the change. Search beyond production hubs
+     * before limiting the direct and wiring lists. Data-driven tests and glob-only
+     * discovery can remain invisible even after a complete graph walk.
+     * @param list<string> $files @param list<string> $edgeKinds
+     */
+    public function testImpact(string $projectId, array $files = [], bool $workingTree = false, ?string $baseRef = null, int $maxDepth = 4, int $limit = 100, array $edgeKinds = [], string $minConfidence = 'possible', int $timeoutMs = 1000): ResultEnvelope
+    {
+        self::assertLimit($limit);
+        ['changeSet' => $changeSet, 'search' => $search, 'testFiles' => $testFiles, 'wiredFiles' => $wiredFiles, 'reasons' => $reasons, 'answer' => $answer]
+            = $this->testReach($projectId, $files, $maxDepth, $timeoutMs, $workingTree, $baseRef, $edgeKinds, $minConfidence);
+        $found = count($testFiles);
+        $foundWired = count($wiredFiles);
         $summary = match (true) {
             $answer->state === 'inconclusive' => QueryCoverage::cause($answer),
             $changeSet['files'] === [] => 'Git reported no changed files.',
@@ -368,7 +384,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $wiredFiles = array_slice($wiredFiles, 0, $limit - count($testFiles));
         }
 
-        $routes = self::routePreviews($testFiles, 'test_files') + self::routePreviews($wiredFiles, 'test_files_via_wiring');
+        $routes = QueryCoverage::routePreviews($testFiles, 'test_files') + QueryCoverage::routePreviews($wiredFiles, 'test_files_via_wiring');
         return new ResultEnvelope(
             $projectId,
             $changeSet['project']['active_scan_id'],
@@ -424,22 +440,6 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
     {
         unset($bounds['truncation_reasons']);
         return $bounds;
-    }
-
-    /**
-     * Show up to three route names per file and preserve their original counts.
-     * @param list<array{path: string, distance: int, via: list<string>}> $files
-     * @return array<string, array{found: int, shown: int, more: bool}>
-     */
-    private static function routePreviews(array &$files, string $list): array
-    {
-        $routes = [];
-        foreach ($files as $index => &$file) {
-            $found = count($file['via']);
-            $file['via'] = array_slice($file['via'], 0, 3);
-            $routes["$list.$index.via"] = \Knossos\Result\Presentation::list($found, count($file['via']));
-        }
-        return $routes;
     }
 
     /**

@@ -8,6 +8,7 @@ use Closure;
 use Knossos\Discovery\FileFingerprint;
 use Knossos\Filesystem\RelativePathRule;
 use Knossos\Git\ProcessGitWorkingTreeProvider;
+use Knossos\Result\Answer;
 use Knossos\Result\PaneStatus;
 use Knossos\Scan\{ProjectWriterLease, ProjectWriterLock, ScanLedger, ScanTarget};
 use Knossos\Scan\ScanOptions;
@@ -40,7 +41,7 @@ final readonly class TurnBriefService
      */
     private const BUSY_WAIT_MS = 40_000;
 
-    /** Tests listed in the brief, enforced by testImpact()'s own limit. */
+    /** Tests listed after merging the searches for all changed files. */
     private const MAX_TESTS = 20;
 
     /** Violations listed in the brief; the total counts them all, exactly unless `policy.truncated`. */
@@ -147,6 +148,11 @@ final readonly class TurnBriefService
         // can change many files at once, and their old violations are not the model's to fix.
         $edited = array_values(array_intersect($live, $reported));
         $tests = $live === [] ? ['tests' => [], 'truncated' => false] : FileTestReach::testsOf($queries->changeQueries, $projectId, $live, self::MAX_TESTS);
+        $changes = QueryCoverage::search($absorbed === null ? ['history_gap'] : [], $live !== [] || $deleted !== []);
+        $testAnswer = $tests['answer'] ?? Answer::complete();
+        if ($absorbed === null) {
+            $testAnswer = QueryCoverage::search(['history_gap', ...$testAnswer->reasons], $tests['tests'] !== []);
+        }
         // A module the turn deleted (a renamed one's old path) strands the doubles that mocked it. A model deletes
         // and renames through Bash, which reports nothing, so the diff's deletions are the turn's when few.
         $stranded = TurnTestFindings::stranded($deleted);
@@ -168,7 +174,7 @@ final readonly class TurnBriefService
             'tests' => JsTestRunner::annotate($root, $tests['tests']),
             'tests_truncated' => $tests['truncated'],
             'unresolved_files' => $tests['unresolved_files'] ?? [],
-            'sections' => ['tests' => $tests['answer'] ?? \Knossos\Result\Answer::complete()],
+            'sections' => ['changes' => $changes, 'tests' => $testAnswer],
             'bounds' => ['max_depth' => FileTestReach::DEPTH, 'timeout_ms' => FileTestReach::TESTS_DEADLINE_MS],
             'presentation' => ['tests' => \Knossos\Result\Presentation::list($tests['found'] ?? 0, count($tests['tests']))],
             'policy' => $unreadable !== null

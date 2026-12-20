@@ -133,7 +133,6 @@ final class PaneCoverage
                 $sections['history'] = QueryCoverage::search($data['complete'] ? [] : ['history_gap'], $data['reached'] !== null);
                 break;
             case 'turn-brief':
-                $sections['changes'] = Answer::complete();
                 $sections['policy'] = self::policy($data['policy']);
                 $lists['policy.violations'] = Presentation::list($data['policy']['total'], count($data['policy']['violations']));
                 $findings = $data['test_findings'];

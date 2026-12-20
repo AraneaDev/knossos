@@ -6,7 +6,11 @@ namespace Knossos\Tests\Phpunit\Result;
 
 use Knossos\Query\DashboardService;
 use Knossos\Query\PaneCommands;
+use Knossos\Query\PaneCoverage;
+use Knossos\Query\TurnBriefService;
 use Knossos\Result\PaneStatus;
+use Knossos\Scan\ProjectScanService;
+use Knossos\Scan\ScanLedger;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PHPUnit\Framework\Attributes\Group;
 use ReflectionClass;
@@ -19,6 +23,34 @@ use ReflectionClass;
  */
 final class PaneStatusContractTest extends KnossosTestCase
 {
+    /** A shell edit absorbed by an unrecorded scan cannot be ruled out. */
+    #[Group('query')]
+    public function testMissingTurnHistoryQualifiesChangesAndTests(): void
+    {
+        [$pdo, $project, $root] = $this->scanTempFixture('turn-brief');
+        $allowed = getenv('KNOSSOS_ALLOWED_ROOTS');
+        putenv('KNOSSOS_ALLOWED_ROOTS=' . $root);
+        try {
+            $since = (new ScanLedger($pdo))->activeSnapshot($project);
+            $file = 'src/Core/Greeter.php';
+            file_put_contents($root . '/' . $file, "\n// shell edit\n", FILE_APPEND);
+            (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root);
+            $turn = new TurnBriefService($pdo, ':memory:', self::repositoryRoot());
+            foreach (['partial' => [$file], 'inconclusive' => []] as $expected => $reported) {
+                $brief = $turn->brief($root, $reported, since: $since, reuseScan: true);
+                $pane = PaneCoverage::project('turn-brief', $brief, $pdo);
+                self::assertSame($reported, $pane['changed_files']);
+                foreach (['changes', 'tests'] as $name) {
+                    self::assertSame(['state' => $expected, 'reasons' => ['history_gap']], $pane['sections'][$name]);
+                }
+                self::assertSame($expected, $pane['answer']['state']);
+            }
+        } finally {
+            putenv(is_string($allowed) ? 'KNOSSOS_ALLOWED_ROOTS=' . $allowed : 'KNOSSOS_ALLOWED_ROOTS');
+            $this->removeTempTree($root);
+        }
+    }
+
     /** A cache version only governs the picture, never the active graph or user notes. */
     #[Group('query')]
     public function testFormatOneIsACacheMissWithoutLosingScansOrNotes(): void

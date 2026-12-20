@@ -169,7 +169,7 @@ describe('the keyed loader', () => {
     reset(options)
     const a: Inspected = { name: 'App\\A', label: 'A' }
     const b: Inspected = { name: 'App\\B', label: 'B' }
-    const port = fakePort({ dashboard: dashboard('s1') }, { 'component-detail': JSON.stringify({ status: 'not-found' }) })
+    const port = fakePort({ dashboard: dashboard('s1') }, { 'component-detail': JSON.stringify({ ...paneFacts, status: 'not-found' }) })
     await request(port.io, 'detail', a)
     await request(port.io, 'detail', b)
     await request(port.io, 'detail', a)
@@ -187,7 +187,7 @@ describe('the keyed loader', () => {
     mod.pane.wide = true
     const hub = (i: number) => ({ name: `C${i}`, canonical_name: `App\\C${i}`, kind: 'class', boundary: 'core', in_degree: 90 - i, out_degree: 1, cross_boundary_degree: 0, dependent_files: 40 - i, path: `src/C${i}.php`, line: 1, top_dependents: [] })
     const d = { ...dashboard('s1'), hubs: [hub(0), hub(1), hub(2)] } as Dashboard
-    const port = fakePort({ dashboard: d, view: view({ tab: 'hubs' }) }, { 'component-detail': JSON.stringify({ status: 'not-found' }) })
+    const port = fakePort({ dashboard: d, view: view({ tab: 'hubs' }) }, { 'component-detail': JSON.stringify({ ...paneFacts, status: 'not-found' }) })
     for (const selected of [0, 1, 2]) {
       port.values.set('view', view({ tab: 'hubs', selected }))
       await request(port.io, 'peek')

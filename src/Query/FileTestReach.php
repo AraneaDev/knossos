@@ -115,7 +115,6 @@ final readonly class FileTestReach
         $truncated = false;
         $answers = [];
         $unresolved = [];
-        $observed = 0;
         foreach (array_chunk($files, ChangeImpactQueryService::MAX_FILES) as $chunk) {
             $left = (int) ($until - $now());
             if ($left <= 0) {
@@ -123,15 +122,12 @@ final readonly class FileTestReach
                 $answers[] = \Knossos\Result\Answer::inconclusive('time_limit');
                 break;
             }
-            // test_impact accepts a limit of 1 to 100; this list is cut to
-            // $limit below either way, so a smaller or larger one is clamped.
-            $found = $changes->testImpact($projectId, $chunk, maxDepth: self::DEPTH, limit: max(1, min(100, $limit)), timeoutMs: max(1, min(self::CHUNK_MS, $left)));
-            $truncated = $truncated || $found->truncated;
-            $answers[] = $found->answer ?? throw new \LogicException();
-            array_push($unresolved, ...$found->data['unresolved_files'] ?? []);
-            $observed = max($observed, $found->presentation['test_files']['found'] + $found->presentation['test_files_via_wiring']['found']);
-            foreach (['direct' => 'test_files', 'wired' => 'test_files_via_wiring'] as $group => $key) {
-                foreach ($found->data[$key] ?? [] as $test) {
+            $found = $changes->testReach($projectId, $chunk, self::DEPTH, max(1, min(self::CHUNK_MS, $left)));
+            $truncated = $truncated || $found['reasons'] !== [] || $found['search']['depth_horizon'];
+            $answers[] = $found['answer'];
+            array_push($unresolved, ...$found['changeSet']['unresolved']);
+            foreach (['direct' => 'testFiles', 'wired' => 'wiredFiles'] as $group => $key) {
+                foreach ($found[$key] as $test) {
                     $path = (string) $test['path'];
                     $nearest[$group][$path] = min($nearest[$group][$path] ?? PHP_INT_MAX, (int) $test['distance']);
                 }
@@ -148,7 +144,7 @@ final readonly class FileTestReach
         }
 
         // Separate chunks may find the same path. Count only known distinct files.
-        $observed = max($observed, count($tests));
+        $observed = count($tests);
         [$tests, $cut] = Page::cut($tests, $limit);
 
         return ['tests' => $tests, 'truncated' => $truncated || $cut, 'found' => $observed, 'unresolved_files' => $unresolved,

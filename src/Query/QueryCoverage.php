@@ -58,4 +58,20 @@ final class QueryCoverage
         }
         return $presentation;
     }
+
+    /**
+     * Show up to three route names per file and preserve their original counts.
+     * @param list<array{path: string, distance: int, via: list<string>}> $files
+     * @return array<string, array{found: int, shown: int, more: bool}>
+     */
+    public static function routePreviews(array &$files, string $list): array
+    {
+        $routes = [];
+        foreach ($files as $index => &$file) {
+            $found = count($file['via']);
+            $file['via'] = array_slice($file['via'], 0, 3);
+            $routes["$list.$index.via"] = Presentation::list($found, count($file['via']));
+        }
+        return $routes;
+    }
 }

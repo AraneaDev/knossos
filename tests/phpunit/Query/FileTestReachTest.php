@@ -24,6 +24,28 @@ final class FileTestReachTest extends KnossosTestCase
     private const FIXTURE = 'turn-brief';
 
     #[Group('query')]
+    public function testThePreviewCountsDistinctTestsAcrossChunksBeforeSlicing(): void
+    {
+        [$pdo, $projectId, $root] = $this->scanTempFixture(self::FIXTURE);
+        try {
+            $files = [];
+            for ($i = 1; $i <= 60; ++$i) {
+                $files[] = $file = "tests/Extra{$i}Test.php";
+                file_put_contents($root . '/' . $file, "<?php namespace App; final class Extra{$i}Test extends \PHPUnit\Framework\TestCase { public function testIt(): void {} }");
+            }
+            (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root);
+            // Thirty distinct tests per chunk, then duplicates from both chunks.
+            $paths = [...array_slice($files, 0, 30), ...array_slice($files, 0, 20), ...array_slice($files, 30), $files[0]];
+            $result = FileTestReach::testsOf(QueryServices::wire($pdo)->changeQueries, $projectId, $paths, 20);
+            assertSame(60, $result['found']);
+            assertSame(20, count($result['tests']));
+            assertSame('complete', $result['answer']->state);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    #[Group('query')]
     public function testEachFileIsCountedOnItsOwnAndAFileWithoutComponentsIsLeftOut(): void
     {
         [$pdo, $projectId, $root] = $this->scanTempFixture(self::FIXTURE);

@@ -1,6 +1,6 @@
 import { paneFacts } from '../__tests__/coverage'
 import { describe, expect, it } from 'vitest'
-import { coverageCaption, parseStoredDashboard, countLabel, detailLines, fileDetailLines, parseAllowRoot, parseBranchDiff, parseComponentDetail, parseCouplings, parseDashboard, parseFileDetail, parseNotesExport, parseNotesImport, parseRescan, parseSessionHead, parseTurnBrief, rescanReason, wrapperRefusal } from './envelopes'
+import { coverageCaption, parseStoredDashboard, countLabel, detailLines, fileDetailLines, parseAllowRoot, parseBlastRadius, parseBranchDiff, parseComponentDetail, parseCouplings, parseDashboard, parseFileDetail, parseNotesExport, parseNotesImport, parsePathBetween, parseRescan, parseSessionHead, parseTurnBrief, rescanReason, wrapperRefusal } from './envelopes'
 
 describe("the wrapper's refusal", () => {
   it('names the reason the wrapper gave', () => expect(wrapperRefusal('{"status":"refused","by":"wrapper","reason":"graph-search does not take these arguments"}\n')).toBe('graph-search does not take these arguments'))
@@ -288,6 +288,14 @@ describe('pane format', () => {
       const stdout = JSON.stringify({ ...legacy, pane_format })
       expect(parseDashboard(stdout)).toMatchObject({ status: 'error', reason: expect.stringMatching(/upgrade/i) })
       expect(parseStoredDashboard(stdout)).toBeNull()
+    }
+  })
+  it.each(['not-found', 'ambiguous'])('checks the format before reporting %s', status => {
+    for (const parse of [parseBlastRadius, parseComponentDetail, parsePathBetween, ...(status === 'not-found' ? [parseFileDetail] : [])]) {
+      for (const pane_format of [undefined, 1, 3]) {
+        expect(parse(JSON.stringify({ status, pane_format }))).toMatchObject({ status: 'error', reason: expect.stringMatching(/upgrade/i) })
+      }
+      expect(parse(JSON.stringify({ status: 'no-binary' }))?.status).toBe('no-binary')
     }
   })
   it('keeps complete rows quiet and separates search limits from display cuts', () => {

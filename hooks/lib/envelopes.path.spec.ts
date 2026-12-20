@@ -39,8 +39,9 @@ describe('parsePathBetween', () => {
     })
 
     it.each(['not-found', 'ambiguous', 'unscanned', 'error', 'no-binary'])('a %s answer is kept with empty route fields and its own fields', status => {
-        const parsed = parsePathBetween(JSON.stringify({ status, path: '/r', candidates: ['A', 'B'], from: node('X'), reversed: true, routes: [route(['X', 'Y'])], truncated: true }))
-        expect(parsed).toEqual({ status, path: '/r', candidates: ['A', 'B'], from: null, to: null, reversed: false, routes: [], truncated: false })
+        const facts = ['not-found', 'ambiguous'].includes(status) ? paneFacts : {}
+        const parsed = parsePathBetween(JSON.stringify({ ...facts, status, path: '/r', candidates: ['A', 'B'], from: node('X'), reversed: true, routes: [route(['X', 'Y'])], truncated: true }))
+        expect(parsed).toEqual({ ...facts, status, path: '/r', candidates: ['A', 'B'], from: null, to: null, reversed: false, routes: [], truncated: false })
     })
 
     it.each([

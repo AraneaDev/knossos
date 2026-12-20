@@ -5,8 +5,16 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "schema_version", "project_id", "snapshot_id", "summary", "answer",
-    "freshness", "presentation", "data", "evidence", "actions"
+    "schema_version",
+    "project_id",
+    "snapshot_id",
+    "summary",
+    "answer",
+    "freshness",
+    "presentation",
+    "data",
+    "evidence",
+    "actions"
   ],
   "properties": {
     "schema_version": { "enum": [2] },
@@ -26,8 +34,18 @@
         }
       },
       "oneOf": [
-        { "properties": { "state": { "enum": ["complete"] }, "reasons": { "maxItems": 0 } } },
-        { "properties": { "state": { "enum": ["partial", "inconclusive"] }, "reasons": { "minItems": 1 } } }
+        {
+          "properties": {
+            "state": { "enum": ["complete"] },
+            "reasons": { "maxItems": 0 }
+          }
+        },
+        {
+          "properties": {
+            "state": { "enum": ["partial", "inconclusive"] },
+            "reasons": { "minItems": 1 }
+          }
+        }
       ]
     },
     "freshness": {
@@ -65,8 +83,14 @@
           "why": { "type": "string" }
         },
         "oneOf": [
-          { "properties": { "kind": { "enum": ["query"] } }, "required": ["tool", "args"] },
-          { "properties": { "kind": { "enum": ["cli"] } }, "required": ["command"] }
+          {
+            "properties": { "kind": { "enum": ["query"] } },
+            "required": ["tool", "args"]
+          },
+          {
+            "properties": { "kind": { "enum": ["cli"] } },
+            "required": ["command"]
+          }
         ]
       }
     },
