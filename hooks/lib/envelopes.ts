@@ -1,5 +1,6 @@
+import type { PaneFacts, RetrySource, RecoveryId } from '../../types'
 import type { AllowRoot, Annotate, Claim, BlastRadius, NoteWrite, Notes, NotesExport, NotesImport, BoundaryCouplings, BoundaryRef, BranchDiff, BranchItem, Churn, ComponentDetail, Dashboard, FanIn, FileDetail, GitHead, GraphSearch, Listed, PathBetween, Related, Rescan, ScanProgress, SessionDiff, SessionLedger, SessionRev, TurnBrief, Violation } from '../../types'
-import { paneRecord } from './coverage'
+import { paneRecord, UPGRADE } from './coverage'
 export { coverageCaption } from './coverage'
 import { printableDeep } from './printable'
 import { stalledReason } from './scan-progress'
@@ -510,4 +511,14 @@ export function parseAutostartError(stdout: string): string | null {
   if (!isObject(value)) return null
   const v = value as Record<string, unknown>
   return v.status === 'error' && typeof v.reason === 'string' && v.reason !== '' ? v.reason : null
+}
+
+/** A pane action is chosen locally. Neither a command nor its arguments can come from the reply. */
+export function recoveryAction(source: RetrySource, facts: (Partial<PaneFacts> & { status?: string }) | null | undefined, failed = false): RecoveryId | null {
+  if (facts?.reason === UPGRADE || facts?.status === 'no-binary') return null
+  if (failed || facts?.status === 'error') return `retry:${source}`
+  if (facts?.status === 'not-found' || facts?.status === 'ambiguous') return 'find'
+  if (facts?.status === 'unscanned' || facts?.freshness?.state === 'stale') return 'refresh'
+  if ([facts?.answer, ...Object.values(facts?.sections ?? {})].some(a => a?.reasons?.includes('time_limit'))) return `retry:${source}`
+  return null
 }

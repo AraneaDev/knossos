@@ -17,6 +17,7 @@ import { cdFor } from '../lib/test-commands'
 import { isWatching, LIVE_OFF, liveAfter, liveChanged, snapshotOf, watchLines } from '../lib/live'
 import { SingleFlight } from '../lib/scheduler'
 import { deliverNote, turnEndNote } from './agent'
+import { worktree } from './recovery'
 import { refreshDashboard } from './loaders'
 import { readHeadRev } from './session-baseline'
 import { disable, keepScan, light, presentPythons, shownChanges, sleep, wrapper } from './port'
@@ -292,12 +293,17 @@ async function shellFiles(io: Port): Promise<string[]> {
  * queued or running adds nothing: the scan it asks for is already coming.
  */
 export function requestRescan(io: Port): void {
-  const flight = (mod.scans.rescanFlight ??= new SingleFlight(() => rescanSafely(io)))
-  if (mod.scans.rescanQueued || flight.isRunning) return
+  if (mod.scans.rescanQueued || mod.scans.rescanFlight?.isRunning) return
+  const tree = worktree(io).catch(() => null)
+  const flight = new SingleFlight(async () => {
+    if (await tree === await worktree(io)) await rescanSafely(io)
+  })
+  mod.scans.rescanFlight = flight
   mod.scans.rescanQueued = true
   io.clock.after(0, () => {
+    if (flight !== mod.scans.rescanFlight) return
     mod.scans.rescanQueued = false
-    void flight.request()
+    void flight.request().catch(() => undefined)
   })
 }
 
@@ -341,13 +347,16 @@ type Landed = { kind: 'ok'; degraded: string | null; retry: boolean } | { kind: 
  */
 async function runRescan(io: Port, root?: string): Promise<void> {
   if (mod.session.disabled) return
+  const tree = await worktree(io)
   await io.state.rescan.update((): RescanState => ({ phase: 'scanning', reason: null }))
   await startMotion(io, null)
   if ((await outwaitOther(io)) === 'landed' || mod.session.disabled) {
     await io.state.rescan.update((): RescanState => ({ phase: 'idle', reason: null }))
     return
   }
-  let landed = await scanOnce(io, root)
+  if (tree !== await worktree(io)) return
+  let landed = await scanOnce(io, root, tree)
+  if (!landed) return
   if (landed.kind === 'failed' ? landed.retry : landed.kind === 'ok' && landed.retry) {
     // Still `scanning` while it waits; the watcher's own retry is a separate path.
     const other = await outwaitOther(io)
@@ -356,7 +365,9 @@ async function runRescan(io: Port, root?: string): Promise<void> {
       await io.state.rescan.update((): RescanState => ({ phase: 'idle', reason: null }))
       return
     }
-    landed = await scanOnce(io, root)
+    if (tree !== await worktree(io)) return
+    landed = await scanOnce(io, root, tree)
+    if (!landed) return
   }
   if (landed.kind === 'off') {
     await io.state.rescan.update((): RescanState => ({ phase: 'idle', reason: null }))
@@ -375,14 +386,16 @@ async function runRescan(io: Port, root?: string): Promise<void> {
  * Streamed where the port can spawn (no time limit, its progress shown, stopped when it goes quiet); a host
  * without spawn keeps the bounded `$.process.run`.
  */
-async function scanOnce(io: Port, root?: string): Promise<Landed> {
+async function scanOnce(io: Port, root: string | undefined, tree: string): Promise<Landed | null> {
   const started = await io.clock.now()
   // Only a just-allowed root is named: its scan is the project's first, a full one.
   const first = root !== undefined
   const args = first ? FIRST_SCAN_ARGS : []
-  const answer = await exclusively(async (): Promise<StreamAnswer> =>
-    canStream(io) ? streamRescan(io, args, root) : { stdout: await wrapper(io, 'scan', args, first ? FIRST_SCAN_TIMEOUT_MS : RESCAN_TIMEOUT_MS, root), stalled: null },
-  )
+  const answer = await exclusively(async (): Promise<StreamAnswer | null> => {
+    if (tree !== await worktree(io) || mod.session.disabled) return null
+    return canStream(io) ? streamRescan(io, args, root) : { stdout: await wrapper(io, 'scan', args, first ? FIRST_SCAN_TIMEOUT_MS : RESCAN_TIMEOUT_MS, root), stalled: null }
+  })
+  if (!answer || tree !== await worktree(io)) return null
   // Stopped for going quiet: another try would only go quiet again.
   if (answer.stalled !== null) return { kind: 'failed', reason: stalledReason(answer.stalled.at), refusedRoot: null, retry: false }
   const parsed = parseRescan(answer.stdout)

@@ -15,7 +15,11 @@ export type Violation = {
   source_boundaries: BoundaryRef[]
   target_boundaries: BoundaryRef[]
 }
-/** `no-binary` comes from the wrapper, not knossos: no binary to run, so the mod turns itself off. */
+/** Only these analytical reads have a pane retry. */
+export type RetrySource = 'dashboard' | 'detail' | 'rings' | 'route' | 'couplings' | 'notes' | 'branch' | 'churn' | 'search'
+export type RecoveryId = `retry:${RetrySource}` | 'refresh' | 'find'
+/** Age and origin of the answer still on display, even if a later read failed. */
+export type Evidence = { fetchedAt?: number; failed?: boolean; project?: string; evidenceSnapshot?: string | null }
 export type PaneAnswer = { state: 'complete' | 'partial' | 'inconclusive' | 'not_evaluated'; reasons: readonly string[] }
 export type PaneList = { found: number; shown: number; more: boolean }
 /** Required on analytical reads. Lifecycle replies and local pending states have no verdict. */
@@ -394,7 +398,7 @@ export type FileDetail = Partial<PaneFacts> & {
  * project-relative path): loading, or done with what knossos answered (null
  * when it said nothing), in `detail` for a component and `fileDetail` for a file.
  */
-export type DetailState = { snapshot_id: string | null; name: string; file?: true; detail: ComponentDetail | null; fileDetail?: FileDetail | null; phase: 'loading' | 'done' }
+export type DetailState = Evidence & { snapshot_id: string | null; name: string; file?: true; detail: ComponentDetail | null; fileDetail?: FileDetail | null; phase: 'loading' | 'done' }
 
 export type JobState = { phase: 'idle' | 'scanning' | 'failed'; lastAttemptAt: number | null }
 
@@ -469,7 +473,7 @@ export type GraphSearch = Partial<PaneFacts> & {
 }
 
 /** The finder's search: what was typed, and the answer for the query last read (`for`), null until one lands. */
-export type SearchState = { query: string; for: string | null; phase: 'idle' | 'searching'; answer: GraphSearch | null }
+export type SearchState = Evidence & { query: string; for: string | null; phase: 'idle' | 'searching'; answer: GraphSearch | null }
 
 /** One component (or file) as the Branch tab lists it. */
 export type BranchItem = { name: string; canonical_name: string; kind: string; path: string | null; line: number | null; boundary: string | null }
@@ -524,7 +528,7 @@ export type BranchDiff = Partial<PaneFacts> & {
 }
 
 /** The Branch tab's comparison as last read, for the snapshot it was read at; loading until it lands. */
-export type BranchState = { snapshot: string | null; phase: 'loading' | 'done'; answer: BranchDiff | null }
+export type BranchState = Evidence & { snapshot: string | null; phase: 'loading' | 'done'; answer: BranchDiff | null }
 
 /**
  * The `churn` subcommand's answer: the files changed most in the last `days`
@@ -543,7 +547,7 @@ export type Churn = Partial<PaneFacts> & {
 }
 
 /** The Churn tab's answer as last read, for the commit (`head`) it was read at; loading until it lands. */
-export type ChurnState = { head: string | null; phase: 'loading' | 'done'; answer: Churn | null }
+export type ChurnState = Evidence & { head: string | null; phase: 'loading' | 'done'; answer: Churn | null }
 
 /** One component a ring or a route names. */
 export type RingItem = { name: string; canonical_name: string; kind: string; path?: string | null; line?: number | null; boundary: string | null }
@@ -580,7 +584,7 @@ export type BlastRadius = Partial<PaneFacts> & {
 }
 
 /** The rings of the component the detail shows, read for its name and snapshot; loading until they land. */
-export type RingsState = { name: string; snapshot: string | null; phase: 'loading' | 'done'; answer: BlastRadius | null }
+export type RingsState = Evidence & { name: string; snapshot: string | null; phase: 'loading' | 'done'; answer: BlastRadius | null }
 
 /**
  * The `path-between` subcommand's answer, explain_flow's routes: from one
@@ -604,7 +608,7 @@ export type PathBetween = Partial<PaneFacts> & {
 }
 
 /** The route the pane draws: its two ends as picked, and the answer read for them at a snapshot. */
-export type RouteState = { from: string; to: string; snapshot: string | null; phase: 'loading' | 'done'; answer: PathBetween | null }
+export type RouteState = Evidence & { from: string; to: string; snapshot: string | null; phase: 'loading' | 'done'; answer: PathBetween | null }
 
 /** The `annotate` subcommand's answer: the note previewed (`executed` false) or recorded, and the one it replaces; `refused` with why. */
 export type Annotate = {
@@ -628,7 +632,7 @@ export type Annotate = {
 export type NoteState = { component: string; phase: 'editing' | 'previewing' | 'confirming' | 'saving' | 'failed'; value: string; previous: string | null; reason: string | null }
 
 /** The cell the pane spelled out, loading until its answer lands (null: nothing answered). */
-export type CouplingState = { snapshot: string | null; from: string; to: string; phase: 'loading' | 'done'; answer: BoundaryCouplings | null }
+export type CouplingState = Evidence & { snapshot: string | null; from: string; to: string; phase: 'loading' | 'done'; answer: BoundaryCouplings | null }
 
 /** What the pane says for a moment after an action in it: `✓ copied`, `✗ no editor`; drawn until `until` (mod clock, ms). */
 export type Feedback = { text: string; tone: 'ok' | 'alert'; until: number }
@@ -693,7 +697,7 @@ export type Notes = Partial<PaneFacts> & {
 }
 
 /** The Notes tab's answer as last read, for the snapshot, filter and text it was read for (and `version`, moved by each write); loading until it lands. */
-export type NotesState = { snapshot: string | null; filter: NotesFilter; text: string; version: number; phase: 'loading' | 'done'; answer: Notes | null }
+export type NotesState = Evidence & { snapshot: string | null; filter: NotesFilter; text: string; version: number; phase: 'loading' | 'done'; answer: Notes | null }
 
 /** How a file this session touched stands now: the last turn that named it decides. */
 export type TouchStatus = 'changed' | 'added' | 'deleted'

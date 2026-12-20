@@ -10,6 +10,7 @@ import { SingleFlight } from '../lib/scheduler'
 import { deliverNote } from './agent'
 import { disable, wrapperAnswer } from './port'
 import type { Port } from './port'
+import { worktree } from './recovery'
 import { mod } from './state'
 import { rescanRoot, scanSafely } from './watcher'
 
@@ -43,9 +44,10 @@ export async function confirmAllow(io: Port): Promise<void> {
   if (asked.phase !== 'confirming' || asked.root === null || allow.inFlight) return
   allow.inFlight = true
   const root = asked.root
+  const tree = await worktree(io)
   await io.state.allow.update((): AllowState => ({ phase: 'running', root, reason: null }))
   io.clock.after(0, () => {
-    void runAllow(io, root)
+    void runAllow(io, root, tree)
       .catch(() => undefined)
       .finally(() => {
         allow.inFlight = false
@@ -58,8 +60,10 @@ export async function confirmAllow(io: Port): Promise<void> {
  * writes the roots file baked in at install. Allowed, the root's first scan
  * runs at once so the band and pane pick the project up.
  */
-async function runAllow(io: Port, root: string): Promise<void> {
+async function runAllow(io: Port, root: string, tree: string): Promise<void> {
+  if (tree !== await worktree(io)) return
   const { stdout, refusal } = await wrapperAnswer(io, 'allow-root', [], ALLOW_TIMEOUT_MS, root)
+  if (tree !== await worktree(io)) return
   const parsed = parseAllowRoot(stdout)
   if (parsed?.status === 'no-binary') {
     await io.state.allow.update((): AllowState => ({ phase: 'idle', root: null, reason: null }))
@@ -125,7 +129,10 @@ async function firstScan(io: Port, root: string, live: () => boolean): Promise<v
   mod.watch.refused = false
   // The turn brief would answer `unscanned` for a project nobody has scanned, so the pane's own rescan runs first:
   // it creates the project at exactly this root, shows scanning, done or failed, and reloads the dashboard.
+  const generation = mod.generations.register
+  const session = await io.session.root().catch(() => null)
   await rescanRoot(io, root)
+  if (generation !== mod.generations.register || session !== await io.session.root().catch(() => null)) return
   const scanned = await io.state.rescan.read()
   if (scanned.phase !== 'idle' && !mod.session.disabled) {
     // Said even when the server stopped meanwhile: the scan ran and did not land. `a` tries it again;

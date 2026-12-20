@@ -11,6 +11,7 @@ import { openRow } from './navigate-actions'
 import { missingMarked, startMove } from './notes-actions'
 import { disable, wrapper } from './port'
 import type { Port } from './port'
+import { evidence, missed, projectOf, retryOnce, worktree } from './recovery'
 import { mod } from './state'
 
 /** How long the finder waits after a keystroke before it asks: a word typed fast is one search. */
@@ -85,6 +86,25 @@ function requestSearch(io: Port): void {
   })
 }
 
+export async function retrySearch(io: Port): Promise<void> {
+  const search = await io.state.search.read()
+  const query = search.query.trim()
+  if (!(await io.state.view.read()).finding || !query || search.for !== query || search.phase !== 'idle') return
+  if (search.project && search.project !== projectOf(await io.state.dashboard.read())) return
+  await retryOnce(io, 'search', searchArgs(query), async current => {
+    if (mod.search.flight?.isRunning || mod.search.timer) return
+    const parsed = parseGraphSearch(await wrapper(io, 'graph-search', searchArgs(query), SEARCH_TIMEOUT_MS))
+    const stamp = evidence(await io.state.dashboard.read(), await io.clock.now())
+    if (!await current()) return
+    if (parsed?.status === 'no-binary') return disable(io)
+    await io.state.search.update(f => {
+      if (f.query.trim() !== query) return f
+      if (missed(parsed) && f.answer?.status === 'ok') return { ...f, failed: true }
+      return { ...f, answer: parsed, ...(parsed?.status === 'ok' ? stamp : {}) }
+    })
+  })
+}
+
 /** One search for what is typed now; stored with the query it answers, so a stale answer is never shown as current. */
 async function loadSearch(io: Port): Promise<void> {
   if (mod.session.disabled) return
@@ -93,10 +113,13 @@ async function loadSearch(io: Port): Promise<void> {
     await io.state.search.update((f): SearchState => ({ ...f, for: '', phase: 'idle', answer: null }))
     return
   }
+  const tree = await worktree(io)
   await io.state.search.update((f): SearchState => ({ ...f, phase: 'searching' }))
   const parsed = parseGraphSearch(await wrapper(io, 'graph-search', searchArgs(query), SEARCH_TIMEOUT_MS))
+  if (tree !== await worktree(io)) return
   if (parsed?.status === 'no-binary') return disable(io)
-  await io.state.search.update((f): SearchState => ({ ...f, for: query, phase: 'idle', answer: parsed }))
+  const stamp = parsed?.status === 'ok' ? evidence(await io.state.dashboard.read(), await io.clock.now()) : {}
+  await io.state.search.update((f): SearchState => ({ query: f.query, for: query, phase: 'idle', answer: parsed, ...stamp }))
   // Enter was pressed before this answer landed: its first match opens now, if the field still says the same.
   if (mod.search.openWhenFound && (await io.state.search.read()).query.trim() === query) {
     mod.search.openWhenFound = false

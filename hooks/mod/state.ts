@@ -158,6 +158,9 @@ export function initialScans() {
 /** The pane's reads (`loaders.ts`): the dashboard, the ledger, component lookups and the reads that wait out a pause. */
 export function initialLoads() {
   return {
+    /** A selection can move away and back before a pending retry returns. */
+    selection: 0,
+    retries: new Map<string, SingleFlight>(),
     /** Dashboard loads, one at a time: an older, slower load can never land over a newer one. */
     dashboardFlight: null as SingleFlight | null,
     /** Whether the latest dashboard load stored what it read. */

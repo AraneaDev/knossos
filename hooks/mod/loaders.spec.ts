@@ -122,7 +122,7 @@ describe('the keyed loader', () => {
     expect(port.values.get('churn')).toEqual({ head: 'b', phase: 'loading', answer: before.answer })
     await port.advance()
     expect(port.runs).toEqual([['sh', '/plugin/hooks/scripts/knossos-run.sh', 'churn', ROOT]])
-    expect(port.values.get('churn')).toEqual({ head: 'b', phase: 'done', answer: { ...paneFacts, status: 'ok', files: [] } })
+    expect(port.values.get('churn')).toEqual({ head: 'b', phase: 'done', fetchedAt: 0, project: '["p1","/work/app"]', evidenceSnapshot: 's1', failed: false, answer: { ...paneFacts, status: 'ok', files: [] } })
   })
 
   it('starts nothing while the cell holds or reads what is wanted, nor where there is nothing to read', async () => {
