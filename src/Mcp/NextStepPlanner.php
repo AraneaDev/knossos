@@ -146,7 +146,7 @@ final readonly class NextStepPlanner
                 continue;
             }
             if (isset($row['via_member'])) {
-                if (!in_array($data['target']['kind'] ?? null, ['class', 'interface'], true)) {
+                if (($row['via']['member_depth'] ?? null) !== 1 || !in_array($data['target']['kind'] ?? null, ['class', 'interface'], true)) {
                     continue;
                 }
             } elseif (($row['via']['target_id'] ?? null) !== ($data['target']['id'] ?? null)) {

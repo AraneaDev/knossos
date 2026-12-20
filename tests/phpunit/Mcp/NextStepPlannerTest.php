@@ -4,20 +4,27 @@ declare(strict_types=1);
 
 namespace Knossos\Tests\Phpunit\Mcp;
 
+use Knossos\Maintenance\DatabaseMaintenanceService;
 use Knossos\Mcp\NextStepPlanner;
+use Knossos\Mcp\ResultEnricher;
 use Knossos\Mcp\ToolArgumentPreflight;
 use Knossos\Mcp\ToolBindings;
 use Knossos\Mcp\ToolCatalog;
+use Knossos\Mcp\ToolService;
+use Knossos\Query\ArchitectureQueryService;
+use Knossos\Query\StalenessProbe;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Scan\ProjectScanService;
+use Knossos\Store\StableId;
+use Knossos\Tests\Phpunit\KnossosTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
 
 /**
  * The planner turns a finished tool result into follow-up suggestions. Its whole
  * contract is "suggest the obvious next call, or say nothing" — so the cases below
  * pin both halves: what it must suggest, and when it must stay silent.
  */
-final class NextStepPlannerTest extends TestCase
+final class NextStepPlannerTest extends KnossosTestCase
 {
     private NextStepPlanner $planner;
 
@@ -133,7 +140,7 @@ final class NextStepPlannerTest extends TestCase
         $data = [
             'target' => ['id' => 'invoice', 'canonical_name' => 'Invoice', 'kind' => 'module'],
             'dependants' => [[
-                'node' => 'Checkout', 'via' => ['kind' => 'calls', 'target_id' => 'member'], 'via_member' => 'Invoice.send',
+                'node' => 'Checkout', 'via' => ['kind' => 'calls', 'target_id' => 'member', 'member_depth' => 1], 'via_member' => 'Invoice.send',
             ]],
         ];
         self::assertSame('inspect_component', $this->plan('impact_analysis', $data)[0]['tool']);
@@ -141,6 +148,44 @@ final class NextStepPlannerTest extends TestCase
         self::assertSame('explain_flow', $this->plan('impact_analysis', $data)[0]['tool']);
         unset($data['dependants'][0]['via_member']);
         self::assertSame('inspect_component', $this->plan('impact_analysis', $data)[0]['tool']);
+    }
+
+    public function testNestedMemberCallerReplaysAsInspectionAndDirectMemberAsFlow(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $project = $ids['project'];
+        $parent = null;
+        foreach (['Outer' => 'class', 'Outer.Inner' => 'class', 'Outer.Inner.run' => 'method'] as $name => $kind) {
+            $id = StableId::symbol($project, 'php', $kind, $name);
+            $repository->saveNode($id, $project, 'php', $kind, $name, $name, $parent, $ids['file'], 1, 10, 'ast', 'certain', [], 'php:file:src/Checkout.php', $ids['scan']);
+            if ($parent !== null) {
+                $repository->saveEdge(StableId::edge($project, 'contains', $parent, $id, $name), $project, 'contains', $parent, $id, $ids['file'], 1, 1, 'ast', 'certain', [], 'php:file:src/Checkout.php', $ids['scan']);
+            }
+            $parent = $id;
+        }
+        $edge = StableId::edge($project, 'calls', $ids['checkout'], $id, 'src/Checkout.php:13');
+        $repository->saveEdge($edge, $project, 'calls', $ids['checkout'], $id, $ids['file'], 13, 13, 'ast', 'certain', [], 'php:file:src/Checkout.php', $ids['scan']);
+        $repository->completeScan($project, $ids['scan']);
+        $tools = new ToolService(
+            new ProjectScanService($pdo, self::repositoryRoot(), []),
+            ArchitectureQueryService::forDatabase($pdo),
+            new DatabaseMaintenanceService($pdo, ':memory:'),
+            new ResultEnricher(new StalenessProbe($pdo), $this->planner),
+        );
+        $scope = ['project_id' => $project, 'refresh_if_stale' => false];
+        $outer = $tools->call('impact_analysis', $scope + ['symbol' => 'Outer']);
+        self::assertSame('Outer.Inner.run', $outer->data['dependants'][0]['via_member']);
+        $inspect = $outer->nextSteps[0];
+        self::assertSame('inspect_component', $inspect['tool']);
+        self::assertSame('App\\Checkout', $inspect['args']['component']);
+        $tools->call($inspect['tool'], $inspect['args']);
+
+        $inner = $tools->call('impact_analysis', $scope + ['symbol' => 'Outer.Inner']);
+        $flow = $inner->nextSteps[0];
+        self::assertSame('explain_flow', $flow['tool']);
+        self::assertSame('Outer.Inner', $flow['args']['to']);
+        $replay = $tools->call($flow['tool'], $flow['args']);
+        self::assertSame($edge, $replay->data['paths'][0]['hops'][0]['edge_id']);
     }
 
     public function testHealthSuggestsInspectingTheTopHotspot(): void

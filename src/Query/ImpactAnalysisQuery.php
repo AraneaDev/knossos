@@ -221,6 +221,10 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
                 if (!isset($targetIds[$edge['source_id']])) {
                     $links[$edge['source_id'] . '>' . $current['id']] = [(string) $edge['source_id'], (string) $current['id']];
                 }
+                // Keep containment depth on the actual hop, including stronger replacement hops.
+                if (isset($current['member_depth']) && $edge['target_id'] === $current['id']) {
+                    $edge['member_depth'] = $current['member_depth'];
+                }
                 if (isset($seen[$edge['source_id']])) {
                     $this->relaxRank($edge, $distance, $pathConfidence, $bestRank, $dependants, $recordIndex);
                     continue;
@@ -277,12 +281,7 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
     {
         $queue = [];
         $seen = [];
-        // Best confidence rank found for each node at its shortest distance.
-        // Read at dequeue rather than carried in the queued tuple: every
-        // rediscovery at distance d+1 comes from a level-d node, and FIFO order
-        // dequeues all level-d nodes before any level-d+1 node, so by the time
-        // a node is dequeued no further upgrade of its rank is possible and the
-        // value read here is final.
+        // FIFO order settles all shortest-path rank upgrades before dequeue.
         $bestRank = [];
         foreach ($targets as $target) {
             if (!isset($seen[$target['id']])) {
@@ -448,7 +447,7 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
                     if ($node === null) {
                         continue;
                     }
-                    $members[] = $node;
+                    $members[] = $node + ['member_depth' => $level + 1];
                     $next[] = (string) $child;
                     if (count($members) >= self::MAX_MEMBERS) {
                         return $members;
@@ -574,7 +573,7 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
             'evidence' => $edge['relative_path'] === null ? null : [
                 'path' => $edge['relative_path'], 'start_line' => $edge['start_line'], 'end_line' => $edge['end_line'],
             ],
-        ];
+        ] + (isset($edge['member_depth']) ? ['member_depth' => $edge['member_depth']] : []);
     }
 
     /**
