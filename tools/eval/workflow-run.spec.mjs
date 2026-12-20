@@ -102,3 +102,32 @@ it.each(SIZING_WORKFLOW_IDS)(
     },
     20000,
 );
+
+it.each(["trace", ...SIZING_WORKFLOW_IDS])(
+    "rejects false resolution in %s",
+    (fixture) => {
+        const missing = ["src/Scan/NoSuchFile.php"];
+        const check = (unresolved, tests = []) =>
+            verdict(
+                original,
+                fixture,
+                {
+                    caseId: "unresolved",
+                    status: "ok",
+                    observations: {
+                        summary: "0 test files statically exercise the change.",
+                        tests,
+                        wiring: [],
+                        unresolved,
+                    },
+                },
+                [],
+            );
+        expect(check(missing)).toBe("pass");
+        expect(exitCode([check([], ["tests/PriceTest.php"])])).toBe(1);
+        expect(check(["other.php"])).toBe("unexpected-failure");
+        expect(check(missing, ["tests/PriceTest.php"])).toBe(
+            "unexpected-failure",
+        );
+    },
+);

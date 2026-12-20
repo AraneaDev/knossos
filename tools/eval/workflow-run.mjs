@@ -64,7 +64,6 @@ function check(fixture, row, rows) {
         )
             return failure;
     }
-    if (fixture !== "self") return "pass";
     if (caseId === "unresolved") {
         if (
             count ||
@@ -72,6 +71,7 @@ function check(fixture, row, rows) {
             o.unresolved[0] !== "src/Scan/NoSuchFile.php"
         )
             return failure;
+        if (fixture !== "self") return "pass";
         if (o.summary === zero) return "defect";
         return /unresolved|could not resolve|not resolved|did not resolve/i.test(
             o.summary,
@@ -79,7 +79,7 @@ function check(fixture, row, rows) {
             ? "pass"
             : failure;
     }
-    if (caseId === "deadline") {
+    if (fixture === "self" && caseId === "deadline") {
         if (
             !o.truncated ||
             !o.bounds?.truncation_reasons?.includes("time_limit")
