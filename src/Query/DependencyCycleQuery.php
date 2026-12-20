@@ -212,6 +212,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
         $cycles = $search['cycles'];
         $offset = $read[2];
         $reasons = array_values(array_diff($truncationReasons, ['result_limit', 'member_limit', 'internal_edge_limit']));
+        $answer = QueryCoverage::search($reasons, $search['total'] > 0);
         $presentation = QueryCoverage::lists(['cycles' => $cycles], ['cycles' => $search['total']]);
         foreach ($cycles as $index => $cycle) {
             $presentation += QueryCoverage::lists($cycle, ['members' => $cycle['size'], 'relationships' => $cycle['relationship_count']], "cycles.$index.");
@@ -221,7 +222,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
         return new ResultEnvelope(
             $project['id'],
             $project['active_scan_id'],
-            $this->cyclesSummary($project['id'], $search, $read),
+            $this->cyclesSummary($project['id'], $search, $read, $answer),
             [
                 'cycles' => $cycles,
                 // The cycles are the paged list: a page trimmed to fit a
@@ -244,23 +245,19 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
                 ...($includeFacades ? [] : ['Re-export facades are left out: `re_exports` edges and imports between a module and its own ancestor (a parent re-exporting its children while they import shared items back through it). Pass include_facades to keep them.']),
             ],
             $truncationReasons !== [],
-            answer: QueryCoverage::search($reasons, $search['total'] > 0),
+            answer: $answer,
             presentation: $presentation,
             bounds: $bounds + ['offset' => $offset],
         );
     }
 
     /**
-     * The summary of a cycle search. A search that stopped before it read every
-     * edge leads with that ({@see IncompleteWalk}): "Found 0 dependency cycle
-     * components" is the same sentence a genuinely acyclic project gets. A
-     * complete one counts every cycle found, then the page listed when that is
-     * not all of them, then any other bound that cut the detail.
+     * Lead with unfinished work, then describe the page and its detail counts.
      *
      * @param array{edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, total: int, next_offset: int|null} $search
      * @param array{0: list<string>, 1: int, 2: int} $read
      */
-    private function cyclesSummary(string $projectId, array $search, array $read): string
+    private function cyclesSummary(string $projectId, array $search, array $read, Answer $answer): string
     {
         [$kinds, $rank, $offset] = $read;
         $total = $search['total'];
@@ -268,17 +265,28 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
         $components = sprintf('%d dependency cycle component%s', $total, $total === 1 ? '' : 's');
         $page = $listed < $total || $offset > 0 ? sprintf('listing %d from offset %d', $listed, $offset) : null;
         $next = $search['next_offset'] === null ? '' : sprintf(' Pass offset %d for the next page.', $search['next_offset']);
-        $stopped = IncompleteWalk::stoppedBy($search['truncation_reasons']);
+        $stopped = IncompleteWalk::stoppedBy($answer->reasons);
         if ($stopped !== []) {
             $found = $total === 0 ? 'no dependency cycle found' : 'found ' . $components;
 
-            return IncompleteWalk::summary($stopped, $search['edges_examined'], IncompleteWalk::edgeTotal($this->pdo, $projectId, $kinds, $rank), $found)
+            $summary = IncompleteWalk::summary($stopped, $search['edges_examined'], IncompleteWalk::edgeTotal($this->pdo, $projectId, $kinds, $rank), $found)
                 . ($page === null ? '' : ' ' . ucfirst($page) . '.') . $next;
+        } else {
+            $summary = 'Found ' . $components . ($page === null ? '' : '; ' . $page) . '.' . $next;
         }
-        $summary = 'Found ' . $components . ($page === null ? '' : '; ' . $page) . '.' . $next;
-        $cut = array_values(array_diff($search['truncation_reasons'], ['result_limit']));
-        if ($cut !== []) {
-            $summary .= sprintf(' The search was truncated (%s), so cycles beyond that bound are not reported.', implode(', ', $cut));
+        if (in_array('missing_detail', $answer->reasons, true)) {
+            $summary .= ' Some cycle details were unavailable.';
+        }
+        $details = [];
+        foreach (['members' => 'size', 'relationships' => 'relationship_count'] as $list => $key) {
+            $found = array_sum(array_column($search['cycles'], $key));
+            $shown = array_sum(array_map('count', array_column($search['cycles'], $list)));
+            if ($shown < $found) {
+                $details[] = sprintf('%d of %d %s', $shown, $found, $list);
+            }
+        }
+        if ($details !== []) {
+            $summary .= ' Showing ' . implode(' and ', $details) . '.';
         }
 
         return $summary;

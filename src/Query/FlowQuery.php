@@ -452,8 +452,12 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
         if ($answer->state === 'inconclusive') {
             $summary = QueryCoverage::cause($answer);
         }
-        if ($truncation->any()) {
-            $summary .= sprintf(' The search was truncated (%s).', implode(', ', $truncationReasons));
+        if ($answer->reasons !== []) {
+            $summary .= sprintf(' The search was truncated (%s).', implode(', ', $answer->reasons));
+        }
+        $shown = count($flow['paths']);
+        if ($shown < $found) {
+            $summary .= sprintf(' Showing %d of %d paths.', $shown, $found);
         }
         $summary .= self::prunedSentence($profileFilter['pruned_branches'], '');
         $summary .= self::prunedSentence($profileFilter['forward_pruned_branches'] ?? 0, ' in the forward search');
