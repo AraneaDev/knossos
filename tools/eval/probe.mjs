@@ -13,7 +13,11 @@ import { cp, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { candidateTargets, authorizeFlow } from "./workflow-strict.mjs";
+import {
+    candidateTargets,
+    authorizeFlow,
+    continuationArgs,
+} from "./workflow-strict.mjs";
 
 export const selfTargets = [
     "Knossos\\Scan\\LanguageScanRunner",
@@ -42,6 +46,15 @@ function observations(envelope) {
         result.wiring = data.test_files_via_wiring.map((t) => t.path);
         result.unresolved = data.unresolved_files;
     }
+    if (schema_version === 2 && data.components)
+        result.components = data.components.map(({ id, canonical_name }) => [
+            canonical_name,
+            id,
+        ]);
+    if (schema_version === 2 && data.dependants)
+        result.caller = data.dependants.find(
+            (d) => d.node?.id === result.action?.args.from,
+        )?.node.canonical_name;
     if (data.degraded_languages) result.degraded = data.degraded_languages;
     if (data.paths) {
         result.paths = data.paths.length;
@@ -54,11 +67,13 @@ function observations(envelope) {
 }
 
 async function replay(call, project_id, name, version, self, strict) {
-    const profile = self && version === 2 ? { response_profile: "full" } : {};
+    const profile =
+        (self || strict) && version === 2 ? { response_profile: "full" } : {};
     const found = await call(name + ":resolve", "find_component", {
         project_id,
         name,
         [version === 2 ? "response_profile" : "verbosity"]: "full",
+        ...(strict ? { limit: 100 } : {}),
     });
     const component = found.data.components.find(
         (c) => c.canonical_name === name,
@@ -365,12 +380,8 @@ async function compareProfiles(ctx, fixture, clients) {
         { ...scope, files: ["src/Price.php"], limit: 1 },
         () => local("test-impact", "src/Price.php", "--limit=1"),
     );
-    const handles = impacts.map(
-        (impact) =>
-            impact.actions.find(
-                (a) =>
-                    a.tool === "continue_result" && a.section === "test_files",
-            ).args,
+    const handles = impacts.map((impact) =>
+        continuationArgs(impact, project_id),
     );
     async function pages(key) {
         for (const [index, args] of handles.entries()) {

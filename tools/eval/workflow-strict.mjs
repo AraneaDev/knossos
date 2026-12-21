@@ -66,6 +66,67 @@ export function authorizeFlow(action, project_id, to) {
     assert.deepEqual(action.args, { project_id, from, to });
 }
 
+// All direct edges in the pinned shop that a flow can use. The top
+// dependant can change when a fresh temporary root changes symbol IDs.
+const shopEdges = [
+    [
+        "App\\Assembly::build",
+        "constructs",
+        "App\\Price",
+        "src/Assembly.php",
+        21,
+    ],
+    ["App\\Assembly::build", "constructs", "App\\Cart", "src/Assembly.php", 22],
+    [
+        "App\\Assembly::build",
+        "constructs",
+        "App\\Quote",
+        "src/Assembly.php",
+        22,
+    ],
+    [
+        "Tests\\PriceTest::testBehavior",
+        "constructs",
+        "App\\Price",
+        "tests/PriceTest.php",
+        12,
+    ],
+    [
+        "Tests\\PriceTest::testBehavior",
+        "calls",
+        "App\\Price::cost",
+        "tests/PriceTest.php",
+        12,
+    ],
+    ...[
+        ["Cart", "total"],
+        ["Quote", "subtotal"],
+    ].flatMap(([type, method]) => {
+        const target = "App\\" + type;
+        const member = target + "::" + method;
+        const test = "Tests\\" + type + "Test::testBehavior";
+        const path = "tests/" + type + "Test.php";
+        return [
+            [test, "constructs", target, path, 13],
+            [test, "constructs", "App\\Price", path, 13],
+            [test, "calls", member, path, 13],
+            [member, "calls", "App\\Price::cost", "src/" + type + ".php", 9],
+            ["App\\Shop::checkout", "calls", member, "src/Shop.php", 13],
+        ];
+    }),
+];
+function shopHop({ nodes, kind, evidence }) {
+    return shopEdges.some(
+        ([source, relationship, target, path, line]) =>
+            nodes[0] === source &&
+            nodes[1] === target &&
+            kind === relationship &&
+            evidence.path === path &&
+            evidence.start_line === line &&
+            evidence.end_line === line,
+    );
+}
+
 export function strictEvidence(fixture, row, rows) {
     const { caseId, args, observations: o } = row;
     if (!o || !(row.bytes > 0) || (!row.beforeDispatch && !row.snapshot))
@@ -90,17 +151,46 @@ export function strictEvidence(fixture, row, rows) {
         args.refresh_if_stale !== undefined
     )
         return false;
-    return o.hops?.some(
-        ({ nodes, source_id, target_id, evidence, kind }) =>
+    const resolved = rows.find((r) => r.caseId === name + ":resolve")
+        ?.observations.components;
+    const ids = new Map(resolved);
+    if (ids.get(name) !== args.to || !o.hops?.length) return false;
+    return o.hops.every((hop) => {
+        const { nodes, source_id, target_id, evidence } = hop;
+        return (
             nodes.length === 2 &&
+            nodes[0] === impact.observations.caller &&
             source_id === args.from &&
-            ((nodes[1] === name && target_id === args.to) ||
-                nodes[1].startsWith(name + "::")) &&
+            (nodes[1] === name || nodes[1].startsWith(name + "::")) &&
+            !!target_id &&
+            ids.get(nodes[1]) === target_id &&
             evidence?.path &&
             evidence.start_line > 0 &&
             evidence.end_line >= evidence.start_line &&
-            (fixture !== "trace" || !name.includes("::") || kind === "calls"),
-    );
+            (fixture !== "trace" || shopHop(hop))
+        );
+    });
+}
+
+function continuation(action, project_id, section, normalized) {
+    const { cursor } = action.args;
+    if (normalized) assert.equal(cursor, "<cursor>");
+    else assert.match(cursor, /^[0-9a-f]{64}$/);
+    assert.deepEqual(action, {
+        kind: "query",
+        tool: "continue_result",
+        section,
+        args: { project_id, cursor },
+    });
+    return action.args;
+}
+
+// Check every profile before any handle reaches a CLI or server.
+export function continuationArgs(impact, project_id) {
+    assert.equal(impact.project_id, project_id);
+    const matches = impact.actions.filter((a) => a.section === "test_files");
+    assert.equal(matches.length, 1);
+    return continuation(matches[0], project_id, "test_files", false);
 }
 
 export function strictParity({ profiles, answers }) {
@@ -141,31 +231,24 @@ export function strictParity({ profiles, answers }) {
         [["tests/PriceMockTest.php", ["cost"], true]],
     );
     assert.equal(impact.evidence[0].path, "tests/CartTest.php");
+    const paths = [
+        "tests/CartTest.php",
+        "tests/PriceMockTest.php",
+        "tests/PriceTest.php",
+        "tests/QuoteTest.php",
+    ];
     assert.deepEqual(
         page.data.rows.map((r) => r.path),
-        [
-            "tests/PriceMockTest.php",
-            "tests/PriceTest.php",
-            "tests/QuoteTest.php",
-        ],
+        paths.slice(1),
     );
     assert.deepEqual(expired.answer, {
         state: "inconclusive",
         reasons: ["continuation_unavailable"],
     });
-    assert.match(expired.actions[0].why, /Restart/);
-    for (const response of [unresolved, mixed]) {
-        assert.deepEqual(response.answer, {
-            state: response === mixed ? "partial" : "inconclusive",
-            reasons: ["unresolved_files"],
-        });
-        assert.deepEqual(response.data.unresolved_files, [
-            "src/NoSuchFile.php",
-        ]);
-        assert.doesNotMatch(response.summary, /\b0 test files?\b/i);
-        assert.equal(response.actions[0].kind, "input");
-        assert.equal(response.actions[0].args.refresh_if_stale, false);
-    }
+    assert.match(expired.summary, /^Restart the original query\./);
+    assert.deepEqual(expired.actions, [
+        { kind: "guidance", args: {}, why: expired.summary },
+    ]);
     for (const response of [
         unresolved,
         mixed,
@@ -174,21 +257,66 @@ export function strictParity({ profiles, answers }) {
         stale,
         before,
         after,
-    ]) {
+        expired,
+    ])
         assert.equal(response.project_id, project_id);
-        for (const action of response.actions) {
-            assert.equal(action.args.project_id, project_id);
-            if (action.kind === "query")
-                assert.equal(action.tool, "continue_result");
-            else {
-                assert.ok(["input", "refresh"].includes(action.kind));
-                assert.equal(action.tool, undefined);
-                assert.equal(action.args.refresh_if_stale, false);
-            }
+    for (const response of [selection, page, before, after])
+        assert.deepEqual(response.actions, []);
+    const more = ["test_declarations", "evidence"];
+    const sections = ["test_files", "test_files_via_wiring", ...more];
+    assert.equal(impact.actions.length, sections.length);
+    sections.forEach((section, i) =>
+        continuation(impact.actions[i], project_id, section, true),
+    );
+    for (const response of [unresolved, mixed]) {
+        const partial = response === mixed;
+        assert.deepEqual(response.answer, {
+            state: partial ? "partial" : "inconclusive",
+            reasons: ["unresolved_files"],
+        });
+        assert.deepEqual(response.data.unresolved_files, [
+            "src/NoSuchFile.php",
+        ]);
+        assert.doesNotMatch(response.summary, /\b0 test files?\b/i);
+        const files = partial
+            ? ["src/Price.php", "src/NoSuchFile.php"]
+            : ["src/NoSuchFile.php"];
+        assert.equal(response.actions.length, partial ? 4 : 1);
+        for (const [i, kind] of (partial
+            ? ["input", "refresh"]
+            : ["input"]
+        ).entries()) {
+            const action = response.actions[i];
+            assert.equal(action.kind, kind);
+            assert.equal(action.tool, undefined);
+            assert.deepEqual(action.args, {
+                project_id,
+                files,
+                refresh_if_stale: false,
+            });
         }
     }
+    more.forEach((section, i) =>
+        continuation(mixed.actions[i + 2], project_id, section, true),
+    );
+    assert.equal(
+        unresolved.summary,
+        "None of the supplied paths resolved to components.",
+    );
     assert.equal(mixed.snapshot_id, snapshot_id);
-    assert.equal(mixed.data.test_files.length, 4);
+    assert.match(
+        mixed.summary,
+        /^Snapshot only \(stale\)\. At least 4 test files statically exercise the change\. Some supplied paths did not resolve to components\./,
+    );
+    assert.deepEqual(
+        mixed.data.test_files.map((t) => t.path),
+        paths,
+    );
+    assert.deepEqual(
+        mixed.data.test_files_via_wiring.map((t) => t.path),
+        ["tests/WiringTest.php"],
+    );
+    assert.equal(after.summary, "1 test-fidelity finding.");
     assert.equal(stale.freshness.state, "stale");
     assert.equal(stale.snapshot_id, snapshot_id);
     assert.equal(stale.actions.length, 1);

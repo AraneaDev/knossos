@@ -400,6 +400,9 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $found === 0 && $answer->state === 'partial' => QueryCoverage::cause($answer),
             default => sprintf('%s%d test file%s statically exercise%s the change.', $answer->state === 'partial' ? 'At least ' : '', $found, $found === 1 ? '' : 's', $found === 1 ? 's' : ''),
         };
+        if ($changeSet['unresolved'] !== [] && $found + $foundWired > 0) {
+            $summary .= ' Some supplied paths did not resolve to components.';
+        }
         if ($found > 0 && $foundWired > 0) {
             $summary .= sprintf(' %d more reach it only through a composition root that builds the application (test_files_via_wiring).', $foundWired);
         }

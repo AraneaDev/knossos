@@ -82,6 +82,9 @@ final class WiringReachTest extends KnossosTestCase
         [$pdo, $projectId, $root] = $this->wired();
         try {
             $found = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->testImpact($projectId, files: ['src/Core/Target.php']);
+            $mixed = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->testImpact($projectId, files: ['src/Core/Target.php', 'missing.php']);
+            assertStringContainsString('At least 1 test file', $mixed->summary);
+            assertStringContainsString('Some supplied paths did not resolve', $mixed->summary);
             assertSame(['tests/TargetTest.php'], array_column($found->data['test_files'], 'path'));
             assertSame(['tests/AppTest.php'], array_column($found->data['test_files_via_wiring'], 'path'));
             assertSame(1, $found->data['bounds']['test_files_via_wiring_found']);

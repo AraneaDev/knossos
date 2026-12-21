@@ -313,10 +313,29 @@ it("rejects original waivers in strict mode", async () => {
         (r) => (r.answers.after.data.items = []),
         (r) => (r.answers.after.data.items[0].line = 14),
         (r) => r.answers.page.data.rows.pop(),
+        (r) => (r.answers.mixed.summary = "No tests are affected."),
+        (r) =>
+            (r.answers.mixed.data.test_files = Array(4).fill({
+                path: "other.php",
+            })),
+        (r) =>
+            (r.answers.mixed.data.test_files_via_wiring[0].path = "other.php"),
+        (r) => (r.answers.after.summary = "All clear."),
+        (r) => (r.answers.impact.actions[0].args.refresh_if_stale = true),
+        (r) => (r.answers.impact.actions[0].args.project_id = "elsewhere"),
+        (r) => (r.answers.impact.actions[0].kind = "refresh"),
+        (r) => (r.answers.expired.actions[0].tool = "remove_project"),
+        (r) => (r.answers.expired.actions[0].args.project_id = "other"),
+        (r) => (r.answers.expired.actions[0].kind = "query"),
+        (r) =>
+            r.answers.expired.actions.push({
+                kind: "query",
+                tool: "remove_project",
+            }),
     ]) {
         const copy = globalThis.structuredClone(result);
         corrupt(copy);
-        expect(() => strictParity(copy)).toThrow();
+        expect.soft(() => strictParity(copy), String(corrupt)).toThrow();
     }
 }, 60000);
 
@@ -336,6 +355,21 @@ it("requires a real source hop for every strict fixture replay", async () => {
             const check = () => verdict("candidate", "trace", row, rows, true);
             expect(check()).toBe("pass");
             const hops = row.observations.hops;
+            for (const mutate of [
+                (h) => (h.nodes[0] = "not-a-caller"),
+                (h) => (h.evidence.path = "nonsense"),
+                (h) => (h.evidence.start_line = 1),
+                (h) => (h.evidence.end_line = 10000),
+                (h) => (h.kind = "fabricated"),
+                (h) => (h.target_id = "wrong"),
+                (h) => (h.nodes[1] += "::invented"),
+            ]) {
+                row.observations.hops = globalThis.structuredClone(hops);
+                mutate(row.observations.hops[0]);
+                expect
+                    .soft(check(), row.caseId + String(mutate))
+                    .toBe("unexpected-failure");
+            }
             row.observations.hops = [];
             expect(check()).toBe("unexpected-failure");
             row.observations.hops = hops;
@@ -346,3 +380,28 @@ it("requires a real source hop for every strict fixture replay", async () => {
         await rm(root, { recursive: true, force: true });
     }
 }, 30000);
+
+it("validates the live continuation before dispatch", async () => {
+    const { continuationArgs } = await import("./workflow-strict.mjs");
+    const project_id = "fixture";
+    const args = { project_id, cursor: "a".repeat(64) };
+    const action = {
+        kind: "query",
+        tool: "continue_result",
+        section: "test_files",
+        args,
+    };
+    const handle = (...actions) =>
+        continuationArgs({ project_id, actions }, project_id);
+    expect(handle(action)).toEqual(args);
+    expect(() => handle(action, action)).toThrow();
+    for (const override of [
+        { kind: "input" },
+        { tool: "remove_project" },
+        { section: "other" },
+        { args: { ...args, project_id: "other" } },
+        { args: { ...args, refresh_if_stale: true } },
+        { args: { ...args, cursor: "<cursor>" } },
+    ])
+        expect(() => handle({ ...action, ...override })).toThrow();
+});
