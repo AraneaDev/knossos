@@ -465,7 +465,7 @@ async function main() {
             console.error(label, "target", target.id);
             const cases = workload.cases.filter((c) => c.target === target.id);
             const result = await measureTarget(
-                { checkout, analyzer, scratch, target, cases },
+                { checkout, analyzer, scratch, target, cases, arm },
                 frozen,
             );
             await save(dir, "target-" + target.id, result);

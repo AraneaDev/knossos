@@ -64,6 +64,10 @@ it("repeats only verified warm reads and measures a retained page", async () => 
     );
     expect(independent.scans[0].index).not.toEqual(result.scans[0].index);
     const dashboard = result.repeated.at(-1).warmup.semanticHash;
+    expect(result.repeated.at(-1).warmup.envelope.project_id).toBe(
+        result.scans[0].project_id,
+    );
+    expect(result.repeated.at(-1).rounds[0]).not.toHaveProperty("envelope");
     expect(dashboard).toMatch(/^[a-f0-9]{64}$/);
     expect(independent.repeated.at(-1).rounds[4].semanticHash).toEqual(
         dashboard,
@@ -187,4 +191,51 @@ it("tracks nested cgroup limits even when the visible parent stays fixed", async
     );
     await writeFile(path.join(dir, "service", "memory.max"), "1048576");
     expect(await read()).not.toEqual(before);
+});
+
+it("canonicalizes only contiguous diagnostic ties from the frozen baseline", async () => {
+    const { responseHash } = await import("./performance-workload.mjs");
+    const frozen = "a".repeat(40);
+    const legacy = {
+        arm: "baseline",
+        analyzer: frozen,
+        preOptimization: frozen,
+    };
+    const hash = (items, build = undefined, hubs = ["a", "b"]) =>
+        responseHash(
+            "dashboard",
+            { diagnostics: { items }, hubs },
+            "/root/index",
+            build,
+        );
+    const a = {
+        severity: "warning",
+        path: "p",
+        line: 3,
+        code: "x",
+        message: "a",
+        source: "worker",
+        cut: false,
+    };
+    const b = { ...a, source: "worker.sub" };
+    const c = { ...a, message: "c" };
+    const d = { ...a, line: 4 };
+    const original = [c, b, a, d];
+    const canonical = hash([a, b, c, d]);
+    expect(hash(original, legacy)).toBe(canonical);
+    expect(original).toEqual([c, b, a, d]);
+    expect(hash(original, { ...legacy, arm: "candidate" })).not.toBe(canonical);
+    expect(hash(original, { ...legacy, analyzer: "b".repeat(40) })).not.toBe(
+        canonical,
+    );
+    expect(hash([b, d, c, a], legacy)).not.toBe(canonical);
+    expect(hash([c, b, b, d], legacy)).not.toBe(canonical);
+    expect(hash([c, b, { ...a, message: "changed" }, d], legacy)).not.toBe(
+        canonical,
+    );
+    expect(hash(original, legacy, ["b", "a"])).not.toBe(canonical);
+    for (const field of ["severity", "path", "line", "code"]) {
+        const other = { ...a, [field]: field === "line" ? 5 : "other" };
+        expect(hash([c, other], legacy)).toBe(hash([c, other]));
+    }
 });

@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { cli } from "./probe-client.mjs";
+import { compareCodePoints } from "./corpus.mjs";
 import { corpusSession } from "./probe.mjs";
 import {
     cliQuery,
@@ -15,8 +16,47 @@ import { compareReplay, replayTarget } from "./corpus-replay.mjs";
 
 export const workers = 2;
 
+/** The frozen dashboard used scan-dependent IDs to break these exact SQL ties.
+ * Keep every original group in place and preserve all duplicate observations. */
+function legacyDiagnostics(items) {
+    const same = (a, b) =>
+        ["severity", "path", "line", "code"].every((key) => a[key] === b[key]);
+    const sorted = [];
+    for (let start = 0; start < items.length;) {
+        let end = start + 1;
+        while (end < items.length && same(items[start], items[end])) end++;
+        sorted.push(
+            ...items
+                .slice(start, end)
+                .sort(
+                    (a, b) =>
+                        compareCodePoints(a.message, b.message) ||
+                        Number(a.cut) - Number(b.cut) ||
+                        compareCodePoints(a.source ?? "", b.source ?? ""),
+                ),
+        );
+        start = end;
+    }
+    return sorted;
+}
+
 /** Hash all ordered fields after removing generated handles, cache paths and timings. */
-export function responseHash(tool, envelope, index) {
+export function responseHash(tool, envelope, index, build) {
+    if (
+        tool === "dashboard" &&
+        build?.arm === "baseline" &&
+        build.preOptimization &&
+        build.analyzer === build.preOptimization
+    ) {
+        const diagnostics = envelope.diagnostics;
+        envelope = {
+            ...envelope,
+            diagnostics: {
+                ...diagnostics,
+                items: legacyDiagnostics(diagnostics.items),
+            },
+        };
+    }
     // Dashboard cursors are stored by section instead of under a cursor key.
     if (tool === "dashboard" && envelope.pages) {
         const pages = { ...envelope.pages };
@@ -33,7 +73,7 @@ export function responseHash(tool, envelope, index) {
 
 /** Preserve each observation but exclude the first request from the median. */
 export async function repeat(scenario, read) {
-    const warmup = await read();
+    const warmup = await read(true);
     const rounds = [];
     assert.match(warmup.semanticHash, /^[a-f0-9]{64}$/);
     for (let i = 0; i < 5; i++) {
@@ -60,7 +100,7 @@ function checkAnswer(row, expected) {
 }
 
 /** Repeat CLI processes separately from requests over one initialized MCP session. */
-async function repeatQueries(ctx, cases, frozen) {
+async function repeatQueries(ctx, cases, frozen, build) {
     const repeated = [];
     const run = async (transport, send) => {
         for (const { id, query } of cases) {
@@ -105,7 +145,7 @@ async function repeatQueries(ctx, cases, frozen) {
         await run("mcp", send);
     });
     repeated.push(
-        await repeat("dashboard", async () => {
+        await repeat("dashboard", async (warmup) => {
             const before = performance.now();
             const { bytes, envelope } = await cli(ctx, [
                 "dashboard",
@@ -118,7 +158,13 @@ async function repeatQueries(ctx, cases, frozen) {
             return {
                 elapsedMs,
                 bytes,
-                semanticHash: responseHash("dashboard", envelope, ctx.dataDir),
+                semanticHash: responseHash(
+                    "dashboard",
+                    envelope,
+                    ctx.dataDir,
+                    build,
+                ),
+                ...(warmup ? { envelope } : {}),
                 answer: envelope.answer,
                 sections: envelope.sections,
                 presentation: envelope.presentation,
@@ -145,7 +191,11 @@ export async function measureTarget(options, frozen) {
                 firstUsefulMs ??= performance.now() - start;
         },
         async warm(ctx, cases) {
-            repeated = await repeatQueries(ctx, cases, references);
+            repeated = await repeatQueries(ctx, cases, references, {
+                arm: options.arm,
+                analyzer,
+                preOptimization: frozen.analyzer,
+            });
         },
     };
     const result = await replayTarget({ ...options, workers, observe });
