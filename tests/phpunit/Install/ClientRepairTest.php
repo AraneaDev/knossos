@@ -53,11 +53,12 @@ final class ClientRepairTest extends KnossosTestCase
 
     public function testCodexPreservesCommentsAndOtherTables(): void
     {
-        mkdir($this->home . '/.codex');
+        mkdir($this->home . '/.codex', 0700);
         $file = $this->home . '/.codex/config.toml';
         $toml = "# PRIVATE\r\n[mcp_servers.other]\ncommand='other'\n[mcp_servers.knossos]\ncommand = \"" . self::OLD . "\" # PRIVATE\n"
             . "[mcp_servers.knossos.env]\nKNOSSOS_DATA_DIR='$this->home'\nKNOSSOS_ROOTS_FILE='$this->home/PRIVATE'\n";
         file_put_contents($file, $toml);
+        chmod($file, 0600);
         self::assertSame('applied', $this->repair('codex')['status']);
         self::assertSame(str_replace(self::OLD, self::repositoryRoot() . '/tools/mcp-serve', $toml), file_get_contents($file));
         self::assertSame($this->original, file_get_contents($this->path));
@@ -75,6 +76,69 @@ final class ClientRepairTest extends KnossosTestCase
             file_put_contents($this->path, $input);
             self::assertSame('manual', $this->repair('claude', true, 1)['status']);
             self::assertSame($input, file_get_contents($this->path));
+        }
+    }
+
+    public function testRejectsSharedProfileBeforeBackup(): void
+    {
+        foreach ([0660, 0602] as $mode) {
+            chmod($this->path, $mode);
+            $this->assertNoRepair();
+        }
+    }
+
+    public function testRejectsSharedParentBeforeBackup(): void
+    {
+        try {
+            foreach ([0770, 0702] as $mode) {
+                chmod($this->home, $mode);
+                $this->assertNoRepair();
+            }
+        } finally {
+            chmod($this->home, 0700);
+        }
+    }
+
+    private function assertNoRepair(): void
+    {
+        $before = scandir($this->home);
+        self::assertSame('manual', $this->repair('claude', true, 1)['status']);
+        self::assertSame($before, scandir($this->home));
+        self::assertSame($this->original, file_get_contents($this->path));
+    }
+
+    public function testRejectsInterruptedReadsAndMetadataChangesOnTheSameInode(): void
+    {
+        // Intercept the snapshot read in a separate process to avoid timing races.
+        $fixture = <<<'PHP'
+            namespace Knossos\Install;
+            function stream_get_contents($stream, $limit) {
+                $bytes = \stream_get_contents($stream, $limit);
+                if (getenv('CASE_NAME') === 'short') {
+                    return substr($bytes, 0, -1);
+                }
+                $path = getenv('HOME') . '/.claude.json';
+                if (getenv('CASE_NAME') === 'mode') {
+                    chmod($path, 0600);
+                    return $bytes;
+                }
+                $writer = fopen($path, 'r+');
+                fwrite($writer, ' ');
+                fclose($writer);
+                touch($path, 1000000000);
+                return $bytes;
+            }
+            require $argv[1];
+            echo (new ClientRepair($argv[2]))->run('claude')['status'];
+            PHP;
+        foreach (['edit', 'short', 'mode'] as $case) {
+            file_put_contents($this->path, $this->original . "\n");
+            [$code, $status] = $this->runFixtureCommandOutput([
+                'env', '-i', 'HOME=' . $this->home, 'PATH=' . getenv('PATH'), 'CASE_NAME=' . $case,
+                PHP_BINARY, '-r', $fixture, self::repositoryRoot() . '/vendor/autoload.php', self::repositoryRoot(),
+            ]);
+            self::assertSame(0, $code);
+            self::assertSame('manual', $status, $case);
         }
     }
 

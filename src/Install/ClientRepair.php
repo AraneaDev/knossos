@@ -13,7 +13,8 @@ use Knossos\Runtime\DataDirectory;
  * Repair one missing checkout launcher in a user registration. Keep all
  * profile bytes private, including on failure. Only report a backup basename.
  *
- * @phpstan-type Snapshot array{contents:string,mode:int,dev:int,ino:int,gid:int,mtime:int,ctime:int}
+ * @phpstan-type Metadata array{mode:int,dev:int,ino:int,gid:int,size:int,mtime:int,ctime:int}
+ * @phpstan-type Snapshot array{contents:string,mode:int,dev:int,ino:int,gid:int,size:int,mtime:int,ctime:int}
  */
 final readonly class ClientRepair
 {
@@ -126,6 +127,9 @@ final readonly class ClientRepair
      */
     private function apply(string $client, string $path, array $before, string $contents, ClientRegistration $expected): array
     {
+        if (self::snapshot($path) !== $before) {
+            return ['status' => 'conflict', 'next' => 'Settings changed. Close other writers and preview again.'];
+        }
         $backup = $path . '.knossos-' . bin2hex(random_bytes(12)) . '.bak';
         if (!self::create($backup, $before['contents'], 0600, $before['gid'])) {
             return ['status' => 'failed', 'next' => 'Cannot create private backup. Check profile permissions.'];
@@ -192,8 +196,12 @@ final readonly class ClientRepair
         if (!$file) {
             return false;
         }
-        $ok = @fwrite($file, $contents) === strlen($contents) && @fsync($file)
-            && (@filegroup($path) === $group || @chgrp($path, $group)) && @chmod($path, $mode);
+        // A directory default ACL can override umask. Check the descriptor
+        // itself before allowing even one byte of profile data onto disk.
+        $private = @chmod($path, 0600) ? @fstat($file) : false;
+        $ok = $private && ($private['mode'] & 07777) === 0600 && $private['nlink'] === 1
+            && @fwrite($file, $contents) === strlen($contents) && @fsync($file)
+            && ($private['gid'] === $group || @chgrp($path, $group)) && @chmod($path, $mode);
         if (!@fclose($file) || !$ok) {
             @unlink($path);
             return false;
@@ -209,25 +217,48 @@ final readonly class ClientRepair
      */
     private static function snapshot(string $path): ?array
     {
-        clearstatcache(true);
-        $stat = @lstat($path);
-        if (!$stat || realpath($path) !== $path || $stat['nlink'] !== 1 || ($stat['mode'] & 0170000) !== 0100000
-            || ($stat['mode'] & 07600) !== 0600
-            || !function_exists('posix_geteuid') || $stat['uid'] !== posix_geteuid() || !is_writable($path) || !is_writable(dirname($path))) {
+        $before = self::metadata($path);
+        if ($before === null) {
             return null;
         }
         $file = RegularFileOpener::open($path, self::LIMIT);
         if ($file === null) {
             return null;
         }
-        $contents = @stream_get_contents($file, self::LIMIT + 1);
-        fclose($file);
+        try {
+            $contents = @stream_get_contents($file, self::LIMIT + 1);
+            // PHP stat timestamps have second precision. Compare a second
+            // read too, to catch edits of the same size within that second.
+            if ($contents === false || strlen($contents) !== $before['size'] || !@rewind($file)
+                || @stream_get_contents($file, self::LIMIT + 1) !== $contents || self::metadata($path) !== $before) {
+                return null;
+            }
+            return ['contents' => $contents] + $before;
+        } finally {
+            fclose($file);
+        }
+    }
+
+    /**
+     * Recheck ownership and the containing directory on both sides of each read.
+     * Ignore atime because the read itself may update it.
+     *
+     * @phpstan-impure
+     * @return Metadata|null
+     */
+    private static function metadata(string $path): ?array
+    {
         clearstatcache(true);
-        if ($contents === false || strlen($contents) > self::LIMIT || @fileinode($path) !== $stat['ino']) {
+        $stat = @lstat($path);
+        $parent = @lstat(dirname($path));
+        if (!$stat || !$parent || !function_exists('posix_geteuid') || realpath($path) !== $path
+            || $parent['uid'] !== posix_geteuid() || ($parent['mode'] & 0022) !== 0 || !is_writable(dirname($path))
+            || $stat['uid'] !== posix_geteuid() || $stat['nlink'] !== 1 || ($stat['mode'] & 0170000) !== 0100000
+            || ($stat['mode'] & 07622) !== 0600 || !is_writable($path) || $stat['size'] > self::LIMIT) {
             return null;
         }
         return [
-            'contents' => $contents, 'mode' => $stat['mode'] & 0777, 'dev' => $stat['dev'], 'ino' => $stat['ino'],
+            'mode' => $stat['mode'] & 0777, 'dev' => $stat['dev'], 'ino' => $stat['ino'], 'size' => $stat['size'],
             'gid' => $stat['gid'], 'mtime' => $stat['mtime'], 'ctime' => $stat['ctime'],
         ];
     }
