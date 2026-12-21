@@ -188,6 +188,7 @@ for sub in history-refresh file-history; do
 done
 
 # A named worktree selects its own mount, even through a host-only alias.
+mkdir "$OTHER/.git"
 ln -s "$OTHER" "$WORK/checkout alias"
 : > "$FAKE_DOCKER_STATE/calls"
 (cd "$PROJECT" && kn list-projects --json "--path=$WORK/checkout alias" --limit=1 </dev/null >/dev/null 2>&1)
@@ -195,6 +196,27 @@ case $(grep '^call \[exec\]' "$FAKE_DOCKER_STATE/calls") in
     *"[-w] [$OTHER] "*"[/opt/knossos/bin/knossos] [list-projects] [--json] [--path=$OTHER] [--limit=1]") pass 'list-projects --path selects the physical worktree and preserves option order' ;;
     *) fail "list-projects exec: $(calls)" ;;
 esac
+
+# An unlisted linked checkout must not inherit the graph of its outer project.
+# Mounting only src hides the marker, and mounting its parent widens access.
+linked="$OTHER/linked"
+mkdir -p "$linked/src"
+printf 'gitdir: ../.git/worktrees/linked\n' > "$linked/.git"
+: > "$FAKE_DOCKER_STATE/calls"
+out=$(cd "$PROJECT" && kn list-projects "--path=$linked/src" --json </dev/null 2>&1); status=$?
+case $out in *"worktree root"*) said=yes ;; *) said=no ;; esac
+if [ "$status" -eq 1 ] && [ "$said" = yes ] && [ "$(count_calls run)" -eq 0 ] && [ "$(count_calls exec)" -eq 0 ]; then
+    pass 'list-projects refuses a hidden linked checkout boundary without widening the mount'
+else
+    fail "hidden linked checkout: $status, $out"
+fi
+: > "$FAKE_DOCKER_STATE/calls"
+(cd "$PROJECT" && kn list-projects "--path=$linked" </dev/null >/dev/null 2>&1)
+if grep -qF "[--mount] [type=bind,source=$linked,target=$linked,readonly]" "$FAKE_DOCKER_STATE/calls" && [ "$(count_calls exec)" -eq 1 ]; then
+    pass 'list-projects accepts the explicit linked worktree root with its marker visible'
+else
+    fail "explicit linked checkout: $(calls)"
+fi
 
 # A hook command passes the project as its first argument, from anywhere.
 : > "$FAKE_DOCKER_STATE/calls"

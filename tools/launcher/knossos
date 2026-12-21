@@ -1760,6 +1760,22 @@ checked=$(walk_to "$spelled" "the project root ($spelled)" 'run knossos from a p
 [ "$checked" = "$ROOT" ] || die "the project root $spelled no longer leads to $ROOT; run the command again."
 mount_problem "$ROOT" project
 
+# ProjectRepository stops the ancestor lookup at the nearest .git marker.
+# A mount below it would hide that boundary and could select an outer graph.
+# Never widen the project mount to make a host marker visible.
+if [ "${1-}" = list-projects ] && [ -n "$TARGET_GIVEN" ]; then
+    ancestor=$TARGET
+    while :; do
+        if [ -L "$ancestor/.git" ] || [ -e "$ancestor/.git" ]; then
+            inside "$ancestor" "$ROOT" || die 'The project mount hides the checkout boundary. Run list-projects --path with the absolute worktree root.'
+            break
+        fi
+        [ "$ancestor" != / ] || break
+        ancestor=${ancestor%/*}
+        ancestor=${ancestor:-/}
+    done
+fi
+
 # autostart --set changes a setting, so it is carried out by settings_run,
 # with the project root read-only beside the settings directory; reading the
 # setting runs in the project's container like any command.
