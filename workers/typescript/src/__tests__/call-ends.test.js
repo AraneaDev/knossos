@@ -47,3 +47,12 @@ it("positions inferred calls at the invocation, including parentheses", () => {
             .map((edge) => edge.attributes._call_end),
     ).toEqual([source.indexOf("cb();") + 3, source.indexOf("(cb)()") + 5]);
 });
+
+it("keeps calls without invented offsets after malformed UTF-8", () => {
+    const source = Buffer.from("// é\nfunction f(){} f(); f()", "latin1");
+    const { edges } = scan({ "box.ts": source });
+    const calls = edges.filter((edge) => edge.kind === "calls");
+    expect(calls).toHaveLength(2);
+    for (const call of calls)
+        expect(call.attributes).not.toHaveProperty("_call_end");
+});

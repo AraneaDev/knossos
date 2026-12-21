@@ -30,9 +30,18 @@ class PythonFactAccumulator:
 
     def locate_calls(self, source: bytes, tree: ast.Module) -> None:
         """AST columns count UTF-8 bytes, excluding a BOM. Keep raw newline widths."""
-        encoding, _ = tokenize.detect_encoding(io.BytesIO(source).readline)
-        utf8 = encoding in ("utf-8", "utf-8-sig")
-        text = source if utf8 else source.decode(encoding).encode()
+        # detect_encoding requires UTF-8 comments even when ast.parse accepts
+        # a non-ASCII comment declaring another encoding. Sanitize just the
+        # two possible cookie lines, keeping the ASCII cookie and any BOM.
+        header = b"\n".join(re.split(rb"\r\n?|\n", source, maxsplit=2)[:2])
+        try:
+            readable = header.decode(errors="replace").encode()
+            encoding, _ = tokenize.detect_encoding(io.BytesIO(readable).readline)
+            utf8 = encoding in ("utf-8", "utf-8-sig")
+            text = source if utf8 else source.decode(encoding).encode()
+        except (SyntaxError, UnicodeError, LookupError):
+            # Offsets are optional. Keep all parsed facts without them.
+            return
         self.line_starts.append(3 if source.startswith(codecs.BOM_UTF8) else 0)
         self.line_starts.extend(match.end() for match in re.finditer(rb"\r\n?|\n", text))
         if utf8:

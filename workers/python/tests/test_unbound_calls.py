@@ -78,3 +78,26 @@ def test_cookie_changes_ast_column_width(project, scan_collect) -> None:
         raw.index(b"1)") + 1,
         len(raw) - 1,
     ]
+
+
+def test_non_ascii_coding_comment_keeps_parsed_calls(project, scan_collect) -> None:
+    raw = b"# coding: latin-1 \xe9\ndef f(): pass\ndef g(): f();f()\n"
+    root = project({})
+    (root / "service.py").write_bytes(raw)
+    [file] = scan_collect(root, ["service.py"])
+    assert file["diagnostics"] == []
+    assert [edge["attributes"]["_call_end"] for edge in file["edges"] if edge["kind"] == "calls"] == [
+        raw.index(b"f();") + 2,
+        raw.rindex(b"f()") + 2,
+    ]
+
+
+def test_unavailable_encoding_keeps_unlocated_calls(project, scan_collect, monkeypatch) -> None:
+    def unavailable(readline):
+        raise SyntaxError("encoding unavailable")
+
+    monkeypatch.setattr("knossos_python.accumulator.tokenize.detect_encoding", unavailable)
+    root = project({"service.py": "def f(): pass\ndef g(): f();f()\n"})
+    [file] = scan_collect(root, ["service.py"])
+    assert file["diagnostics"] == []
+    assert [edge["attributes"] for edge in file["edges"] if edge["kind"] == "calls"] == [{}, {}]

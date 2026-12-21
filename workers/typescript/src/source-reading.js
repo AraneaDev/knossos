@@ -7,6 +7,7 @@
  * SourceFile so its diagnostics can be reported against the real file.
  */
 
+import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import ts from "typescript";
@@ -169,7 +170,10 @@ export function readHashedSourceFile(
         scriptKind,
     );
     if (component !== undefined) componentSources.set(sourceFile, component);
-    sourceCoordinates.set(sourceFile, original);
+    // Lossy UTF-8 decoding replaces bad bytes with U+FFFD. The resulting
+    // text still yields facts, but cannot locate byte offsets reliably.
+    if (original.utf16 || isUtf8(buffer))
+        sourceCoordinates.set(sourceFile, original);
     parsedContentHashes.set(sourceFile, contentHash);
     reads.created(sourceFile);
     recordWalked(reads, root, walked, contentHash, maxFileBytes);
