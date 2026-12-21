@@ -1,3 +1,6 @@
+import { subscriptionEnv } from "./workflow-subscription.mjs";
+import { checkedTrace, quota } from "./workflow-trace.mjs";
+import { contract } from "./workflow-score.mjs";
 import { execFile } from "node:child_process";
 import os from "node:os";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -64,6 +67,7 @@ async function prepareGraph({ checkout, project, paths, env, timeoutMs }) {
     );
     return {
         build,
+        project: scan.project_id,
         version: async () => {
             const observed = await readFile(receipt, "utf8").catch(() => null);
             await rm(receipt, { force: true });
@@ -105,7 +109,9 @@ function outsideFixture(call, cwd) {
     return !inside(target) || (call.name === "Glob" && !inside(input.pattern));
 }
 
-function assess(output, { tools, arm, clientVersion, model, cwd }) {
+function assess(output, context) {
+    const { tools, arm, clientVersion, model, cwd, paired } = context;
+    if (quota(output)) return { status: "quota" };
     const { lines, timedOut, exitCode } = output;
     if (timedOut) return { status: "timeout", reason: "session deadline" };
     const record = parseTranscript(lines);
@@ -164,6 +170,21 @@ function assess(output, { tools, arm, clientVersion, model, cwd }) {
         result.total_cost_usd < 0
     )
         return { status: "missing-usage", reason: "missing tokens or cost" };
+    if (paired) {
+        const session = checkedTrace(events, init, context);
+        if (!session)
+            return { status: "contaminated", reason: "invalid trace" };
+        if (
+            !usage.output_tokens ||
+            !(
+                usage.input_tokens ||
+                usage.cache_read_input_tokens ||
+                usage.cache_creation_input_tokens
+            )
+        )
+            return { status: "missing-usage" };
+        return { record, session };
+    }
     return { record };
 }
 
@@ -208,6 +229,8 @@ async function runClaude(
     session,
 ) {
     const argv = flags(arm, budget, paths, tools);
+    if (budget.subscription)
+        argv.push("--restricted", "--disable-slash-commands");
     return session({
         claudeBin: "claude",
         argv,
@@ -237,7 +260,16 @@ export async function runTrial(options, deps = {}) {
 }
 
 async function runPrepared(
-    { client, condition, task, fixture, checkout, budget },
+    {
+        client,
+        condition,
+        task,
+        fixture,
+        checkout,
+        budget,
+        paired,
+        subscription,
+    },
     deps,
 ) {
     if (
@@ -276,7 +308,10 @@ async function runPrepared(
             },
         });
         stage = "client isolation";
-        const clientEnv = { ...env };
+        const subscribed = client === "claude" && !!subscription;
+        const clientEnv = subscribed
+            ? await subscriptionEnv(subscription, env, deps.exec ?? exec, cwd)
+            : { ...env };
         const selected = await adapter(client, deps, {
             cwd,
             env: clientEnv,
@@ -289,7 +324,7 @@ async function runPrepared(
             };
         // Never import a user's credentials or settings from their home.
         await seedConfig(paths, [cwd], { realHome: paths.home });
-        if (client === "claude" && !deps.session) {
+        if (client === "claude" && !subscribed && !deps.session) {
             const key = process.env.ANTHROPIC_API_KEY;
             if (!key)
                 return unavailable(
@@ -310,6 +345,7 @@ async function runPrepared(
                       .stdout
                 : "";
         const records = [];
+        const sessions = [];
         const metadata = {
             clientVersion: selected.version,
             build: null,
@@ -324,9 +360,12 @@ async function runPrepared(
         for (const [index, text] of fixture.prompts.entries()) {
             stage = "fixture";
             if (index) await applyWorkflowEdit(fixture);
-            const prompt = history ? text + "\nGit history:\n" + history : text;
+            const prompt =
+                (history ? text + "\nGit history:\n" + history : text) +
+                (paired ? contract(task, index) : "");
             const remaining = {
                 ...budget,
+                subscription: subscribed,
                 budgetUsd: budget.budgetUsd - metrics.costUsd,
                 timeoutMs: budget.timeoutMs - metrics.wallMs,
             };
@@ -373,6 +412,10 @@ async function runPrepared(
                 ...metadata,
                 cwd,
                 model: budget.model,
+                paired,
+                subscription: subscribed,
+                project: graph?.project,
+                effort: budget.effort,
             });
             if (!checked.record)
                 return { ...metadata, ...checked, metrics: null };
@@ -388,6 +431,7 @@ async function runPrepared(
                     };
                 metadata.graphVersion = version;
             }
+            sessions.push(checked.session);
             records.push(checked.record);
             const r = checked.record.result;
             metrics.inputTokens +=
@@ -414,6 +458,7 @@ async function runPrepared(
             status: "ok",
             metrics,
             records,
+            sessions,
             answers: records.map(finalText),
             expected,
         };

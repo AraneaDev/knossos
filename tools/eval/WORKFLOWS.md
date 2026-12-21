@@ -44,3 +44,30 @@ node tools/eval/workflow-run.mjs trials --stage candidate \
 ```
 
 Repeat the explicit opt-in only with authorization for this new block. Rotate none, original and candidate across three repeats per task and client to control for client drift (90 trials, USD 90 planned). Keep the earlier baseline separate. Check version and setting consistency before comparing complete pairs. Missing clients block readiness.
+
+## Subscription-only execution
+
+The API invocation above stays separate. For a subscription block use both options below in the same invocation. Never run either mode in CI. Obtain explicit owner authorization first. Use an already authenticated, isolated Claude Code Pro or Max profile provisioned specifically for this block in a private, owner-only directory named `/tmp/knossos-subscription-*`. Do not use a normal user profile, copy credentials, configure API keys, or share the directory with another process. Remove inherited Anthropic, Claude provider, OAuth and config variables. The runner rejects aliases, settings, hooks and symlinks. Keep the profile outside the output and checkout directories.
+
+The owner must verify usage credits are disabled for the active account before every invocation, including resumes. Auth status can verify subscription type but cannot attest this setting. If uncertain, **do not execute**. The client cost estimate is a comparison budget and cannot enforce a billing cap. The profile remains local and the ledger pins its directory fingerprint. The subscription adapter uses the directory directly with an isolated home, restricted client, disabled memory and strict tool inventory. It refuses to switch to API mode when checks fail.
+
+```sh
+node tools/eval/workflow-run.mjs trials --stage candidate \
+  --checkout "$CANDIDATE" --original "$ORIGINAL" --out "$RUN/paired" \
+  --claude-model "$CLAUDE_MODEL" --codex-model "$CODEX_MODEL" \
+  --subscription-profile "$ISOLATED_PROFILE" --confirm-credits-off --execute
+```
+
+A local script or tmux session can capture this command's exit status. Exit 75 signals a quota pause. Leave the ledger intact. After reset and fresh confirmation, resume with the identical command. No automatic retries or account rotation occur. A paused unit, including either prompt of a rename, restarts from scratch. Completed units remain checkpointed. Exit 1 indicates an incomplete or invalid run. Check the report before deciding whether a new block is warranted. A missing supported Codex bridge still blocks validation.
+
+## Offline comparison
+
+Use an existing private parent directory. The report reads `original/manifest.json`, `baseline/trials.json`, `candidate/manifest.json` and `paired/trials.json`. Earlier runs provide context only. A missing candidate manifest assumes the current runner commit as the candidate. A different target requires its manifest from the same runner. Run this from the same clean revision used for trials.
+
+```sh
+node tools/eval/workflow-report.mjs --run "$RUN"
+```
+
+This offline command never starts a client. It replaces only `workflow-report.json` and `workflow-report.md`. A directory without results gives 90 unavailable units with null measurements. Exit 1 indicates blockers, including incomplete trials, unsupported clean claims, unverified answers or declines requiring investigation. The JSON includes every scheduled unit, client and graph versions, model settings and counts. Summaries show median and range by task, client and condition. Paired differences subtract the matched control from the candidate by repeat and require all three valid pairs. Unknown and inapplicable measurements stay null. Reported token totals include cache reads and creation. Keep local ledgers trusted and private. The checks detect inconsistent records but do not authenticate hand-edited evidence.
+
+Candidate-stage prompts append an identical structured response contract across arms. Scoring checks role-specific paths, exact invocation lines, the post-edit broken mock against the separate PHP check, recovery including the deep test and independent leaf, and structural versus historical changes. A missed required finding counts once in its category. Extra claims count against the answer. Recall uses the first five ranked behavioral tests before deduplication. Malformed answers need review. A control needs a successful repository read or search. Enabled prompts need a successful project-specific query on the verified server. Missing usage, asynchronous contamination and changed settings invalidate evidence. Three repeats cannot establish superiority. No report authorizes merge or release.

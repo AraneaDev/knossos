@@ -1,3 +1,4 @@
+import { score, validScore } from "./workflow-score.mjs";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -111,8 +112,9 @@ function evidence(task, { answers: [first, second], expected: e }) {
             throw Error("Unknown workflow");
     }
 }
-const version = (value) => (/^\d+(?:\.\d+)+$/.test(value) ? value : null);
-function summarize(unit, result) {
+const version = (value) =>
+    typeof value === "string" && /^\d+(?:\.\d+)+$/.test(value) ? value : null;
+function summarize(unit, result, plan) {
     const { clientVersion, graphVersion, metrics, records } = result;
     const row = {
         ...unit,
@@ -152,7 +154,11 @@ function summarize(unit, result) {
         graphCalls: calls.filter((c) => c.name.startsWith("mcp__knossos__"))
             .length,
     };
-    row.outcomes = evidence(unit.task, result);
+    if (plan.stage === "candidate") {
+        row.settings = plan.budgets[unit.client];
+        row.sessions = result.sessions;
+        row.outcomes = score(unit.task, result.answers);
+    } else row.outcomes = evidence(unit.task, result);
     return row;
 }
 
@@ -183,7 +189,7 @@ const outcomeChecks = {
     },
 };
 
-function validRow(row, unit, budget) {
+export function validRow(row, unit, budget, paired = false) {
     if (!row || Object.keys(unit).some((key) => unit[key] !== row[key]))
         return false;
     const { status, metrics, outcomes } = row;
@@ -223,9 +229,22 @@ function validRow(row, unit, budget) {
         (unit.condition === "none"
             ? row.graphVersion === null && graphCalls === 0
             : !!version(row.graphVersion)) &&
-        Object.entries(outcomeChecks[unit.task]).every(([key, valid]) =>
-            valid(outcomes[key]),
-        )
+        (paired
+            ? inputTokens > 0 &&
+              outputTokens > 0 &&
+              wallMs > 0 &&
+              isDeepStrictEqual(row.settings, budget) &&
+              Array.isArray(row.sessions) &&
+              row.sessions.length === (unit.task === "rename" ? 2 : 1) &&
+              row.sessions.every(
+                  (s) => typeof s === "string" && /^[a-f0-9]{64}$/.test(s),
+              ) &&
+              (unit.condition === "none" ? toolCalls : graphCalls) >=
+                  row.sessions.length &&
+              validScore(unit.task, outcomes)
+            : Object.entries(outcomeChecks[unit.task]).every(([key, valid]) =>
+                  valid(outcomes[key]),
+              ))
     );
 }
 
@@ -245,14 +264,31 @@ async function resume(file, plan) {
         !Array.isArray(rows) ||
         rows.some((row, index) => {
             const unit = plan.units[index];
-            return !unit || !validRow(row, unit, plan.budgets[unit.client]);
+            return (
+                !unit ||
+                !validRow(
+                    row,
+                    unit,
+                    plan.budgets[unit.client],
+                    plan.stage === "candidate",
+                )
+            );
         })
     )
         throw Error("Invalid trial ledger");
     return rows;
 }
 
-export async function runBlock({ out, plan, checkouts }, invoke = runTrial) {
+export async function runBlock(
+    { out, plan, checkouts, subscription, verify },
+    invoke = runTrial,
+) {
+    if (
+        invoke === runTrial &&
+        ((plan.mode === "subscription") !== !!subscription ||
+            (subscription && plan.profile !== subscription.fingerprint))
+    )
+        throw Error("Subscription mode mismatch");
     const file = path.join(out, "trials.json");
     const release = await acquireLock(file + ".lock");
     try {
@@ -271,11 +307,25 @@ export async function runBlock({ out, plan, checkouts }, invoke = runTrial) {
                     throw Error("Fixture drift: " + unit.task);
                 const result = await invoke({
                     ...unit,
+                    paired: plan.stage === "candidate",
+                    subscription,
                     checkout: checkouts[unit.condition] ?? checkouts.original,
                     budget: plan.budgets[unit.client],
                     fixture,
                 });
-                rows.push(summarize(unit, result));
+                if (result.status === "quota") break;
+                const row = summarize(unit, result, plan);
+                if (
+                    !validRow(
+                        row,
+                        unit,
+                        plan.budgets[unit.client],
+                        plan.stage === "candidate",
+                    )
+                )
+                    throw Error("Invalid trial result");
+                await verify?.();
+                rows.push(row);
                 await checkpoint(file, plan, rows);
             } finally {
                 await rm(root, { recursive: true, force: true });

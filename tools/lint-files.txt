@@ -2048,9 +2048,14 @@ js	tools/eval/transcript.spec.mjs
 js	tools/eval/trial-graph.mjs
 js	tools/eval/workflow-ledger.mjs
 js	tools/eval/workflow-ledger.spec.mjs
+js	tools/eval/workflow-report.mjs
+js	tools/eval/workflow-report.spec.mjs
 js	tools/eval/workflow-run.mjs
 js	tools/eval/workflow-run.spec.mjs
+js	tools/eval/workflow-score.mjs
 js	tools/eval/workflow-strict.mjs
+js	tools/eval/workflow-subscription.mjs
+js	tools/eval/workflow-trace.mjs
 js	tools/eval/workflows.mjs
 js	tools/eval/workflows.spec.mjs
 js	tools/jsx-runtime-stub.mjs

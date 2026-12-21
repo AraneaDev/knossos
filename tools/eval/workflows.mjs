@@ -590,3 +590,7 @@ export async function staleRefreshWorkflow() {
         ),
     );
 }
+
+export function workflowLabels(task) {
+    return globalThis.structuredClone(scenarios[task].expected);
+}

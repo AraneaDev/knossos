@@ -1,3 +1,4 @@
+import { subscriptionOptions } from "./workflow-subscription.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -449,6 +450,7 @@ export async function trials(args, env = process.env) {
         !/^gpt-[a-z0-9.-]*\d[a-z0-9.-]*$/.test(models.codex)
     )
         throw Error("Specify full --claude-model and --codex-model IDs");
+    const subscription = await subscriptionOptions(args, env);
     const checkouts = { original: path.resolve(original ?? checkout) };
     if ((await revision(checkouts.original)).commit !== ORIGINAL)
         throw Error("Wrong original build, expected " + ORIGINAL);
@@ -462,14 +464,29 @@ export async function trials(args, env = process.env) {
     const pinned = {
         ...trialPlan(stage, models, candidate),
         runner: (await revision(runner)).commit,
+        mode: subscription ? "subscription" : "api",
+        ...(subscription ? { profile: subscription.fingerprint } : {}),
+    };
+    const verify = async () => {
+        if (
+            (await revision(runner)).commit !== pinned.runner ||
+            (await revision(checkouts.original)).commit !== ORIGINAL ||
+            (candidate &&
+                (await revision(checkouts.candidate)).commit !== candidate)
+        )
+            throw Error("Checkout changed during trials");
     };
     const rows = await runBlock({
         out: path.resolve(out),
         plan: pinned,
         checkouts,
+        subscription,
+        verify,
     });
+    await verify();
     return {
-        units: rows.length,
+        units: pinned.units.length,
+        paused: rows.length < pinned.units.length,
         statuses: rows.reduce((counts, row) => {
             counts[row.status] = (counts[row.status] ?? 0) + 1;
             return counts;
@@ -489,6 +506,8 @@ if (
             out: string,
             stage: string,
             original: string,
+            "subscription-profile": string,
+            "confirm-credits-off": { type: "boolean" },
             "claude-model": string,
             "codex-model": string,
             strict: { type: "boolean" },
@@ -502,7 +521,7 @@ if (
         const summary = await trials(values);
         console.log(JSON.stringify(summary, null, 2));
         if (values.execute && summary.statuses.ok !== summary.units)
-            process.exitCode = 1;
+            process.exitCode = summary.paused ? 75 : 1;
     } else if (
         positionals[0] === "probe" &&
         Object.keys(values).length === (values.strict ? 3 : 2)
