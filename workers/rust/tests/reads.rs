@@ -490,3 +490,53 @@ fn a_binary_childs_super_resolves_the_same_when_only_the_binary_is_requested() {
         ));
     }
 }
+
+#[test]
+fn an_inferred_target_is_rebuilt_when_another_root_starts_or_stops_declaring_it() {
+    let files = [
+        ("tests/alpha.rs", "fn probe() {}"),
+        ("tests/beta.rs", "fn probe() {}"),
+        (
+            "tests/shared.rs",
+            "fn probe() {} fn run() { crate::probe(); }",
+        ),
+        ("src/other.rs", "fn unrelated() {}"),
+    ];
+    let root = project("inferred-target-parents", &files);
+    let params = serde_json::json!({"source_files": sources(&files)});
+    let child = "tests/shared.rs";
+    let mut cached = scan(&root, &[child], &params);
+    for (edited, declaration, target) in [
+        ("tests/alpha.rs", "mod shared;", "alpha"),
+        ("tests/beta.rs", "mod shared;", "shared"),
+        ("tests/alpha.rs", "", "beta"),
+        ("tests/beta.rs", "", "shared"),
+    ] {
+        let contents = format!("{declaration}fn probe() {{}}");
+        std::fs::write(root.join(edited), &contents).unwrap();
+        let reads = &cached.of(child)["reads"];
+        assert!(reads.get("src/other.rs").is_none());
+        // The core rebuilds an owner with incomplete reads on any Rust edit,
+        // otherwise only when the bytes it recorded for this path change.
+        if cached.of(child)["reads_partial"] == true
+            || reads
+                .get(edited)
+                .is_some_and(|hash| *hash != sha256_hex(&contents))
+        {
+            cached = scan(&root, &[child], &params);
+        }
+        let clean = scan(
+            &root,
+            &["tests/alpha.rs", "tests/beta.rs", child, "src/other.rs"],
+            &params,
+        );
+        assert!(clean.of("src/other.rs").get("reads_partial").is_none());
+        assert!(calls(
+            &clean,
+            "tests::shared::run",
+            &format!("tests::{target}::probe")
+        ));
+        assert_eq!(cached.of(child), clean.of(child), "after editing {edited}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

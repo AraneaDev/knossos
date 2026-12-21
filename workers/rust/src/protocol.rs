@@ -156,4 +156,8 @@ pub struct Contribution {
     /// probed and not found. Serialises as `{}` when the file read nothing
     /// beyond itself.
     pub reads: BTreeMap<String, Option<String>>,
+    /// The listed reads cannot cover every future change in module placement.
+    /// The core must revisit this owner when Rust inputs change.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub reads_partial: bool,
 }

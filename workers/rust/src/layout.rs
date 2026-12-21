@@ -420,6 +420,12 @@ impl Layout {
         placed
     }
 
+    /// A target inferred from its path whose `crate` can change when
+    /// another root adds or removes a module declaration.
+    pub(crate) fn is_inferred_target(&self, relative: &str) -> bool {
+        self.is_target_root(relative) && !self.targets.contains(relative)
+    }
+
     /// The module `crate` names. An explicit target keeps its own root.
     /// For an inferred target such as `tests/checks.rs`, a unique root
     /// declaring `mod checks;` takes precedence over the path convention.
@@ -478,7 +484,7 @@ impl Layout {
                 else {
                     continue;
                 };
-                if self.is_target_root(&child) && !self.targets.contains(&child) {
+                if self.is_inferred_target(&child) {
                     target_parents
                         .entry(child.clone())
                         .or_default()

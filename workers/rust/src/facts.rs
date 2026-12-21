@@ -594,6 +594,7 @@ impl Facts {
             diagnostics: self.diagnostics,
             content_hash: self.content_hash,
             reads: BTreeMap::new(),
+            reads_partial: false,
         }
     }
 }

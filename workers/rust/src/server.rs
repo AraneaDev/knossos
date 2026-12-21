@@ -364,7 +364,13 @@ fn walk_one(
         facts.edge("contains", &package_id, &module_id, "certain", span);
     }
 
-    (facts.finish(), placed)
+    let mut contribution = facts.finish();
+    // Known parents are direct reads. A new `mod` in another crate root
+    // can change what `crate` names even when no root declared this file
+    // before. Listing every candidate root for every target is quadratic
+    // and still misses newly created roots.
+    contribution.reads_partial = layout.is_inferred_target(relative);
+    (contribution, placed)
 }
 
 /// A JSON-RPC error reply carrying the caller's id.
