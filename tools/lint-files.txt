@@ -220,6 +220,8 @@ php	src/Git/GitProcessRunner.php
 php	src/Git/GitProcessRunnerInterface.php
 php	src/Git/GitTimeout.php
 php	src/Git/GitWorkingTreeProvider.php
+php	src/Git/HistoryReader.php
+php	src/Git/HistoryRecord.php
 php	src/Git/NotAWorkTree.php
 php	src/Git/ProcessGitHistoryProvider.php
 php	src/Git/ProcessGitWorkingTreeProvider.php
@@ -907,6 +909,7 @@ php	tests/phpunit/Git/GitHeadResolverTest.php
 php	tests/phpunit/Git/GitListingRunnerTest.php
 php	tests/phpunit/Git/GitLogRecordsTest.php
 php	tests/phpunit/Git/GitProcessRunnerHardeningTest.php
+php	tests/phpunit/Git/HistoryReaderTest.php
 php	tests/phpunit/Git/ProcessGitProviderLimitsTest.php
 php	tests/phpunit/Git/ProcessGitProviderTest.php
 php	tests/phpunit/Git/RecordingGitRunner.php
