@@ -30,8 +30,9 @@ final readonly class HistoryRecord
      *
      * @param list<string> $fields
      * @param list<string> $tokens
+     * @param null|callable(string):string $verify Full copy search for one commit
      */
-    public static function decode(string $root, array $fields, array $tokens): self
+    public static function decode(string $root, array $fields, array $tokens, ?callable $verify = null): self
     {
         if (count($fields) !== 3 || !self::validId($fields[0]) || !ctype_digit($fields[1]) || (string) (int) $fields[1] !== $fields[1]) {
             throw new RuntimeException('Invalid history header.');
@@ -56,9 +57,17 @@ final readonly class HistoryRecord
             $entries[] = [$path, $kind, $from, $old, $new];
         }
 
+        $confirmed = null;
         $changes = [];
         foreach ($entries as [$path, $kind, $from, $old, $new]) {
-            if ($kind === 'R' && $from !== null && ($sources[$from] !== 1 || $before[$old] !== 1 || $after[$new] !== 1)) {
+            // An unchanged template can be a better match than a deleted
+            // file. Follow an edited move only when both searches agree.
+            $disputed = false;
+            if ($kind === 'R' && $old !== $new && $verify !== null) {
+                $confirmed ??= self::renameSources($root, $fields, $verify($fields[0]));
+                $disputed = ($confirmed[$path] ?? null) !== $from;
+            }
+            if ($kind === 'R' && $from !== null && ($disputed || $sources[$from] !== 1 || $before[$old] !== 1 || $after[$new] !== 1)) {
                 $changes[$from] = ['path' => $from, 'kind' => 'D', 'from' => null];
                 $kind = 'A';
             }
@@ -66,6 +75,21 @@ final readonly class HistoryRecord
         }
 
         return new self($fields[0], (int) $fields[1], hash('sha256', $root . "\0" . $fields[2]), array_values($changes));
+    }
+
+    /**
+     * Validate the single-commit response and apply the same ambiguity rules.
+     * @param list<string> $fields
+     * @return array<string|int,?string>
+     */
+    private static function renameSources(string $root, array $fields, string $output): array
+    {
+        $prefix = $fields[0] . "\0\n";
+        if (!str_starts_with($output, $prefix) || !str_ends_with($output, "\0")) {
+            throw new RuntimeException('Invalid rename comparison.');
+        }
+        $record = self::decode($root, $fields, explode("\0", substr($output, strlen($prefix), -1)));
+        return array_column($record->changes, 'from', 'path');
     }
 
     /**

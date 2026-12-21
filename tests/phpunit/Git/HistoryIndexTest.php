@@ -107,6 +107,36 @@ final class HistoryIndexTest extends KnossosTestCase
         }
     }
 
+    public function testUnchangedTemplateWinsOverSimilarDeletedFile(): void
+    {
+        $text = str_repeat("common template line\n", 30);
+        file_put_contents($this->repo . '/template', $text);
+        file_put_contents($this->repo . '/old', $text . "customization\n");
+        $this->git('add', '.');
+        $this->git('commit', '-qm', 'sources');
+        $this->refresh();
+        unlink($this->repo . '/old');
+        copy($this->repo . '/template', $this->repo . '/new');
+        $this->git('add', '.');
+        $this->git('commit', '-qm', 'replace with a copy');
+
+        $limited = $this->runner(static function (array $command): void {
+            if (in_array('--find-copies-harder', $command, true)) {
+                throw new GitTimeout('rename comparison timed out');
+            }
+        });
+        self::assertSame('capped', $this->refresh($this->index($limited))->state);
+        self::assertNull($this->index->current('p', $this->repo));
+        $runner = $this->runner();
+        $view = $this->compare($this->index($runner));
+        self::assertSame(1, $view->activity(0)['counts']['new']);
+        $rows = array_filter(iterator_to_array($view->records()), static fn(array $row): bool => $row['commit_id'] === $view->head);
+        self::assertSame('D', array_column($rows, 'kind', 'path')['old']);
+        self::assertSame([], array_filter(array_column($rows, 'from_path')));
+        self::assertCount(1, $runner->commandsWith('--find-copies-harder'));
+        self::assertContains($view->head, $runner->commandsWith('--find-copies-harder')[0]);
+    }
+
     public function testLateComparisonTimeoutCheckpointsBeforeFormattingOnlyPage(): void
     {
         file_put_contents($this->repo . '/a', 'secret-source   a');

@@ -336,7 +336,7 @@ final readonly class HistoryIndex
         [$file, $shallow, $head] = $lines;
         $boundary = $shallow === 'true' ? implode("\n", array_keys(HistoryReader::boundaries($file, $limits['subprocess_bytes']))) : '';
         return [
-            'scope' => hash('sha256', implode("\0", ['history-v4', $project, $root, $fingerprint, $limits['retained_bytes'], $shallow, $boundary])),
+            'scope' => hash('sha256', implode("\0", ['history-v5', $project, $root, $fingerprint, $limits['retained_bytes'], $shallow, $boundary])),
             'head' => $head, 'shallow' => (int) ($shallow === 'true'),
             'cutoff' => max(0, ($this->clock === null ? time() : ($this->clock)()) - $config->historyDays * 86400),
         ];

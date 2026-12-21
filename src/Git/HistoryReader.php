@@ -322,8 +322,7 @@ final class HistoryReader
                     ...$window,
                     '--skip=' . $this->next, '--max-count=' . $size,
                     '--format=%x00H%x1f%H%x1f%ct%x1f%ae', '-z', '--raw', '--no-abbrev',
-                    // The index starts a fresh lifetime for both A and C.
-                    // Only standalone reads need copies from unchanged files.
+                    // The index rechecks unchanged sources only for modified renames.
                     '--find-renames', ...($this->preserveContinuity ? [] : ['--find-copies-harder']),
                     '--find-copies', $range, '--', '.',
                 ]);
@@ -339,10 +338,14 @@ final class HistoryReader
         if ($output !== '' && (!str_starts_with($output, "\0" . self::MARKER) || !str_ends_with($output, "\0"))) {
             throw new RuntimeException('Incomplete Git history.');
         }
+        $verify = $this->preserveContinuity ? fn(string $id): string => $this->git($root, $budget, [
+            'show', '--relative', '--no-ext-diff', '--no-textconv', '--no-notes', '--no-color', '--no-decorate',
+            '--format=%H', '-z', '--raw', '--no-abbrev', '--find-renames', '--find-copies-harder', '--find-copies', $id, '--', '.',
+        ]) : null;
         $records = [];
         foreach (GitLogRecords::parse($output, self::MARKER) as $entry) {
             $this->remaining($budget);
-            $records[] = HistoryRecord::decode($root, $entry['fields'], $entry['paths']);
+            $records[] = HistoryRecord::decode($root, $entry['fields'], $entry['paths'], $verify);
         }
         return $records;
     }
