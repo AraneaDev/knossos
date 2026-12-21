@@ -574,3 +574,20 @@ export async function loadPrivateKeys(file, manifest) {
 if (import.meta.main) {
     void import("./corpus-replay.mjs").then(({ main }) => main());
 }
+
+/** Logical file sizes after shutdown. Cache pages are a subset of SQLite storage. */
+export async function storageBytes(dir) {
+    let sqliteBytes = 0,
+        pageStoreBytes = 0,
+        totalBytes = 0;
+    for (const name of await readdir(dir, { recursive: true })) {
+        const info = await lstat(path.join(dir, name));
+        if (!info.isFile()) continue;
+        totalBytes += info.size;
+        if (/\.sqlite(?:-(?:wal|shm|journal))?$/.test(name))
+            sqliteBytes += info.size;
+        if (/\.pages\.sqlite(?:-(?:wal|shm|journal))?$/.test(name))
+            pageStoreBytes += info.size;
+    }
+    return { sqliteBytes, pageStoreBytes, totalBytes };
+}

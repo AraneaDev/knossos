@@ -5,6 +5,7 @@ declare(strict_types=1);
 /*
  *   tools/benchmark [--budgets=FILE] [--history-budgets=FILE] [--report=FILE] [--analyzer=DIR]
  *   tools/benchmark [BUDGETS [REPORT]]
+ *   tools/benchmark --profile /absolute/trusted/analyzer [ARG ...]
  *   tools/benchmark --compare < samples.json
  *
  * Runs each size of the budget file, then each of its scenarios.
@@ -349,6 +350,10 @@ $positional = [];
 require_once __DIR__ . '/lib/cli-arguments.php';
 // $argv is only a global where register_argc_argv is on (see tools/lib/cli-arguments.php).
 $argv = cliArguments();
+if (($argv[1] ?? null) === '--profile' && isset($argv[2])) {
+    require_once __DIR__ . '/lib/benchmark-profile.php';
+    exit(benchmarkProfile(array_slice($argv, 2)));
+}
 if (array_slice($argv, 1) === ['--compare']) {
     $request = json_decode((string) stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
     $summary = benchmarkComparison($request['schedule'], $request['builds'], $request['environment'], $request['samples']);

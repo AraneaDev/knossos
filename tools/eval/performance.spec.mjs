@@ -48,6 +48,18 @@ it("repeats only verified warm reads and measures a retained page", async () => 
     const frozen = await replayTarget(options);
     const result = await measureTarget(options, frozen);
     expect(result.rows).toHaveLength(6);
+    const { resources } = result;
+    expect(resources.cold.scan.workers.php).toBeGreaterThan(0);
+    expect(resources.cold.scan.peakRssBytes).toBeGreaterThan(0);
+    expect(resources.incremental.history.cpuMs).toBeGreaterThan(0);
+    expect(resources.cold.storage.sqliteBytes).toBeGreaterThan(
+        resources.cold.storage.cacheBytes,
+    );
+    expect(resources.cold.storage.cacheBytes).toBeGreaterThan(0);
+    expect(resources.mcp.idle).toHaveLength(2);
+    expect(resources.mcp.idle.every((n) => n > 0)).toBe(true);
+    expect(resources["cli/calls"]).toHaveLength(6);
+    expect(resources.dashboard).toHaveLength(6);
     expect(result.repeated.map((r) => r.rounds.length)).toEqual([5, 5, 5]);
     expect(result.firstUsefulMs).toBeGreaterThan(result.scans[0].elapsedMs);
     expect(result.reopenedMs).toBeGreaterThan(0);
@@ -55,6 +67,36 @@ it("repeats only verified warm reads and measures a retained page", async () => 
     const first = await pagination(options);
     const second = await pagination(options);
     expect(first.rounds).toHaveLength(5);
+    expect(first.switches.idle).toHaveLength(4);
+    expect(first.switches.idle.every((n) => n > 0)).toBe(true);
+    const { samplesFor, compareSamples } = await import("./performance.mjs");
+    const environment = "e".repeat(64);
+    const batch = samplesFor({
+        arm: "baseline",
+        iteration: 1,
+        environment,
+        analyzer: options.analyzer,
+        targets: new Map([[target.id, result]]),
+        workload: {
+            targets: [target],
+            cases,
+            inputs: { keys: { sha256: "c".repeat(64) } },
+        },
+        seeded: { passed: true, violations: [] },
+        limits: { structural: { sizes: {}, scenarios: {} } },
+        pages: first,
+    });
+    const report = compareSamples(
+        [1, 2, 3].flatMap((iteration) =>
+            batch.map((row) => ({ ...row, iteration })),
+        ),
+        { baseline: options.analyzer },
+        environment,
+    );
+    expect(
+        report.find((row) => row.scenario.endsWith("/cold/scan/peakRssBytes"))
+            .baseline.median,
+    ).toBe(resources.cold.scan.peakRssBytes);
     expect(first.warmup.semanticHash).toMatch(/^[a-f0-9]{64}$/);
     expect(second.rounds[4].semanticHash).toBe(first.warmup.semanticHash);
     const clone = { ...options, scratch: await tmp("eval-other-root-") };
@@ -111,7 +153,19 @@ it("reports paired differences in normalized units without pooling targets", asy
             analyzer: builds[arm],
             workload: { targets: [] },
             seeded: { passed: true, violations: [] },
-            pages: { warmup: rounds[0], rounds },
+            pages: {
+                warmup: rounds[0],
+                rounds,
+                switches: { idle: [1, 2, 3, 4] },
+                resources: Array(6).fill({
+                    cpuMs: 1,
+                    peakRssBytes: 400,
+                    logicalReadBytes: 100,
+                    logicalWriteBytes: 100,
+                    readBytes: 0,
+                    writeBytes: 0,
+                }),
+            },
             limits: { structural: { sizes: {}, scenarios: {} } },
         });
     });
@@ -126,6 +180,7 @@ it("reports paired differences in normalized units without pooling targets", asy
         unit: "bytes",
         semanticHash: "d".repeat(64),
     });
+    expect(report[2].scenario).toEqual("control/pagination/cpuMs");
     samples[2].semanticHash = "e".repeat(64);
     expect(() => compareSamples(samples, builds, environment)).toThrow();
 });
@@ -238,4 +293,20 @@ it("canonicalizes only contiguous diagnostic ties from the frozen baseline", asy
         const other = { ...a, [field]: field === "line" ? 5 : "other" };
         expect(hash([c, other], legacy)).toBe(hash([c, other]));
     }
+});
+
+it("never adds sequential peaks or fills a missing cost with zero", async () => {
+    const { aggregate, loopCosts } =
+        await import("./performance-resources.mjs");
+    const costs = aggregate([
+        { peakRssBytes: 400, cpuMs: 25, readBytes: 0, writeBytes: 1 },
+        { peakRssBytes: 250, cpuMs: 15, readBytes: 0, writeBytes: null },
+    ]);
+    expect(costs).toMatchObject({
+        peakRssBytes: 400,
+        cpuMs: 40,
+        readBytes: 0,
+        writeBytes: null,
+    });
+    expect(() => loopCosts(Array(6).fill(costs))).toThrow(/missing/);
 });

@@ -117,6 +117,13 @@ async function measure(ctx, argv) {
 
 /** Scan without external enrichers. Complete local history synchronously before measuring reads. */
 async function scan(ctx, mode, commit) {
+    const phase =
+        mode === "incremental"
+            ? mode
+            : commit === ctx.commit
+              ? "cold"
+              : "parent";
+    if (ctx.observe?.begin) ctx = { ...ctx, profile: ctx.observe.begin(phase) };
     const result = await measure(ctx, [
         "scan",
         ctx.project,
@@ -142,6 +149,7 @@ async function scan(ctx, mode, commit) {
             history.length < 16
         );
     }
+    ctx.observe?.end?.(phase);
     return {
         ...result,
         commit,
@@ -261,6 +269,10 @@ export async function replayTarget({
                     if (mode === "warm" && observe)
                         await observe.warm(ctx, cases);
                 }
+                await observe?.storage?.(
+                    incremental ? "incremental" : "cold",
+                    dataDir,
+                );
             },
             { incremental },
         );

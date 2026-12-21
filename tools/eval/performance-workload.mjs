@@ -5,7 +5,12 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { cli } from "./probe-client.mjs";
 import { compareCodePoints } from "./corpus.mjs";
-import { corpusSession } from "./probe.mjs";
+import {
+    collect,
+    session,
+    switches,
+    scanResources,
+} from "./performance-resources.mjs";
 import {
     cliQuery,
     replayCase,
@@ -100,7 +105,7 @@ function checkAnswer(row, expected) {
 }
 
 /** Repeat CLI processes separately from requests over one initialized MCP session. */
-async function repeatQueries(ctx, cases, frozen, build) {
+async function repeatQueries(ctx, cases, frozen, build, resources) {
     const repeated = [];
     const run = async (transport, send) => {
         for (const { id, query } of cases) {
@@ -110,13 +115,22 @@ async function repeatQueries(ctx, cases, frozen, build) {
                     r.mode === "warm" &&
                     r.transport === transport,
             );
+            const costs = [];
+            if (transport === "cli") resources["cli/" + id] = costs;
             repeated.push(
                 await repeat(transport + "/" + id, async () => {
-                    const result = await replayCase(
-                        { ...ctx, transport },
-                        query,
-                        send,
-                    );
+                    const read = (emit) =>
+                        replayCase({ ...ctx, transport }, query, emit);
+                    let result;
+                    if (transport === "cli") {
+                        const measured = await collect((profile) =>
+                            read((name, args) =>
+                                cliQuery({ ...ctx, profile }, name, args),
+                            ),
+                        );
+                        costs.push(measured.costs);
+                        result = measured.result;
+                    } else result = await read(send);
                     const row = {
                         ...result,
                         transport,
@@ -139,18 +153,23 @@ async function repeatQueries(ctx, cases, frozen, build) {
             );
         }
     };
-    await run("cli", (name, args) => cliQuery(ctx, name, args));
-    await corpusSession(ctx, async (tools, send) => {
+    await run("cli");
+    resources.mcp = await session(ctx, 2, async (tools, send, rest) => {
         assert.deepEqual(tools, ctx.tools);
         await run("mcp", send);
+        await rest();
     });
+    resources.dashboard = [];
     repeated.push(
         await repeat("dashboard", async (warmup) => {
             const before = performance.now();
-            const { bytes, envelope } = await cli(ctx, [
-                "dashboard",
-                ctx.project,
-            ]);
+            const {
+                result: { bytes, envelope },
+                costs,
+            } = await collect((profile) =>
+                cli({ ...ctx, profile }, ["dashboard", ctx.project]),
+            );
+            resources.dashboard.push(costs);
             const elapsedMs = performance.now() - before;
             assert.equal(envelope.status, "ok");
             assert.equal(envelope.project_id, ctx.project_id);
@@ -179,7 +198,9 @@ export async function measureTarget(options, frozen) {
     const { cases, analyzer, target } = options;
     const references = frozen.rows.filter((row) => row.target === target.id);
     let start, firstUsefulMs, reopenedMs, repeated;
+    const resources = {};
     const observe = {
+        ...scanResources(resources),
         start() {
             start = performance.now();
         },
@@ -191,11 +212,17 @@ export async function measureTarget(options, frozen) {
                 firstUsefulMs ??= performance.now() - start;
         },
         async warm(ctx, cases) {
-            repeated = await repeatQueries(ctx, cases, references, {
-                arm: options.arm,
-                analyzer,
-                preOptimization: frozen.analyzer,
-            });
+            repeated = await repeatQueries(
+                ctx,
+                cases,
+                references,
+                {
+                    arm: options.arm,
+                    analyzer,
+                    preOptimization: frozen.analyzer,
+                },
+                resources,
+            );
         },
     };
     const result = await replayTarget({ ...options, workers, observe });
@@ -247,7 +274,7 @@ export async function measureTarget(options, frozen) {
             "incomplete history",
         );
     }
-    return { ...result, firstUsefulMs, reopenedMs, repeated };
+    return { ...result, firstUsefulMs, reopenedMs, repeated, resources };
 }
 
 /** Common retained-page control even for workloads without a naturally paginated list. */
@@ -282,14 +309,21 @@ export async function pagination({ scratch, checkout }) {
         );
         assert.equal(action.args.project_id, scan.project_id);
         assert.match(action.args.cursor, /^[a-f0-9]{64}$/);
-        return await repeat("pagination", async () => {
+        const resources = [];
+        const loop = await repeat("pagination", async () => {
             const before = performance.now();
-            const { bytes, envelope } = await cli(ctx, [
-                "continue-result",
-                project,
-                action.args.cursor,
-                "--response-profile=full",
-            ]);
+            const {
+                result: { bytes, envelope },
+                costs,
+            } = await collect((profile) =>
+                cli({ ...ctx, profile }, [
+                    "continue-result",
+                    project,
+                    action.args.cursor,
+                    "--response-profile=full",
+                ]),
+            );
+            resources.push(costs);
             const elapsedMs = performance.now() - before;
             assert.equal(envelope.snapshot_id, scan.snapshot_id);
             assert.equal(envelope.project_id, scan.project_id);
@@ -307,6 +341,11 @@ export async function pagination({ scratch, checkout }) {
                 ),
             };
         });
+        return {
+            ...loop,
+            resources,
+            switches: await switches(ctx, scan, workers),
+        };
     } finally {
         await rm(root, { recursive: true });
     }

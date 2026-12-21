@@ -37,6 +37,81 @@ final class BenchmarkBudgetTest extends KnossosTestCase
         mkdir($this->directory . '/tmp', 0o700);
     }
 
+    /** Worker CPU and writes survive reaping even if a worker fits between RSS samples. */
+    public function testProfileShortLivedWorker(): void
+    {
+        $profile = $this->profile(<<<'PHP'
+            $pid = pcntl_fork();
+            if (!$pid) {
+                $start = getrusage();
+                while (getrusage()['ru_utime.tv_usec'] - $start['ru_utime.tv_usec'] < 20000) {}
+                file_put_contents('/dev/null', str_repeat('a', 1000000));
+                exit;
+            }
+            pcntl_waitpid($pid, $status);
+            PHP);
+        self::assertGreaterThan(19, $profile['cpuMs']);
+        assertSame(1000000, $profile['logicalWriteBytes']);
+    }
+
+    /** Retained allocations must show up after repeated requests, including when idle. */
+    public function testProfileGrowingProcess(): void
+    {
+        $profile = $this->profile(<<<'PHP'
+            for ($i = 0; $i < 3; ++$i) {
+                usleep(100000);
+                posix_kill(posix_getppid(), SIGUSR1);
+                usleep(30000);
+                $data[] = str_repeat('a', 8388608);
+            }
+            usleep(100000);
+            PHP);
+        self::assertGreaterThan(24 * 1024 * 1024, $profile['peakRssBytes']);
+        self::assertGreaterThan(5, $profile['samples']);
+        self::assertCount(3, $profile['idle']);
+        self::assertGreaterThan(12000000, $profile['idle'][2] - $profile['idle'][0]);
+    }
+
+    /** Three PHP lanes are three workers even with one language and multiple samples per PID. */
+    public function testProfileConcurrentWorkers(): void
+    {
+        $profile = $this->profile(<<<'PHP'
+            for ($i = 0; $i < 3; ++$i) {
+                if (pcntl_fork() === 0) {
+                    pcntl_exec(PHP_BINARY, ['-n', '-r', 'usleep(250000);', '/fixture/workers/php/bin/worker']);
+                    exit(1);
+                }
+            }
+            while (pcntl_wait($status) > 0) {}
+            PHP);
+        assertSame(3, $profile['peakWorkers']);
+        assertSame(['php' => 3], $profile['workers']);
+        self::assertGreaterThan(3, $profile['activity']['php']);
+    }
+
+    /** Missing procfs readings are distinct from an observed zero. */
+    public function testProfileMissingMetrics(): void
+    {
+        require_once self::guardTool('lib/benchmark-profile.php');
+        assertSame(null, \benchmarkTree(-1));
+        assertSame(null, \benchmarkIoDelta(false, false)['logicalReadBytes']);
+        assertSame(null, \benchmarkIoDelta('', '')['writeBytes']);
+    }
+
+    /** @return array<string,mixed> */
+    private function profile(string $script): array
+    {
+        if (!function_exists('pcntl_fork') || !is_readable('/proc/self/io')) {
+            self::markTestSkipped('Linux procfs and pcntl required.');
+        }
+        [$code, , $error] = $this->runFixtureCommandOutput([
+            PHP_BINARY, self::guardTool('benchmark.php'), '--profile', PHP_BINARY, '-r', $script,
+        ]);
+        assertSame(0, $code, $error);
+
+        return json_decode(trim($error), true, flags: JSON_THROW_ON_ERROR);
+    }
+
     /** A pair needs every planned repetition under the same conditions. */
     public function testPairedSamplesRequireCompleteCompatibleRuns(): void
     {

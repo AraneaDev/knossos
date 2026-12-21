@@ -14,6 +14,8 @@ import {
 } from "./corpus.mjs";
 import { revision } from "./corpus-replay.mjs";
 import { measureTarget, pagination, workers } from "./performance-workload.mjs";
+import { loopCosts, resourceSamples } from "./performance-resources.mjs";
+import { collectorOptions } from "./probe-client.mjs";
 import { corpusSession } from "./probe.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
@@ -161,7 +163,8 @@ async function environment() {
         node: process.version,
         pathNode: run("node", ["--version"]),
         workers,
-        observedWorkers: null,
+        collectorOptions: collectorOptions(),
+        observedWorkers: "5 ms procfs sweeps, Linux pcntl wait4",
         gitConfig: "GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null",
         cache: "fresh HOME and index per control, retained OS page cache, no warmer",
         scans: "offline --no-enrichers private replay, seeded budget defaults",
@@ -200,7 +203,7 @@ export function samplesFor({
             ...(semanticHash ? { semanticHash } : {}),
         });
     };
-    const loops = (corpus, name, { warmup, rounds }) => {
+    const loops = (corpus, name, { warmup, rounds }, costs) => {
         assert.equal(rounds.length, 5);
         assert.match(warmup.semanticHash, /^[a-f0-9]{64}$/);
         for (const round of rounds)
@@ -227,14 +230,30 @@ export function samplesFor({
                 warmup.semanticHash,
             );
         }
+        if (costs !== null) {
+            for (const [key, value, unit] of loopCosts(costs))
+                add(
+                    corpus,
+                    name + "/" + key,
+                    "warm",
+                    value,
+                    unit,
+                    warmup.semanticHash,
+                );
+        }
     };
-    loops(
-        digest({ fixture: "pagination", driver: environment }),
-        "control/pagination",
-        pages,
-    );
+    const control = digest({ fixture: "pagination", driver: environment });
+    loops(control, "control/pagination", pages, pages.resources);
+    for (let i = 0; i < 4; i++)
+        add(
+            control,
+            "control/switch/" + i,
+            "warm",
+            pages.switches.idle[i],
+            "bytes",
+        );
     for (const target of workload.targets) {
-        const { scans, firstUsefulMs, reopenedMs, repeated, rows } =
+        const { scans, firstUsefulMs, reopenedMs, repeated, rows, resources } =
             targets.get(target.id);
         const corpus = digest({ target, keys: workload.inputs.keys.sha256 });
         const emit = (name, cache, value, unit) =>
@@ -245,6 +264,7 @@ export function samplesFor({
                 value,
                 unit,
             );
+        resourceSamples(resources, emit);
         emit("firstUseful", "cold", firstUsefulMs);
         emit("reopen", "warm", reopenedMs);
         for (const [i, mode] of ["cold", "parent", "incremental"].entries()) {
@@ -282,6 +302,9 @@ export function samplesFor({
                 corpus,
                 "private/" + target.id + "/repeat/" + loop.scenario,
                 loop,
+                loop.scenario.startsWith("mcp/")
+                    ? null
+                    : resources[loop.scenario],
             );
     }
     assert.equal(seeded.passed, true, "budget violation");

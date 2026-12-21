@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -29,37 +29,77 @@ async function bounded(operation, ms, work) {
     }
 }
 
+// Prefer minimal startup when pcntl is built in. Quality images can load it via php.ini.
+let collectorArgs;
+export function collectorOptions() {
+    collectorArgs ??=
+        execFileSync(
+            "php",
+            ["-n", "-r", 'echo (int) extension_loaded("pcntl");'],
+            { encoding: "utf8", env: { PATH: process.env.PATH } },
+        ) === "1"
+            ? ["-n"]
+            : [];
+    return collectorArgs;
+}
+
 // The shell wrapper has a PHP child, and a scan may have its own workers.
 // Give each launch a separate process group so a deadline covers them all.
 async function withProcess(ctx, command, args, work, env = {}) {
-    const child = spawn(
-        command === "php" ? command : path.join(ctx.checkout, command),
-        args,
-        {
-            cwd: ctx.checkout,
-            detached: true,
-            env: {
-                PATH: process.env.PATH,
-                ...env,
-                HOME: ctx.dataDir,
-                KNOSSOS_DATA_DIR: ctx.dataDir,
-                KNOSSOS_NO_WARM: "1",
-                GIT_CONFIG_NOSYSTEM: "1",
-                GIT_CONFIG_GLOBAL: "/dev/null",
-            },
+    let executable =
+        command === "php" ? command : path.join(ctx.checkout, command);
+    const profile = ctx.profile;
+    if (profile) {
+        args = [
+            ...collectorOptions(),
+            path.resolve(import.meta.dirname, "../benchmark.php"),
+            "--profile",
+            executable,
+            ...args,
+        ];
+        executable = "php";
+    }
+    const child = spawn(executable, args, {
+        cwd: ctx.checkout,
+        detached: true,
+        env: {
+            PATH: process.env.PATH,
+            ...env,
+            HOME: ctx.dataDir,
+            KNOSSOS_DATA_DIR: ctx.dataDir,
+            KNOSSOS_NO_WARM: "1",
+            GIT_CONFIG_NOSYSTEM: "1",
+            GIT_CONFIG_GLOBAL: "/dev/null",
         },
-    );
+    });
+    let tail = "";
+    if (profile) {
+        profile.child = child;
+        child.stderr.setEncoding("utf8").on("data", (chunk) => {
+            tail = (tail + chunk).slice(-65536);
+        });
+    }
     child.stderr.resume();
     child.stdin.on("error", () => {}); // Early exit is reported by close or EOF.
     const closed = new Promise((resolve) => {
         child.once("error", resolve);
         child.once("close", resolve);
     });
+    let result;
     try {
-        return await work(child, closed);
+        result = await work(child, closed);
     } finally {
         await stop(child, closed);
     }
+    if (profile) {
+        const metrics = JSON.parse(tail.trim().split("\n").at(-1));
+        assert.ok(
+            metrics.samples > 0 && metrics.peakRssBytes > 0,
+            "missing RSS",
+        );
+        profile.record(metrics);
+    }
+    return result;
 }
 
 async function stop(child, closed) {
@@ -103,7 +143,10 @@ async function stdioClient(ctx, run) {
     return withProcess(
         ctx,
         "tools/mcp-serve",
-        [`--allow-root=${ctx.project}`],
+        [
+            `--allow-root=${ctx.project}`,
+            ...(ctx.secondRoot ? [`--allow-root=${ctx.secondRoot}`] : []),
+        ],
         async (child) => {
             const lines = createInterface({ input: child.stdout })[
                 Symbol.asyncIterator
