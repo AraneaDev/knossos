@@ -338,6 +338,7 @@ final readonly class ToolCatalog
             ...self::componentLookupDefinitions(),
             self::fileMetricsDefinition(), self::untestedCodeDefinition(),
             CreationBriefToolDefinition::definition(), AuditTestsToolDefinition::definition(), ...TestFidelityToolDefinitions::definitions(),
+            FileHistoryToolDefinition::definition(),
             [
                 'name' => 'file_context',
                 'title' => 'File context',

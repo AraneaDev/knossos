@@ -54,6 +54,13 @@ final readonly class HistoryIndex
         return $this->access($projectId, $root, $budget, true);
     }
 
+    /** Check root permission before a file query resolves a path or reads its default window. */
+    public function configuredDays(string $root): int
+    {
+        clearstatcache(true);
+        return ProjectConfigurationLoader::load($root, $this->roots)->historyDays;
+    }
+
     /** Only the matching published generation may supply ranking evidence. */
     public function current(string $projectId, string $root, ?RequestBudget $budget = null): ?HistoryGeneration
     {

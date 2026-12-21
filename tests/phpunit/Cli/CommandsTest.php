@@ -320,11 +320,11 @@ final class CommandsTest extends \Knossos\Tests\Phpunit\KnossosTestCase
         $supported = [
             'list-projects', 'list-snapshots', 'snapshot-diff', 'quality-gate', 'architecture-trends',
             'find-component', 'inspect-component', 'list-usages', 'architecture-summary', 'file-metrics', 'explain-flow', 'impact-analysis',
-            'dependency-cycles', 'architecture-health', 'check-architecture', 'suggest-location', 'change-impact',
+            'dependency-cycles', 'architecture-health', 'check-architecture', 'suggest-location', 'file-history', 'change-impact',
             'changed-files-impact', 'test-impact', 'review-diff', 'architecture-context', 'export-diagram', 'export-agent-brief', 'list-boundaries',
             'search-architecture', 'annotate-component', 'list-annotations',
         ];
-        assertSame(27, count($supported), 'Invariant: 27 names in QueryCommand COMMANDS');
+        assertSame(28, count($supported), 'Invariant: 28 names in QueryCommand COMMANDS');
         foreach ($supported as $name) {
             assertSame(true, $cmd->supports($name), $name . ' should be supported');
         }

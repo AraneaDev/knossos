@@ -25,6 +25,8 @@ final class OperationKindsTest extends KnossosTestCase
 {
     // Surface, producer, reader, exercising PHPUnit fixture, contract, names.
     private const MATRIX = [
+        ['cli', 'QueryCommand', 'CLI JSON and text', 'Query/FileHistory', 'analytical', 'file-history'],
+        ['tool', 'ToolService', 'MCP client', 'Query/FileHistory', 'analytical', 'file_history'],
         ['cli', 'QueryCommand', 'CLI JSON and text', 'Mcp/Continuation', 'analytical', 'continue-result'],
         ['tool', 'ToolService', 'MCP client', 'Mcp/Continuation', 'analytical', 'continue_result'],
         ['cli', 'MetaCommand', 'terminal', 'Cli/Commands', 'administration', 'help --help -h version --version'],

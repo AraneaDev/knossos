@@ -337,6 +337,22 @@ Write a mock template of one class, interface or trait from its stored signature
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 
+## `file_history`
+
+Show indexed activity and related files with at least three eligible shared commits. Ranked by shared commits divided by commits touching either file. Historical leads alone establish no structural dependency. Check coverage and exclusions before drawing conclusions.
+
+| Input | Type | Required | Constraints/default | Description |
+| --- | --- | --- | --- | --- |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
+| `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
+| `project_id` | string | yes | minLength=1 | none |
+| `path` | string | yes | minLength=1 | Existing file relative to the project root or absolute under it. |
+| `days` | integer | no | minimum=1; maximum=3650 | Defaults to the indexed history window. Longer requests report limited coverage. |
+| `limit` | integer | no | minimum=1; maximum=100; default=20 | Maximum related files in the preview. |
+
+Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
+
 ## `file_context`
 
 One file's architectural context in one short answer: its boundary and the declared rules that bind it, how many files depend on it (and the closest few), the tests that reach it, and its latest commits. Call it before editing a file you have not read about, instead of grepping for its callers.

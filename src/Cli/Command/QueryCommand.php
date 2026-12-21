@@ -39,7 +39,7 @@ final class QueryCommand implements CliCommand
     private const COMMANDS = [
         'continue-result', 'list-projects', 'list-snapshots', 'snapshot-diff', 'quality-gate', 'architecture-trends',
         'find-component', 'inspect-component', 'list-usages', 'architecture-summary', 'file-metrics', 'untested-code', 'explain-flow', 'impact-analysis',
-        'dependency-cycles', 'architecture-health', 'check-architecture', 'suggest-location', 'change-impact',
+        'dependency-cycles', 'architecture-health', 'check-architecture', 'suggest-location', 'file-history', 'change-impact',
         'changed-files-impact', 'test-impact', 'review-diff', 'architecture-context', 'export-diagram', 'export-agent-brief', 'list-boundaries',
         'search-architecture', 'annotate-component', 'list-annotations', 'creation-brief', 'audit-tests', 'list-test-rules',
         'verify-test-doubles', 'check-fixtures', 'synthesize-mock',
@@ -123,7 +123,7 @@ final class QueryCommand implements CliCommand
         $arguments = $this->arguments($tool, $positionals, $options, $context);
         $values = ToolBindings::read($tool, $arguments, $response);
         ToolArgumentPreflight::check($tool, $arguments);
-        $path = in_array($command, ['change-impact', 'continue-result'], true) && $positionals[0] !== $arguments['project_id'] ? $positionals[0] : null;
+        $path = in_array($command, ['file-history', 'change-impact', 'continue-result'], true) && $positionals[0] !== $arguments['project_id'] ? $positionals[0] : null;
         $queries = $context->queries($command, $path);
         $budget = QueryAdmission::budget($tool, $queries, $values, $admitted);
         $result = ToolBindings::call($tool, $queries, $values, $budget, $response);
@@ -233,6 +233,7 @@ final class QueryCommand implements CliCommand
         $text = match ($command) {
             'continue-result' => $result->summary . PHP_EOL . json_encode($result->data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
             'list-projects' => self::projectLines($result),
+            'file-history' => self::historyLines($result),
             'untested-code' => self::untestedLines($result),
             'audit-tests' => self::auditLines($result),
             'list-test-rules' => self::ruleLines($result),
@@ -278,6 +279,32 @@ final class QueryCommand implements CliCommand
         }
 
         return implode("\n", $lines);
+    }
+
+    /** Activity includes bulk and formatting edits. Each score uses only the eligible counts. */
+    private static function historyLines(ResultEnvelope $result): string
+    {
+        $lines = [$result->summary];
+        $reasons = $result->answer->reasons ?? [];
+        if ($reasons !== []) {
+            $lines[] = implode(', ', $reasons);
+        }
+        $activity = $result->data['activity'] ?? [];
+        if (isset($activity['commit_count'])) {
+            $quantity = static fn(int $n, string $unit): string => "$n $unit" . ($n === 1 ? '' : 's');
+            $lines[] = sprintf('%s  %s  latest %s', $result->data['path'], $quantity($activity['author_count'], 'author'), $activity['last_changed_at'] ?? 'unknown');
+            $excluded = $result->data['history']['exclusions'];
+            $lines[] = sprintf(
+                'Excluded %s and %s. %s.',
+                $quantity($excluded['bulk_commits'], 'bulk commit'),
+                $quantity($excluded['formatting_edits'], 'formatting edit'),
+                $quantity($excluded['unclassified_edits'], 'unclassified edit'),
+            );
+        }
+        foreach ($result->data['related'] ?? [] as $row) {
+            $lines[] = sprintf('%s  %d/%d shared (%.3f)  %d seed, %d related', $row['path'], $row['shared_commits'], $row['union_commits'], $row['score'], $row['seed_commits'], $row['related_commits']);
+        }
+        return implode(PHP_EOL, $lines);
     }
 
     /** untested-code's text: one line per file or component, then the summary. */

@@ -38,7 +38,7 @@ final class QueryCommandContractTest extends KnossosTestCase
     private const COMMANDS = [
         'list-projects', 'list-snapshots', 'snapshot-diff', 'quality-gate', 'architecture-trends',
         'find-component', 'inspect-component', 'list-usages', 'architecture-summary', 'file-metrics', 'explain-flow', 'impact-analysis',
-        'dependency-cycles', 'architecture-health', 'check-architecture', 'suggest-location', 'change-impact',
+        'dependency-cycles', 'architecture-health', 'check-architecture', 'suggest-location', 'file-history', 'change-impact',
         'changed-files-impact', 'test-impact', 'review-diff', 'architecture-context', 'export-diagram', 'export-agent-brief', 'list-boundaries',
         'search-architecture', 'annotate-component', 'list-annotations',
     ];
@@ -264,6 +264,7 @@ final class QueryCommandContractTest extends KnossosTestCase
         'architecture-health' => ['project_id'],
         'check-architecture' => ['project_id'],
         'suggest-location' => ['project_id', 'feature_description'],
+        'file-history' => ['project_id', 'path'],
         'change-impact' => ['project_id', 'symbol'],
         'changed-files-impact' => ['project_id', 'files'],
         'test-impact' => ['project_id', 'files'],

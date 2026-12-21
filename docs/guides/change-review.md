@@ -1,6 +1,6 @@
 # Reviewing a change
 
-Four tools answer "what does this change put at risk?" at different widths.
+Four graph tools answer "what does this change put at risk?" at different widths.
 Start with `review_diff`. Reach for `changed_files_impact` when you want its
 impact part on its own, and for `test_impact` and `change_impact` when you want
 the tests or the Git history. They rest on the graph described in
@@ -11,6 +11,7 @@ the tests or the Git history. They rest on the graph described in
 | `review_diff`          | `review-diff`          | Impact, rules, budgets and cycles for a change, in one call. |
 | `changed_files_impact` | `changed-files-impact` | What a set of changed files, or your working tree, touches.  |
 | `test_impact`          | `test-impact`          | Which test files statically exercise the change.             |
+| `file_history`         | `file-history`         | File activity and historical co-change leads.                |
 | `change_impact`        | `change-impact`        | Static blast radius weighted by recent Git churn.            |
 
 Every Git-reading tool here runs `git` read-only in the scanned root: optional
@@ -311,6 +312,28 @@ the summary says how many of how many test files you are seeing. Reaching
 there with dependants still unread, `depth_horizon` joins `truncation_reasons`
 and the summary suggests a larger `max_depth`. A warning is always
 attached reminding you this is a lower bound.
+
+## Files that changed together
+
+Run `knossos file-history . src/Order.php --days=90 --limit=10 --json` or call
+`file_history` with `project_id`, `path`, `days` and `limit`. Use a file inside
+the authorized project. The default window is the indexed range. Choose 1
+through 3,650 days and a preview of 1 through 100 files (default 20).
+
+`data.activity` counts commits and distinct authors and gives the latest
+observed change time. `data.related` ranks files sharing at least three
+eligible commits. A pair with 6 seed commits, 5 related commits and 3 shared
+commits has 8 unique commits and a score of 3/8. Ties favor more shared
+commits, then relative path. A co-change suggests where to look. It establishes
+no dependency, coverage, ownership or cause.
+
+Check `data.history` for the generation, requested and covered days, cutoff,
+exclusions and reasons. Pair counts exclude commits touching over 50 eligible
+files and confirmed formatting edits. Activity includes both. Unclassified
+edits remain eligible. Only complete coverage supports an observed zero.
+If the request exceeds the indexed window, counts cover only that window.
+Follow the `related` continuation action for hidden rows. A replacement
+generation requires a new query.
 
 ## Git change signals and time-aware impact
 

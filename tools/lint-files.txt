@@ -252,6 +252,7 @@ php	src/Mcp/BoundaryLegend.php
 php	src/Mcp/ChildProcessScanner.php
 php	src/Mcp/ComponentLegend.php
 php	src/Mcp/CreationBriefToolDefinition.php
+php	src/Mcp/FileHistoryToolDefinition.php
 php	src/Mcp/GraphWalkToolDefinitions.php
 php	src/Mcp/HttpEndpoint.php
 php	src/Mcp/HttpSessionStore.php
@@ -355,6 +356,7 @@ php	src/Query/FileContextQueryService.php
 php	src/Query/FileContextService.php
 php	src/Query/FileDetailService.php
 php	src/Query/FileFanInQuery.php
+php	src/Query/FileHistoryService.php
 php	src/Query/FileMetricsQueryService.php
 php	src/Query/FileTestReach.php
 php	src/Query/FileViolationQuery.php
@@ -1095,6 +1097,7 @@ php	tests/phpunit/Query/FileContextPlanTest.php
 php	tests/phpunit/Query/FileContextServiceTest.php
 php	tests/phpunit/Query/FileDetailServiceTest.php
 php	tests/phpunit/Query/FileFanInQueryTest.php
+php	tests/phpunit/Query/FileHistoryTest.php
 php	tests/phpunit/Query/FileMetricsBoundsTest.php
 php	tests/phpunit/Query/FileTestReachTest.php
 php	tests/phpunit/Query/FlowProfilesTest.php

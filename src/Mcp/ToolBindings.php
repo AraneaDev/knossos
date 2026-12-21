@@ -405,6 +405,7 @@ final class ToolBindings
     private static function noteTools(): array
     {
         return [
+            'file_history' => FileHistoryToolDefinition::binding(),
             // MCP only: the CLI's file-context is the pane's, a different answer.
             'file_context' => [
                 'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->fileContext(...$v),

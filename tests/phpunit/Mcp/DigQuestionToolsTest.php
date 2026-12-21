@@ -29,6 +29,7 @@ final class DigQuestionToolsTest extends KnossosTestCase
         'list_snapshots' => 'history',
         'snapshot_diff' => 'history',
         'architecture_trends' => 'history',
+        'file_history' => 'historical co-change cannot establish a missing structural edge',
         'architecture_summary' => 'overview',
         'list_diagnostics' => 'diagnostics',
         'quality_gate' => 'gate',

@@ -70,15 +70,15 @@ final class CliCommandContext
 
     /**
      * The query facade for this invocation, given the git readers the change
-     * commands need: history for change-impact, the working tree for the
-     * commands that read changed files.
+     * commands need. File history and change impact use the local index. The
+     * working tree supplies the commands that read changed files.
      */
     public function queries(string $command, ?string $projectPath = null): ArchitectureQueryService
     {
         return ArchitectureQueryService::forDatabase(
             $this->database(),
             continuationTarget: $projectPath,
-            historyIndex: in_array($command, ['change-impact', 'continue-result'], true) ? RuntimeFactory::historyIndex(
+            historyIndex: in_array($command, ['file-history', 'change-impact', 'continue-result'], true) ? RuntimeFactory::historyIndex(
                 $this->database(),
                 new AllowedRoots([...AllowedRoots::fromEnvironment(), $projectPath === null ? '' : (realpath($projectPath) ?: '')], AllowedRoots::defaultConfigPath($this->databasePath())),
             ) : null,

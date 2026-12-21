@@ -178,6 +178,8 @@ TEXT;
                            [--max-members=N] [--max-edges=N]
                            [--timeout-ms=N] [--ranking-mode=MODE] [--json]
                            [--response-profile=PROFILE] [--max-bytes=N]
+  knossos file-history <path|project-id> <file> [--days=N] [--limit=N] [--json]
+                       [--response-profile=PROFILE] [--max-bytes=N]
   knossos change-impact <path|project-id> <symbol> [--since-days=N]
                         [--max-commits=N] [--max-depth=N] [--limit=N]
                         [--edge-kind=KIND] [--min-confidence=LEVEL]

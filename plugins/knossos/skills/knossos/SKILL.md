@@ -40,6 +40,7 @@ the same structure by reading the same files.
 | work out what a class is and what it touches   | `find_component`, then `inspect_component`                 |
 | see how to call a function without opening it  | `find_component`: its `signature` line                     |
 | read a file's callers before editing it        | `file_context`, boundary, rules, dependents, tests         |
+| find files that often change together          | `file_history`, historical leads only                      |
 | grep for a term no symbol is named after       | `search_architecture`, which also searches note text       |
 | find what has no test before changing it       | `untested_code`, files or functions no test reaches        |
 | trust a green suite after changing a signature | `audit_tests`, stale mocks and assertions that cannot fail |

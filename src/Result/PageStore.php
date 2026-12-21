@@ -30,6 +30,7 @@ final readonly class PageStore
         'path', 'line', 'start_line', 'end_line', 'start_column', 'end_column', 'language',
         'component_id', 'source_id', 'target_id', 'edge_id', 'boundary_id', 'file_id', 'node_id',
         'source_component_id', 'target_component_id', 'edge_kind', 'relationship', 'direction',
+        'seed_commits', 'related_commits', 'shared_commits', 'union_commits',
         'in_degree', 'out_degree', 'cross_boundary_degree', 'rank', 'score', 'distance', 'depth', 'count', 'size', 'weight', 'fan_in', 'fan_out',
         'total', 'changed', 'added', 'removed', 'severity', 'status', 'rule_id', 'category',
         'line_count', 'bytes', 'no_inbound_edge', 'path_confidence', 'test', 'reachability', 'reason_code', 'code', 'relative_path',
@@ -429,7 +430,7 @@ final readonly class PageStore
     /** Never treat string values as records or accept arbitrary text in numeric columns. */
     private static function scalar(string $key, mixed $value): bool
     {
-        if (in_array($key, ['in_degree', 'out_degree', 'cross_boundary_degree', 'line', 'start_line', 'end_line', 'start_column', 'end_column', 'distance', 'depth', 'count', 'rank', 'size'], true)) {
+        if (in_array($key, ['seed_commits', 'related_commits', 'shared_commits', 'union_commits', 'in_degree', 'out_degree', 'cross_boundary_degree', 'line', 'start_line', 'end_line', 'start_column', 'end_column', 'distance', 'depth', 'count', 'rank', 'size'], true)) {
             return $value === null || is_int($value);
         }
         return $value === null || is_bool($value) || is_int($value) || is_float($value) || self::label($value);

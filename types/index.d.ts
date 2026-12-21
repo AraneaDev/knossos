@@ -549,6 +549,28 @@ export type HistoryCoverage = {
   reasons: string[]
 }
 
+/** The data section of file_history. Co-change rows are separate from graph evidence. */
+export type FileHistory = {
+  path: string
+  activity: { commit_count: number | null; author_count: number | null; last_changed_at: string | null }
+  history: Pick<HistoryCoverage, 'generation' | 'covered_days' | 'cutoff' | 'reasons'> & {
+    state: HistoryCoverage['state'] | 'excluded'
+    available: boolean
+    requested_days: number | null
+    commits_examined: number | null
+    seed_commits: number | null
+    exclusions: { bulk_commits: number; formatting_edits: number; unclassified_edits: number } | null
+  }
+  related: {
+    path: string
+    seed_commits: number
+    related_commits: number
+    shared_commits: number
+    union_commits: number
+    score: number
+  }[]
+}
+
 /** The `churn` command ranks indexed commits times dependents. Missing counts remain unknown. */
 export type Churn = Partial<PaneFacts> & {
   status: 'ok' | 'no-git' | 'unreadable' | 'unscanned' | 'error' | 'no-binary'
