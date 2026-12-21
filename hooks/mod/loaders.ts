@@ -241,7 +241,7 @@ export type Loader<S, W, P extends { status: string }> = {
   holds: (current: S | null, want: W) => boolean
   loading: (current: S | null, want: W) => S
   ask: (io: Port, want: W) => Promise<Ask>
-  parse: (stdout: string, want: W) => P | null
+  parse: (stdout: string, want: W, dashboard: Dashboard | null) => P | null
   landed: (current: S | null, want: W, parsed: P | null) => S | null
   flight?: { key: (want: W) => string; same: (current: S | null, want: W) => boolean }
   debounceMs?: number
@@ -255,7 +255,8 @@ async function lookup(io: Port, shown: Inspected, history = false): Promise<Ask>
 }
 
 /** A lookup's answer as a detail holds it: a file's, or a component's. */
-const looked = (shown: Inspected, stdout: string): FileDetail | ComponentDetail | null => (shown.file === true ? parseFileDetail(stdout) : parseComponentDetail(stdout))
+const looked = (stdout: string, { shown, snapshot }: { shown: Inspected; snapshot: string | null }, dashboard: Dashboard | null) =>
+  shown.file ? parseFileDetail(stdout, { dashboard, snapshot, name: shown.name }) : parseComponentDetail(stdout)
 const answerOf = (shown: Inspected, parsed: FileDetail | ComponentDetail | null) => (shown.file === true ? { fileDetail: parsed as FileDetail | null } : { detail: parsed as ComponentDetail | null })
 
 /** Every read the pane draws from that is keyed to what it shows, by name. Each runs on a timer, never in a render. */
@@ -304,7 +305,7 @@ export const LOADERS = {
     holds: (c, w) => sameDetail(c, w.shown, w.snapshot) && c?.phase === 'done' && (w.shown.file === true ? c.fileDetail : c.detail) != null,
     loading: (_, w): DetailState => ({ snapshot_id: w.snapshot, name: w.shown.name, ...(w.shown.file === true ? { file: true } : {}), detail: null, phase: 'loading' }),
     ask: (io, w) => lookup(io, w.shown, true),
-    parse: (stdout, w) => looked(w.shown, stdout),
+    parse: looked,
     landed: (c, w, parsed) => (sameDetail(c, w.shown, w.snapshot) ? { ...c!, ...answerOf(w.shown, parsed), phase: 'done' } : c),
     // A lookup for this name already in flight: when the detail has since moved to another name (A, then B, then A
     // again inside one lookup), its loading state is put back so the answer on its way is stored when it lands.
@@ -336,7 +337,7 @@ export const LOADERS = {
     holds: (c, w) => c !== null && c.shown.name === w.shown.name && (c.shown.file === true) === (w.shown.file === true) && c.detail.snapshot_id === w.snapshot,
     loading: (_, w) => ({ shown: w.shown, detail: { snapshot_id: w.snapshot, name: w.shown.name, ...(w.shown.file === true ? { file: true as const } : {}), detail: null, phase: 'loading' as const } }),
     ask: (io, w) => lookup(io, w.shown),
-    parse: (stdout, w) => looked(w.shown, stdout),
+    parse: looked,
     landed: (c, w, parsed) => (c !== null && c.shown.name === w.shown.name && c.detail.snapshot_id === w.snapshot ? { shown: c.shown, detail: { ...c.detail, ...answerOf(w.shown, parsed), phase: 'done' as const } } : c),
     debounceMs: PEEK_DEBOUNCE_MS,
     // A file shows its change beside the tab too.
@@ -432,7 +433,6 @@ export type LoaderKey = keyof typeof LOADERS
 type Reply = { status: string } | null
 type ReadCell = Evidence & { loadingGeneration?: number; snapshot?: string | null; snapshot_id?: string | null; phase?: string; answer?: Reply; detail?: Reply; fileDetail?: Reply }
 type AnyLoader = Loader<ReadCell, unknown, { status: string }>
-
 type Section = Exclude<RetrySource, 'dashboard' | 'search'>
 
 /** A page miss can only restart the original bounded dashboard read. */
@@ -537,7 +537,7 @@ async function load(io: Port, loader: AnyLoader, want: unknown, flight: string |
     await loader.prepare?.(io, want)
     const ask = await loader.ask(io, want)
     const tree = await worktree(io, d)
-    const parsed = loader.parse(await wrapper(io, ask.sub, ask.args, ask.timeoutMs, ask.root), want)
+    const parsed = loader.parse(await wrapper(io, ask.sub, ask.args, ask.timeoutMs, ask.root), want, d)
     const now = await io.clock.now()
     if (tree !== await worktree(io) || (current && !await current())) return
     if (parsed?.status === 'no-binary') return await disable(io)

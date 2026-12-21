@@ -2,6 +2,7 @@ import type { PageSection, PaneFacts, RetrySource, RecoveryId } from '../../type
 import type { AllowRoot, Annotate, Claim, BlastRadius, NoteWrite, Notes, NotesExport, NotesImport, BoundaryCouplings, BoundaryRef, BranchDiff, BranchItem, Churn, ComponentDetail, Dashboard, FanIn, FileDetail, GitHead, GraphSearch, Listed, PathBetween, Related, Rescan, ScanProgress, SessionDiff, SessionLedger, SessionRev, TurnBrief, Violation } from '../../types'
 import { paneRecord, UPGRADE } from './coverage'
 export { coverageCaption } from './coverage'
+import { absolute } from './paths'
 import { printableDeep } from './printable'
 import { stalledReason } from './scan-progress'
 
@@ -192,9 +193,18 @@ export function detailLines(detail: ComponentDetail, name: string): string[] {
 }
 
 /** A file's detail from the wrapper's stdout; null for silence or anything unexpected. */
-export function parseFileDetail(stdout: string): FileDetail | null {
+export function parseFileDetail(stdout: string, request?: { dashboard: Dashboard | null; snapshot: string | null; name: string }): FileDetail | null {
   const parsed = parse(stdout, FILE, [], FILE_OBJECTS) as FileDetail | null
   const leads = parsed?.historical
+  // A scan can publish between dashboard and file reads. Reject the entire
+  // enriched reply before the loader assigns it the dashboard's provenance.
+  if (request && parsed && (parsed.status === 'ok' || parsed.status === 'not-found') && (leads || parsed.sections?.history)) {
+    const { dashboard, name, snapshot } = request
+    if (!dashboard?.project_root || !dashboard.project_id || !snapshot || dashboard.snapshot_id !== snapshot ||
+      parsed.project_id !== dashboard.project_id || parsed.snapshot_id !== snapshot ||
+      parsed.path !== absolute(dashboard.project_root, name) ||
+      (parsed.status === 'ok' && parsed.file?.path !== name) || (leads && leads.path !== name)) return null
+  }
   if (leads && (!validLeads(leads.related) || !Array.isArray(leads.history?.reasons) ||
     !leads.activity || (typeof leads.activity.last_changed_at !== 'string' && leads.activity.last_changed_at !== null) ||
     leads.related.length !== parsed?.presentation?.history?.shown || (leads.next !== null && !validCursor(leads.next)))) return null

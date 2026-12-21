@@ -1,3 +1,4 @@
+import { request } from './loaders'
 import { failedDashboard } from '../__tests__/recovery'
 import { paneLayout } from '../lib/layout'
 import { currentInput } from './input'
@@ -95,4 +96,51 @@ test.each([true, false])('history stays outside structural totals (available %s)
   await p.activate('page:history', input.pageBinding)
   expect(await frame(true, 60)).toContain('Last.php')
   expect((await currentInput(p.io, true))?.pageAction).toBeUndefined()
+})
+
+test.each([
+  ['ok', 'snapshot'], ['not-found', 'snapshot'],
+  ['ok', 'project'], ['not-found', 'project'],
+  ['ok', 'seed'], ['not-found', 'seed'],
+  ['ok', 'graph path'], ['not-found', 'absolute path'],
+])('rejects enriched %s from a different %s and accepts the matching retry', async (status, mismatch) => {
+  const p = await failedDashboard()
+  const name = 'Seed.php '
+  const shown = { name, label: name, file: true as const }
+  const graph = { ...p.graph, snapshot_id: 's1' }
+  p.values.set('dashboard', graph)
+  p.values.set('view', { tab: 'churn', inspect: shown, selected: 0 })
+  p.values.set('refresh', { fetchedAt: 0, failed: false })
+  const side = { count: 0, items: [], boundaries: [] }
+  const answer = { state: 'complete', reasons: [] }
+  const run = p.io.process.run
+  let wrong = mismatch
+  p.io.process.run = async (...args) => ({
+    ...await run(...args),
+    stdout: JSON.stringify({
+      status, pane_format: 2, answer, sections: { history: answer }, presentation: { history: { shown: 1, found: 2, more: true } },
+      snapshot_id: wrong === 'snapshot' ? 's2' : 's1',
+      project_id: wrong === 'project' ? 'p2' : graph.project_id,
+      path: graph.project_root + '/' + (wrong === 'absolute path' ? name.trim() : name),
+      file: status === 'ok' ? { path: wrong === 'graph path' ? name.trim() : name, language: 'php', lines: 5, boundary: null, uses: side, dependents: side, components: side } : null,
+      historical: {
+        path: wrong === 'seed' ? name.trim() : name, activity: { commit_count: 12, author_count: 1, last_changed_at: null },
+        history: { available: true, reasons: [], covered_days: 30, requested_days: 30 }, related: [lead], next: cursor,
+      },
+    }),
+  })
+  await request(p.io, 'detail', shown)
+  await p.advance()
+  const cell = await p.io.state.detail.read()
+  expect(cell?.fileDetail).toBeNull()
+  expect(cell?.evidenceSnapshot).toBeUndefined()
+  const input = (await currentInput(p.io, true))!
+  expect(input.detail?.historical).toBeUndefined()
+  expect(input.pageAction).toBeUndefined()
+  expect(input.recovery).toBe('retry:detail')
+  wrong = ''
+  await p.activate('retry:detail')
+  const recovered = (await currentInput(p.io, true))!
+  expect(recovered.detail?.historical?.path).toBe(name)
+  expect(recovered.pageAction).toBe('page:history')
 })
