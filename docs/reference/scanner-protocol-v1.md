@@ -906,7 +906,9 @@ what `crate` names. Another root can add a declaration at any time, even when
 the file previously had no parent. When a lookup consults the declaring
 root or searches for a parent through `super`, the worker marks the inferred
 target `reads_partial: true` so Rust input changes refresh its contribution.
-Targets that never consult their parent keep ordinary direct reads.
+The core also refreshes readers of that target because its re-exports can
+change even when the file itself stays the same. Targets that never consult
+their parent keep ordinary direct reads.
 Explicit manifest targets keep their own roots.
 
 A file discovery hashes for the first time reaches every owner that read it

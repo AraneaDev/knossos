@@ -38,11 +38,11 @@ final readonly class LanguageDescriptor
      *                               root; the planner then rebuilds every cached file of this scanner
      *                               when a cached file it matches is gone. Adding one needs no rule:
      *                               the worker reads its absence, and every file shares that read.
-     * @param bool $directReads whether every contribution's reads name each file its facts came
+     * @param bool $directReads whether each contribution with complete reads names every file its facts came
      *                          from, so that rebuilding one of its files with the same bytes changes
      *                          nothing a reader of that file read. The planner then reaches a reader
-     *                          only through a file whose bytes changed, not through every owner a
-     *                          change rebuilt. A worker whose importer names only a module file and
+     *                          through changes to file bytes or rebuilt rows with incomplete reads.
+     *                          A worker whose importer names only a module file and
      *                          relies on the module's own reads for what it re-exports must not set it.
      * @param ?int $parallelWorkerMb what one worker holds at most, in mebibytes, for a language whose
      *                               batches may go to several workers at once; null for one that gets a
