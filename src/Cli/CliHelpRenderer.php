@@ -54,7 +54,9 @@ Usage:
                  command is written ./name)
   knossos usage
   knossos version [--json]
-  knossos doctor [--db=PATH] [--json]
+  knossos doctor [--db=PATH] [--json] [--clients]
+                 --clients checks Claude Code and Codex user registrations only.
+                 An isolated server_info probe leaves live connections unverified.
   knossos list-projects [--path=DIR] [--limit=N] [--offset=N] [--include-roots]
                         [--db=PATH] [--json]
                         [--response-profile=PROFILE] [--max-bytes=N]

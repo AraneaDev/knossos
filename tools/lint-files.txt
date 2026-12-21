@@ -502,6 +502,8 @@ php	src/Roots/RootGuard.php
 php	src/Roots/RootNotFoundException.php
 php	src/Roots/RootsFile.php
 php	src/Roots/StartClaim.php
+php	src/Runtime/ClientDiagnostics.php
+php	src/Runtime/ClientRegistration.php
 php	src/Runtime/DataDirectory.php
 php	src/Runtime/DoctorService.php
 php	src/Runtime/ErrorCode.php
@@ -1283,6 +1285,7 @@ php	tests/phpunit/Roots/RootGuardContainmentTest.php
 php	tests/phpunit/Roots/RootGuardTest.php
 php	tests/phpunit/Roots/RootsFileTest.php
 php	tests/phpunit/Roots/StartClaimTest.php
+php	tests/phpunit/Runtime/ClientDiagnosticsTest.php
 php	tests/phpunit/Runtime/DataDirectoryTest.php
 php	tests/phpunit/Runtime/DefaultDatabasePathTest.php
 php	tests/phpunit/Runtime/DoctorExtensionChecksTest.php
