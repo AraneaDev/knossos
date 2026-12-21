@@ -61,6 +61,24 @@ final class BenchmarkBudgetTest extends KnossosTestCase
         assertSame(['tiny.query_seconds 31.00 exceeds 30.00', 'tiny.sqlite_mb was not measured'], \benchmarkViolations('tiny', self::GENEROUS, $actual, true));
     }
 
+    /** Control measurements are mandatory even though only enabled costs have upper bounds. */
+    public function testMissingDisabledControlCannotPass(): void
+    {
+        $caps = $this->historyBudgets()['costs']['small'];
+        $sample = $caps + ['disabled' => $caps['combined']];
+        $sample['disabled']['peak_rss_bytes'] *= 2;
+        assertSame([], \benchmarkPhaseViolations('small.cold', $caps, $sample));
+        foreach (['peak_rss_bytes', 'overlap_rss_bytes', 'scan_seconds', 'query_seconds'] as $metric) {
+            $incomplete = $sample;
+            unset($incomplete['disabled'][$metric]);
+            $error = ["disabled.small.cold.$metric was not measured"];
+            assertSame($error, \benchmarkPhaseViolations('small.cold', $caps, $incomplete));
+            $incomplete['disabled'][$metric] = 0;
+            assertSame($error, \benchmarkPhaseViolations('small.cold', $caps, $incomplete));
+        }
+        assertSame(['disabled.small.cold was not measured'], \benchmarkPhaseViolations('small.cold', $caps, $caps));
+    }
+
     /** The combined measurement includes both live command trees and their children. */
     public function testConcurrentMemory(): void
     {
@@ -109,8 +127,18 @@ final class BenchmarkBudgetTest extends KnossosTestCase
             self::assertGreaterThan(0, $worker['git_calls']);
             self::assertGreaterThan(0, $worker['bulk_commits']);
             self::assertGreaterThan($worker['sidecar_bytes'], $total['storage_bytes']);
-            self::assertGreaterThan(0, $total['overlap_rss_bytes']);
-            self::assertGreaterThanOrEqual($worker['peak_rss_bytes'], $total['peak_rss_bytes']);
+            if (is_dir('/proc/self')) {
+                self::assertGreaterThan(0, $total['overlap_rss_bytes']);
+                self::assertGreaterThanOrEqual($worker['peak_rss_bytes'], $total['peak_rss_bytes']);
+                self::assertGreaterThan(0, $row['disabled']['overlap_rss_bytes']);
+                self::assertGreaterThan(0, $row['disabled']['peak_rss_bytes']);
+            } else {
+                foreach (['disabled', 'combined', 'history'] as $group) {
+                    assertContains("$group.small.$phase.peak_rss_bytes was not measured", $errors);
+                }
+                assertContains("disabled.small.$phase.overlap_rss_bytes was not measured", $errors);
+                assertContains("combined.small.$phase.overlap_rss_bytes was not measured", $errors);
+            }
             assertSame($total['graph_bytes'] + $total['cache_bytes'] + $worker['sidecar_bytes'], $total['storage_bytes']);
             assertSame(0, $row['disabled']['sidecar_bytes']);
             assertSame(0, $row['disabled']['git_log_calls']);

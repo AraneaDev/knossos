@@ -238,7 +238,23 @@ function benchmarkHistoryErrors(array $history, array $sizes): array
 }
 
 /**
- * Each capped metric represents positive work on this seeded corpus.
+ * Check one scheduled comparison, including the uncapped disabled control.
+ *
+ * @return list<string>
+ */
+function benchmarkPhaseViolations(string $name, array $caps, array $sample): array
+{
+    $required = array_fill_keys(BENCHMARK_COSTS['combined'], null);
+    $violations = benchmarkCostViolations("disabled.$name", $required, $sample['disabled'] ?? []);
+    foreach (array_keys(BENCHMARK_COSTS) as $group) {
+        array_push($violations, ...benchmarkCostViolations("$group.$name", $caps[$group], $sample[$group] ?? []));
+    }
+    return $violations;
+}
+
+/**
+ * Each required metric represents positive work on this seeded corpus.
+ * A null upper bound requires the sample without limiting its magnitude.
  * In particular, a lost RSS sample cannot pass a memory cap as zero.
  *
  * @return list<string>
@@ -253,7 +269,7 @@ function benchmarkCostViolations(string $name, array $limits, array $actual): ar
         $value = $actual[$metric] ?? null;
         if (budgetNumberError($metric, $value, 0) !== null || $value <= 0) {
             $violations[] = "$name.$metric was not measured";
-        } elseif ($value > $limit) {
+        } elseif ($limit !== null && $value > $limit) {
             $violations[] = "$name.$metric $value exceeds $limit";
         }
     }

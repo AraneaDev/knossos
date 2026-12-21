@@ -492,9 +492,7 @@ try {
             $samples = benchmarkHistory($temporaryRoot . '/history-' . $size, $limits['files_per_language'], $results[$size]['actual']['corpus_sha256']);
             $costs[$size] = ['corpus_sha256' => $results[$size]['actual']['corpus_sha256'], 'limits' => $caps] + $samples;
             foreach (BENCHMARK_PHASES as $phase) {
-                foreach (BENCHMARK_COSTS as $group => $metrics) {
-                    array_push($violations, ...benchmarkCostViolations("$group.$size.$phase", $caps[$group], $samples[$phase][$group] ?? []));
-                }
+                array_push($violations, ...benchmarkPhaseViolations("$size.$phase", $caps, $samples[$phase] ?? []));
             }
         }
     }
