@@ -1,6 +1,7 @@
 import { request } from './loaders'
 import { failedDashboard } from '../__tests__/recovery'
 import { paneLayout } from '../lib/layout'
+import { historyBlocks } from '../lib/file-history'
 import { currentInput } from './input'
 import { expect, test } from 'vitest'
 import { churnInput } from '../lib/churn'
@@ -43,6 +44,23 @@ test.each(['window_limit', 'shallow'])('the %s chart and coverage row disclose i
 
 const cursor = 'a'.repeat(64)
 const lead = { path: 'Other.php', shared_commits: 3, seed_commits: 12, related_commits: 4, union_commits: 13, score: 3 / 13 }
+
+test('compact historical leads preserve distinct whitespace in quoted paths', () => {
+  const paths = ['a b.php', 'a  b.php', 'a\\u0020\\u0020b.php', 'a\u00a0b.php']
+  const [block] = historyBlocks({
+    historical: {
+      path: 'Seed.php', next: null, related: paths.map(path => ({ ...lead, path })),
+      activity: { commit_count: 12, author_count: 1, last_changed_at: null },
+      history: {
+        state: 'current', available: true, generation: 'g', covered_days: 30, requested_days: 30,
+        cutoff: null, reasons: [], commits_examined: 13, seed_commits: 12, exclusions: null,
+      },
+    },
+    leadCounts: { shown: paths.length, found: paths.length, more: false },
+  })
+  const lines = block!.make(56, 32)!.body.map(row => row.segments.map(s => s.text).join('').trim())
+  expect(lines.filter(line => line.startsWith('"')).map(line => JSON.parse(line.split(' · ')[0]!))).toEqual(paths)
+})
 
 test.each([true, false])('history stays outside structural totals (available %s)', async available => {
   const p = await failedDashboard()

@@ -9,6 +9,12 @@ export type HistoryInput = {
   historyFailure?: string
 }
 
+/** Keep quoted paths reversible when wrapValue reduces each whitespace run to one space. */
+function quotedPath(path: string): string {
+  return JSON.stringify(path).replace(/\s+/gu, run => run === ' ' ? run :
+    Array.from(run, char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0')).join(''))
+}
+
 /** History is an independent page of observations. It never enters the dependency walk. */
 export function historyBlocks(detail: HistoryInput): Block[] {
   const { historical: result, leadCounts: counts, historyFailure } = detail
@@ -35,7 +41,7 @@ export function historyBlocks(detail: HistoryInput): Block[] {
       const first = counts.shown - related.length + 1
       lines.push(`Co-edits ${first === counts.shown ? first : first + '–' + counts.shown} of ${counts.found} observed · shared / union`)
       for (const pair of related) {
-        lines.push(`${JSON.stringify(pair.path)} · ${pair.shared_commits} shared · seed ${pair.seed_commits} · other ${pair.related_commits} · ${pair.shared_commits}/${pair.union_commits}`)
+        lines.push(`${quotedPath(pair.path)} · ${pair.shared_commits} shared · seed ${pair.seed_commits} · other ${pair.related_commits} · ${pair.shared_commits}/${pair.union_commits}`)
       }
       if (counts.more && !result.next) lines.push(result.expired ? 'Page expired · reopen file to restart' : 'More unavailable · rerun file-history with --limit=100')
     } else lines.push('No pairs observed with 3+ shared commits')

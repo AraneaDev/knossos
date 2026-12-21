@@ -30,6 +30,14 @@ describe('the dig reminder', () => {
     expect(run([['mcp__knossos__impact_analysis'], ['Bash', { command: '  grep -rn foo .' }], ['Read']]).reminders).toHaveLength(1)
   })
 
+  it('counts file history as a question or a follow-up lookup, skipping its continuation', () => {
+    const history = 'mcp__knossos__file_history'
+    const { dig, reminders } = run([[history], ['mcp__knossos__continue_result'], ['Read']])
+    expect(reminders).toEqual([])
+    expect(observe(dig, 'Grep', {}).remind).toEqual(expect.stringContaining('file_history, then 2 lookups'))
+    expect(run([['mcp__knossos__file_context'], [history], ['Read']]).reminders).toEqual([expect.stringContaining('file_context, then 2 lookups')])
+  })
+
   it('treats a continuation as part of the same answer and keeps counting independent lookups', () => {
     const page = 'mcp__knossos__continue_result'
     expect(run([[page], ['Read'], ['Grep']]).dig).toEqual(freshDig())
