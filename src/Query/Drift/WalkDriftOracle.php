@@ -79,7 +79,7 @@ final readonly class WalkDriftOracle implements DriftOracle
      */
     public function drift(string $projectId, string $activeScanId, string $root, ?string $finishedAt): ?DriftCounts
     {
-        if ($this->budget?->spent() || !is_dir($root)) {
+        if ($this->budget?->spent() || str_starts_with($root, 'bundle://') || !is_dir($root)) {
             return null;
         }
         // A cheap early exit on the rows alone, so a project far past the

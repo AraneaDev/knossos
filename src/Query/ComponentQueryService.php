@@ -320,13 +320,13 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
         $where = 'WHERE e.project_id = ? AND e.target_id IN (' . $targetPlaceholders . ') AND e.kind IN (' . $kindPlaceholders . ') '
             . 'AND ' . UsageRanking::CONFIDENCE . ' IN (' . $confidencePlaceholders . ')' . ($excludeTests ? ' AND NOT ' . self::IN_TEST_SQL : '');
         $whereParameters = [$projectId, ...$targetIds, ...$edgeKinds, ...$allowedConfidence, ...($excludeTests ? [ReportableComponent::TEST_ROLE] : [])];
-        $ranking = new UsageRanking($this->pdo, $this->historyIndex, $this->budget);
+        $ranking = new UsageRanking($this->pdo, $this->historyIndex, $this->budget, $minConfidence);
         $context = $ranking->seed($projectId, $project['root_realpath'], $target['id']);
         $observed = $ranking->rows($context, $target['id'], self::IN_TEST_SQL, $where, $whereParameters, $supertypes, $limit);
         [$rows, $truncated] = Page::cut($observed, $limit);
-        [$totalMatched, $outsideTests] = $truncated
+        [$totalMatched, $outsideTests, $unlocated] = $truncated
             ? $ranking->totals(self::IN_TEST_SQL, $where, $whereParameters)
-            : [count($rows), count(array_filter($rows, static fn(array $row): bool => (int) $row['in_test'] === 0))];
+            : [count($rows), count(array_filter($rows, static fn(array $row): bool => (int) $row['in_test'] === 0)), in_array(1, array_column($rows, 'unlocated'), true)];
         $usages = [];
         $evidence = [];
         foreach ($rows as $row) {
@@ -343,9 +343,9 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
             }
         }
 
-        $limited = $ranking->missingSiteIdentity($projectId, $edgeKinds);
+        $reason = $ranking->missingSiteIdentity($projectId, $edgeKinds) ? 'strict_bundle_site_redaction' : ($unlocated ? 'unlocated_call_evidence' : null);
         $bounds = [
-            ...($limited ? ['count_unit' => 'graph_edges'] : []),
+            ...($reason === null ? [] : ['count_unit' => $unlocated ? 'usage_observations' : 'graph_edges']),
             'limit' => $limit, 'total_matched' => $totalMatched, 'outside_tests' => $outsideTests, 'total_shown' => count($usages),
             'observed' => count($observed), 'edge_kinds' => $edgeKinds, 'truncation_reasons' => $truncated ? ['result_limit'] : [],
         ];
@@ -359,9 +359,9 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
                 'bounds' => $bounds,
             ],
             $evidence,
-            [$limited ? 'Strict redaction removed site metadata. Repeated calls and constructions may share one graph edge.' : 'Usage sites are static occurrences; dynamic dispatch, reflection, and string-based references are not resolved.'],
+            [QueryCoverage::usageWarning($bounds)],
             $truncated,
-            answer: $limited ? Answer::partial('strict_bundle_site_redaction') : Answer::complete(),
+            answer: $reason === null ? Answer::complete() : Answer::partial($reason),
             historyGeneration: array_column($observed, 'shared_commits') === [] ? null : $context?->generation,
             ranked: ['usages' => $observed],
             presentation: QueryCoverage::lists(['usages' => $usages], ['usages' => $totalMatched]),

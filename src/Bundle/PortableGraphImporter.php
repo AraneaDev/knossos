@@ -347,25 +347,40 @@ final readonly class PortableGraphImporter
     private function edgeAttributes(array $edge): string
     {
         $json = $this->jsonObject($edge['attributes_json'] ?? '{}');
-        $sites = json_decode($json, false, 64, JSON_THROW_ON_ERROR)->_call_sites ?? null;
-        if ($sites === null) {
+        $attributes = (array) json_decode($json, false, 64, JSON_THROW_ON_ERROR);
+        if (array_key_exists('_call_end', $attributes) || array_key_exists('_call_inferred', $attributes)) {
+            throw new InvalidArgumentException('Invalid call sites.');
+        }
+        if (!array_key_exists('_call_sites', $attributes)) {
             return $json;
         }
-        if (!in_array($edge['kind'] ?? null, ['calls', 'constructs'], true) || !is_array($sites) || count($sites) < 2) {
+        $sites = $attributes['_call_sites'];
+        if (!in_array($edge['kind'] ?? null, ['calls', 'constructs'], true) || !is_array($sites) || $sites === []) {
             throw new InvalidArgumentException('Invalid call sites.');
         }
         $previous = -1;
-        foreach ($sites as $site) {
+        foreach ($sites as $index => $site) {
             if (!is_array($site) || !in_array(count($site), [4, 5], true)
                 || !is_int($site[0]) || $site[0] < 1 || !is_int($site[1]) || $site[1] < $site[0]
-                || !is_int($site[3]) || $site[3] <= $previous
-                || (count($site) === 5 && !$site[4] instanceof stdClass && !is_array($site[4]))) {
+                || (count($site) === 5 && !$this->siteQualifications($site[4]))) {
+                throw new InvalidArgumentException('Invalid call sites.');
+            }
+            // Only a leading fallback can have no offset or stand alone.
+            $end = $site[3];
+            if ($end === null ? $index !== 0 : (!is_int($end) || $end <= $previous || count($sites) === 1)) {
                 throw new InvalidArgumentException('Invalid call sites.');
             }
             $this->confidence($site[2]);
-            $previous = $site[3];
+            $previous = $end ?? -1;
         }
         return $json;
+    }
+
+    /** Qualifications are returned to clients, so reserve internal worker and graph keys. */
+    private function siteQualifications(mixed $attributes): bool
+    {
+        return ($attributes instanceof stdClass || is_array($attributes))
+            && array_intersect(['_call_end', '_call_inferred', '_call_sites'], array_keys((array) $attributes)) === [];
     }
 
     /** Re-encode an attributes object for storage, rejecting anything unencodable. */

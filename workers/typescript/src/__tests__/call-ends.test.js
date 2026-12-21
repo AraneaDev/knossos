@@ -56,3 +56,12 @@ it("keeps calls without invented offsets after malformed UTF-8", () => {
     for (const call of calls)
         expect(call.attributes).not.toHaveProperty("_call_end");
 });
+
+it("distinguishes a builder declaration from explicit calls", () => {
+    const source =
+        "export const select = (() => { function inner() { return 1; } inner(); inner(); return inner; })();";
+    const { edges } = scan({ "builder.ts": source });
+    expect(
+        edges.filter((edge) => edge.kind === "calls").map((e) => e.attributes),
+    ).toEqual([{ _call_inferred: true }, { _call_end: 68 }, { _call_end: 77 }]);
+});

@@ -79,6 +79,87 @@ final class RelevanceParityTest extends KnossosTestCase
         }
     }
 
+    #[Group('typescript-scanner')]
+    public function testBuilderEvidenceDoesNotEraseLocatedCalls(): void
+    {
+        $root = self::scratchDirectory('builder-calls');
+        $pdo = $this->freshTestDatabase();
+        $scanner = new ProjectScanService($pdo, self::repositoryRoot(), [$root]);
+        $query = ArchitectureQueryService::forDatabase($pdo);
+        $bundles = new GraphBundleService($pdo);
+        $baseline = null;
+        foreach ([2, 1, 0] as $calls) {
+            file_put_contents("$root/builder.ts", 'export const select = (() => { function inner() { return 1; } ' . str_repeat('inner(); ', $calls) . 'return inner; })();');
+            $scan = $scanner->scan($root);
+            $id = $scan->projectId;
+            if ($baseline !== null) {
+                $diff = $query->services()->diffQueries->snapshotDiff($id, $baseline);
+                self::assertSame(0, $diff->data['changes']['relationships']['counts']['changed']);
+                self::assertStringNotContainsString('"_call_', json_encode($diff, JSON_THROW_ON_ERROR));
+            }
+            $baseline = $scan->snapshotId;
+            self::assertSame(0, $scanner->scan($root)->data['parsed_files']);
+            foreach ([$id, $bundles->import($bundles->export($id, 'paths'))->projectId] as $project) {
+                $result = $query->listUsages($project, 'inner', ['calls'], limit: 1);
+                $rows = $result->ranked['usages'];
+                self::assertSame(max(1, $calls), $result->presentation['usages']['found']);
+                self::assertCount(1, array_unique(array_column($rows, 'edge_id')));
+                self::assertSame(array_slice([68, 77], 0, $calls), array_values(array_filter(array_column($rows, 'call_end'))));
+                self::assertSame('partial', $result->answer->state);
+                self::assertSame(['unlocated_call_evidence'], $result->answer->reasons);
+                self::assertStringContainsString('inferred', $result->summary);
+                self::assertSame($calls ? 'direct_reference' : 'inferred_call', $rows[0]['reason_code']);
+                self::assertSame($calls ? [] : ['inferred_from' => 'builder'], $result->data['usages'][0]['attributes']);
+                self::assertStringNotContainsString('"_call_', json_encode($result, JSON_THROW_ON_ERROR));
+            }
+        }
+    }
+
+    public function testBundlesRejectMisplacedFallbacksAndWorkerOnlyMarkers(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $repository->completeScan($ids['project'], $ids['scan']);
+        $bundles = new GraphBundleService($pdo);
+        foreach ([
+            '{"_call_sites":[[1,1,"certain",5],[1,1,"certain",null]]}',
+            '{"_call_sites":[[1,1,"certain",null,{"_call_inferred":true}]]}',
+            '{"_call_end":9}',
+        ] as $json) {
+            $pdo->prepare("UPDATE edges SET attributes_json = ? WHERE kind = 'calls'")->execute([$json]);
+            $bytes = $bundles->export($ids['project']);
+            $error = captureThrows(fn() => $bundles->import($bytes), \InvalidArgumentException::class);
+            self::assertSame('Invalid call sites.', $error->getMessage());
+        }
+    }
+
+    public function testMixedCallsRespectConfidenceAndQualificationsEvenBeyondTheCut(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $path = 'src/Checkout.php';
+        $collapse = new EdgeCollapse($ids['project'], [$path => $ids['file']]);
+        foreach ([[50, Confidence::Probable], [55, Confidence::Possible], [null, Confidence::Certain]] as [$end, $confidence]) {
+            $edge = new EdgeFact('calls', 'source', 'target', Origin::Ast, $confidence, new Evidence($path, 12, 12), ['_call_end' => $end, 'profile' => $end ?? 'unknown']);
+            $collapse->add($edge, $ids['checkout'], $ids['invoice'], 'test');
+        }
+        $record = array_values($collapse->records())[0];
+        $repository->completeScan($ids['project'], $ids['scan']);
+        $pdo->prepare("UPDATE edges SET attributes_json = ? WHERE kind = 'calls'")->execute([json_encode($record['attributes'], JSON_THROW_ON_ERROR)]);
+        $query = ArchitectureQueryService::forDatabase($pdo);
+        $all = $query->listUsages($ids['project'], $ids['invoice']);
+        self::assertSame(['probable', 'possible'], array_column($all->data['usages'], 'confidence'));
+        self::assertSame([['profile' => 50], ['profile' => 55]], array_column($all->data['usages'], 'attributes'));
+        $certain = $query->listUsages($ids['project'], $ids['invoice'], minConfidence: 'certain');
+        self::assertSame('unknown', $certain->data['usages'][0]['attributes']['profile']);
+        self::assertSame('unlocated_call', $certain->data['usages'][0]['reason_code']);
+        self::assertSame('partial', $certain->answer->state);
+        foreach ([1, 2, 3] as $i) {
+            $repository->saveEdge("earlier$i", $ids['project'], 'calls', $ids['checkout'], $ids['invoice'], $ids['file'], $i, $i, 'ast', 'certain', [], 'test', $ids['scan']);
+        }
+        $limited = $query->listUsages($ids['project'], $ids['invoice'], limit: 1);
+        self::assertSame(5, $limited->data['bounds']['total_matched']);
+        self::assertSame('partial', $limited->answer->state);
+    }
+
     public function testRepeatedConstructorSites(): void
     {
         [$query, $id] = $this->fixture(static function (string $root): void {

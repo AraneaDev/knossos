@@ -14,6 +14,14 @@ use PHPUnit\Framework\Attributes\Group;
 final class ListUsagesTest extends KnossosTestCase
 {
     #[Group('query')]
+    public function testMaximumLimitSuggestsNarrowingTheSearch(): void
+    {
+        $summary = \Knossos\Query\QueryCoverage::usageSummary('Service', ['total_matched' => 502, 'total_shown' => 500, 'observed' => 501, 'outside_tests' => 502, 'limit' => 500]);
+        self::assertStringContainsString('narrow', $summary);
+        self::assertStringNotContainsString('larger limit', $summary);
+    }
+
+    #[Group('query')]
     public function testListsEveryUsageOccurrenceWithEvidence(): void
     {
         [$pdo, $repository, $ids] = $this->storeFixture();

@@ -443,7 +443,7 @@ final class RecoveryReadCounter extends PDOStatement
     {
         ++$this->reads->total;
         if (str_contains($this->queryString, 'AS dependent_files')) {
-            $this->reads->fanIn = $this->reads->total;
+            $this->reads->fanIn ??= $this->reads->total;
         }
         if (str_contains($this->queryString, 'HAVING COUNT(DISTINCT CASE')) {
             $this->reads->roots = true;

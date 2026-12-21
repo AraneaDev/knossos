@@ -146,10 +146,10 @@ final class EdgeCollapse
             $attributes['type_only_variants'] = $variants;
         }
 
-        unset($attributes['_call_end'], $attributes['_call_sites']);
-        if (in_array($winner->kind, ['calls', 'constructs'], true) && count($edges) > 1) {
+        unset($attributes['_call_end'], $attributes['_call_sites'], $attributes['_call_inferred']);
+        if (in_array($winner->kind, ['calls', 'constructs'], true) && (count($edges) > 1 || isset($winner->attributes['_call_inferred']))) {
             $sites = self::callSites($winner, $edges);
-            if (count($sites) > 1) {
+            if ($sites !== []) {
                 $attributes['_call_sites'] = $sites;
             }
         }
@@ -159,29 +159,49 @@ final class EdgeCollapse
 
     /**
      * Preserve byte-addressable call sites without multiplying graph edges.
-     * Workers without offsets retain the existing collapsed representation.
-     * Bound storage to one compact tuple per distinct emitted position.
+     * A leading null offset holds the strongest unlocated observation.
+     * It can establish the relationship when no located site passes the
+     * filter, but cannot establish an additional distinct invocation.
      * @param list<EdgeFact> $edges
-     * @return list<array{int,int,string,int,4?:array<mixed>}>
+     * @return list<array{int,int,string,int|null,4?:array<mixed>}>
      */
     private static function callSites(EdgeFact $winner, array $edges): array
     {
         $sites = [];
+        $unlocated = null;
         foreach ($edges as $edge) {
             $end = $edge->attributes['_call_end'] ?? null;
-            if (!is_int($end) || $end < 0 || $edge->evidence->relativePath !== $winner->evidence->relativePath) {
-                return [];
+            if ($edge->evidence->relativePath !== $winner->evidence->relativePath) {
+                continue;
+            }
+            if (!is_int($end) || $end < 0) {
+                if ($unlocated === null || self::compareStrength($edge, $unlocated) > 0) {
+                    $unlocated = $edge;
+                }
+                continue;
             }
             if (!isset($sites[$end]) || self::compareStrength($edge, $sites[$end]) > 0) {
                 $sites[$end] = $edge;
             }
         }
+        if ($sites === [] && !isset($unlocated->attributes['_call_inferred'])) {
+            return [];
+        }
+        if ($unlocated !== null) {
+            $sites[-1] = $unlocated;
+        }
+        if (count($sites) === 1 && $unlocated === null) {
+            return [];
+        }
         ksort($sites, SORT_NUMERIC);
         $rows = [];
         foreach ($sites as $end => $site) {
             $attributes = $site->attributes;
-            unset($attributes['_call_end'], $attributes['_call_sites']);
-            $rows[] = [$site->evidence->startLine, $site->evidence->endLine, $site->confidence->value, $end, ...($attributes === [] ? [] : [$attributes])];
+            if (($attributes['_call_inferred'] ?? false) === true) {
+                $attributes['inferred_from'] = 'builder';
+            }
+            unset($attributes['_call_end'], $attributes['_call_sites'], $attributes['_call_inferred']);
+            $rows[] = [$site->evidence->startLine, $site->evidence->endLine, $site->confidence->value, $end === -1 ? null : $end, ...($attributes === [] ? [] : [$attributes])];
         }
         return $rows;
     }
