@@ -13,6 +13,7 @@ use Knossos\Scan\ScanOptions;
 use Knossos\Scan\ScanProgress;
 use Knossos\Store\ScanBusyException;
 use Knossos\Tests\Phpunit\KnossosTestCase;
+use Knossos\Tests\Phpunit\Support\FakeWorker;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -47,6 +48,44 @@ final class ProjectScanServiceContractTest extends KnossosTestCase
             self::assertSame(1, $result->data['parsed_files']);
         }
         self::assertSame([[], []], $atReconcile);
+    }
+
+    /** A worker that finishes parsing but ignores shutdown must not hold up reconciliation. */
+    #[Group('scan')]
+    public function testOneShotStalledShutdownDoesNotWaitForTheRequestTimeout(): void
+    {
+        $root = self::scratchDirectory();
+        file_put_contents($root . '/Example.php', '<?php class Example {}');
+        $record = self::scratchFile();
+        $installation = self::scratchDirectory();
+        mkdir($installation . '/workers/php/bin', 0o777, true);
+        file_put_contents($installation . '/workers/php/bin/worker', sprintf(
+            "<?php\n\$argv = [__FILE__, 'per_file_stall_shutdown', %s, '0', %s];\nrequire %s;\n",
+            var_export($record, true),
+            var_export(FakeWorker::manifestForPackaged('php'), true),
+            var_export(FakeWorker::path(), true),
+        ));
+        $reconcile = null;
+        $heartbeat = null;
+        $progress = new ScanProgress(static function (string $line) use (&$reconcile, &$heartbeat): void {
+            $stage = json_decode($line, true)['stage'];
+            if ($stage === 'reconcile') {
+                $reconcile = hrtime(true);
+            } elseif ($stage === 'heartbeat' && $reconcile === null) {
+                $heartbeat = hrtime(true);
+            }
+        }, heartbeatMs: 50);
+        $service = new ProjectScanService($this->freshTestDatabase(), $installation, [$root]);
+        $result = $service->scan($root, new ScanOptions(cancellation: $progress->watching(null), workerTimeoutMs: 3000, progress: $progress, releaseWorkers: true));
+        self::assertSame(1, $result->data['parsed_files']);
+        self::assertSame([], $result->data['degraded_languages']);
+        self::assertNotNull($reconcile);
+        [$pid, $started] = file($record . '.shutdown', FILE_IGNORE_NEW_LINES);
+        self::assertGreaterThan((int) $started, $heartbeat, 'Progress must continue while awaiting shutdown.');
+        self::assertLessThan(2_000_000_000, $reconcile - (int) $started);
+        if (function_exists('posix_kill')) {
+            self::assertFalse(posix_kill((int) $pid, 0), 'The stalled worker must be reaped.');
+        }
     }
 
     /** Cancellation leaves a reusable service able to start and retain a fresh worker. */

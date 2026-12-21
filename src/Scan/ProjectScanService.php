@@ -168,6 +168,9 @@ final class ProjectScanService implements ProjectScanner
 
                 // The stage's wall time: the languages' own timings overlap when they run at once.
                 $language = $clock->time('languages', function () use ($plan, $cancellation, $options): LanguageScanResult {
+                    if ($options->releaseWorkers) {
+                        $this->workerPool->beginOneShot($cancellation);
+                    }
                     try {
                         return $this->languageRunner->run($plan, $cancellation, $options->progress);
                     } finally {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Scan;
 
+use Knossos\Cancellation\CancellationToken;
 use Knossos\Scanner\Worker\{ProcessScannerClient, WorkerExecutionPolicy};
 use Throwable;
 
@@ -17,6 +18,7 @@ class LanguageWorkerPool
 {
     /** @var array<string, ProcessScannerClient> */
     private array $clients = [];
+    private ?CancellationToken $oneShot = null;
     private ?int $timeoutMs = null;
     private ?int $memoryMb = null;
     private bool $policySeen = false;
@@ -115,12 +117,24 @@ class LanguageWorkerPool
         }
     }
 
-    /** Stop every worker; called on the way out of a scan, including a failed one. */
+    /** Apply the one-shot shutdown budget even if the runner closes the pool after a failure. */
+    public function beginOneShot(CancellationToken $cancellation): void
+    {
+        $this->oneShot = $cancellation;
+    }
+
+    /** Stop every worker, including when a scan failed or was cancelled. */
     public function shutdown(): void
     {
+        // Share half a second across all shutdown replies. The channel polls
+        // while writing and reading, then the supervisor still reaps each tree.
+        $token = $this->oneShot;
+        $this->oneShot = null;
+        $deadline = hrtime(true) + 500_000_000;
+        $cancelled = $token === null ? null : static fn(): bool => $token->isCancelled() || hrtime(true) >= $deadline;
         foreach ($this->clients as $client) {
             try {
-                $client->shutdown();
+                $client->shutdown($cancelled);
             } catch (Throwable) {
             }
         }
