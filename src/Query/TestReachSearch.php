@@ -254,7 +254,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
             if ($reason === null && $budget?->spent()) {
                 $reason = 'time_limit';
             }
-            $reason ??= $launchesOnly ? null : $this->meetLoaders($projectId, $reading, $roots, $walk, $found, $next, $level + 1, $budget);
+            $reason ??= $launchesOnly ? null : $this->meetLoaders($projectId, $reading, $roots, $walk, $found, $next, $level + 1, $minimumRank, $budget);
             $reading = $launched;
         }
         // Also when a bound cut the level: what it did visit is reported.
@@ -373,9 +373,9 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
      * @param array<string, true> $found
      * @param array<string, true> $next
      */
-    private function meetLoaders(string $projectId, array $reading, array $roots, array &$walk, array &$found, array &$next, int $distance, ?RequestBudget $budget): ?string
+    private function meetLoaders(string $projectId, array $reading, array $roots, array &$walk, array &$found, array &$next, int $distance, int $minimumRank, ?RequestBudget $budget): ?string
     {
-        foreach ($this->harness->ofEntries($projectId, $reading, $budget) as $entry => $loaders) {
+        foreach ($this->harness->ofEntries($projectId, $reading, $budget, $minimumRank) as $entry => $loaders) {
             $viaWiring = isset($roots[$entry]) || ($walk['wired'][$entry] ?? false);
             foreach ($loaders as $test) {
                 self::observe($walk, $test, (string) $entry, true, $viaWiring, $distance, isset($found[$test]));
@@ -420,7 +420,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
         if ($this->now() > $deadline) {
             return [true, null];
         }
-        foreach ($this->harness->ofEntries($projectId, $frontier, $request) as $loaders) {
+        foreach ($this->harness->ofEntries($projectId, $frontier, $request, $minimumRank) as $loaders) {
             if (array_diff_key(array_flip($loaders), $seen) !== []) {
                 return [true, null];
             }

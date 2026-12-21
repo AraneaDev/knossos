@@ -89,6 +89,13 @@ final class UntestedPluginHarnessTest extends KnossosTestCase
             $search = (new TestReachSearch($pdo))->search($projectId, [self::idOf($pdo, $projectId, 'plugins/a/hooks/helper.ts#helper')], 1, ['calls'], 1, PHP_INT_MAX);
             self::assertSame([], $search['tests']);
             self::assertTrue($search['depth_horizon']);
+
+            $entry = self::idOf($pdo, $projectId, 'plugins/a/hooks/register.ts#register');
+            $reach = new TestReachSearch($pdo);
+            foreach ([2, 3] as $minimumRank) {
+                self::assertFalse($reach->search($projectId, [$entry], 0, ['calls'], $minimumRank, PHP_INT_MAX)['depth_horizon']);
+                self::assertSame([], $reach->search($projectId, [$entry], 1, ['calls'], $minimumRank, PHP_INT_MAX)['tests']);
+            }
         } finally {
             $this->removeTempTree($root);
         }
@@ -115,6 +122,14 @@ final class UntestedPluginHarnessTest extends KnossosTestCase
             self::assertNull($search['support'][$test]['start_line']);
             self::assertArrayNotHasKey('target_id', $search['support'][$test]);
             self::assertArrayNotHasKey('edge_kind', $search['support'][$test]);
+
+            // A stricter minimum leaves only the certain path through the composition root.
+            foreach ([2, 3] as $minimumRank) {
+                $strict = (new TestReachSearch($pdo))->search($project, [$helper], 2, ['calls'], $minimumRank, PHP_INT_MAX);
+                self::assertSame('certain', $strict['support'][$test]['path_confidence']);
+                self::assertTrue($strict['wired'][$test]);
+                self::assertSame($wire, $strict['support'][$test]['target_id']);
+            }
         } finally {
             $this->removeTempTree($root);
         }

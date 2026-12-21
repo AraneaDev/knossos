@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use Knossos\Classification\PluginHooksEntryRule;
+use Knossos\Scanner\Protocol\ConfidenceRank;
 use Knossos\Scanner\Protocol\ErasedTypeEdge;
 use Knossos\Store\ChunkedInQuery;
 use PDO;
@@ -68,13 +69,18 @@ final class PluginHarness
 
     /**
      * The same for the hooks entries among `$ids` only: for a walk that meets
-     * a few nodes, which must not read the whole project for them.
+     * a few nodes, which must not read the whole project for them. A harness
+     * load is only possible, so stricter walks can skip the lookup entirely.
      *
      * @param list<string> $ids
      * @return array<string, list<string>> entry id => the test module ids loading it
      */
-    public function ofEntries(string $projectId, array $ids, ?RequestBudget $budget = null): array
+    public function ofEntries(string $projectId, array $ids, ?RequestBudget $budget = null, int $minimumRank = 1): array
     {
+        if ($minimumRank > ConfidenceRank::NAMES['possible']) {
+            return [];
+        }
+
         $rows = ChunkedInQuery::rows(
             $this->pdo,
             'SELECT node_id, attributes_json FROM classifications INDEXED BY classifications_project_node_idx WHERE project_id = ? AND role = ? AND node_id IN (%s)',
