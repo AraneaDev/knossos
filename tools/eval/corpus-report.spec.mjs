@@ -1,6 +1,14 @@
-import { expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { privateFixture } from "./fixtures/private.mjs";
+import { removeTemp } from "./fixtures/tmp.mjs";
+import { afterAll, expect, it } from "vitest";
 import { replayCase } from "./corpus-query.mjs";
-import { scoreCorpus } from "./corpus-report.mjs";
+import { freezeCorpus, scoreCorpus } from "./corpus-report.mjs";
+
+afterAll(removeTemp);
 
 const keysSha256 = "f".repeat(64);
 const tests = (...paths) => ({ test_files: paths.map((path) => ({ path })) });
@@ -58,8 +66,8 @@ async function run(cases, analyzer, answer, prefix = "project") {
                                   evidence: [
                                       {
                                           component_id: "s",
-                                          path: "app",
-                                          start_line: 2,
+                                          path: query.resolve.path,
+                                          start_line: query.resolve.line,
                                       },
                                   ],
                               }
@@ -70,7 +78,11 @@ async function run(cases, analyzer, answer, prefix = "project") {
                             project_id,
                             snapshot_id: snapshot,
                             schema_version: 2,
-                            answer: { state: data.state ?? "complete" },
+                            answer: {
+                                state: data.state ?? "complete",
+                                reasons: data.reasons,
+                            },
+                            summary: data.summary,
                             ...payload,
                         },
                     };
@@ -391,5 +403,190 @@ it("requires a project identity even for unsupported and failed attempts", async
         delete row.project_id;
         expect(() => scoreCorpus(input)).toThrow(/project/);
         row.project_id = id;
+    }
+});
+
+const digest = (text) => createHash("sha256").update(text).digest("hex");
+
+/** Exercise the freeze against a real temporary Git history and synthetic dispatches. */
+async function fixture(
+    item = key("one", ["test:a"]),
+    answer = () => tests("a"),
+    before = answer,
+) {
+    const { scratch, target, git } = await privateFixture();
+    const file = (name) => path.join(scratch, name + ".json");
+    const save = (name, value) => writeFile(file(name), JSON.stringify(value));
+    const read = async (name) => JSON.parse(await readFile(file(name)));
+    const cases = [
+        {
+            ...item,
+            target: target.id,
+            commit: target.commit,
+            limitations: ["scope"],
+            evidence: [{ path: "code", line: 1 }],
+        },
+    ];
+    const sha256 = digest(JSON.stringify({ cases }));
+    const manifest = {
+        targets: [target],
+        gaps: [],
+        keys: { path: "keys.json", sha256 },
+    };
+    await save("keys", { cases });
+    await save("manifest", manifest);
+    await save("run", {
+        manifest: "manifest.json",
+        original: "original.json",
+        candidate: "candidate.json",
+        environment: { node: process.version },
+        commands: ["replay"],
+        limitations: ["shallow"],
+    });
+    const input = await builds(cases, before, answer);
+    for (const name of ["original", "candidate"]) {
+        const build = input[name];
+        build.keysSha256 = sha256;
+        build.scans = [0, 4, 4].map((i, n) => {
+            const { index, snapshot, project_id } = build.rows[i];
+            const commit = n === 1 ? target.parent : target.commit;
+            return {
+                index,
+                snapshot: n === 1 ? "base" : snapshot,
+                project_id,
+                target: target.id,
+                commit,
+                tree: git("rev-parse", commit + "^{tree}"),
+                mode: n === 2 ? "incremental" : "full",
+                bytes: 42,
+                elapsedMs: 1,
+                history: [],
+            };
+        });
+        await save(name, build);
+    }
+    const freeze = () => freezeCorpus(scratch);
+    return { ...input, freeze, read, save, file };
+}
+
+it("freezes the candidate with reproducible inputs, costs and source evidence", async () => {
+    const f = await fixture();
+    execFileSync(process.execPath, [
+        "tools/eval/corpus-report.mjs",
+        "--run",
+        path.dirname(f.file("run")),
+    ]);
+    const workload = await f.read("workload");
+    expect(workload.costs.candidate.rows[0].bytes).toBe(10);
+    expect(workload).toMatchObject({
+        validated: true,
+        preOptimization: f.candidate.analyzer,
+        cases: f.cases,
+        limitations: ["shallow"],
+    });
+});
+
+it("rejects mixed revisions, stale key hashes and absent repositories", async () => {
+    const f = await fixture();
+    const row = f.candidate.rows[0];
+    row.analyzer = f.original.analyzer;
+    await f.save("candidate", f.candidate);
+    await expect(f.freeze()).rejects.toThrow(/revision/);
+    row.analyzer = f.candidate.analyzer;
+    await f.save("candidate", { ...f.candidate, keysSha256 });
+    await expect(f.freeze()).rejects.toThrow(/stale key/);
+    await f.save("candidate", { ...f.candidate, rows: [] });
+    await expect(f.freeze()).rejects.toThrow(/schedule/);
+    f.candidate.scans = [];
+    await f.save("candidate", f.candidate);
+    await expect(f.freeze()).rejects.toThrow(/scan/);
+    await f.save("keys", { cases: [] });
+    await expect(f.freeze()).rejects.toThrow(/hash/);
+});
+
+const symbol = { ...resolve, path: "code", line: 1 };
+const dynamic = key("callback", [], {
+    unknown: true,
+    exhaustive: false,
+    query: { tool: "list_usages", resolve: symbol, args: {} },
+});
+const summary =
+    "Found 0 usage sites of synthetic, 0 outside tests. Static references only. Indirect calls through strings, reflection or dynamic dispatch are not resolved.";
+
+it.each([
+    [dynamic, { usages: [], summary }, { usages: [] }],
+    [
+        key("depth", [], {
+            query: {
+                tool: "impact_analysis",
+                resolve: symbol,
+                args: { max_depth: 2 },
+            },
+        }),
+        { dependants: [], state: "partial", reasons: ["depth_horizon"] },
+        { dependants: [] },
+    ],
+])(
+    "binds individually investigated risks to the exact report bytes for $id",
+    async (item, answer, before) => {
+        const f = await fixture(
+            item,
+            () => answer,
+            () => before,
+        );
+        await f.freeze();
+        const { reviewable } = await f.read("comparison");
+        expect(reviewable).toHaveLength(6);
+        expect((await f.read("workload")).validated).toBe(false);
+        const report = digest(await readFile(f.file("comparison")));
+        const reviews = reviewable.map((finding) => ({
+            finding,
+            report,
+            investigation: "checked scope",
+            disposition: "accepted",
+            reason: "explicit limit",
+        }));
+        await f.save("reviews", reviews);
+        await f.freeze();
+        expect((await f.read("workload")).validated).toBe(true);
+        f.candidate.rows[0].elapsedMs += 1;
+        await f.save("candidate", f.candidate);
+        await f.freeze();
+        expect((await f.read("workload")).validated).toBe(false);
+    },
+);
+
+it.each([
+    [dynamic, () => ({ usages: [] })],
+    [key("unsupported", []), () => undefined],
+    [key("failed", []), () => null],
+    [
+        key("parity", ["test:a"]),
+        (_id, mode) => ({ ...tests("a"), summary: mode }),
+    ],
+])("hard blocks $id without offering a review", async (item, answer) => {
+    const f = await fixture(item, answer);
+    await f.freeze();
+    const result = await f.read("comparison");
+    expect(result.blockers.length).toBeGreaterThan(0);
+    expect(result.reviewable).toEqual([]);
+    expect((await f.read("workload")).validated).toBe(false);
+});
+
+it("limits original cross-interface review to unchanged observations", async () => {
+    const item = key("one", ["test:a"]);
+    for (const diff of [false, true]) {
+        const f = await fixture(
+            item,
+            () => tests("a"),
+            (_, __, transport) => ({
+                ...tests(diff && transport === "cli" ? "b" : "a"),
+                summary: transport,
+            }),
+        );
+        await f.freeze();
+        const { reviewable, blockers } = await f.read("comparison");
+        expect(reviewable).toHaveLength(diff ? 0 : 3);
+        expect(blockers).toHaveLength(diff ? 3 : 0);
     }
 });
