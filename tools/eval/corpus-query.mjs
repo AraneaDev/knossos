@@ -144,7 +144,10 @@ function pages(answer) {
 
 /** Follow only scoped continuation handles. Preserve each unmodified page in the transcript. */
 function* continuations(envelope, project_id) {
-    const data = globalThis.structuredClone(envelope.data);
+    const { data, evidence } = globalThis.structuredClone({
+        data: envelope.data,
+        evidence: envelope.evidence,
+    });
     const seen = new Set();
     const queue = pages(envelope);
     while (queue.length) {
@@ -159,9 +162,14 @@ function* continuations(envelope, project_id) {
         seen.add(args.cursor);
         const page = yield args;
         assert.equal(page.data.section, section);
-        assert.ok(Array.isArray(data[section]));
-        assert.equal(page.data.offset, data[section].length);
-        data[section].push(...page.data.rows);
+        const rows = section === "evidence" ? evidence : data[section];
+        assert.ok(Array.isArray(rows) && Array.isArray(page.data.rows));
+        assert.equal(
+            page.data.offset,
+            rows.length,
+            "wrong offset for " + section,
+        );
+        rows.push(...page.data.rows);
         queue.push(...pages(page));
     }
     return data;

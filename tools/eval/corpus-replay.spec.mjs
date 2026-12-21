@@ -385,3 +385,88 @@ it("excludes unique index directory names from the semantic hash", async () => {
         });
     expect(hash("/private/data-first")).toBe(hash("/private/data-second"));
 });
+
+it("replays and verifies evidence pages independently from test ranks and declarations", async () => {
+    const { replayCase, verifyDispatch, semanticHash } =
+        await import("./corpus-query.mjs");
+    const ctx = {
+        project_id: "demo",
+        snapshot: "tip",
+        transport: "cli",
+        tools: new Map([
+            ["test_impact", { response_profile: true }],
+            ["continue_result", { response_profile: true }],
+        ]),
+    };
+    const query = {
+        tool: "test_impact",
+        args: { files: ["source.php"], limit: 100 },
+    };
+    const files = Array.from({ length: 122 }, (_, i) => ({
+        path: "test-" + i + ".php",
+    }));
+    const evidence = files.map(({ path }, i) => ({ path, start_line: i + 1 }));
+    const declarations = Array.from({ length: 277 }, (_, i) => ({
+        path: files[i % files.length].path,
+        test: "case" + i,
+    }));
+    const pages = [
+        {
+            section: "test_files",
+            offset: 100,
+            total: 122,
+            rows: files.slice(100),
+        },
+        {
+            section: "test_declarations",
+            offset: 0,
+            total: 277,
+            rows: declarations,
+        },
+        {
+            section: "evidence",
+            offset: 100,
+            total: 122,
+            rows: evidence.slice(100),
+        },
+    ];
+    const first = {
+        data: { test_files: files.slice(0, 100), test_declarations: [] },
+        evidence: evidence.slice(0, 100),
+        presentation: { evidence: { found: 122, shown: 100, more: true } },
+        actions: pages.map(({ section }, i) => ({
+            kind: "query",
+            tool: "continue_result",
+            section,
+            args: { project_id: "demo", cursor: String(i).repeat(64) },
+        })),
+    };
+    const run = () =>
+        replayCase(ctx, query, async (name, args) => ({
+            bytes: 1,
+            envelope: {
+                project_id: "demo",
+                snapshot_id: "tip",
+                schema_version: 2,
+                ...(name === "test_impact"
+                    ? first
+                    : { data: pages[Number(args.cursor[0])] }),
+            },
+        }));
+    const result = await run();
+    expect(result.status, result.error).toBe("ok");
+    expect(result.tests).toEqual(files.map((f) => f.path));
+    expect(result.facts).toHaveLength(122);
+    expect(result.calls).toHaveLength(4);
+    expect(first.evidence).toHaveLength(100);
+    expect(first.data.test_files).toHaveLength(100);
+    expect(first.data.test_declarations).toEqual([]);
+    const recorded = { ...ctx, ...result };
+    const verify = () => verifyDispatch(recorded, query);
+    expect(verify).not.toThrow();
+    pages[2].rows[0].start_line++;
+    expect(semanticHash(recorded)).not.toBe(result.semanticHash);
+    pages[2].offset = 0;
+    expect(verify).toThrow(/wrong offset for evidence/);
+    expect((await run()).status).toBe("error");
+});

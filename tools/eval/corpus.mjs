@@ -497,8 +497,8 @@ export async function withSnapshot(
     await mkdir(root, { mode: 0o700 });
     const held = await open(root, constants.O_DIRECTORY | constants.O_NOFOLLOW);
     const checkOwnership = async () => {
-        const owned = await held.stat();
-        const current = await lstat(root).catch(missing);
+        const owned = await held.stat({ bigint: true });
+        const current = await lstat(root, { bigint: true }).catch(missing);
         if (
             !current?.isDirectory() ||
             current.dev !== owned.dev ||
