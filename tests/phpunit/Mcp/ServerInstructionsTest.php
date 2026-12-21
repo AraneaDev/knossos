@@ -7,6 +7,7 @@ namespace Knossos\Tests\Phpunit\Mcp;
 use Knossos\Maintenance\DatabaseMaintenanceService;
 use Knossos\Mcp\McpDispatcher;
 use Knossos\Mcp\NextStepPlanner;
+use Knossos\Mcp\PromptService;
 use Knossos\Mcp\ResultEnricher;
 use Knossos\Mcp\ToolService;
 use Knossos\Query\ArchitectureQueryService;
@@ -26,8 +27,34 @@ final class ServerInstructionsTest extends KnossosTestCase
     /** The tools the instructions route tasks to. */
     private const ROUTED_TOOLS = [
         'list_usages', 'impact_analysis', 'creation_brief', 'suggest_location', 'explain_flow',
-        'find_component', 'review_diff', 'changed_files_impact', 'test_impact', 'scan_project', 'list_projects',
+        'verify_test_doubles', 'audit_tests', 'find_component', 'review_diff', 'changed_files_impact', 'test_impact', 'scan_project', 'list_projects',
     ];
+
+    /** Discovery and both workflows teach agents to check the owner before changing a signature. */
+    #[Group('mcp')]
+    public function testSignatureChangeChecksAreDiscoverable(): void
+    {
+        $tools = $this->tools();
+        $discover = (new McpDispatcher($tools))->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'server/discover']);
+        $instructions = $discover['result']['instructions'];
+        $prompts = new PromptService();
+        foreach ([
+            $instructions,
+            $prompts->get('orient', [])['messages'][0]['content']['text'],
+            $prompts->get('review_diff', [])['messages'][0]['content']['text'],
+        ] as $text) {
+            self::assertMatchesRegularExpression('/before.*signature.*find_component.*owning type.*verify_test_doubles.*after.*audit_tests/i', $text);
+            foreach (['list_projects', 'scan_project', 'test_impact'] as $name) {
+                self::assertStringContainsString($name, $text);
+            }
+            self::assertStringContainsString('allowed root', $text);
+            self::assertStringNotContainsString('mcp__', $text);
+        }
+        foreach (['PHP', 'Python', 'JavaScript', 'TypeScript', 'Rust'] as $language) {
+            self::assertStringContainsString($language, $instructions);
+        }
+        self::assertMatchesRegularExpression('/optional.*Claude Code only.*install-agent-plugin/i', $instructions);
+    }
 
     #[Group('mcp')]
     public function testInstructionsNameOnlyToolsTheServerLists(): void
@@ -60,7 +87,7 @@ final class ServerInstructionsTest extends KnossosTestCase
 
         foreach (['instructions' => $init['result']['instructions'], 'pointer' => SessionBriefRenderer::POINTER] as $where => $text) {
             preg_match_all('/(?<![\w])[a-z]+(?:_[a-z]+)+(?![\w])/', $text, $names);
-            $names = array_diff($names[0], ['project_id']);
+            $names = array_diff($names[0], ['project_id', 'include_roots']);
             assertSame(true, $names !== [], "no tool names found in the {$where}");
             foreach ($names as $name) {
                 assertSame(true, in_array($name, $listed, true), "the {$where} names {$name}, which tools/list does not have");

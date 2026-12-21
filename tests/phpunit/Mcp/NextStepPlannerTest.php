@@ -310,6 +310,23 @@ final class NextStepPlannerTest extends KnossosTestCase
         self::assertSame('App\\Deep', $steps[0]['args']['symbol']);
     }
 
+    /** A scan needs an authorized path that a catalogue lookup cannot supply. */
+    public function testEmptyCatalogueGuidesTheAgentWithoutIssuingAScan(): void
+    {
+        $data = ['projects' => [], 'pagination' => ['offset' => 0]];
+        $steps = $this->plan('list_projects', $data);
+        self::assertCount(1, $steps);
+        self::assertSame('guidance', $steps[0]['kind']);
+        self::assertSame([], $steps[0]['args']);
+        self::assertStringContainsString('scan_project', $steps[0]['why']);
+        self::assertStringContainsString('allowed root', $steps[0]['why']);
+        self::assertArrayNotHasKey('tool', $steps[0]);
+        self::assertArrayNotHasKey('shell', $steps[0]);
+        $data['pagination']['offset'] = 1;
+        self::assertSame([], $this->plan('list_projects', $data));
+        self::assertSame([], $this->plan('list_projects', ['projects' => [['id' => 'p1']], 'pagination' => ['offset' => 0]]));
+    }
+
     public function testFullScanSuggestsTheOrientationPluginAndIncrementalDoesNot(): void
     {
         // `mode` is a proxy for "first scan", not a synonym; pin both the positive
@@ -318,6 +335,7 @@ final class NextStepPlannerTest extends KnossosTestCase
 
         self::assertSame('knossos install-agent-plugin', $full[0]['shell'] ?? null);
         self::assertTrue(str_contains($full[0]['why'], 'session'));
+        self::assertMatchesRegularExpression('/optional.*Claude Code only/i', $full[0]['why']);
         self::assertSame([], $this->plan('scan_project', ['mode' => 'incremental']));
     }
 
@@ -385,7 +403,7 @@ final class NextStepPlannerTest extends KnossosTestCase
 
     /**
      * @param array<string, mixed> $data
-     * @return list<array{tool: string, args: array<string, mixed>, why: string}|array{shell: string, why: string}>
+     * @return list<array<string, mixed>>
      */
     private function plan(string $tool, array $data): array
     {

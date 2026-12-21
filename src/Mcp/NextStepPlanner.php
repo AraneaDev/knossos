@@ -56,6 +56,9 @@ final readonly class NextStepPlanner
             }
         }
         $steps = match ($toolName) {
+            'list_projects' => ($data['projects'] ?? null) === [] && ($data['pagination']['offset'] ?? null) === 0
+                ? [['kind' => 'guidance', 'args' => [], 'why' => 'No projects found. With permission, call scan_project on the absolute worktree path under an allowed root.']]
+                : [],
             'find_component' => $this->afterFind($data),
             'inspect_component' => $this->afterInspect($data),
             'impact_analysis' => $this->afterImpact($data, $arguments),
@@ -321,8 +324,7 @@ final readonly class NextStepPlanner
         }
         return [[
             'shell' => 'knossos install-agent-plugin',
-            'why' => 'Not a tool call: run this yourself so every session starts with this '
-                . 'project\'s boundaries, notes, and graph freshness already in context.',
+            'why' => 'Optional for Claude Code only. This command previews session setup. Never install automatically.',
         ]];
     }
 

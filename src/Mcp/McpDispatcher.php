@@ -40,15 +40,15 @@ final class McpDispatcher
      * rather than only how to start.
      */
     private const INSTRUCTIONS = <<<'TEXT'
-        Knossos answers structural questions about a scanned repository from a graph, with file and line evidence, in one call where grep and reading files take several. Ask it BEFORE you grep or open files when the task is one of these, even when you think you know the code:
-        - changing, renaming, moving or deleting a class, function or method: list_usages, then impact_analysis
-        - creating a file: creation_brief, or suggest_location
-        - tracing how a request or command reaches some code, or where a bug enters: explain_flow, find_component
-        - reviewing a diff or before pushing: review_diff, or changed_files_impact
-        - finding which tests cover a change: test_impact
-        For analytical results, read answer.state and answer.reasons before drawing conclusions. Check freshness for snapshot age and drift, presentation for omitted rows, and actions for follow-up calls.
-        Get the project_id from list_projects, or scan_project when the project is not scanned yet; a session brief may already show it. If your client defers these tools, load them first (in Claude Code: ToolSearch with the tool's name, such as "list_usages"). When you dispatch a subagent to search code, give it the project_id and tell it to ask Knossos first. Grep stays the right tool for plain text: strings, config values, log messages.
-        TEXT;
+        Knossos maps PHP, Python, JavaScript, TypeScript and Rust with file and line evidence. Use the graph for structural questions and grep for literal text. Give each subagent the confirmed project_id.
+        - Before changing, renaming, moving or deleting a symbol, check list_usages then impact_analysis.
+        - Plan a new file with creation_brief or suggest_location.
+        - Trace a request or bug with find_component and explain_flow.
+        - Review changes before pushing with review_diff or changed_files_impact.
+        Check answer.state and answer.reasons, freshness, presentation for hidden rows and actions for recovery. Treat partial counts as lower bounds. If the graph is unavailable, continue with local tools.
+        Optional (Claude Code only) — knossos install-agent-plugin previews session setup. Never install automatically.
+        TEXT
+        . "\n" . PromptService::PROJECT . "\n" . PromptService::CHECKS;
     /** Ceiling on pending cancellations, so cancels for requests that never arrive cannot grow memory without bound. */
     private const MAX_PENDING_CANCELLATIONS = 1024;
     private bool $initialized = false;

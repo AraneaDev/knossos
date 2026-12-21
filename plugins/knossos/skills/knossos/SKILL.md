@@ -1,15 +1,29 @@
 ---
 name: knossos
-description: Use before changing, renaming, moving or deleting a class, function or method; before creating a file; when tracing how a request or command reaches some code or where a bug comes from; and before reviewing or pushing a diff, in a repository Knossos has scanned. One graph call answers what several greps and file reads would: callers, dependents, impact, where a file belongs, which tests cover it, each with file and line evidence. Also covers recording durable architectural facts for later sessions.
+description: Use Knossos to find callers and dependants before editing a symbol, check test doubles before a signature change, audit tests afterward, select tests, trace a request or bug, plan a new file, review a diff before pushing, or record architectural facts for later sessions. Graph results include file and line evidence.
 ---
 
 <!-- Generated from skills/graph/SKILL.md by tools/skill-copies.php; edit that file, not this one. -->
 
 # Asking the graph instead of reading the tree
 
-Knossos scans a repository once and answers structural questions from a graph
-where every fact points at a file and a line. The point is to stop re-deriving
-the same structure by reading the same files.
+Knossos maps PHP, Python, JavaScript, TypeScript and Rust with file and line
+evidence. Use `list_projects` with `include_roots: true` to match the active
+worktree to its `project_id`. Ask if ambiguous. If the project is missing or
+stale, use `scan_project` only with permission on the absolute project path
+under an allowed root. Continue with local tools if the graph is unavailable.
+
+Session setup is optional. For Claude Code only,
+`knossos install-agent-plugin` previews the setup. Never install automatically. Graph queries work without hooks.
+
+## Changing a signature
+
+1. Check `list_usages` and `impact_analysis` for pre-edit reach.
+2. Before editing, use `find_component` to locate the owning type. Pass its
+   canonical name as `symbol` to `verify_test_doubles` to identify affected mocks.
+3. After editing, refresh the graph with permission and run `audit_tests`.
+   Use `test_impact` with the changed files to select tests to run first,
+   then run the full suite. Check `review_diff` before pushing.
 
 ## Read the answer before claiming a result
 
@@ -50,9 +64,6 @@ A `certain` row from `list_usages` is a fact, not a lead: the list holds every
 static call the graph resolved, each marked `test` or not, and the summary says
 what it cannot see (calls through a string or dynamic dispatch). Grepping for
 the same symbol afterwards repeats work the graph already did.
-
-Every project-scoped tool needs a `project_id`. The session brief puts it in
-context already. If it is not there, `list_projects` returns it.
 
 ## Do not route these
 
