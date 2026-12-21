@@ -76,13 +76,18 @@ final readonly class ProjectMoveService
         }
 
         $data['executed'] = true;
-        $data['roots'] = $roots?->replace($source['root'], $target);
-        if (!$targetExists) {
-            // Asked for, so explicit: enrichers run, since the old project's enriched facts are not moved.
-            $scanner->scan($target, new ScanOptions(runEnrichers: true));
-            $data['scanned'] = true;
-        }
-        $this->moveAndRemove($source['id'], $targetId, $conflicts);
+        (new HistoryRetirement($this->pdo))->remove(
+            $source['id'],
+            prepare: function () use ($roots, $source, $target, $targetExists, $scanner, &$data): void {
+                $data['roots'] = $roots?->replace($source['root'], $target);
+                if (!$targetExists) {
+                    // This explicit scan runs enrichers since the old project's enriched facts are not moved.
+                    $scanner->scan($target, new ScanOptions(runEnrichers: true));
+                    $data['scanned'] = true;
+                }
+            },
+            transfer: fn() => $this->transfer($source['id'], $targetId, $conflicts),
+        );
         $data['removed_project'] = $source['id'];
 
         return new ResultEnvelope($targetId, '', sprintf('Moved %s from %s to %s.', self::annotations($data['moved']), $source['root'], $target), $data, warnings: $warnings);
@@ -195,33 +200,24 @@ final readonly class ProjectMoveService
     }
 
     /**
-     * Settle each conflict, hand every remaining source row to the target, and
-     * delete the old project with its graph, under the old project's writer
-     * lease and in one transaction.
-     *
-     * Together because apart they lose notes: a note written to the old id
-     * after the re-key and before the removal went with the project, and a
-     * removal that failed left the notes moved and the old project behind. A
-     * failure now leaves both projects as they were, so the command can simply
-     * be run again.
+     * Settle conflicts and carry the remaining notes to the target in the
+     * retirement transaction. A rollback restores both projects' notes.
      *
      * @param list<array{canonical_name: string, kind: string, author: string, kept: 'from'|'to'}> $conflicts
      */
-    private function moveAndRemove(string $sourceId, string $targetId, array $conflicts): void
+    private function transfer(string $sourceId, string $targetId, array $conflicts): void
     {
         $delete = $this->pdo->prepare('DELETE FROM annotations WHERE project_id = :project AND canonical_name = :name AND kind = :kind AND author = :author');
-        (new HistoryRetirement($this->pdo))->remove($sourceId, function () use ($conflicts, $delete, $sourceId, $targetId): void {
-            foreach ($conflicts as $conflict) {
-                $delete->execute([
-                    'project' => $conflict['kept'] === 'from' ? $targetId : $sourceId,
-                    'name' => $conflict['canonical_name'],
-                    'kind' => $conflict['kind'],
-                    'author' => $conflict['author'],
-                ]);
-            }
-            $this->pdo->prepare('UPDATE annotations SET project_id = :target WHERE project_id = :source')
-                ->execute(['target' => $targetId, 'source' => $sourceId]);
-        });
+        foreach ($conflicts as $conflict) {
+            $delete->execute([
+                'project' => $conflict['kept'] === 'from' ? $targetId : $sourceId,
+                'name' => $conflict['canonical_name'],
+                'kind' => $conflict['kind'],
+                'author' => $conflict['author'],
+            ]);
+        }
+        $this->pdo->prepare('UPDATE annotations SET project_id = :target WHERE project_id = :source')
+            ->execute(['target' => $targetId, 'source' => $sourceId]);
     }
 
     /**

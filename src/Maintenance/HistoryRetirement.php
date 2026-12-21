@@ -22,9 +22,10 @@ final readonly class HistoryRetirement
      * boundary will recheck registration after acquiring it. Unlink before
      * commit so a filesystem error leaves a registered, rebuildable project.
      *
+     * @param (Closure():void)|null $prepare Prepare the destination under both source locks, before the transaction.
      * @param (Closure():void)|null $transfer Move any annotations in this transaction.
      */
-    public function remove(string $projectId, ?Closure $transfer = null): void
+    public function remove(string $projectId, ?Closure $transfer = null, ?Closure $prepare = null): void
     {
         $lease = (new ProjectWriterLock($this->pdo))->acquire($projectId);
         try {
@@ -34,8 +35,11 @@ final readonly class HistoryRetirement
                 $path = $index->path($projectId);
                 $lock = $index->writerLock($projectId);
                 if (!flock($lock, LOCK_EX | LOCK_NB)) {
-                    throw new RuntimeException('History writer busy. Retry project removal.');
+                    throw new RuntimeException('History writer busy. Retry the original operation.');
                 }
+            }
+            if ($prepare !== null) {
+                $prepare();
             }
             $this->pdo->beginTransaction();
             if ($transfer !== null) {

@@ -235,7 +235,7 @@ final readonly class HistoryIndex
         if (!is_dir(dirname($path)) && !@mkdir(dirname($path), 0700, true) && !is_dir(dirname($path))) {
             throw new RuntimeException('Cannot create history directory.');
         }
-        return @fopen($path . '.lock', 'c') ?: throw new RuntimeException('Cannot open history lock.');
+        return @fopen($path . '.lock', 'ce') ?: throw new RuntimeException('Cannot open history lock.');
     }
 
     /**
