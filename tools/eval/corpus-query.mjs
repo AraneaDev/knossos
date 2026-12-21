@@ -127,6 +127,14 @@ export function verifyDispatch(row, query) {
     let next = pending.next();
     while (!next.done) next = pending.next(read("continue_result", next.value));
     assert.equal(offset, calls.length, "unexpected extra dispatch");
+    const observed = { tool: query.tool, ...emptyObservation() };
+    observe(observed, answer, next.value);
+    for (const [field, value] of Object.entries(observed))
+        assert.deepEqual(
+            row[field],
+            value,
+            "wrong dispatch observation " + field,
+        );
 }
 
 /** Extract ordered continuation actions without following arbitrary suggestions. */
@@ -157,6 +165,11 @@ function* continuations(envelope, project_id) {
         queue.push(...pages(page));
     }
     return data;
+}
+
+/** Keep the same empty observation for live reads and transcript verification. */
+function emptyObservation() {
+    return { facts: [], tests: [], wiring: [], unresolved: [] };
 }
 
 /** Preserve occurrence multiplicity, ranking and nullable history measurements. */
@@ -250,10 +263,7 @@ export async function replayCase(ctx, query, send) {
         tool,
         calls: [],
         bytes: 0,
-        facts: [],
-        tests: [],
-        wiring: [],
-        unresolved: [],
+        ...emptyObservation(),
     };
     const call = async (name, input) => {
         const schema = tools.get(name);

@@ -72,7 +72,7 @@ it("compares CLI and stdio on full, reopened and parent-advanced scans", async (
             ]);
             expect(sites.calls[1].args.symbol).toMatch(/^symbol_/);
             expect(sites.calls[1].envelope.answer.state).toBe("complete");
-            expect(impact.facts.sort()).toEqual([
+            expect(impact.facts.toSorted()).toEqual([
                 "dependant:hello",
                 "dependant:run",
             ]);
