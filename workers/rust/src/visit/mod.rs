@@ -239,12 +239,7 @@ impl<'a> Walk<'a> {
         layout: &'a Layout,
     ) -> Self {
         let relative = facts.relative().to_owned();
-        let root = module.split("::").next().unwrap_or("crate").to_owned();
-        let crate_module = if layout.is_target_root(&relative) {
-            module.to_owned()
-        } else {
-            root
-        };
+        let crate_module = layout.crate_module(&relative, module);
         Walk {
             facts,
             module: module.to_owned(),

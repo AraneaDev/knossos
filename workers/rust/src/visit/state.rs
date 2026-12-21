@@ -101,7 +101,8 @@ pub(super) struct Walk<'a> {
     pub(super) renamed_children: BTreeMap<(String, String), Option<String>>,
     /// What `crate` names in this file: the package's crate root, or for a
     /// target root (a binary in `src/bin/`, a test, an example) the file's
-    /// own module, so `crate::own` in `src/bin/tool.rs` is
+    /// own module unless loaded by another root (see [`Layout::crate_module`]).
+    /// Thus `crate::own` in `src/bin/tool.rs` is
     /// `crate::bin::tool::own`. Its `mod helper;` loads `src/bin/helper.rs`,
     /// and `crate::helper` reaches that through the renamed declaration (see
     /// [`Declarations::renamed`]).

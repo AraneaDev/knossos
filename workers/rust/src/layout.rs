@@ -77,6 +77,9 @@ pub struct Layout {
     /// `crate::events`, declared as `crate::main::events`, which is where a
     /// `super` in it counts from. Read by [`place_path_modules`].
     pub declared_at: BTreeMap<String, String>,
+    /// Files that look like standalone Cargo targets by convention but
+    /// another root loads with `mod`, mapped to all such declaring files.
+    pub target_parents: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// One bodiless `mod name;` a file declares: what [`place_path_modules`]
@@ -410,9 +413,31 @@ impl Layout {
             }
             placed = round;
         }
-        placed.declared_at = self.root_children_declared_apart(declarations);
+        placed.target_parents.clear();
+        placed.declared_at =
+            self.root_children_declared_apart(declarations, &mut placed.target_parents);
 
         placed
+    }
+
+    /// The module `crate` names. An explicit target keeps its own root.
+    /// For an inferred target such as `tests/checks.rs`, a unique root
+    /// declaring `mod checks;` takes precedence over the path convention.
+    /// If several roots share it, do not pick one by traversal order.
+    pub(crate) fn crate_module(&self, relative: &str, module: &str) -> String {
+        if let Some(parent) = self
+            .target_parents
+            .get(relative)
+            .filter(|parents| parents.len() == 1)
+            .and_then(BTreeSet::first)
+        {
+            return self.module_of(parent);
+        }
+        if self.is_target_root(relative) {
+            module.to_owned()
+        } else {
+            module.split("::").next().unwrap_or("crate").to_owned()
+        }
     }
 
     /// The modules each crate root's bodiless `mod` items load from a file
@@ -424,6 +449,7 @@ impl Layout {
     fn root_children_declared_apart(
         &self,
         declarations: &BTreeMap<String, Vec<ModDeclaration>>,
+        target_parents: &mut BTreeMap<String, BTreeSet<String>>,
     ) -> BTreeMap<String, String> {
         let mut apart = BTreeMap::new();
         let mut in_place = BTreeSet::new();
@@ -452,6 +478,12 @@ impl Layout {
                 else {
                     continue;
                 };
+                if self.is_target_root(&child) && !self.targets.contains(&child) {
+                    target_parents
+                        .entry(child.clone())
+                        .or_default()
+                        .insert(file.clone());
+                }
                 let mut declared = module.clone();
                 for segment in declaration.inline.iter().chain([&declaration.name]) {
                     declared.push_str("::");

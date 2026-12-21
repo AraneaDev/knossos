@@ -70,7 +70,14 @@ impl<'a> FileReads<'a> {
         for name in lookups {
             modules.extend(crate::layout::modules_above(name));
         }
-        let mut keys = BTreeSet::new();
+        // Removing a declaring root can change what `crate` names, even
+        // when there was no unique parent to resolve a path through.
+        let mut keys = self
+            .layout
+            .target_parents
+            .get(relative)
+            .cloned()
+            .unwrap_or_default();
         for (directory, _) in &self.layout.packages {
             let source = format!("{directory}src/");
             if std::iter::once(relative)
