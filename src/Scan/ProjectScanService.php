@@ -24,8 +24,8 @@ use PDO;
  * Runs a scan end to end: plan, discover, analyse, verify the snapshot the
  * workers read, reconcile, report.
  *
- * Holds the worker pool for the scan's duration and shuts it down on the way out,
- * including when a scan fails or is cancelled. Nothing here loads or executes the
+ * Persistent callers reuse workers across scans. One-shot callers release them
+ * before building the graph. Nothing here loads or executes the
  * analysed project — the pipeline parses, and that is what makes scanning an
  * untrusted repository safe.
  */
@@ -167,7 +167,15 @@ final class ProjectScanService implements ProjectScanner
                 $clock->record('planning', $preparation->planningMilliseconds + Milliseconds::since($planningStarted));
 
                 // The stage's wall time: the languages' own timings overlap when they run at once.
-                $language = $clock->time('languages', fn(): LanguageScanResult => $this->languageRunner->run($plan, $cancellation, $options->progress));
+                $language = $clock->time('languages', function () use ($plan, $cancellation, $options): LanguageScanResult {
+                    try {
+                        return $this->languageRunner->run($plan, $cancellation, $options->progress);
+                    } finally {
+                        if ($options->releaseWorkers) {
+                            $this->workerPool->shutdown();
+                        }
+                    }
+                });
                 $options->progress?->stage('reconcile');
                 $clock->recordAll($language->stageMilliseconds);
                 // Cancellation wins over fidelity reporting: an abandoned scan

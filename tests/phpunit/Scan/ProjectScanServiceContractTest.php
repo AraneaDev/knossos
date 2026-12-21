@@ -6,8 +6,11 @@ namespace Knossos\Tests\Phpunit\Scan;
 
 use Knossos\Cancellation\CancellationToken;
 use Knossos\Cancellation\ScanCancelledException;
+use Knossos\Query\LedgeredScanner;
+use Knossos\Roots\AllowedRoots;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Scan\ScanOptions;
+use Knossos\Scan\ScanProgress;
 use Knossos\Store\ScanBusyException;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PDO;
@@ -24,6 +27,65 @@ use PHPUnit\Framework\Attributes\Group;
  */
 final class ProjectScanServiceContractTest extends KnossosTestCase
 {
+    /** A CLI scan releases its workers before graph assembly, even under the ledger's lease. */
+    #[Group('scan')]
+    public function testOneShotScansReleaseWorkersBeforeReconciliation(): void
+    {
+        $roots = [self::scratchDirectory(), self::scratchDirectory()];
+        $pdo = $this->freshTestDatabase();
+        $service = new ProjectScanService($pdo, self::repositoryRoot(), $roots);
+        $scanner = new LedgeredScanner($pdo, $service, AllowedRoots::of($roots));
+        $atReconcile = [];
+        $progress = new ScanProgress(static function (string $line) use ($service, &$atReconcile): void {
+            if (json_decode($line, true)['stage'] === 'reconcile') {
+                $atReconcile[] = array_keys(self::workers($service));
+            }
+        });
+        foreach ($roots as $index => $root) {
+            file_put_contents($root . '/Example.php', "<?php class Example{$index} {}");
+            $result = $scanner->scan($root, new ScanOptions(mode: 'full', startedBy: 'mcp', progress: $progress, releaseWorkers: true));
+            self::assertSame(1, $result->data['parsed_files']);
+        }
+        self::assertSame([[], []], $atReconcile);
+    }
+
+    /** Cancellation leaves a reusable service able to start and retain a fresh worker. */
+    #[Group('scan')]
+    public function testOneShotCancellationThenPersistentReuse(): void
+    {
+        $root = self::scratchDirectory();
+        file_put_contents($root . '/Example.php', '<?php class Example {}');
+        $service = new ProjectScanService($this->freshTestDatabase(), self::repositoryRoot(), [$root]);
+        $token = new CancellationToken();
+        $progress = new ScanProgress(static function (string $line) use ($token): void {
+            $event = json_decode($line, true);
+            if ($event['stage'] === 'parse' && $event['done'] > 0) {
+                $token->cancel();
+            }
+        });
+        try {
+            $service->scan($root, new ScanOptions(cancellation: $token, progress: $progress, releaseWorkers: true));
+            self::fail('Cancellation after parsing must abort the scan.');
+        } catch (ScanCancelledException) {
+            self::assertSame([], self::workers($service));
+        }
+        $service->scan($root);
+        $worker = self::workers($service)['php'];
+        file_put_contents($root . '/Example.php', '<?php class Changed {}');
+        $service->scan($root, new ScanOptions(startedBy: 'watch'));
+        self::assertSame($worker, self::workers($service)['php']);
+    }
+
+    /**
+     * @phpstan-impure
+     * @return array<string, object> The clients still owned by the service at a scan boundary.
+     */
+    private static function workers(ProjectScanService $service): array
+    {
+        $pool = (new \ReflectionProperty($service, 'workerPool'))->getValue($service);
+        return (new \ReflectionProperty($pool, 'clients'))->getValue($pool);
+    }
+
     /** Every stage is timed, each timing is a plausible duration, and none is lost when the next is added. */
     #[Group('scan')]
     public function testAFullScanTimesEveryStage(): void
