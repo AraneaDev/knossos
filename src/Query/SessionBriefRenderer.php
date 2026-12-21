@@ -57,18 +57,21 @@ final readonly class SessionBriefRenderer
      */
     private const NOTE_RULE = 'Record what a Knossos answer missed: when you find it by digging, write it with annotate_component before you answer, so a fresh session starts from your note. A standing instruction, not a side effect.';
 
+    private const WAIT = 'Wait for the running scan to finish, then read the brief again.';
+
     /**
      * Compact client-neutral resource. Omit local paths, command bodies and hook instructions.
      * @param list<string> $rules
      * @param array{declared: list<array{name: string, command: string}>, found: list<string>} $gates
      */
-    public function resource(string $id, string $name, string $state, bool $allowed, array $rules, array $gates): string
+    public function resource(string $id, string $name, string $state, bool $scanRunning, bool $allowed, array $rules, array $gates): string
     {
         $lines = [sprintf('# %s (%s)', $name, $id), strtoupper($state)];
         if ($state === 'stale' || $state === 'unverified') {
             $lines[] = 'Snapshot only. Verify against local files before relying on it.';
         }
         $lines[] = match (true) {
+            $scanRunning => self::WAIT,
             !$allowed => 'Live checks unavailable. Confirm the allowed worktree with its owner or continue with local tools.',
             $state === 'fresh' => 'Use architecture_summary for structure. Static analysis cannot guarantee runtime behavior.',
             default => 'With permission, call scan_project on the confirmed absolute worktree root or continue with local tools.',
@@ -95,7 +98,7 @@ final readonly class SessionBriefRenderer
         $verdict = $this->verdict($brief);
         if (in_array($brief->state, ['stale', 'unverified'], true)) {
             $verdict .= ' Snapshot only.';
-            if ($brief->pathExists && $brief->pathAllowed) {
+            if (!$brief->scanRunning && $brief->pathExists && $brief->pathAllowed) {
                 $verdict .= ' Refresh only with permission.';
             }
         }
@@ -235,6 +238,9 @@ final readonly class SessionBriefRenderer
     private function verdict(SessionBrief $brief): string
     {
         $state = $this->stateClause($brief);
+        if ($brief->scanRunning) {
+            return $state . '. ' . self::WAIT;
+        }
         if (!$brief->pathExists) {
             // Neither of the two commands the other forms hand out applies:
             // `scan_project` has nothing to walk, and `allow-root` refuses a

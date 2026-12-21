@@ -38,17 +38,21 @@ final class CliCommandContext
      * This invocation, reading the graph that holds `$target` (a path or a
      * project id) when no database was named: located as the briefs locate
      * theirs. A located graph that does not exist is refused here, so a
-     * query never creates an empty database where none was.
+     * query never creates an empty database where none was. The scoped
+     * catalogue can report a missing graph using an in-memory database.
      *
      * @param array<string, list<string>> $options
      */
-    public function forTarget(string $target, array $options, ?RequestBudget $budget = null): self
+    public function forTarget(string $target, array $options, ?RequestBudget $budget = null, bool $allowEmpty = false): self
     {
         if ($this->databasePath !== null) {
             return $this;
         }
         $located = (new ProjectDatabaseLocator())->locate($target, $options, $this, $budget);
         if (!is_file($located)) {
+            if ($allowEmpty) {
+                return new self($this->options, $this->input, $this->runtime, ':memory:');
+            }
             throw new \InvalidArgumentException(sprintf('Project not found: %s (database: %s)', $target, $located));
         }
 

@@ -298,7 +298,7 @@ final class SessionBriefServiceTest extends KnossosTestCase
 
             // Force a non-fresh verdict without touching the filesystem: a
             // later scan attempt that never completed is exactly what
-            // StalenessProbe::hasNewerAttempt() looks for, and it makes
+            // StalenessProbe::newerAttemptStatus() looks for, and it makes
             // probe() report 'stale' regardless of on-disk drift.
             $pdo->prepare(
                 'INSERT INTO scans(id, project_id, mode, status, scanner_set_hash, started_at) ' .

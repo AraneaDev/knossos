@@ -75,12 +75,13 @@ final readonly class SessionBriefService
         $root = (string) $project['root_realpath'];
         $allowed = $admit !== null && $admit($root) && realpath($root) === $root && is_dir($root);
         $check = static fn(string $current): bool => $allowed && $current === $root;
-        $probe = (new StalenessProbe($this->pdo, rootAdmitted: $check))->probe($projectId);
+        $snapshot = (new StalenessProbe($this->pdo, rootAdmitted: $check))->snapshot($projectId);
         $readConfig = $allowed && !is_link($root . '/knossos.json') && !is_link($root . '/knossos.jsonc');
         return (new SessionBriefRenderer())->resource(
             $projectId,
             (string) $project['name'],
-            $probe['state'] ?? 'unverified',
+            $snapshot->staleness['state'] ?? 'unverified',
+            $snapshot->scanRunning,
             $allowed,
             $readConfig ? $this->rules($root, $projectId) : [],
             $readConfig ? SessionGates::forRoot($root) : SessionGates::none(),
@@ -124,8 +125,9 @@ final readonly class SessionBriefService
         // arrive. A branch no input can reach reads as a case that has been
         // handled, which is a worse thing for the next reader to believe than
         // an absent one.
+        $snapshot = (new StalenessProbe($this->pdo))->snapshot($projectId);
         /** @var array<string, mixed> $probe */
-        $probe = (new StalenessProbe($this->pdo))->probe($projectId);
+        $probe = $snapshot->staleness;
         $state = (string) $probe['state'];
         $drift = (int) ($probe['changed_files_since'] ?? 0)
             + (int) ($probe['added_files_since'] ?? 0)
@@ -165,6 +167,7 @@ final readonly class SessionBriefService
             $this->missingNotes($projectId),
             $this->checks($projectId),
             SessionGates::forRoot($root),
+            $snapshot->scanRunning,
         );
     }
 

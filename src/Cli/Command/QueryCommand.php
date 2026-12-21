@@ -105,7 +105,7 @@ final class QueryCommand implements CliCommand
                 if ($path !== trim($path) || !str_starts_with($path, '/')) {
                     throw new InvalidArgumentException('Supply the exact absolute worktree directory.');
                 }
-                $context = $context->forTarget($path, $options, $early);
+                $context = $context->forTarget($path, $options, $early, allowEmpty: true);
             }
             $work = fn(): ResultEnvelope => $this->query($command, $tool, $positionals, $options, $context, $admitted, $response);
             $result = $early === null ? $work() : $early->run($context->database($early), $work);
@@ -485,6 +485,18 @@ final class QueryCommand implements CliCommand
     private static function projectLines(ResultEnvelope $result): string
     {
         $text = $result->summary;
+        $selection = $result->data['selection'] ?? null;
+        if ($selection !== null) {
+            $text .= "\nSelection: " . $selection;
+            if ($selection === 'ancestor') {
+                $text .= '. Confirm this parent project matches the active worktree before using it.';
+            }
+            foreach ($result->nextSteps as $step) {
+                if ($step['kind'] === 'guidance' && $step['why'] !== $result->summary) {
+                    $text .= "\n" . $step['why'];
+                }
+            }
+        }
         foreach ($result->data['projects'] as $project) {
             $text .= sprintf(
                 "\n%s  %s  %s  files=%d nodes=%d edges=%d%s",

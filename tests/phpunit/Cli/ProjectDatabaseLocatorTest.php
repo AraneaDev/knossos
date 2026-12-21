@@ -55,6 +55,39 @@ final class ProjectDatabaseLocatorTest extends KnossosTestCase
         }
     }
 
+    /** A new checkout can lack even a database. Orientation must leave it untouched. */
+    #[Group('cli')]
+    public function testScopedCatalogueWithoutADatabaseOffersAScan(): void
+    {
+        $root = self::scratchDirectory();
+        [$exit, $text] = $this->runFixtureCommandOutput([PHP_BINARY, self::repositoryRoot() . '/bin/knossos', 'list-projects', '--path=' . $root]);
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('missing', $text);
+        self::assertStringContainsString('scan_project', $text);
+        self::assertDirectoryDoesNotExist($root . '/.knossos');
+    }
+
+    /** The default output distinguishes exact and parent matches, and offers recovery for a new checkout. */
+    #[Group('cli')]
+    public function testScopedCatalogueExplainsItsSelectionInPlainText(): void
+    {
+        $root = self::scratchDirectory();
+        mkdir($root . '/src');
+        $db = self::scratchPath() . '.sqlite';
+        $pdo = (new RuntimeFactory(self::repositoryRoot()))->database($db);
+        $id = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root)->projectId;
+        foreach (['ancestor' => $root . '/src', 'exact' => $root, 'missing' => self::scratchDirectory()] as $selection => $path) {
+            [$exit, $text] = $this->runFixtureCommandOutput([PHP_BINARY, self::repositoryRoot() . '/bin/knossos', 'list-projects', '--db=' . $db, '--path=' . $path]);
+            self::assertSame(0, $exit);
+            self::assertStringContainsString($selection, $text);
+            self::assertStringNotContainsString($root, $text);
+            self::assertSame($selection !== 'missing', str_contains($text, $id));
+            self::assertSame($selection === 'ancestor', str_contains($text, 'Confirm'));
+            self::assertSame($selection === 'missing', str_contains($text, 'scan_project'));
+            self::assertSame($selection === 'missing', str_contains($text, 'permission'));
+        }
+    }
+
     #[Group('cli')]
     public function testASubdirectoryResolvesToTheProjectDatabaseAbove(): void
     {

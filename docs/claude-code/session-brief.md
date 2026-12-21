@@ -59,6 +59,10 @@ Each renders one line. The placeholders are filled in when it renders:
 
 `age` is a coarse, single-token duration (`17d`, `3h`, `9m`).
 
+During the first scan the verdict remains `NO GRAPH`. During a rescan it
+reports the previous snapshot as `STALE`. Both direct you to wait for the
+running scan to finish and read the brief again.
+
 Every state except `fresh` has two more forms, because a `scan_project` the
 server would refuse is advice nobody can follow:
 

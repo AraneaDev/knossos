@@ -203,6 +203,9 @@ Confirm that parent before proceeding. Request `include_roots: true` only if
 you need the path. For `ambiguous`, ask which worktree to use and retry with
 that path. For `missing`, offer `scan_project` on the confirmed root with
 permission. A denied path needs an existing authorized directory.
+The local `knossos list-projects --path=DIR` command shows the selection
+and recovery guidance in plain text. If a scan is already running, wait for
+it to finish and read the brief again.
 
 Without `path`, the catalogue is offline inventory. It can include graphs
 outside current grants and cannot establish the active project by name.

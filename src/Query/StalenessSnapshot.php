@@ -52,6 +52,7 @@ final readonly class StalenessSnapshot
      *        round for a case that has nothing to compare.
      * @param ?DriftCounts $drift what the drift oracle answered, with the
      *        first drifted paths by name; null when it could not answer
+     * @param bool $scanRunning whether a new snapshot is being built, even if none is active yet
      */
-    public function __construct(public string $projectId, public ?array $staleness, public ?string $activeScanId = null, public ?DriftCounts $drift = null) {}
+    public function __construct(public string $projectId, public ?array $staleness, public ?string $activeScanId = null, public ?DriftCounts $drift = null, public bool $scanRunning = false) {}
 }

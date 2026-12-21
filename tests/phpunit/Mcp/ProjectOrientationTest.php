@@ -123,6 +123,31 @@ final class ProjectOrientationTest extends KnossosTestCase
         $running = $server->tools->call('list_projects', ['path' => $root]);
         self::assertStringContainsString('Wait', $running->nextSteps[0]['why']);
         self::assertStringNotContainsString('scan_project', $running->nextSteps[0]['why']);
+        $this->assertRunningBrief($server, $id, $root, 'MISSING');
+    }
+
+    /** A rescan preserves the previous snapshot, but should never suggest a concurrent scan. */
+    public function testBriefWaitsForRefreshOfAnExistingGraph(): void
+    {
+        $root = self::scratchDirectory();
+        $pdo = $this->freshTestDatabase();
+        $id = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root)->projectId;
+        (new SqliteGraphRepository($pdo))->createScan(StableId::scan($id, 'second'), $id, 'full', hash('sha256', 'scanner-set'));
+        $server = new McpServerAssembly($pdo, $root . '/no-worker', ':memory:', new AllowedRoots([$root]));
+        $this->assertRunningBrief($server, $id, $root, 'STALE');
+    }
+
+    /** Both MCP and the CLI hook direct clients to wait on the running attempt. */
+    private function assertRunningBrief(McpServerAssembly $server, string $id, string $root, string $freshness): void
+    {
+        $text = $server->resources()->read("knossos://{$id}/brief")['contents'][0]['text'];
+        self::assertStringContainsString($freshness, $text);
+        $local = $server->queries->services()->sessionBrief(null)->brief($root);
+        foreach ([$text, $local] as $brief) {
+            self::assertStringContainsString('Wait', $brief);
+            self::assertStringContainsString('running scan', $brief);
+            self::assertStringNotContainsString('scan_project', $brief);
+        }
     }
 
     /** Only the admitted checkout contributes live constraints and drift to the brief. */
