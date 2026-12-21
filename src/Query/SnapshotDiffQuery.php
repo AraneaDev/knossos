@@ -10,6 +10,7 @@ use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Store\SnapshotBounds;
 use Knossos\Store\SnapshotFacts;
+use Knossos\Store\SqliteValues;
 use PDO;
 
 /**
@@ -335,13 +336,9 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
     }
 
     /**
-     * The edges, slim, in one flat array ordered by relationship (kind,
-     * source, target) and then by position: each key is the relationship,
-     * a separator no id holds, the file, the zero-padded line and the id, so
-     * one sort puts every relationship's edges together in position order.
-     * A value is a list: id, file, line, confidence, a hash of the whole row
-     * and one of everything but where it is written. Nested per relationship,
-     * as it once was, an edge cost about a kilobyte.
+     * Sort flat keys by relationship (kind, source, target), file, line and id.
+     * Each value holds id, file, line, confidence and hashes with and without position.
+     * Both hashes describe the collapsed edge, excluding private list_usages coordinates.
      *
      * @param Closure(string, Closure(array<string, mixed>): void): void $each
      * @return array<string, list<mixed>>
@@ -351,6 +348,9 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
         $flat = [];
         $each('edges', static function (array $row) use (&$flat): void {
             $row = self::normalized($row);
+            if (isset($row['attributes_json']) && str_contains($row['attributes_json'], '"_call_sites"')) {
+                $row['attributes_json'] = SqliteValues::json(self::decode($row['attributes_json']));
+            }
             $key = $row['kind'] . "\0" . $row['source_id'] . "\0" . $row['target_id'] . self::GROUP_END
                 . ($row['file_id'] ?? '') . "\0" . sprintf('%011d', (int) ($row['start_line'] ?? 0)) . "\0" . $row['id'];
             $flat[$key] = [

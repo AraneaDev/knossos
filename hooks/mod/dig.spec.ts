@@ -30,12 +30,12 @@ describe('the dig reminder', () => {
     expect(run([['mcp__knossos__impact_analysis'], ['Bash', { command: '  grep -rn foo .' }], ['Read']]).reminders).toHaveLength(1)
   })
 
-  it('counts file history as a question or a follow-up lookup, skipping its continuation', () => {
+  it('never counts file history toward a missing structural edge reminder', () => {
     const history = 'mcp__knossos__file_history'
-    const { dig, reminders } = run([[history], ['mcp__knossos__continue_result'], ['Read']])
+    expect(run([[history], ['Read'], ['Grep']])).toEqual({ dig: freshDig(), reminders: [] })
+    const { dig, reminders } = run([['mcp__knossos__file_context'], [history], ['Read']])
     expect(reminders).toEqual([])
-    expect(observe(dig, 'Grep', {}).remind).toEqual(expect.stringContaining('file_history, then 2 lookups'))
-    expect(run([['mcp__knossos__file_context'], [history], ['Read']]).reminders).toEqual([expect.stringContaining('file_context, then 2 lookups')])
+    expect(observe(dig, 'Grep', {}).remind).toContain('file_context, then 2 lookups')
   })
 
   it('treats a continuation as part of the same answer and keeps counting independent lookups', () => {
@@ -91,6 +91,7 @@ describe('the dig reminder', () => {
  * not one, so a tool added to the catalog is classified on purpose rather than left out by default.
  */
 const NOT_QUESTIONS: Record<string, string> = {
+  file_history: 'historical co-changes cannot establish a missing structural edge',
   continue_result: 'reads retained rows of the original answer without asking another question',
   server_info: 'reports the server itself',
   diagnose_runtime: 'reports the runtime and its workers',
