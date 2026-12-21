@@ -485,3 +485,25 @@ export async function parityProbe({
         await rm(dataDir, { recursive: true, force: true });
     }
 }
+
+/** Negotiate the common stdio protocol, keeping read-only probes on the published snapshot. */
+export async function corpusSession(ctx, run) {
+    return connect(
+        { ...ctx, transport: legacy },
+        "stdio",
+        async ({ request }) => {
+            let id = 1;
+            const { result } = await request(id++, "tools/list");
+            const tools = new Map(
+                result.tools.map((t) => [t.name, t.inputSchema.properties]),
+            );
+            return run(tools, async (name, args) => {
+                const { bytes, result } = await request(id++, "tools/call", {
+                    name,
+                    arguments: args,
+                });
+                return { bytes, envelope: result.structuredContent };
+            });
+        },
+    );
+}

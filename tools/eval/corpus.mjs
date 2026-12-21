@@ -261,7 +261,7 @@ const nonblank = (value) =>
 const labels = (value) => Array.isArray(value) && value.every(nonblank);
 
 /** Run Git locally without inherited repository overrides, hooks or lazy fetch. */
-async function localGit(dir, ...args) {
+export async function localGit(dir, ...args) {
     const { stdout } = await runFile(
         "git",
         [
@@ -461,16 +461,8 @@ async function copyHistory(source, checkout) {
     }
 }
 
-/** Run one scan on a fresh checkout and data directory. Verify both trees even on failure. */
-export async function withSnapshot(
-    target,
-    scratchDir,
-    run,
-    { incremental = false } = {},
-) {
-    checkTarget(target);
-    const source = { ...target, path: await realpath(target.path) };
-    const pinned = await sourceTree(source);
+/** Require a private output or scratch directory outside source control. */
+export async function outsideGit(scratchDir) {
     const scratch = await realpath(scratchDir);
     for (let dir = scratch; ; dir = path.dirname(dir)) {
         const meta = path.join(dir, ".git");
@@ -483,6 +475,20 @@ export async function withSnapshot(
             throw Error("scratch must be outside Git");
         if (dir === path.dirname(dir)) break;
     }
+    return scratch;
+}
+
+/** Run one scan on a fresh checkout and data directory. Verify both trees even on failure. */
+export async function withSnapshot(
+    target,
+    scratchDir,
+    run,
+    { incremental = false } = {},
+) {
+    checkTarget(target);
+    const source = { ...target, path: await realpath(target.path) };
+    const pinned = await sourceTree(source);
+    const scratch = await outsideGit(scratchDir);
     const root = await mkdtemp(path.join(scratch, "snapshot-"));
     const checkout = path.join(root, "checkout");
     const dataRoot = path.join(root, "data");
@@ -542,4 +548,8 @@ export async function loadPrivateKeys(file, manifest) {
     const data = JSON.parse(bytes.toString("utf8"));
     await validateKeys(data, targets, localGit);
     return data;
+}
+
+if (import.meta.main) {
+    void import("./corpus-replay.mjs").then(({ main }) => main());
 }

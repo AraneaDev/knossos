@@ -2017,6 +2017,9 @@ js	tools/eval/clients.mjs
 js	tools/eval/clients.spec.mjs
 js	tools/eval/config.mjs
 js	tools/eval/corpus-keys.mjs
+js	tools/eval/corpus-query.mjs
+js	tools/eval/corpus-replay.mjs
+js	tools/eval/corpus-replay.spec.mjs
 js	tools/eval/corpus.mjs
 js	tools/eval/corpus.real.spec.mjs
 js	tools/eval/corpus.spec.mjs

@@ -1,0 +1,259 @@
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
+import { afterAll, it, expect } from "vitest";
+import { privateFixture } from "./fixtures/private.mjs";
+import { removeTemp } from "./fixtures/tmp.mjs";
+import * as corpus from "./corpus.mjs";
+
+afterAll(removeTemp);
+
+it("compares CLI and stdio on full, reopened and parent-advanced scans", async () => {
+    const { scratch, git, target } = await privateFixture();
+    const source = path.join(target.path, "App.php");
+    await writeFile(
+        source,
+        "<?php function greet(){}\nfunction hello(){greet(); greet();}\n",
+    );
+    git("add", ".");
+    git("commit", "-qm", "add functions");
+    target.parent = git("rev-parse", "HEAD");
+    await writeFile(
+        source,
+        "<?php function greet(){}\nfunction hello(){greet(); greet();}\nfunction run(){ greet(); }\n",
+    );
+    git("commit", "-qam", "add caller");
+    target.commit = git("rev-parse", "HEAD");
+    const resolve = { path: "App.php", name: "greet", line: 1 };
+    const cases = [
+        {
+            tool: "list_usages",
+            args: { edge_kinds: ["calls"], limit: 100 },
+            resolve,
+        },
+        {
+            tool: "impact_analysis",
+            args: { max_depth: 2, limit: 100 },
+            resolve,
+        },
+        { tool: "test_impact", args: { files: ["absent.php"] } },
+        { tool: "file_history", args: { path: "App.php", days: 365 } },
+        {
+            tool: "list_usages",
+            args: {},
+            resolve: { ...resolve, name: "ghost" },
+        },
+    ].map((query, i) => ({
+        target: target.id,
+        commit: target.commit,
+        id: "case-" + i,
+        query,
+    }));
+    const { replayTarget, compareReplay } = await import("./corpus-replay.mjs");
+    const analyzer = "a".repeat(40);
+    const report = await replayTarget({
+        target,
+        cases,
+        scratch,
+        analyzer,
+        checkout: process.cwd(),
+    });
+    const { rows, scans } = report;
+    expect(rows).toHaveLength(30);
+    expect(scans).toHaveLength(3);
+    for (const transport of ["cli", "mcp"]) {
+        for (const mode of ["cold", "warm", "incremental"]) {
+            const [sites, impact, missing, history, ghost] = rows.filter(
+                (r) => r.transport === transport && r.mode === mode,
+            );
+            expect(sites.facts).toEqual([
+                "site:App.php:2",
+                "site:App.php:2",
+                "site:App.php:3",
+            ]);
+            expect(sites.calls[1].args.symbol).toMatch(/^symbol_/);
+            expect(sites.calls[1].envelope.answer.state).toBe("complete");
+            expect(impact.facts.sort()).toEqual([
+                "dependant:hello",
+                "dependant:run",
+            ]);
+            expect(missing.facts).toEqual(["unresolved:absent.php"]);
+            expect(history.facts).toContain("commits:2");
+            expect(ghost.status).toBe("unresolved");
+            expect(ghost.calls.map((c) => c.args.name)).toEqual([
+                "ghost",
+                "App.php",
+            ]);
+            expect(sites.elapsedMs).toBeGreaterThan(0);
+            expect(sites.bytes).toBeGreaterThan(0);
+        }
+    }
+    const compare = () => compareReplay({ cases, rows, analyzer });
+    expect(
+        compare()
+            .filter((c) => c.mode === "warm" && c.caseId === "case-0")
+            .every((c) => c.matching),
+    ).toBe(true);
+    const first = rows[0];
+    const recorded = first.calls;
+    first.calls = [];
+    expect(compare).toThrow(/dispatch/);
+    first.calls = recorded;
+    expect(
+        compare()
+            .filter(
+                (c) =>
+                    c.baselineTransport !== c.transport &&
+                    c.caseId === "case-2",
+            )
+            .map((c) => c.matching),
+    ).toEqual([true, true, true]);
+    rows.shift();
+    expect(compare).toThrow(/schedule/);
+    rows.unshift(first);
+    first.status = "skipped";
+    expect(compare).toThrow(/status/);
+    first.status = "ok";
+    first.commit = target.parent;
+    expect(compare).toThrow(/schedule/);
+    first.commit = target.commit;
+    for (const row of rows.filter((r) => r.mode === "incremental"))
+        row.index = first.index;
+    expect(compare).toThrow(/index/);
+}, 30000);
+
+it("rejects output below a Git checkout before creating it", async () => {
+    await expect(corpus.outsideGit(process.cwd())).rejects.toThrow(
+        /outside Git/,
+    );
+});
+
+it("retains pages, multiplicity and ambiguity without executing arbitrary suggestions", async () => {
+    const { replayCase } = await import("./corpus-query.mjs");
+    const lookup = {
+        tool: "list_usages",
+        resolve: { path: "app", line: 2, name: "greet" },
+        args: {},
+    };
+    const components = ["a", "b"].map((id) => ({ id, display_name: "greet" }));
+    const evidence = components.map((c) => ({
+        component_id: c.id,
+        path: "app",
+        start_line: 2,
+        end_line: 3,
+    }));
+    const input = {
+        project_id: "x",
+        snapshot: "y",
+        tools: new Map([
+            ["find_component", {}],
+            ["list_usages", {}],
+            ["continue_result", {}],
+        ]),
+    };
+    const site = { path: "app", start_line: 5 };
+    const envelopes = {
+        find_component: { data: { components }, evidence },
+        list_usages: {
+            data: { usages: [site] },
+            actions: [
+                {
+                    kind: "query",
+                    tool: "continue_result",
+                    section: "usages",
+                    args: { project_id: "x", cursor: "a".repeat(64) },
+                },
+            ],
+        },
+        continue_result: {
+            data: { section: "usages", offset: 1, total: 2, rows: [site] },
+        },
+    };
+    const run = () =>
+        replayCase(input, lookup, async (name) => ({
+            bytes: 1,
+            envelope: { project_id: "x", snapshot_id: "y", ...envelopes[name] },
+        }));
+    expect((await run()).status).toBe("ambiguous");
+    evidence.pop();
+    expect((await run()).facts).toEqual(["site:app:5", "site:app:5"]);
+    envelopes.list_usages.actions[0].args.project_id = "z";
+    expect((await run()).status).toBe("error");
+});
+
+it("normalizes implicit CLI read scope, retaining order, completeness, evidence and historical time", async () => {
+    const { semanticHash } = await import("./corpus-query.mjs");
+    const hash = (changes) =>
+        semanticHash({
+            calls: [{ tool: "test_impact", envelope: { ...changes } }],
+        });
+    expect(hash({ refresh_if_stale: false, result_bytes: 99 })).toBe(hash({}));
+    expect(hash({ refresh_if_stale: true })).not.toBe(hash({}));
+    for (const [field, a, b] of [
+        ["evidence", [{ start_line: 2 }], [{ start_line: 3 }]],
+        ["last_changed_at", "2020-12-01", "2020-12-02"],
+        ["test_files", ["a", "b"], ["b", "a"]],
+        ["answer", { state: "complete" }, { state: "inconclusive" }],
+        ["presentation", { more: true }, { more: false }],
+    ]) {
+        expect(hash({ [field]: a })).not.toBe(hash({ [field]: b }));
+    }
+});
+
+it("distinguishes unsupported legacy history and explicit clean claims from unknown results", async () => {
+    const { replayCase } = await import("./corpus-query.mjs");
+    const ctx = {
+        transport: "mcp",
+        tools: new Map([["test_impact", { verbosity: {} }]]),
+        project_id: "x",
+        snapshot: "y",
+    };
+    const run = (tool, data) =>
+        replayCase(ctx, { tool, args: {} }, async () => ({
+            bytes: 5,
+            envelope: {
+                project_id: "x",
+                snapshot_id: "y",
+                data,
+                truncated: false,
+            },
+        }));
+    expect(await run("file_history")).toMatchObject({
+        status: "unsupported",
+        calls: [],
+    });
+    const row = await run("test_impact", { test_files: [] });
+    expect(row.facts).toEqual(["clean"]);
+    expect(row.calls[0].args.verbosity).toBe("full");
+    ctx.tools.set("file_history", {});
+    expect(
+        (await run("file_history", { activity: { commit_count: null } })).facts,
+    ).toEqual([]);
+    expect(
+        await run("test_impact", {
+            test_files: [{ path: "two" }, { path: "one" }],
+            test_files_via_wiring: [{ path: "three" }],
+        }),
+    ).toMatchObject({
+        tests: ["two", "one"],
+        wiring: ["three"],
+        facts: ["test:two", "test:one"],
+    });
+});
+
+it("refuses to execute the target checkout as the analyzer", async () => {
+    const { execFile } = await import("node:child_process");
+    const { promisify } = await import("node:util");
+    const { scratch, load, target } = await privateFixture();
+    await load(target);
+    await expect(
+        promisify(execFile)(process.execPath, [
+            "tools/eval/corpus.mjs",
+            "--manifest",
+            path.join(scratch, "local.json"),
+            "--checkout",
+            target.path,
+            "--out",
+            path.join(scratch, "results"),
+        ]),
+    ).rejects.toThrow(/separate analyzer/);
+});

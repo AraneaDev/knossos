@@ -553,34 +553,44 @@ describe("private answer keys", () => {
     it("rejects contradictory, unpinned and unsupported cases", async () => {
         const { base, check, point, target, history } = await fixture();
         await expect(check(base, base)).rejects.toThrow(/duplicate/);
-        for (const change of [
-            { target: "other" },
-            { commit: target.parent },
-            { query: {} },
+        const invalid = (change, pattern) =>
+            expect(check({ ...base, ...change })).rejects.toThrow(pattern);
+        await invalid({ target: "other" }, /invalid target pin/);
+        await invalid({ commit: target.parent }, /invalid target pin/);
+        await invalid({ query: {} }, /invalid query/);
+        await invalid(
             { query: { tool: "test_impact", args: { files: ["../out"] } } },
+            /tool or paths/,
+        );
+        await invalid(
             { query: { tool: "file_history", args: {} } },
+            /tool or paths/,
+        );
+        await invalid(
             { query: { tool: "impact_analysis", args: {} } },
+            /symbol location/,
+        );
+        await invalid(
             {
                 query: {
                     ...base.query,
                     resolve: { ...point, name: "new", line: 2 },
                 },
             },
-            { limitations: undefined },
-            { expected: ["other:2"] },
-            { unknown: true },
-            { expected: [], exhaustive: false },
-            { evidence: [] },
-            { evidence: [null] },
-            { evidence: [{ ...point, line: 2 }] },
-            { evidence: [{ ...point, path: "../local.json" }] },
-            { evidence: [{ path: "code", absent: true }] },
-            { evidence: [{ path: "code", commit: SHA }] },
-        ])
-            await expect(check({ ...base, ...change })).rejects.toThrow(
-                /calls/,
-            );
+            /invalid evidence line/,
+        );
+        await invalid({ limitations: undefined }, /invalid limitations/);
+        await invalid({ expected: ["other:2"] }, /contradictory/);
+        await invalid({ unknown: true }, /inconsistent/);
+        await invalid({ expected: [], exhaustive: false }, /inconsistent/);
+        await invalid({ evidence: [] }, /missing evidence/);
+        const bad = (point, pattern) => invalid({ evidence: [point] }, pattern);
+        await bad(null, /invalid evidence path/);
+        await bad({ ...point, line: 2 }, /invalid evidence line/);
+        await bad({ ...point, path: "../local.json" }, /invalid evidence path/);
+        await bad({ path: "code", absent: true }, /invalid absence evidence/);
+        await bad({ path: "code", commit: SHA }, /outside pinned history/);
         target.historyDepth = 1;
-        await expect(check(history)).rejects.toThrow(/history/);
+        await expect(check(history)).rejects.toThrow(/outside pinned history/);
     });
 });
