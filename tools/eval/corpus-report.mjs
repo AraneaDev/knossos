@@ -176,6 +176,12 @@ function regressions(original, candidate) {
         if (before.status !== "ok") continue;
         const reasons = [];
         if (row.status !== "ok") reasons.push("status");
+        else if (
+            !before.unresolved &&
+            row.unresolved &&
+            !before.unsupportedClaims.length
+        )
+            reasons.push("unresolved");
         for (const field of ["missed", "falsePositives", "unsupportedClaims"])
             if (matchFacts(before[field], row[field]).extra.length)
                 reasons.push(field);

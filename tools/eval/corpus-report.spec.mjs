@@ -333,3 +333,21 @@ it("cannot hide a recorded query as an unsupported tool", async () => {
     input.original.rows[0].status = "unsupported";
     expect(() => scoreCorpus(input)).toThrow(/unsupported/);
 });
+
+it("reports lost conclusive answers while permitting corrections of unsafe clean claims", async () => {
+    const query = { tool: "list_usages", resolve, args: {} };
+    const input = await builds(
+        [key("none", [], { query }), key("unsafe", ["site:app:4"], { query })],
+        () => ({ usages: [] }),
+        () => ({ usages: [], state: "inconclusive" }),
+    );
+    const { original, candidate, regressions } = scoreCorpus(input);
+    expect(original.rows.every((row) => !row.unresolved)).toBe(true);
+    expect(candidate.rows.every((row) => row.unresolved)).toBe(true);
+    expect(
+        original.rows.find((row) => row.caseId === "unsafe").unsupportedClaims,
+    ).toEqual(["clean"]);
+    expect(regressions).toHaveLength(6);
+    for (const loss of regressions)
+        expect(loss).toMatchObject({ caseId: "none", reasons: ["unresolved"] });
+});
