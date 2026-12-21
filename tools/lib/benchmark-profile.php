@@ -111,6 +111,7 @@ function benchmarkProfile(array $command): int
         $snapshot = benchmarkTree($pid);
         if ($signal === SIGUSR1) {
             $idle[] = $snapshot['rss'] ?? null;
+            fwrite(STDERR, "\nknossos-idle " . count($idle) . "\n");
         }
         if ($snapshot === null) {
             continue;

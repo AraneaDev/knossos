@@ -39,11 +39,32 @@ export async function collect(run) {
     return { result, costs: { ...aggregate(commands), commands } };
 }
 
-/** Signal the collector after a quiet interval and allow delivery before the next request. */
-async function idle(profile) {
+/** Block the next request until the collector confirms this specific RSS sweep. */
+export async function idle(profile, timeoutMs = 5000) {
     await delay(100);
-    assert.ok(profile.child.kill("SIGUSR1"));
-    await delay(10);
+    const { child } = profile;
+    const sequence = (profile.acknowledged ?? 0) + 1;
+    const marker = "\nknossos-idle " + sequence + "\n";
+    const { promise, resolve, reject } = Promise.withResolvers();
+    let pending = "";
+    const receive = (chunk) => {
+        pending += chunk;
+        if (pending.includes(marker)) resolve();
+        pending = pending.slice(-marker.length);
+    };
+    const timer = setTimeout(
+        () => reject(new Error("idle RSS acknowledgement timed out")),
+        timeoutMs,
+    );
+    child.stderr.on("data", receive);
+    try {
+        assert.ok(child.kill("SIGUSR1"));
+        await promise;
+        profile.acknowledged = sequence;
+    } finally {
+        clearTimeout(timer);
+        child.stderr.off("data", receive);
+    }
 }
 
 /** Check that every requested idle observation reached the same live server. */

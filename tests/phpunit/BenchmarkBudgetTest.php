@@ -109,7 +109,13 @@ final class BenchmarkBudgetTest extends KnossosTestCase
         ]);
         assertSame(0, $code, $error);
 
-        return json_decode(trim($error), true, flags: JSON_THROW_ON_ERROR);
+        $lines = preg_split('/\n+/', trim($error)) ?: [];
+        $profile = json_decode((string) array_pop($lines), true, flags: JSON_THROW_ON_ERROR);
+        foreach ($profile['idle'] as $index => $rss) {
+            assertSame('knossos-idle ' . ($index + 1), $lines[$index] ?? null);
+        }
+
+        return $profile;
     }
 
     /** A pair needs every planned repetition under the same conditions. */

@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterAll, expect, it } from "vitest";
@@ -309,4 +310,34 @@ it("never adds sequential peaks or fills a missing cost with zero", async () => 
         writeBytes: null,
     });
     expect(() => loopCosts(Array(6).fill(costs))).toThrow(/missing/);
+});
+
+it("keeps the session idle until the matching collector acknowledgement", async () => {
+    const { idle } = await import("./performance-resources.mjs");
+    const stderr = new EventEmitter();
+    let acknowledged = false;
+    const profile = {
+        child: {
+            stderr,
+            kill(signal) {
+                expect(signal).toBe("SIGUSR1");
+                stderr.emit("data", "\nknossos-idle 9\n");
+                setTimeout(() => {
+                    stderr.emit("data", "\nknossos-id");
+                    acknowledged = true;
+                    stderr.emit("data", "le 1\n");
+                }, 50);
+                return true;
+            },
+        },
+    };
+    await idle(profile, 1000);
+    expect(acknowledged).toBe(true);
+    expect(stderr.listenerCount("data")).toBe(0);
+    profile.child.kill = () => {
+        stderr.emit("data", "\nknossos-idle 1\n");
+        return true;
+    };
+    await expect(idle(profile, 20)).rejects.toThrow(/timed out/);
+    expect(stderr.listenerCount("data")).toBe(0);
 });
