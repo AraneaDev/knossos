@@ -14,6 +14,17 @@ An incompatible live result prompts an upgrade. A format-1 dashboard picture
 is ignored and rebuilt on the next read. Existing scans and notes remain in
 place. The scanner protocol, graph bundles and CLI exit codes are unchanged.
 
+Before upgrading, record the installed version and back up the data directory.
+Verify the rebuilt dashboard and check that existing notes are readable.
+If validation fails, use `knossos self-update --rollback` and restore the
+matching skills and hosts together. Restart them and reconnect both clients.
+Rollback leaves database migrations in place. Keep the backup until you have
+checked the previous version against your data.
+
+An interim [workflow comparison](../../tools/eval/WORKFLOWS.md#interim-readiness)
+only checks whether repository validation can begin. A missing live client
+leaves validation incomplete. Merge and release each require owner approval.
+
 ## Update to the latest release
 
 ```sh

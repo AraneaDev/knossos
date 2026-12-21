@@ -2034,6 +2034,8 @@ js	tools/eval/probe-client.mjs
 js	tools/eval/probe.mjs
 js	tools/eval/probe.spec.mjs
 js	tools/eval/provenance.mjs
+js	tools/eval/readiness.mjs
+js	tools/eval/readiness.spec.mjs
 js	tools/eval/report.mjs
 js	tools/eval/report.spec.mjs
 js	tools/eval/rng.mjs

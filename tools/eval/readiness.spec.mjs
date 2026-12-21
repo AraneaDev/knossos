@@ -1,0 +1,246 @@
+import { expect, it, onTestFinished } from "vitest";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+    readFileSync,
+    mkdtempSync,
+    mkdirSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
+import path from "node:path";
+import os from "node:os";
+
+const candidate = "a".repeat(40);
+const digest = "d".repeat(64);
+const clients = {
+    claude: { live: true, version: "1" },
+    codex: { live: true, version: "2" },
+};
+const decline = "investigate claude trace vs original success, tokens";
+const report = () => ({
+    runner: candidate,
+    candidate,
+    complete: true,
+    blockers: [],
+    units: Object.entries(clients).map(([client, { version }]) => ({
+        client,
+        clientVersion: version,
+        status: "ok",
+        outcomes: { unsupportedClean: false },
+    })),
+});
+const checks = () => ({ clients: { ...clients }, reviews: [] });
+
+it("blocks on missing validation", async () => {
+    const { comparison, benchmark } = await import("./readiness.mjs");
+    expect(comparison(report(), checks(), digest, candidate)).toEqual([]);
+    const c = checks();
+    delete c.clients.codex;
+    expect(comparison(report(), c, digest, candidate)).toContain("live codex");
+    const r = report();
+    r.units[0].outcomes.unsupportedClean = true;
+    expect(comparison(r, checks(), digest, candidate)).toContain(
+        "unsupported clean claim",
+    );
+    expect(() => benchmark(null)).toThrow();
+    expect(comparison(report(), checks(), digest, "f".repeat(40))).toContain(
+        "comparison revision",
+    );
+    const declined = { ...report(), blockers: [decline] };
+    const review = {
+        finding: decline,
+        report: digest,
+        investigation: "Reviewed each repeat",
+        disposition: "accepted",
+        reason: "Additional verification needed for recovery",
+    };
+    expect(comparison(declined, checks(), digest, candidate)).toEqual([
+        decline,
+    ]);
+    expect(
+        comparison(declined, { clients, reviews: [review] }, digest, candidate),
+    ).toEqual([]);
+    for (const delta of [
+        { report: "stale" },
+        { investigation: " " },
+        { reason: "" },
+        { disposition: "pending" },
+    ])
+        expect(
+            comparison(
+                declined,
+                { clients, reviews: [{ ...review, ...delta }] },
+                digest,
+                candidate,
+            ),
+        ).toEqual([decline]);
+});
+
+function repository() {
+    const cwd = mkdtempSync(path.join(os.tmpdir(), "readiness-"));
+    onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
+    const git = (...args) =>
+        execFileSync("git", args, {
+            cwd,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "pipe"],
+        }).trim();
+    git("init", "-b", "main");
+    git("config", "user.name", "Test");
+    git("config", "user.email", "test@example.invalid");
+    git("config", "commit.gpgsign", "false");
+    git("remote", "add", "origin", cwd);
+    const commit = (file) => {
+        writeFileSync(path.join(cwd, file), "test");
+        git("add", file);
+        git("commit", "-m", file);
+    };
+    commit("base");
+    git("switch", "-c", "codex/agent-first-knossos");
+    commit("planning");
+    git("switch", "-c", "codex/agent-first-implementation", "main");
+    commit("product");
+    function refresh() {
+        git("fetch", "origin");
+        return git("rev-parse", "HEAD");
+    }
+    return { cwd, git, commit, refresh };
+}
+it.each([
+    "docs/superpowers",
+    ".superpowers",
+    "merged planning history",
+    "wrong candidate",
+    "stale refs",
+])("blocks on missing validation with %s", async (scenario) => {
+    const { branches } = await import("./readiness.mjs");
+    const { cwd, git, commit, refresh } = repository();
+    const first = refresh();
+    expect(branches(cwd, first).paths).toContain("product");
+    if (scenario.startsWith("merged"))
+        git("merge", "--no-edit", "codex/agent-first-knossos");
+    else if (scenario.startsWith("docs") || scenario.startsWith(".")) {
+        mkdirSync(path.join(cwd, scenario), { recursive: true });
+        git("mv", "product", scenario + "/plan");
+        git("commit", "-m", "add plan");
+        git("rm", scenario + "/plan");
+        git("commit", "-m", "remove plan");
+    } else commit("another");
+    const head =
+        scenario === "stale refs" ? git("rev-parse", "HEAD") : refresh();
+    expect(() =>
+        branches(cwd, scenario === "wrong candidate" ? first : head),
+    ).toThrow();
+});
+
+it("checks actual measurements and each disabled control independently of passed", async () => {
+    const { benchmark } = await import("./readiness.mjs");
+    const config = (name) =>
+        JSON.parse(
+            readFileSync(
+                new URL("../../benchmarks/" + name + ".json", import.meta.url),
+            ),
+        );
+    const { sizes, scenarios } = config("budgets");
+    const { costs } = config("history-budgets");
+    const data = {
+        schema_version: 1,
+        passed: true,
+        violations: [],
+        results: {},
+        scenarios: {},
+        costs: {},
+    };
+    for (const [name, limits] of Object.entries(scenarios))
+        data.scenarios[name] = { limits, actual: { ...limits } };
+    for (const [name, limits] of Object.entries(sizes)) {
+        data.results[name] = {
+            limits,
+            actual: {
+                ...limits,
+                source_files: limits.files_per_language * 3,
+                corpus_sha256: digest,
+            },
+        };
+        const sample = (data.costs[name] = {
+            limits: costs[name],
+            corpus_sha256: digest,
+        });
+        for (const phase of ["cold", "warm", "incremental"])
+            sample[phase] = {
+                disabled: {
+                    ...costs[name].combined,
+                    git_log_calls: 0,
+                    sidecar_bytes: 0,
+                },
+                combined: { ...costs[name].combined },
+                history: { ...costs[name].history },
+            };
+    }
+    expect(() => benchmark(data)).not.toThrow();
+    for (const mutate of [
+        (d) => delete d.costs.medium.warm.disabled.peak_rss_bytes,
+        (d) => d.costs.large.incremental.history.refresh_seconds++,
+        (d) => d.results.small.actual.sqlite_mb++,
+        (d) => delete d.scenarios.test_fidelity_rescan_one_file,
+        (d) => (d.costs.small.cold.combined.overlap_rss_bytes = 0),
+    ]) {
+        const copy = JSON.parse(JSON.stringify(data));
+        mutate(copy);
+        expect(() => benchmark(copy)).toThrow();
+    }
+});
+
+it("blocks missing reports, changed log bytes, incomplete gates and stale comparisons", async () => {
+    const { readiness } = await import("./readiness.mjs");
+    const { ORIGINAL } = await import("./workflow-ledger.mjs");
+    const run = mkdtempSync(path.join(os.tmpdir(), "readiness-evidence-"));
+    onTestFinished(() => rmSync(run, { recursive: true, force: true }));
+    const sha256 = (text) => createHash("sha256").update(text).digest("hex");
+    const junit = "logs/phpunit.log",
+        log = "logs/cache.log",
+        summary = "workflow-report.json";
+    const data = {
+        candidate,
+        baseline: ORIGINAL,
+        gates: {
+            phpunit: {
+                command: "vendor/bin/phpunit --log-junit /tmp/result.xml",
+                exit: 0,
+            },
+            cache: { command: "test cache", exit: 0 },
+        },
+        digests: {
+            [junit]: sha256("green"),
+            [log]: sha256("green"),
+            [summary]: sha256("{}"),
+        },
+    };
+    mkdirSync(path.join(run, "logs"));
+    writeFileSync(path.join(run, summary), "{}");
+    writeFileSync(path.join(run, "checks.json"), JSON.stringify(data));
+    writeFileSync(path.join(run, junit), "green");
+    writeFileSync(path.join(run, log), "green");
+    // A deliberately different local revision stops before any remote lookup.
+    const result = readiness(run, candidate);
+    expect(result.status).toBe("blocked");
+    expect(result.blockers).toEqual(
+        expect.arrayContaining([
+            "benchmark",
+            "phase acceptance",
+            "live claude",
+            "live codex",
+            "gate migration",
+            "reproduce workflow-report.json",
+            "strict workflows",
+        ]),
+    );
+    expect(result.blockers).not.toContain("gate cache");
+    expect(result.blockers).not.toContain("gate phpunit");
+    data.gates.phpunit.command += " --filter SingleTest";
+    writeFileSync(path.join(run, "checks.json"), JSON.stringify(data));
+    expect(readiness(run, candidate).blockers).toContain("gate phpunit");
+    writeFileSync(path.join(run, log), "changed");
+    expect(readiness(run, candidate).blockers).toContain("gate cache");
+});
