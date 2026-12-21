@@ -25,7 +25,7 @@ final class FileHistoryToolDefinition
                 'properties' => [
                     ...ToolCatalog::commonReadProperties(),
                     'project_id' => ['type' => 'string', 'minLength' => 1],
-                    'path' => ['type' => 'string', 'minLength' => 1, 'description' => 'Existing file relative to the project root or absolute under it.'],
+                    'path' => ['type' => 'string', 'minLength' => 1, 'description' => 'Existing file relative to the project root or absolute under it. Use forward slashes and preserve filename whitespace.'],
                     'days' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 3650, 'description' => 'Defaults to the indexed history window. Longer requests report limited coverage.'],
                     'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 20, 'description' => 'Maximum related files in the preview.'],
                 ],
@@ -36,7 +36,7 @@ final class FileHistoryToolDefinition
         ];
     }
 
-    /** Reject explicit nulls and NUL bytes before common argument normalization.
+    /** Read literal Git filenames without trimming surrounding whitespace.
      * @return array<string,mixed>
      */
     public static function binding(): array
@@ -48,14 +48,21 @@ final class FileHistoryToolDefinition
                         throw new InvalidArgumentException("$key must be an integer.");
                     }
                 }
-                if (is_string($args['path'] ?? null) && str_contains($args['path'], "\0")) {
-                    throw new InvalidArgumentException('A file path cannot contain a NUL byte.');
-                }
             },
             'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->fileHistoryQueries->fileHistory(...$v),
             'arguments' => [
                 'project_id' => ['positional' => 'Usage: knossos file-history <path|project-id> <file> [options]'],
-                'path' => ['positional' => 'A file is required.'], 'days' => [], 'limit' => [],
+                'path' => [
+                    'positional' => 'A file is required.',
+                    'read' => static function (array $args): string {
+                        $path = $args['path'] ?? null;
+                        if (!is_string($path) || $path === '' || str_contains($path, "\0")) {
+                            throw new InvalidArgumentException('path must be a non-empty string without NUL bytes.');
+                        }
+                        return $path;
+                    },
+                ],
+                'days' => [], 'limit' => [],
             ],
         ];
     }

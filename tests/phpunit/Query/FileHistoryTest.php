@@ -133,6 +133,66 @@ final class FileHistoryTest extends KnossosTestCase
         self::assertNull($excluded->data['history']['seed_commits']);
     }
 
+    /** Following a ranked path must select exactly the name returned by Git. */
+    public function testLiteralPathsRoundTripThroughBothReaders(): void
+    {
+        $names = ['pair.txt', 'pair.txt ', "pair.txt\n", " pair.txt\t"];
+        foreach (range(1, 6) as $round) {
+            foreach ($names as $index => $name) {
+                if ($round <= 3 + $index) {
+                    file_put_contents($this->root . '/' . $name, "change $round");
+                }
+            }
+            $this->git('add', '.');
+            $this->git('commit', '-qm', 'change');
+        }
+        $this->publish();
+        $ranked = $this->history(['path' => $names[0]])->data['related'];
+        self::assertSame(array_slice($names, 1), array_column($ranked, 'path'));
+        foreach ([$names[0], ...array_column($ranked, 'path')] as $index => $name) {
+            $mcp = $this->history(['path' => $name]);
+            [$exit, $stdout, $stderr] = $this->runFixtureCommandOutput([
+                PHP_BINARY, self::repositoryRoot() . '/bin/knossos', 'file-history', $this->root, $this->root . '/' . $name,
+                '--db=' . dirname($this->root) . '/graph.sqlite', '--json',
+            ]);
+            self::assertSame(0, $exit, $stderr);
+            $cli = json_decode($stdout, true, flags: JSON_THROW_ON_ERROR);
+            foreach ([$mcp->data, $cli['data']] as $data) {
+                self::assertSame($name, $data['path']);
+                self::assertSame(3 + $index, $data['activity']['commit_count']);
+                self::assertSame(3 + $index, $data['history']['seed_commits']);
+                self::assertNotContains($name, array_column($data['related'], 'path'));
+            }
+        }
+        [$exit, $stdout] = $this->runFixtureCommandOutput([
+            PHP_BINARY, self::repositoryRoot() . '/bin/knossos', 'file-history', $this->root, 'pair.txt ',
+            '--db=' . dirname($this->root) . '/graph.sqlite',
+        ]);
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('"pair.txt "', $stdout);
+        self::assertStringContainsString('"pair.txt\n"', $stdout);
+    }
+
+    public function testExcludedAndUnsupportedNamesNeverAliasAnEligibleFile(): void
+    {
+        file_put_contents($this->root . '/core/A.php ', 'generated');
+        file_put_contents($this->root . '/.gitattributes', "\"core/A.php \" linguist-generated\n");
+        $this->publish();
+        file_put_contents($this->root . '/core\\A.php', 'untracked');
+        assertThrows(fn() => $this->history(['path' => 'core\\A.php']), InvalidArgumentException::class);
+        [$exit, , $error] = $this->runFixtureCommandOutput([
+            PHP_BINARY, self::repositoryRoot() . '/bin/knossos', 'file-history', $this->root, "../escape\nforged line",
+            '--db=' . dirname($this->root) . '/graph.sqlite',
+        ]);
+        self::assertSame(2, $exit);
+        self::assertStringNotContainsString("\nforged line", $error);
+        $excluded = $this->history(['path' => 'core/A.php ']);
+        self::assertSame('inconclusive', $excluded->answer?->state);
+        self::assertContains('history_excluded', $excluded->answer->reasons);
+        self::assertNull($excluded->data['activity']['commit_count']);
+        self::assertSame(3, $this->history()->data['activity']['commit_count']);
+    }
+
     public function testPathAndBounds(): void
     {
         $this->publish();

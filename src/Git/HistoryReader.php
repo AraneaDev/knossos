@@ -11,7 +11,6 @@ use Knossos\Discovery\GitIgnoreRules;
 use Knossos\Discovery\IgnoreMatcher;
 use Knossos\Discovery\SourceClassifier;
 use Knossos\Query\RequestBudget;
-use Knossos\Scanner\Protocol\RelativePath;
 use RuntimeException;
 
 /** A single bounded traversal of a captured revision, in child-before-parent order. */
@@ -348,7 +347,7 @@ final class HistoryReader
         $this->deadline = hrtime(true) + $this->chunkMs * 1_000_000;
         $unique = [];
         foreach ($paths as $path) {
-            RelativePath::assertValid($path);
+            HistoryRecord::path($path);
             $unique[$path] = $path;
         }
         [$matcher, $ignores] = $this->filters($root, $budget);

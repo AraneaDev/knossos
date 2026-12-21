@@ -289,10 +289,11 @@ final class QueryCommand implements CliCommand
         if ($reasons !== []) {
             $lines[] = implode(', ', $reasons);
         }
+        $quoted = static fn(string $path): string => json_encode($path, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
         $activity = $result->data['activity'] ?? [];
         if (isset($activity['commit_count'])) {
             $quantity = static fn(int $n, string $unit): string => "$n $unit" . ($n === 1 ? '' : 's');
-            $lines[] = sprintf('%s  %s  latest %s', $result->data['path'], $quantity($activity['author_count'], 'author'), $activity['last_changed_at'] ?? 'unknown');
+            $lines[] = sprintf('%s  %s  latest %s', $quoted($result->data['path']), $quantity($activity['author_count'], 'author'), $activity['last_changed_at'] ?? 'unknown');
             $excluded = $result->data['history']['exclusions'];
             $lines[] = sprintf(
                 'Excluded %s and %s. %s.',
@@ -302,7 +303,7 @@ final class QueryCommand implements CliCommand
             );
         }
         foreach ($result->data['related'] ?? [] as $row) {
-            $lines[] = sprintf('%s  %d/%d shared (%.3f)  %d seed, %d related', $row['path'], $row['shared_commits'], $row['union_commits'], $row['score'], $row['seed_commits'], $row['related_commits']);
+            $lines[] = sprintf('%s  %d/%d shared (%.3f)  %d seed, %d related', $quoted($row['path']), $row['shared_commits'], $row['union_commits'], $row['score'], $row['seed_commits'], $row['related_commits']);
         }
         return implode(PHP_EOL, $lines);
     }

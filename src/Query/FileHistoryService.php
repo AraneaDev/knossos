@@ -10,6 +10,7 @@ use Knossos\Git\CouplingIndex;
 use Knossos\Git\GitTimeout;
 use Knossos\Git\HistoryGeneration;
 use Knossos\Git\HistoryIndex;
+use Knossos\Git\HistoryRecord;
 use Knossos\Result\ResultEnvelope;
 use PDO;
 use RuntimeException;
@@ -33,8 +34,9 @@ final readonly class FileHistoryService extends AbstractArchitectureQueryService
         $budget = $this->budget ?? RequestBudget::start(GraphSizedBudget::MAX_MS, $this->clock ?? static fn(): int => hrtime(true));
         $project = $this->project($projectId);
         $root = rtrim((string) $project['root_realpath'], '/');
-        $relative = ProjectRelativePath::of($root, $path);
+        $relative = ProjectRelativePath::of($root, $path, literal: true);
         $relative = implode('/', array_filter(explode('/', $relative), static fn(string $part): bool => $part !== '' && $part !== '.'));
+        HistoryRecord::path($relative);
         $view = $this->generation($projectId, $root, $relative, $days, $budget);
         $coupling = new CouplingIndex();
         $history = $coupling->related($view, $relative, $days ?? 365, $budget);

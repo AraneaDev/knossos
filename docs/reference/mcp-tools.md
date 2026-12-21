@@ -347,7 +347,7 @@ Show indexed activity and related files with at least three eligible shared comm
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
-| `path` | string | yes | minLength=1 | Existing file relative to the project root or absolute under it. |
+| `path` | string | yes | minLength=1 | Existing file relative to the project root or absolute under it. Use forward slashes and preserve filename whitespace. |
 | `days` | integer | no | minimum=1; maximum=3650 | Defaults to the indexed history window. Longer requests report limited coverage. |
 | `limit` | integer | no | minimum=1; maximum=100; default=20 | Maximum related files in the preview. |
 

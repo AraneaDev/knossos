@@ -105,7 +105,7 @@ final readonly class HistoryRecord
     }
 
     /** The NUL-framed sidecar preserves tabs and line breaks verbatim, outside graph ids. */
-    private static function path(string $path): string
+    public static function path(string $path): string
     {
         RelativePath::assertValid(str_replace(["\t", "\r", "\n"], '_', $path), 'Git path');
         return $path;
