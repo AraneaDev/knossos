@@ -2016,6 +2016,7 @@ js	tools/eval/calibrate.spec.mjs
 js	tools/eval/clients.mjs
 js	tools/eval/clients.spec.mjs
 js	tools/eval/config.mjs
+js	tools/eval/corpus-keys.mjs
 js	tools/eval/corpus.mjs
 js	tools/eval/corpus.real.spec.mjs
 js	tools/eval/corpus.spec.mjs
@@ -2024,6 +2025,7 @@ js	tools/eval/env.spec.mjs
 js	tools/eval/fixtures/fake-claude.mjs
 js	tools/eval/fixtures/fake-notes.mjs
 js	tools/eval/fixtures/fake-rg.mjs
+js	tools/eval/fixtures/private.mjs
 js	tools/eval/fixtures/tmp.mjs
 js	tools/eval/keygen.mjs
 js	tools/eval/keygen.spec.mjs

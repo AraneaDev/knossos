@@ -19,6 +19,7 @@ import path from "node:path";
 import { Buffer } from "node:buffer";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { validateKeys } from "./corpus-keys.mjs";
 
 export const CATEGORIES = [
     "callers",
@@ -524,4 +525,21 @@ export async function withSnapshot(
     } finally {
         await rm(root, { recursive: true, force: true });
     }
+}
+
+/** Load a byte-pinned answer key beside a previously validated private manifest. */
+export async function loadPrivateKeys(file, manifest) {
+    const { keys, targets } = manifest;
+    if (
+        !nonblank(keys?.path) ||
+        !nonblank(keys.sha256) ||
+        !/^[a-f0-9]{64}$/.test(keys.sha256)
+    )
+        throw Error("invalid key path or hash");
+    const bytes = await readFile(path.resolve(path.dirname(file), keys.path));
+    if (createHash("sha256").update(bytes).digest("hex") !== keys.sha256)
+        throw Error("answer key hash mismatch");
+    const data = JSON.parse(bytes.toString("utf8"));
+    await validateKeys(data, targets, localGit);
+    return data;
 }
