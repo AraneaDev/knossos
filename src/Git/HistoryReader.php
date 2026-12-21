@@ -103,7 +103,8 @@ final class HistoryReader
                 return;
             }
             $window = $this->preserveContinuity ? [] : ['--since-as-filter=' . gmdate('Y-m-d\TH:i:s\Z', $since)];
-            $limit = 128;
+            // Index pages must also fit a whitespace comparison and writes.
+            $limit = $this->preserveContinuity ? 64 : 128;
             while (true) {
                 [$size, $done] = $this->pageLimit($root, $range, $window, $boundaries, $last, $limit, $budget);
                 if ($size === 0) {
@@ -189,12 +190,20 @@ final class HistoryReader
             return [];
         }
         try {
-            $comparison = RequestBudget::start(intdiv($this->remaining($budget), 3), static fn(): int => hrtime(true));
+            // Give the first page two thirds of the remaining read budget.
+            // Later pages can resume with that allowance in a new chunk.
+            $share = $this->next === $this->offset ? 2 : 1;
+            $comparison = RequestBudget::start(intdiv($share * $this->remaining($budget), 3), static fn(): int => hrtime(true));
             $out = $this->git($root, $comparison, [
                 'show', '--relative', '--no-ext-diff', '--no-textconv', '--no-notes', '--no-color', '--no-decorate',
                 '--format=%x00H%x1f%H', '-z', '--numstat', '-w', '--no-renames', ...array_keys($ids), '--', '.',
             ]);
-        } catch (RuntimeException) {
+        } catch (RuntimeException $error) {
+            // Checkpoint completed pages and retry this page with a fresh
+            // allowance. A first-page timeout must still permit progress.
+            if ($error instanceof GitTimeout && $this->next > $this->offset) {
+                throw $error;
+            }
             return [];
         }
         // An empty numstat has only the header's newline. Restore the
@@ -313,7 +322,10 @@ final class HistoryReader
                     ...$window,
                     '--skip=' . $this->next, '--max-count=' . $size,
                     '--format=%x00H%x1f%H%x1f%ct%x1f%ae', '-z', '--raw', '--no-abbrev',
-                    '--find-renames', '--find-copies-harder', '--find-copies', $range, '--', '.',
+                    // The index starts a fresh lifetime for both A and C.
+                    // Only standalone reads need copies from unchanged files.
+                    '--find-renames', ...($this->preserveContinuity ? [] : ['--find-copies-harder']),
+                    '--find-copies', $range, '--', '.',
                 ]);
                 break;
             } catch (GitOutputLimitExceeded $error) {

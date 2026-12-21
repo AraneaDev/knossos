@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Tests\Phpunit\Git;
 
+use Knossos\Git\CouplingIndex;
 use Knossos\Git\GitOutputLimitExceeded;
 use Knossos\Git\GitProcessRunner;
 use Knossos\Git\GitTimeout;
@@ -65,6 +66,82 @@ final class HistoryIndexTest extends KnossosTestCase
         self::assertCount(2, iterator_to_array($this->compare()->records()));
         $this->now += 366 * 86400;
         self::assertSame([], iterator_to_array($this->compare()->records()));
+    }
+
+    public function testIndexChecksChangedCopySourcesAndPreservesOnlyUnambiguousMoves(): void
+    {
+        foreach (['unchanged', 'edited', 'move', 'split'] as $name) {
+            file_put_contents($this->repo . '/' . $name, str_repeat("$name content line\n", 30));
+        }
+        $this->git('add', '.');
+        $this->git('commit', '-qm', 'sources');
+        $runner = $this->runner();
+        $index = $this->index($runner);
+        self::assertSame('current', $this->refresh($index)->state);
+
+        copy($this->repo . '/unchanged', $this->repo . '/exact');
+        copy($this->repo . '/unchanged', $this->repo . '/modified');
+        copy($this->repo . '/edited', $this->repo . '/duplicate');
+        rename($this->repo . '/move', $this->repo . '/moved');
+        rename($this->repo . '/split', $this->repo . '/left');
+        copy($this->repo . '/left', $this->repo . '/right');
+        foreach (['modified', 'edited', 'moved', 'right'] as $name) {
+            file_put_contents($this->repo . '/' . $name, "extra line\n", FILE_APPEND);
+        }
+        $this->git('add', '.');
+        $this->git('commit', '-qm', 'copies and moves');
+        $generation = $this->compare($index);
+        $rows = array_filter(iterator_to_array($generation->records()), static fn(array $row): bool => $row['commit_id'] === $generation->head);
+        $kinds = array_column($rows, 'kind', 'path');
+        self::assertSame('R', $kinds['moved']);
+        self::assertSame(['moved' => 'move'], array_filter(array_column($rows, 'from_path', 'path')));
+        self::assertSame('D', $kinds['split']);
+        self::assertSame('C', $kinds['duplicate']);
+        self::assertSame('A', $kinds['exact']);
+        self::assertSame('A', $kinds['modified']);
+        self::assertContains('--max-count=64', $runner->commandsWith('log')[1]);
+        self::assertCount(2, $runner->commandsWith('log'));
+        foreach ($runner->commandsWith('log') as $command) {
+            self::assertContains('--find-copies', $command);
+            self::assertNotContains('--find-copies-harder', $command);
+        }
+    }
+
+    public function testLateComparisonTimeoutCheckpointsBeforeFormattingOnlyPage(): void
+    {
+        file_put_contents($this->repo . '/a', 'secret-source   a');
+        $this->git('commit', '-qam', 'format');
+        $this->commit('b');
+        $runner = $this->runner(static function (array $command): void {
+            if (in_array('log', $command, true) && !in_array('--max-count=1', $command, true)) {
+                throw new GitOutputLimitExceeded('single records only');
+            }
+            if (in_array('--numstat', $command, true)) {
+                throw new GitTimeout('comparison timed out');
+            }
+        });
+        $index = $this->index($runner);
+        $stage = $this->refresh($index);
+        self::assertSame('building', $stage->state);
+        self::assertSame(1, $stage->offset);
+        self::assertNull($index->current('p', $this->repo));
+
+        $view = $this->compare();
+        $result = (new CouplingIndex())->related($view, 'a', 30, self::budget());
+        self::assertSame(1, $result['seed_commits']);
+        self::assertSame(1, $result['exclusions']['formatting_edits']);
+        self::assertSame([], $result['reasons']);
+
+        // If even a fresh chunk times out, admit the edit with a limitation.
+        $this->commit('c');
+        file_put_contents($this->repo . '/a', 'secret-source a');
+        $this->git('commit', '-qam', 'format again');
+        $view = $this->refresh($index);
+        self::assertSame('current', $view->state);
+        $result = (new CouplingIndex())->related($view, 'a', 30, self::budget());
+        self::assertSame(2, $result['seed_commits']);
+        self::assertSame(1, $result['exclusions']['unclassified_edits']);
+        self::assertSame(['unclassified'], $result['reasons']);
     }
 
     public function testInterruptedPublicationAndRacingWriter(): void

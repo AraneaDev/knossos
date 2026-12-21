@@ -178,6 +178,11 @@ tab shows the same limitation. Reopen it after refreshing history.
 [Change impact](../guides/change-review.md#git-change-signals-and-time-aware-impact)
 reports this coverage in `data.git`. Graph freshness is independent.
 
+The index follows unambiguous Git renames inside the project. Git checks
+changed files as copy sources and can report a copy from an unchanged file
+as an addition. Both start a new file history. When Git reports multiple
+destinations for one source, none inherits the source's earlier activity.
+
 Each worktree has a disposable SQLite database under `<graph-file>.history/`.
 It holds commit IDs, times, path changes and local author keys for counting
 distinct authors. Source, commit messages and raw author identities stay out
