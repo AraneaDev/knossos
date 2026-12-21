@@ -87,6 +87,61 @@ final class ClientDiagnosticsTest extends KnossosTestCase
         self::assertSame('aligned', $local['data']);
     }
 
+    public function testDatabaseInTheSameDirectoryWithADifferentFilenameIsNotAligned(): void
+    {
+        $this->configuredGraph($this->home);
+        $client = $this->doctor(1, [], ['--db=' . $this->home . '/other.sqlite'])['claude'];
+        self::assertSame('different', $client['data']);
+        self::assertSame('aligned', $client['roots']);
+        self::assertSame('error', $client['status']);
+    }
+
+    public function testGraphMustBeAReadableWritableRegularFile(): void
+    {
+        $this->configuredGraph($this->home);
+        $graph = $this->home . '/knossos.sqlite';
+        mkdir($graph);
+        $client = $this->doctor(1)['claude'];
+        self::assertSame('database_denied', $client['permissions']);
+        self::assertSame('isolated_ok', $client['handshake']);
+        self::assertSame([], array_diff(scandir($graph) ?: [], ['.', '..']));
+        rmdir($graph);
+        file_put_contents($graph, self::SECRET);
+        chmod($graph, 0400);
+        if (!is_writable($graph)) {
+            self::assertSame('database_denied', $this->doctor(1)['claude']['permissions']);
+        }
+    }
+
+    public function testMissingDirectoryRequiresASearchableWritableAncestor(): void
+    {
+        $parent = self::scratchDirectory();
+        $data = $parent . '/missing/data';
+        $this->configuredGraph($data);
+        chmod($parent, 0400);
+        try {
+            // A privileged test process can bypass mode bits. A regular file
+            // also prevents traversal and exercises the same missing-child case.
+            if (is_executable($parent)) {
+                rmdir($parent);
+                touch($parent);
+            }
+            $client = $this->doctor(1, ['KNOSSOS_DATA_DIR=' . $data])['claude'];
+            self::assertSame('data_denied', $client['permissions']);
+            self::assertSame('aligned', $client['data']);
+        } finally {
+            chmod($parent, 0700);
+        }
+        self::assertFileDoesNotExist($parent . '/missing');
+    }
+
+    private function configuredGraph(string $data): void
+    {
+        $this->claude(self::repositoryRoot() . '/tools/mcp-serve', [
+            'KNOSSOS_DATA_DIR' => $data, 'KNOSSOS_ROOTS_FILE' => $data . '/roots.json',
+        ]);
+    }
+
     public function testDataAndRootsPermissionsAreCheckedIndependentlyOfTheIsolatedProbe(): void
     {
         $command = self::repositoryRoot() . '/bin/knossos';
@@ -164,14 +219,15 @@ final class ClientDiagnosticsTest extends KnossosTestCase
 
     /**
      * @param list<string> $overrides
+     * @param list<string> $options
      * @return array<string,array<string,string|null>>
      */
-    private function doctor(int $exit, array $overrides = []): array
+    private function doctor(int $exit, array $overrides = [], array $options = []): array
     {
         $before = $this->snapshot();
         [$code, $stdout, $stderr] = $this->runFixtureCommandOutput([
             'env', '-i', 'PATH=' . getenv('PATH'), 'HOME=' . $this->home, 'KNOSSOS_DATA_DIR=' . $this->home,
-            ...$overrides, PHP_BINARY, self::repositoryRoot() . '/bin/knossos', 'doctor', '--clients', '--json',
+            ...$overrides, PHP_BINARY, self::repositoryRoot() . '/bin/knossos', 'doctor', '--clients', '--json', ...$options,
         ]);
         self::assertSame($before, $this->snapshot());
         self::assertStringNotContainsString(self::SECRET, $stdout . $stderr);

@@ -34,7 +34,7 @@ final readonly class ClientDiagnostics
             'cli_version' => Version::CURRENT,
             'server_version' => null,
             'version_agreement' => 'unknown',
-            'data' => self::alignment($data, dirname($this->databasePath)),
+            'data' => self::alignment($data === null ? null : DataDirectory::databaseIn($data), $this->databasePath),
             'roots' => self::alignment($roots, AllowedRoots::defaultConfigPath($this->databasePath)),
             'permissions' => self::permissions($registration, $roots),
             'handshake' => 'skipped',
@@ -61,17 +61,40 @@ final readonly class ClientDiagnostics
         return rtrim($configured, '/') === rtrim($expected, '/') ? 'aligned' : 'different';
     }
 
-    /** Detect inaccessible settings and existing data paths without reading their contents. */
+    /** Check settings and graph access without opening the configured database. */
     private static function permissions(ClientRegistration $registration, ?string $roots): string
     {
         $data = $registration->dataDirectory;
         return match (true) {
             $registration->kind === 'permission_denied' => 'settings_denied',
             in_array($registration->launcher, ['permission_denied', 'not_executable'], true) => 'launcher_denied',
-            $data !== null && file_exists($data) && (!is_dir($data) || !is_writable($data) || !is_executable($data)) => 'data_denied',
-            $roots !== null && file_exists($roots) && (!is_file($roots) || !is_readable($roots)) => 'roots_denied',
+            $data !== null && !self::accessibleDirectory($data, true) => 'data_denied',
+            $data !== null && !self::accessibleFile(DataDirectory::databaseIn($data), true) => 'database_denied',
+            $roots !== null && !self::accessibleFile($roots, false) => 'roots_denied',
             default => 'none_detected',
         };
+    }
+
+    /** A missing path can be usable only if the nearest existing directory allows traversal. */
+    private static function accessibleDirectory(string $path, bool $write): bool
+    {
+        while (@lstat($path) === false) {
+            $parent = dirname($path);
+            if ($parent === $path) {
+                return false;
+            }
+            $path = $parent;
+        }
+        return is_dir($path) && is_executable($path) && (!$write || is_writable($path));
+    }
+
+    /** Absent files are allowed. A dangling symlink or an inaccessible parent is not absence. */
+    private static function accessibleFile(string $path, bool $write): bool
+    {
+        if (@lstat($path) === false) {
+            return self::accessibleDirectory(dirname($path), $write);
+        }
+        return is_file($path) && is_readable($path) && (!$write || is_writable($path));
     }
 
     /**
@@ -88,11 +111,12 @@ final readonly class ClientDiagnostics
             $report['kind'] === 'unsupported' => ['manual', 'Check the user profile format and Python 3.11+ availability.'],
             in_array($report['kind'], ['custom', 'remote'], true) => ['manual', 'Verify the custom or remote command manually in the client.'],
             $report['launcher'] === 'missing' => ['error', 'Update the missing launcher path to the current Knossos installation.'],
+            $report['permissions'] === 'database_denied' => ['error', 'Check that knossos.sqlite is a readable, writable regular file.'],
             $report['permissions'] !== 'none_detected' => ['error', 'Check access to the indicated settings, launcher, data directory or roots file.'],
             $report['kind'] === 'installed' => ['manual', 'Verify the installed wrapper with server_info in a fresh session.'],
             $report['handshake'] !== 'isolated_ok' => ['error', 'Check launcher dependencies and retry the isolated handshake.'],
             $report['version_agreement'] === 'mismatch' => ['error', 'Update the server and CLI to the same version.'],
-            $report['roots'] === 'different', $report['data'] === 'different' => ['error', 'Compare KNOSSOS_DATA_DIR and KNOSSOS_ROOTS_FILE with the CLI.'],
+            $report['roots'] === 'different', $report['data'] === 'different' => ['error', 'Compare KNOSSOS_DATA_DIR/knossos.sqlite and KNOSSOS_ROOTS_FILE with the CLI database and roots file.'],
             default => ['ok', 'Confirm live paths and version with server_info in a fresh client session.'],
         };
     }
