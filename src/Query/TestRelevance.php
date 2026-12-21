@@ -7,6 +7,8 @@ namespace Knossos\Query;
 use InvalidArgumentException;
 use Knossos\Git\CouplingIndex;
 use Knossos\Git\HistoryIndex;
+use Knossos\Result\Presentation;
+use Knossos\Result\ResultEnvelope;
 use Knossos\Scanner\Protocol\ConfidenceRank;
 use RuntimeException;
 
@@ -19,6 +21,9 @@ use RuntimeException;
  */
 final class TestRelevance
 {
+    /** The default warning, abbreviated alongside the minimal test preview. */
+    public const LIMITATION = 'Test impact is a static lower bound: run these first, not only these. Data-driven tests, fixtures, and glob-only discovery are not visible to the graph, and the test search is bounded; see answer.reasons and presentation.';
+
     /** Wiring has a separate tier even when it takes fewer hops. */
     private const TIER = ['direct_changed_member' => 0, 'structural' => 1, 'wiring' => 2];
 
@@ -61,6 +66,57 @@ final class TestRelevance
         $rows = array_values($best);
         usort($rows, static fn(array $a, array $b): int => self::structure($a, $b) ?: self::pair($a, $b) ?: strcmp($a['path'], $b['path']));
         return $rows;
+    }
+
+    /**
+     * Keep the supporting test and declaration count in every preview and
+     * continuation. A large file must never require a page-sized row.
+     * @param array<string,mixed> $row
+     * @return array<string,mixed>
+     */
+    public static function summary(array $row): array
+    {
+        $row['declaration_count'] = count($row['via']);
+        unset($row['via'], $row['target_id']);
+        return $row;
+    }
+
+    /**
+     * Give multi-declaration files a separate pageable list in rank order.
+     * Full profiles also show the first three names beside each test.
+     */
+    public static function preview(ResultEnvelope $result, bool $compact): ResultEnvelope
+    {
+        $ranked = $result->ranked;
+        $data = $result->data;
+        $presentation = $result->presentation;
+        $declarations = [];
+        foreach (['test_files', 'test_files_via_wiring'] as $list) {
+            foreach ($ranked[$list] ?? [] as $i => $row) {
+                if (count($row['via']) > 1) {
+                    foreach ($row['via'] as $name) {
+                        $declarations[] = ['path' => $row['path'], 'test' => $name];
+                    }
+                }
+                if ($compact) {
+                    $row = self::summary($row);
+                    unset($presentation["$list.$i.via"]);
+                } else {
+                    $row['declaration_count'] = count($row['via']);
+                    $row['via'] = array_slice($row['via'], 0, 3);
+                }
+                $ranked[$list][$i] = $row;
+                if (isset($data[$list][$i])) {
+                    $data[$list][$i] = $row;
+                }
+            }
+        }
+        if ($declarations !== []) {
+            $ranked['test_declarations'] = $declarations;
+            $data['test_declarations'] = [];
+            $presentation['test_declarations'] = Presentation::list(count($declarations), 0);
+        }
+        return $result->withData($data, $ranked)->with(presentation: $presentation);
     }
 
     /**

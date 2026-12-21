@@ -53,7 +53,7 @@ final class WiringReachTest extends KnossosTestCase
     }
 
     #[Group('query')]
-    public function testLongerPathDoesNotReclassifyWiringAfterTheLevelCloses(): void
+    public function testLongerStructuralPathBeatsWiringWithoutChangingItsDependants(): void
     {
         [$pdo, $projectId, $root] = $this->wired([
             'src/Core/Inner.php' => 'final class Inner { public static function run() { return (new Target())->run(); } }',
@@ -62,9 +62,13 @@ final class WiringReachTest extends KnossosTestCase
         try {
             $file = $root . '/tests/AppTest.php';
             file_put_contents($file, str_replace('Wiring::wire()', 'Wiring::wire() + [\App\Outer::run()]', (string) file_get_contents($file)));
+            file_put_contents($root . '/tests/WrapperTest.php', '<?php namespace App\Tests; class WrapperTest extends \PHPUnit\Framework\TestCase { public function testWrap(): void { (new AppTest())->testIt(); } }');
             (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root);
             $found = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->testImpact($projectId, files: ['src/Core/Target.php']);
-            self::assertSame(['tests/AppTest.php'], array_column($found->data['test_files_via_wiring'], 'path'));
+            self::assertSame(['tests/TargetTest.php', 'tests/AppTest.php'], array_column($found->data['test_files'], 'path'));
+            self::assertSame(3, $found->data['test_files'][1]['distance']);
+            self::assertSame('calls', $found->data['test_files'][1]['edge_kind']);
+            self::assertSame(['tests/WrapperTest.php'], array_column($found->data['test_files_via_wiring'], 'path'));
             self::assertSame('wiring', $found->data['test_files_via_wiring'][0]['reason_code']);
             self::assertSame('calls', $found->data['test_files'][0]['edge_kind']);
         } finally {

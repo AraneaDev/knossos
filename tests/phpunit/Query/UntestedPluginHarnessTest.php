@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Tests\Phpunit\Query;
 
 use Knossos\Query\ArchitectureQueryService;
+use Knossos\Query\PluginHarness;
 use Knossos\Query\TestReachSearch;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Tests\Phpunit\KnossosTestCase;
@@ -88,6 +89,32 @@ final class UntestedPluginHarnessTest extends KnossosTestCase
             $search = (new TestReachSearch($pdo))->search($projectId, [self::idOf($pdo, $projectId, 'plugins/a/hooks/helper.ts#helper')], 1, ['calls'], 1, PHP_INT_MAX);
             self::assertSame([], $search['tests']);
             self::assertTrue($search['depth_horizon']);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    #[Group('query')]
+    public function testHarnessSupportDoesNotBorrowACompositionRootEdge(): void
+    {
+        [$pdo, $project, $root] = $this->scanFiles(self::FILES);
+        try {
+            $entry = self::idOf($pdo, $project, 'plugins/a/hooks/register.ts#register');
+            $helper = self::idOf($pdo, $project, 'plugins/a/hooks/helper.ts#helper');
+            $wire = self::idOf($pdo, $project, 'plugins/a/hooks/spare.ts#register');
+            $test = (new PluginHarness($pdo))->of($project)[$entry][0];
+            $add = $pdo->prepare("INSERT INTO edges (id, project_id, source_id, target_id, kind, file_id, start_line, origin, confidence, owner_key, last_scan_id) SELECT ?, project_id, id, ?, ?, file_id, 42, 'ast', 'certain', owner_key, last_scan_id FROM nodes WHERE id=?");
+            $add->execute(['wire-helper', $helper, 'calls', $wire]);
+            $add->execute(['test-wire', $wire, 'calls', $test]);
+            foreach ($pdo->query("SELECT id FROM nodes WHERE origin != 'derived' ORDER BY id LIMIT 6")->fetchAll(PDO::FETCH_COLUMN) as $id) {
+                $add->execute(['construct-' . $id, $id, 'constructs', $wire]);
+            }
+            $search = (new TestReachSearch($pdo))->search($project, [$helper], 2, ['calls'], 1, PHP_INT_MAX);
+            self::assertArrayNotHasKey($test, $search['wired']);
+            self::assertSame('possible', $search['support'][$test]['path_confidence']);
+            self::assertNull($search['support'][$test]['start_line']);
+            self::assertArrayNotHasKey('target_id', $search['support'][$test]);
+            self::assertArrayNotHasKey('edge_kind', $search['support'][$test]);
         } finally {
             $this->removeTempTree($root);
         }

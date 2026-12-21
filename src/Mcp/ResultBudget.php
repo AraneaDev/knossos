@@ -386,7 +386,7 @@ final readonly class ResultBudget
      * budget left four names of a 61-member cycle and no way to read the
      * rest, where dropping whole cycles leaves a next_offset to resume at.
      */
-    private const WHOLE_SEQUENCES = ['nodes', 'hops', 'answer', 'sections', 'checks', 'sarif', 'omitted_sections', 'component_legend', 'boundary_legend', 'bounds', 'profile_filter', 'reasons', 'truncation_reasons', 'candidate_truncation_reasons'];
+    private const WHOLE_SEQUENCES = ['nodes', 'hops', 'answer', 'sections', 'checks', 'sarif', 'omitted_sections', 'component_legend', 'boundary_legend', 'bounds', 'profile_filter', 'history_reasons', 'reasons', 'truncation_reasons', 'candidate_truncation_reasons'];
 
     /** The key of a paged record's list that stays whole; see WHOLE_SEQUENCES. */
     private const WHOLE_PAGED_MEMBERS = 'members';

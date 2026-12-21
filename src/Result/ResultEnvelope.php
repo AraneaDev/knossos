@@ -94,11 +94,13 @@ final readonly class ResultEnvelope implements JsonSerializable
     }
 
     /**
-     * A copy carrying other data.
+     * A copy carrying other data and, for projected rows, the same
+     * projection applied to their complete ranking.
      *
      * @param array<string, mixed> $data
+     * @param array<string, list<mixed>>|null $ranked
      */
-    public function withData(array $data): self
+    public function withData(array $data, ?array $ranked = null): self
     {
         return new self(
             $this->projectId,
@@ -115,7 +117,7 @@ final readonly class ResultEnvelope implements JsonSerializable
             $this->presentation,
             $this->bounds,
             $this->searchSummary,
-            $this->ranked,
+            $ranked ?? $this->ranked,
             $this->historyGeneration,
         );
     }

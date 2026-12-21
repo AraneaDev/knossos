@@ -100,7 +100,8 @@ final readonly class FileContextService
         $changes = $this->changes ?? $this->services->changeQueries ?? QueryServices::wire($this->pdo)->changeQueries;
         $tests = $changes->testImpact($projectId, [$relative], limit: self::NAMED, timeoutMs: self::TESTS_TIMEOUT_MS);
         // Tests that reach the file by a call first, then those that only build the application.
-        $listed = [...$tests->data['test_files'] ?? [], ...$tests->data['test_files_via_wiring'] ?? []];
+        $rows = array_map(TestRelevance::summary(...), [...$tests->ranked['test_files'] ?? [], ...$tests->ranked['test_files_via_wiring'] ?? []]);
+        $listed = array_slice($rows, 0, self::NAMED);
 
         return [['file' => [
             'path' => $relative,
@@ -119,7 +120,7 @@ final readonly class FileContextService
         ]] + $base, $tests, count($file['dependents']['boundaries']), [
             'file.dependents.top' => array_column($file['dependents']['items'], 'path'),
             'file.dependents.boundaries' => $file['dependents']['boundaries'],
-            'file.tests.items' => [...$tests->ranked['test_files'] ?? [], ...$tests->ranked['test_files_via_wiring'] ?? []],
+            'file.tests.items' => $rows,
         ]];
     }
 

@@ -8,6 +8,7 @@ use Closure;
 use Knossos\Query\RequestBudget;
 use Knossos\Query\StalenessProbe;
 use Knossos\Query\StalenessSnapshot;
+use Knossos\Query\TestRelevance;
 use Knossos\Result\BudgetedResult;
 use Knossos\Result\ResultEnvelope;
 
@@ -51,8 +52,15 @@ final readonly class ResultEnricher
      */
     public function enrich(ResultEnvelope $envelope, string $toolName, string $profile, ?int $maxBytes = null, ?StalenessSnapshot $probed = null, array $arguments = [], ?RequestBudget $budget = null, ?array $effective = null): ResultEnvelope
     {
+        $compact = in_array($profile, ['minimal', 'standard'], true);
+        if ($toolName === 'test_impact' && isset($envelope->ranked['test_files'])) {
+            $envelope = TestRelevance::preview($envelope, $compact);
+        }
         $total = $envelope->evidenceTotal();
-        $base = in_array($profile, ['minimal', 'standard'], true) ? $this->compact($toolName === 'dependency_cycles' ? self::namedCycles($envelope) : $envelope) : $envelope;
+        $base = $compact ? $this->compact(
+            $toolName === 'dependency_cycles' ? self::namedCycles($envelope) : $envelope,
+            $profile === 'minimal' && $toolName === 'test_impact',
+        ) : $envelope;
 
         if ($profile === 'minimal' && $toolName === 'inspect_component' && is_array($base->data['component'] ?? null)) {
             $data = $base->data;
@@ -129,7 +137,7 @@ final readonly class ResultEnricher
 
     /** Trim evidence to a preview, which is the default because full evidence rarely fits a context budget. */
 
-    private function compact(ResultEnvelope $envelope): ResultEnvelope
+    private function compact(ResultEnvelope $envelope, bool $minimalTests): ResultEnvelope
     {
         $data = $envelope->data;
         if (isset($data['context']['sections'])) {
@@ -154,13 +162,24 @@ final readonly class ResultEnricher
         if ($idToName !== []) {
             $evidence = self::rewriteEvidenceIds($evidence, $idToName);
         }
+        $warnings = $envelope->warnings;
+        $summary = $envelope->searchSummary ?? $envelope->summary;
+        if ($minimalTests && isset($envelope->bounds['test_files_found'])) {
+            unset($data['bounds']); // The envelope already carries these limits.
+            if (($warnings[0] ?? null) === TestRelevance::LIMITATION) {
+                $warnings[0] = 'Static lower bound. Fixtures, globs and data-driven tests can be missed.';
+            }
+            if ($envelope->answer?->state !== 'inconclusive') {
+                $summary = sprintf('Observed %d test files and %d wiring-only tests.', $envelope->bounds['test_files_found'], $envelope->bounds['test_files_via_wiring_found']);
+            }
+        }
         return new ResultEnvelope(
             $envelope->projectId,
             $envelope->snapshotId,
-            $envelope->searchSummary ?? $envelope->summary,
+            $summary,
             $data,
             $evidence,
-            $envelope->warnings,
+            $warnings,
             $envelope->truncated,
             $envelope->staleness,
             $envelope->nextSteps,

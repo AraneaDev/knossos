@@ -139,10 +139,19 @@ final class ContinuationTest extends KnossosTestCase
         }
     }
 
+    /**
+     * @param array<string,mixed> $result
+     * @return list<array<string,mixed>>
+     */
+    private static function preview(array $result): array
+    {
+        return array_map(static fn(array $row): array => array_diff_key($row, ['target_id' => true, 'via' => true]), $result['data']['test_files']);
+    }
+
     public function testPageUnionMatchesRankedRows(): void
     {
         $reference = $this->query(100, 'full');
-        $expected = $reference['data']['test_files'];
+        $expected = self::preview($reference);
         self::assertCount(65, $expected);
         $queries = [$this->query(5), $this->query(100)];
         // Destroy the traversable graph but leave snapshot and file metadata intact.
@@ -250,12 +259,56 @@ final class ContinuationTest extends KnossosTestCase
     public function testFileContextRetainsTheNestedTestRanking(): void
     {
         $full = $this->query(100, 'full');
-        $expected = $full['data']['test_files'];
+        $expected = self::preview($full);
         $context = $this->tools->call('file_context', ['project_id' => $this->id, 'path' => 'Demo.php', 'response_profile' => 'full'])->jsonSerialize();
         $cursor = $this->cursor($context, 'file.tests.items');
         $page = $this->tools->call('continue_result', ['project_id' => $this->id, 'cursor' => $cursor, 'response_profile' => 'full']);
         self::assertSame($context['data']['sections']['tests'], $page->data['section_answer']);
         self::assertSame($expected, [...$context['data']['file']['tests']['items'], ...$page->data['rows']]);
+    }
+
+    public function testMinimalImpactRetainsAnObservedDepthHorizon(): void
+    {
+        file_put_contents($this->root . '/tests/WrapperTest.php', '<?php class WrapperTest { public function testIt(Demo0Test $test, $d) { $test->testPrice($d); } }');
+        (new ProjectScanService($this->pdo, self::repositoryRoot(), [$this->root]))->scan($this->root);
+        $args = ['project_id' => $this->id, 'files' => ['Demo.php'], 'max_depth' => 1, 'refresh_if_stale' => false];
+        $minimal = $this->tools->call('test_impact', $args + ['response_profile' => 'minimal'])->jsonSerialize();
+        self::assertSame(['depth_horizon'], $minimal['answer']['reasons']);
+        self::assertSame(65, $minimal['presentation']['test_files']['found']);
+        self::assertLessThanOrEqual(2000, $minimal['meta']['result_bytes']);
+        $this->cursor($minimal);
+    }
+
+    public function testLargeDeclarationListsHaveTheirOwnPages(): void
+    {
+        $body = '';
+        for ($i = 0; $i < 700; ++$i) {
+            $name = 'test' . str_repeat('LongMember', 11) . $i;
+            $body .= "public function $name(Demo \$d): void {\$d->go();}\n";
+        }
+        file_put_contents($this->root . '/tests/ZTest.php', "<?php class ZTest { $body }");
+        (new ProjectScanService($this->pdo, self::repositoryRoot(), [$this->root]))->scan($this->root);
+        $standard = $this->query(5);
+        self::assertCount(5, $standard['data']['test_files']);
+        self::assertArrayNotHasKey('via', $standard['data']['test_files'][0]);
+        self::assertArrayNotHasKey('target_id', $standard['data']['test_files'][0]);
+        $this->cursor($standard);
+        $declarations = $this->cursor($standard, 'test_declarations');
+        $names = [];
+        do {
+            $page = $this->tools->call('continue_result', ['project_id' => $this->id, 'cursor' => $declarations, 'response_profile' => 'full']);
+            array_push($names, ...array_column($page->data['rows'], 'test'));
+            $declarations = $page->nextSteps[0]['args']['cursor'] ?? null;
+        } while ($declarations !== null);
+        self::assertCount(700, array_unique($names));
+        $context = $this->tools->call('file_context', ['project_id' => $this->id, 'path' => 'Demo.php', 'response_profile' => 'full'])->jsonSerialize();
+        $cursor = $this->cursor($context, 'file.tests.items');
+        $page = $this->tools->call('continue_result', ['project_id' => $this->id, 'cursor' => $cursor, 'response_profile' => 'full']);
+        $last = $page->data['rows'][array_key_last($page->data['rows'])];
+        self::assertSame('tests/ZTest.php', $last['path']);
+        self::assertSame(700, $last['declaration_count']);
+        self::assertArrayNotHasKey('via', $last);
+        self::assertNotEmpty($last['test']);
     }
 
     public function testZeroProgressLeavesTheCursorAvailableForALargerPage(): void

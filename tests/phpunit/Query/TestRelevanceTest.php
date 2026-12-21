@@ -73,7 +73,9 @@ final class TestRelevanceTest extends KnossosTestCase
         $context = $queries->fileContext($id, 'Target.php');
         self::assertSame($generation->id, $context->historyGeneration);
         self::assertSame($expected, array_column($context->data['file']['tests']['items'], 'path'));
-        self::assertSame($impact->ranked['test_files'], array_slice($context->ranked['file.tests.items'], 0, 7));
+        self::assertSame(array_column($impact->ranked['test_files'], 'path'), array_column(array_slice($context->ranked['file.tests.items'], 0, 7), 'path'));
+        self::assertSame($context->data['file']['tests']['items'], array_slice($context->ranked['file.tests.items'], 0, 5));
+        self::assertArrayNotHasKey('via', $context->ranked['file.tests.items'][0]);
         $pane = (new FileContextService($pdo, services: $queries->services()))->pane("$root/Target.php");
         self::assertContains('shallow', $pane['file']['tests']['items'][0]['history_reasons']);
         self::assertSame($expected, array_column($pane['file']['tests']['items'], 'path'));

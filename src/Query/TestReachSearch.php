@@ -138,7 +138,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
 
         $wiredTests = [];
         foreach (array_keys($walk['tests']) as $id) {
-            if ($walk['wired'][(string) $id] ?? false) {
+            if (($walk['support'][$id]['reason_code'] ?? null) === 'wiring') {
                 $wiredTests[(string) $id] = true;
             }
         }
@@ -191,7 +191,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
                 $rows = $this->dependantRows($projectId, $chunk, $kinds, $minimumRank, isset($walk['beforeRecovery']));
                 $row = 0;
                 while (($edge = $rows->fetch(PDO::FETCH_NUM)) !== false) {
-                    [$targetId, $sourceId, $kind, $test, $path, $name] = $edge;
+                    [$targetId, $sourceId, $kind, $test, $path, $name, $confidence, $line] = $edge;
                     if ($row++ % self::CLOCK_EVERY === 0 && ($row > 1 || $budget === null) && $this->now() > $deadline) {
                         $reason = 'time_limit';
                         break;
@@ -205,7 +205,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
                     $sourceId = (string) $sourceId;
                     $launch = $kind === self::LAUNCH;
                     $viaWiring = isset($roots[(string) $targetId]) || ($walk['wired'][(string) $targetId] ?? false);
-                    self::observe($walk, $edge, $viaWiring, $launch ? $level : $level + 1, isset($found[$sourceId]));
+                    self::observe($walk, $sourceId, (string) $targetId, (bool) $test, $viaWiring, $launch ? $level : $level + 1, isset($found[$sourceId]), $kind, $confidence, $line);
                     if (isset($walk['seen'][$sourceId])) {
                         // Met again on the level it was found at: any edge that is not wiring makes it direct.
                         if (isset($found[$sourceId]) && !$viaWiring) {
@@ -263,41 +263,36 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
     }
 
     /**
-     * Propagate the weakest edge of each observed route. Preserve the
-     * supporting test edge when another declaration or a launch also
-     * reaches this file. Keep BFS visit distances independent of ranking.
+     * Never rewrite the traversal state already used to expand a level.
+     * A later route can still be the best evidence for a test itself.
+     * Harness observations have no recorded edge or coordinates.
      * @param Walk $walk
-     * @param array<int,mixed> $edge
      */
-    private static function observe(array &$walk, array $edge, bool $wired, int $distance, bool $sameLevel): void
+    private static function observe(array &$walk, string $source, string $target, bool $test, bool $wired, int $distance, bool $sameLevel, ?string $kind = null, string $confidence = 'possible', ?int $line = null): void
     {
-        [$target, $source, $kind, $test, , , $confidence, $line] = $edge;
-        $source = (string) $source;
-        $previous = $walk['wired'][$source] ?? false;
-        $closed = isset($walk['seen'][$source]) && !$sameLevel;
-        // A later observation may improve test evidence inside the existing
-        // tier. Never change the classification or rank already propagated.
-        if ($closed && (!$test || $wired !== $previous)) {
-            return;
-        }
         $rank = min($walk['rank'][$target] ?? 1, ConfidenceRank::NAMES[$confidence] ?? 1);
+        $previous = $walk['wired'][$source] ?? false;
+        if (!isset($walk['seen'][$source]) || $sameLevel) {
+            if (!isset($walk['rank'][$source]) || ($wired !== $previous ? !$wired : $rank > $walk['rank'][$source])) {
+                $walk['rank'][$source] = $rank;
+            }
+        }
         $old = $walk['support'][$source] ?? null;
-        if (isset($walk['rank'][$source])) {
-            $oldRank = $old === null ? $walk['rank'][$source] : ConfidenceRank::rank($old['path_confidence']);
-            $better = [$rank, -$distance, $kind === 'calls'] > [$oldRank, -($old['distance'] ?? 0), ($old['edge_kind'] ?? '') === 'calls'];
-            if ($wired !== $previous ? $wired : !$better) {
+        if (!$test || ($old === null && isset($walk['tests'][$source]))) {
+            return; // A starting test is its own strongest evidence.
+        }
+        if ($old !== null) {
+            $oldRank = ConfidenceRank::rank($old['path_confidence']);
+            $better = [!$wired, $rank, -$distance, $kind === 'calls']
+                > [$old['reason_code'] !== 'wiring', $oldRank, -$old['distance'], ($old['edge_kind'] ?? '') === 'calls'];
+            if (!$better) {
                 return;
             }
         }
-        if (!$closed) {
-            $walk['rank'][$source] = $rank;
-        }
-        if ($test) {
-            $walk['support'][$source] = [
-                'distance' => $distance, 'path_confidence' => array_search($rank, ConfidenceRank::NAMES, true),
-                'start_line' => $line, 'edge_kind' => $kind, 'target_id' => $target,
-            ];
-        }
+        $walk['support'][$source] = [
+            'distance' => $distance, 'path_confidence' => array_search($rank, ConfidenceRank::NAMES, true),
+            'start_line' => $line, 'reason_code' => $wired ? 'wiring' : 'structural',
+        ] + ($kind === null ? [] : ['edge_kind' => $kind, 'target_id' => $target]);
     }
 
     /**
@@ -385,6 +380,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
         foreach ($this->harness->ofEntries($projectId, $reading, $budget) as $entry => $loaders) {
             $viaWiring = isset($roots[$entry]) || ($walk['wired'][$entry] ?? false);
             foreach ($loaders as $test) {
+                self::observe($walk, $test, (string) $entry, true, $viaWiring, $distance, isset($found[$test]));
                 if (isset($walk['seen'][$test])) {
                     if (isset($found[$test]) && !$viaWiring) {
                         $walk['wired'][$test] = false;
