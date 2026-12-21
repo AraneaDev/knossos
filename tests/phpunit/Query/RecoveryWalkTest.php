@@ -6,6 +6,7 @@ namespace Knossos\Tests\Phpunit\Query;
 
 use Knossos\Cancellation\CancellationToken;
 use Knossos\Cancellation\ScanCancelledException;
+use Knossos\Git\HistoryIndex;
 use Knossos\Maintenance\DatabaseMaintenanceService;
 use Knossos\Mcp\ResultEnricher;
 use Knossos\Mcp\ToolService;
@@ -43,7 +44,7 @@ final class RecoveryWalkTest extends KnossosTestCase
         foreach (['rings', 'tests', 'change'] as $report) {
             [$pdo, $project, $reads, $checkout] = $this->graph();
             $clock = static fn(): int => $reads->count === 0 ? 0 : 100_000_000;
-            $queries = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->forRequest(RequestBudget::start(100, $clock));
+            $queries = ArchitectureQueryService::forDatabase($pdo, $clock, historyIndex: new HistoryIndex(null, []))->services()->forRequest(RequestBudget::start(100, $clock));
             $result = match ($report) {
                 'rings' => $queries->impactAnalysis($project, $checkout, edgeKinds: ['calls'], minConfidence: 'probable', rings: true),
                 'tests' => $queries->services()->changeQueries->testImpact($project, ['src/Checkout.php'], edgeKinds: ['calls'], minConfidence: 'probable'),
@@ -59,9 +60,34 @@ final class RecoveryWalkTest extends KnossosTestCase
                 ]], $result->data['test_files']),
                 'change' => self::assertSame(['src/Checkout.php', 'Direct.php'], array_column($result->data['risk_ranking'], 'relative_path')),
             };
+            if ($report === 'change') {
+                self::assertSame([null, null], array_column($result->data['risk_ranking'], 'fan_in'));
+            }
             $readsAfter[$report] = $reads->afterEdge;
         }
         self::assertSame(['rings' => [], 'tests' => [], 'change' => []], $readsAfter);
+    }
+
+    public function testStandaloneChangeImpactSharesTheBudgetWithItsWalk(): void
+    {
+        [$pdo, $project, $reads, $checkout] = $this->graph();
+        $clock = static fn(): int => $reads->count === 0 ? 0 : 101_000_000;
+        $queries = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->changeQueries;
+        $result = $queries->changeImpact($project, $checkout, 30, 50, 4, 10, ['calls'], 'probable', 100);
+        self::assertSame('partial', $result->answer?->state);
+        self::assertSame(['src/Checkout.php', 'Direct.php'], array_column($result->data['risk_ranking'], 'relative_path'));
+        self::assertSame([null, null], array_column($result->data['risk_ranking'], 'fan_in'));
+        self::assertSame([], $reads->afterEdge);
+    }
+
+    public function testRiskNeedsNoFurtherReadsWhenTheFanInCountUsesTheRemainingTime(): void
+    {
+        [$pdo, $project, $reads, $checkout] = $this->graph();
+        $clock = static fn(): int => isset($reads->fanIn) ? 100_000_000 : 0;
+        $queries = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->forRequest(RequestBudget::start(100, $clock));
+        $result = $queries->services()->changeQueries->changeImpact($project, $checkout, 30, 50, 4, 10, ['calls'], 'probable', 100);
+        self::assertGreaterThan(0, $result->data['risk_ranking'][0]['fan_in']);
+        self::assertSame($reads->fanIn, $reads->total);
     }
 
     public function testChangeReachFetchesOnlyTheRemainingEdgeAllowance(): void
@@ -416,6 +442,9 @@ final class RecoveryReadCounter extends PDOStatement
     public function execute(?array $params = null): bool
     {
         ++$this->reads->total;
+        if (str_contains($this->queryString, 'AS dependent_files')) {
+            $this->reads->fanIn = $this->reads->total;
+        }
         if (str_contains($this->queryString, 'HAVING COUNT(DISTINCT CASE')) {
             $this->reads->roots = true;
         }

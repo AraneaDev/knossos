@@ -61,10 +61,11 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         if ($maxCommits < 1 || $maxCommits > 5000) {
             throw new InvalidArgumentException('max_commits must be between 1 and 5000.');
         }
-        $budget = $this->budget ?? RequestBudget::start($timeoutMs, static fn(): int => hrtime(true));
+        $budget = $this->budget ?? RequestBudget::start($timeoutMs, $this->now(...));
         $project = $this->project($projectId);
         $paths = [];
-        $impact = $this->impactQueries->impactAnalysis($projectId, $symbol, $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, paths: $paths);
+        $walk = $this->budget === null ? new ImpactAnalysisQuery($this->pdo, $this->clock, $budget) : $this->impactQueries;
+        $impact = $walk->impactAnalysis($projectId, $symbol, $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, paths: $paths);
         $target = $impact->data['target'] ?? null;
         if (!is_array($target)) {
             $unmatched = ($impact->data['candidates'] ?? null) === [];
@@ -95,7 +96,9 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $warnings[] = sprintf('Limited Git history (%s). Change counts cover only the observed commits.', implode(', ', $history->reasons()));
         }
         $warnings[] = 'Change frequency and authorship are historical signals, not proof of risk or ownership.';
-        $fanIn = (new FileFanInQuery($this->pdo))->forPaths($projectId, array_values(array_unique(array_intersect_key($paths, $components))), 0);
+        $fanIn = $budget->stopReason() === null
+            ? (new FileFanInQuery($this->pdo))->countsForPaths($projectId, array_values(array_unique(array_intersect_key($paths, $components))))
+            : [];
         $ranking = [];
         foreach ($components as $id => $component) {
             $path = $paths[$id] ?? null;
@@ -106,7 +109,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $ranking[] = [
                 'component' => $component['node'], 'relative_path' => $path, 'distance' => $component['distance'],
                 'path_confidence' => $component['path_confidence'], 'change_signals' => $signal,
-                'score' => $score, 'reason_code' => 'risk', 'fan_in' => $fanIn[$path]['dependent_files'] ?? null,
+                'score' => $score, 'reason_code' => 'risk', 'fan_in' => $fanIn[$path] ?? null,
                 'factors' => ['commit_weight' => $commitWeight, 'author_weight' => $signal['author_count'], 'static_proximity_weight' => $staticWeight],
             ];
         }
