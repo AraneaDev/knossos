@@ -18,12 +18,16 @@ use RuntimeException;
 final class HistoryReader
 {
     private const MARKER = "H\x1f";
+    private const MAX_COUPLING_FILES = 50;
     private const ATTRIBUTES = ['linguist-generated', 'generated'];
     private readonly GitProcessRunnerInterface $runner;
     private readonly int $chunkMs;
     private readonly int $bytes;
     private int $deadline;
     private int $next;
+
+    /** @var array<string,array<string|int,int>> Modified paths still present in Git's whitespace-insensitive numstat. */
+    private array $substantive = [];
 
     /** @var list<string> */
     private array $reasons = [];
@@ -117,6 +121,9 @@ final class HistoryReader
                     $done = false;
                 }
                 $included = $this->included($root, $page, $matcher, $ignores, $budget);
+                if ($this->preserveContinuity) {
+                    $this->substantive = $this->compare($root, $page, $included, $since, $budget);
+                }
                 foreach ($page as $record) {
                     $this->remaining($budget);
                     ++$this->next;
@@ -141,6 +148,82 @@ final class HistoryReader
         } catch (RuntimeException|InvalidArgumentException) {
             $this->reasons[] = 'unreadable';
         }
+    }
+
+    /** Classify only after filtering. Adds, renames and lifetime boundaries are substantive.
+     * @param array{path:string,kind:string} $change
+     */
+    public function classification(HistoryRecord $record, array $change): int
+    {
+        if (count($record->changes) > self::MAX_COUPLING_FILES) {
+            return CouplingIndex::BULK;
+        }
+        if ($change['kind'] !== 'M') {
+            return CouplingIndex::ELIGIBLE;
+        }
+        if (!isset($this->substantive[$record->commitId])) {
+            return CouplingIndex::UNCLASSIFIED;
+        }
+        return $this->substantive[$record->commitId][$change['path']] ?? CouplingIndex::FORMATTING;
+    }
+
+    /**
+     * Compare at most one raw page of non-bulk revisions, with no patch or
+     * source output. Unlike --name-only, numstat omits unchanged text under
+     * -w. Trust absence only in a complete response for the expected ids.
+     * @param list<HistoryRecord> $page
+     * @param array<string|int,true> $included
+     * @return array<string,array<string|int,int>>
+     */
+    private function compare(string $root, array $page, array $included, int $since, RequestBudget $budget): array
+    {
+        $ids = [];
+        foreach ($page as $record) {
+            if ($record->timestamp >= $since) {
+                $filtered = $record->filtered($included);
+                if (count($filtered->changes) <= self::MAX_COUPLING_FILES && in_array('M', array_column($filtered->changes, 'kind'), true)) {
+                    $ids[$record->commitId] = true;
+                }
+            }
+        }
+        if (!$ids) {
+            return [];
+        }
+        try {
+            $comparison = RequestBudget::start(intdiv($this->remaining($budget), 3), static fn(): int => hrtime(true));
+            $out = $this->git($root, $comparison, [
+                'show', '--relative', '--no-ext-diff', '--no-textconv', '--no-notes', '--no-color', '--no-decorate',
+                '--format=%x00H%x1f%H', '-z', '--numstat', '-w', '--no-renames', ...array_keys($ids), '--', '.',
+            ]);
+        } catch (RuntimeException) {
+            return [];
+        }
+        // An empty numstat has only the header's newline. Restore the
+        // NUL framing expected by GitLogRecords, including the final id.
+        // Every nonempty numstat token starts with a count or '-'.
+        $out = str_replace("\0\n\0", "\0\0", $out);
+        if (str_ends_with($out, "\0\n")) {
+            $out = substr($out, 0, -1);
+        }
+        if (!str_starts_with($out, "\0" . self::MARKER) || !str_ends_with($out, "\0")) {
+            return [];
+        }
+        $changes = [];
+        foreach (GitLogRecords::parse($out, self::MARKER) as $entry) {
+            $id = $entry['fields'][0];
+            if (!isset($ids[$id]) || isset($changes[$id])) {
+                return [];
+            }
+            $changes[$id] = [];
+            foreach ($entry['paths'] as $line) {
+                $this->remaining($budget);
+                if (!preg_match('/^(\d+|-)\t(\d+|-)\t(.+)$/sD', $line, $match)) {
+                    return [];
+                }
+                $changes[$id][$match[3]] = $match[1] === '-' ? CouplingIndex::UNCLASSIFIED : CouplingIndex::ELIGIBLE;
+            }
+        }
+        return count($changes) === count($ids) ? $changes : [];
     }
 
     /** Read the same bounded shallow set for identity checks and diff exclusion.

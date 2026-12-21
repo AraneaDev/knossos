@@ -269,8 +269,12 @@ final readonly class HistoryIndex
             return $this->database($path, true, $bytes);
         }
         $db->exec('BEGIN IMMEDIATE');
-        if ((int) $db->query('PRAGMA user_version')->fetchColumn() === 1) {
+        $version = (int) $db->query('PRAGMA user_version')->fetchColumn();
+        if ($version === 2) {
             return $db;
+        }
+        if ($version === 1) {
+            $db->exec('ALTER TABLE memberships ADD COLUMN coupling INTEGER');
         }
         $db->exec(<<<'SQL'
             CREATE TABLE IF NOT EXISTS generations(
@@ -283,12 +287,12 @@ final readonly class HistoryIndex
             ) WITHOUT ROWID;
             CREATE INDEX IF NOT EXISTS expiry ON commits(timestamp);
             CREATE TABLE IF NOT EXISTS memberships(
-                batch INTEGER, position INTEGER, path TEXT, kind TEXT, from_path TEXT,
+                batch INTEGER, position INTEGER, path TEXT, kind TEXT, from_path TEXT, coupling INTEGER,
                 PRIMARY KEY(batch DESC, position, path),
                 FOREIGN KEY(batch, position) REFERENCES commits(batch, position) ON DELETE CASCADE
             ) WITHOUT ROWID;
             CREATE INDEX IF NOT EXISTS by_path ON memberships(path);
-            PRAGMA user_version = 1;
+            PRAGMA user_version = 2;
             COMMIT;
             BEGIN IMMEDIATE;
             SQL);
@@ -325,7 +329,7 @@ final readonly class HistoryIndex
         [$file, $shallow, $head] = $lines;
         $boundary = $shallow === 'true' ? implode("\n", array_keys(HistoryReader::boundaries($file, $limits['subprocess_bytes']))) : '';
         return [
-            'scope' => hash('sha256', implode("\0", ['history-v2', $project, $root, $fingerprint, $limits['retained_bytes'], $shallow, $boundary])),
+            'scope' => hash('sha256', implode("\0", ['history-v3', $project, $root, $fingerprint, $limits['retained_bytes'], $shallow, $boundary])),
             'head' => $head, 'shallow' => (int) ($shallow === 'true'),
             'cutoff' => max(0, ($this->clock === null ? time() : ($this->clock)()) - $config->historyDays * 86400),
         ];
@@ -461,7 +465,7 @@ final readonly class HistoryIndex
     {
         $reader = new HistoryReader($config, $files, $this->runner, $stage['offset'], preserveContinuity: true);
         $commit = $db->prepare('INSERT INTO commits VALUES (?,?,?,?,?)');
-        $membership = $db->prepare('INSERT INTO memberships VALUES (?,?,?,?,?)');
+        $membership = $db->prepare('INSERT INTO memberships VALUES (?,?,?,?,?,?)');
         $start = $stage['offset'];
         $stopped = false;
         foreach ($reader->read($root, $stage['head'], $stage['base'], $stage['cutoff'], $budget) as $record) {
@@ -474,7 +478,7 @@ final readonly class HistoryIndex
                     $stopped = true;
                     break;
                 }
-                $membership->execute([...$key, $change['path'], $change['kind'], $change['from']]);
+                $membership->execute([...$key, $change['path'], $change['kind'], $change['from'], $reader->classification($record, $change)]);
             }
             if ($stopped) {
                 break;
