@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { lstat, realpath, readdir } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { lstat, realpath, readdir, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -41,7 +43,7 @@ export async function subscriptionOptions(args, env) {
     return { dir, fingerprint };
 }
 
-export async function subscriptionEnv(profile, env, exec, cwd) {
+async function inspect(profile, env, exec, cwd) {
     const fresh = await subscriptionOptions(
         { "subscription-profile": profile.dir, "confirm-credits-off": true },
         {},
@@ -82,19 +84,68 @@ export async function subscriptionEnv(profile, env, exec, cwd) {
         CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
         CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
     };
-    const { stdout } = await exec("claude", ["auth", "status", "--json"], {
-        cwd,
-        env: scoped,
-        timeout: 10000,
-    });
-    const auth = JSON.parse(stdout);
+    let auth;
+    try {
+        const { stdout } = await exec("claude", ["auth", "status", "--json"], {
+            cwd,
+            env: scoped,
+            timeout: 10000,
+        });
+        auth = JSON.parse(stdout);
+    } catch {
+        throw Error("Subscription unavailable");
+    }
     if (
-        auth.loggedIn !== true ||
+        auth?.loggedIn !== true ||
         auth.authMethod !== "claude.ai" ||
         auth.apiProvider !== "firstParty" ||
         (auth.apiKeySource && auth.apiKeySource !== "none") ||
         !["pro", "max"].includes(auth.subscriptionType)
     )
         throw Error("Subscription unavailable");
+    // Never persist status output, email or organization. Salt the digest
+    // with the private, per-block profile fingerprint.
+    if (typeof auth.email !== "string" || !/^\S+@\S+\.\S+$/.test(auth.email))
+        throw Error("Subscription identity unavailable");
+    const account = createHash("sha256")
+        .update(
+            JSON.stringify([
+                profile.fingerprint,
+                auth.email,
+                auth.accountUuid,
+                auth.accountId,
+                auth.orgId,
+                auth.subscriptionType,
+            ]),
+        )
+        .digest("hex");
+    return { account, scoped };
+}
+
+export async function pinSubscription(profile, exec = promisify(execFile)) {
+    const cwd = await mkdtemp("/tmp/knossos-auth-");
+    try {
+        const { account } = await inspect(
+            profile,
+            {
+                HOME: cwd,
+                PATH: process.env.PATH,
+                DISABLE_AUTOUPDATER: "1",
+                CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+                ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+            },
+            exec,
+            cwd,
+        );
+        return { ...profile, account };
+    } finally {
+        await rm(cwd, { recursive: true, force: true });
+    }
+}
+
+export async function subscriptionEnv(profile, env, exec, cwd) {
+    const { account, scoped } = await inspect(profile, env, exec, cwd);
+    if (profile.account !== account)
+        throw Error("Subscription identity changed");
     return scoped;
 }

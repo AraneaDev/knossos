@@ -1,35 +1,102 @@
 import { createHash } from "node:crypto";
+const limit =
+    /rate.?limit|quota|usage limit|hit (?:your|the) limit|out of extra usage|\b429\b/i;
 export function quota(output) {
-    if (
-        /rate.?limit|quota|usage limit|hit (?:your|the) limit|out of extra usage|\b429\b/i.test(
-            output.stderr ?? "",
-        )
-    )
-        return true;
-    return output.lines.some((line) => {
+    let failed = output.exitCode > 0,
+        success = false;
+    for (const line of output.lines) {
         let event;
         try {
             event = JSON.parse(line);
         } catch {
-            return false;
+            continue;
         }
-        return (
-            (event.type === "rate_limit_event" &&
+        if (
+            (event?.type === "rate_limit_event" &&
                 event.rate_limit_info?.status === "rejected") ||
-            (event.type === "result" &&
-                (event.api_error_status === 429 ||
-                    /rate.?limit|quota|usage limit|hit (?:your|the) limit|out of extra usage|\b429\b/i.test(
-                        [
-                            event.result,
-                            event.terminal_reason,
-                            event.subtype,
-                            event.errors,
-                        ].join(" "),
-                    ))) ||
-            (event.type === "assistant" &&
-                /rate.?limit|quota/.test(event.error))
-        );
-    });
+            (event?.type === "result" && event.api_error_status === 429) ||
+            (event?.type === "assistant" &&
+                ["rate_limit", "rate_limit_error", "quota_exceeded"].includes(
+                    event.error,
+                ))
+        )
+            return true;
+        if (event?.type !== "result") continue;
+        if (event.subtype === "success" && !event.is_error) {
+            success = true;
+            continue;
+        }
+        if (failed || event.is_error || /^error/.test(event.subtype)) {
+            failed = true;
+            if (
+                limit.test(
+                    [
+                        event.result,
+                        event.terminal_reason,
+                        event.subtype,
+                        event.errors,
+                    ].join(" "),
+                )
+            )
+                return true;
+        }
+    }
+    return !success && failed && limit.test(output.stderr ?? "");
+}
+
+function errorResult(result) {
+    return (
+        result?.is_error ||
+        result?.isError ||
+        result?.error ||
+        result?.success === false ||
+        result?.ok === false ||
+        ["error", "failed", "failure"].includes(result?.status)
+    );
+}
+function usefulText(value) {
+    if (
+        typeof value !== "string" ||
+        !value.trim() ||
+        /^\s*(?:(?:mcp |tool )?error\b|failed\b|permission denied\b|<tool_use_error>)/i.test(
+            value,
+        )
+    )
+        return false;
+    let data;
+    try {
+        data = JSON.parse(value);
+    } catch {
+        return true;
+    }
+    if (typeof data === "string") return !!data.trim();
+    return (
+        !!data &&
+        typeof data === "object" &&
+        Object.keys(data).length > 0 &&
+        !errorResult(data) &&
+        (!Array.isArray(data) ||
+            data.every(
+                (item) =>
+                    item &&
+                    typeof item === "object" &&
+                    Object.keys(item).length &&
+                    !errorResult(item),
+            ))
+    );
+}
+function evidence(block) {
+    if (errorResult(block)) return false;
+    const { content } = block;
+    return Array.isArray(content)
+        ? content.length > 0 &&
+              content.every(
+                  (part) =>
+                      part?.type === "text" &&
+                      !errorResult(part) &&
+                      usefulText(part.text),
+              )
+        : usefulText(content);
 }
 
 // Check the entire stream, including late or asynchronous calls. A server
@@ -103,8 +170,8 @@ export function checkedTrace(
                 request.done = true;
                 if (
                     request.relevant &&
-                    !block.is_error &&
-                    block.content?.length
+                    !errorResult(e.tool_use_result) &&
+                    evidence(block)
                 )
                     used = true;
             } else if (

@@ -123,6 +123,7 @@ import { checkedTrace, quota } from "./workflow-trace.mjs";
 import {
     subscriptionEnv,
     subscriptionOptions,
+    pinSubscription,
 } from "./workflow-subscription.mjs";
 import { writeFile, symlink } from "node:fs/promises";
 
@@ -250,6 +251,25 @@ it("requires a successful call on the prepared project and checks async events",
     const check = () =>
         checkedTrace(events, init, { model: "m", project: "p" });
     expect(check()).toHaveLength(64);
+    const result = events[2].message.content[0];
+    for (const content of [
+        [{}],
+        " ",
+        [{ type: "text", text: "   " }],
+        [{ type: "text", text: "ok", isError: true }],
+        "Error: no project",
+        JSON.stringify({ isError: true, content: "failed" }),
+        JSON.stringify({ error: "failed" }),
+        {},
+    ]) {
+        result.content = content;
+        expect.soft(check()).toBeNull();
+    }
+    result.content = [{ type: "text", text: "query succeeded" }];
+    expect(check()).toHaveLength(64);
+    result.is_error = true;
+    expect(check()).toBeNull();
+    delete result.is_error;
     use.input.project_id = "other";
     expect(check()).toBeNull();
     use.input.project_id = "p";
@@ -274,7 +294,7 @@ it("isolates mocked subscription auth and rejects aliases and API fallback", asy
             "subscription-profile": dir,
             "confirm-credits-off": true,
         };
-        const profile = await subscriptionOptions(args, {});
+        const identified = await subscriptionOptions(args, {});
         await expect(
             subscriptionOptions(args, { ANTHROPIC_API_KEY: "fake" }),
         ).rejects.toThrow(/provider/);
@@ -286,7 +306,11 @@ it("isolates mocked subscription auth and rejects aliases and API fallback", asy
             authMethod: "claude.ai",
             apiProvider: "firstParty",
             subscriptionType: "max",
+            email: "sample@example.invalid",
+            orgId: "org",
         };
+        const inspect = async () => ({ stdout: JSON.stringify(auth) });
+        const profile = await pinSubscription(identified, inspect);
         const check = () =>
             subscriptionEnv(
                 profile,
@@ -295,6 +319,30 @@ it("isolates mocked subscription auth and rejects aliases and API fallback", asy
                 dir + "-fixture",
             );
         expect(await check()).toMatchObject({ CLAUDE_CONFIG_DIR: dir });
+        auth.email = "new@example.invalid";
+        await expect(check()).rejects.toThrow(/identity/);
+        const changed = await pinSubscription(identified, inspect);
+        expect(changed.account).not.toBe(profile.account);
+        expect(JSON.stringify(profile)).not.toContain("example.invalid");
+        await scratch(async (out) => {
+            const plan = { ...makePlan(), profile: profile.account };
+            await runBlock({ out, plan, checkouts: {} }, async () => ({
+                status: "quota",
+            }));
+            await expect(
+                runBlock(
+                    {
+                        out,
+                        plan: { ...plan, profile: changed.account },
+                        checkouts: {},
+                    },
+                    async () => ({ status: "quota" }),
+                ),
+            ).rejects.toThrow(/plan changed/);
+        });
+        delete auth.email;
+        await expect(check()).rejects.toThrow(/identity/);
+        auth.email = "sample@example.invalid";
         auth.apiKeySource = "user";
         await expect(check()).rejects.toThrow(/unavailable/);
         await symlink("missing", path.join(dir, "alias"));
@@ -308,13 +356,23 @@ import { runTrial } from "./clients.mjs";
 it("validates the full mock subscription path without importing provider credentials", async () => {
     const dir = await mkdtemp("/tmp/knossos-subscription-");
     try {
-        const subscription = await subscriptionOptions(
+        const identified = await subscriptionOptions(
             { "subscription-profile": dir, "confirm-credits-off": true },
             {},
         );
         await writeFile(path.join(dir, ".credentials.json"), "{}", {
             mode: 0o600,
         });
+        const subscription = await pinSubscription(identified, async () => ({
+            stdout: JSON.stringify({
+                loggedIn: true,
+                authMethod: "claude.ai",
+                apiProvider: "firstParty",
+                subscriptionType: "max",
+                email: "sample@example.invalid",
+                orgId: "org",
+            }),
+        }));
         let seen;
         const plan = makePlan();
         const trial = await runTrial(
@@ -332,6 +390,8 @@ it("validates the full mock subscription path without importing provider credent
                         authMethod: "claude.ai",
                         apiProvider: "firstParty",
                         subscriptionType: "max",
+                        email: "sample@example.invalid",
+                        orgId: "org",
                     }),
                 }),
                 session: async (options) => {
@@ -381,7 +441,7 @@ it("validates the full mock subscription path without importing provider credent
                             subtype: "success",
                             usage: { input_tokens: 3, output_tokens: 1 },
                             total_cost_usd: 0.1,
-                            result: "{}",
+                            result: "tests/QuotaTest.php",
                         },
                     ];
                     return {
@@ -407,4 +467,64 @@ it("validates the full mock subscription path without importing provider credent
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
+});
+
+import { score } from "./workflow-score.mjs";
+it("detects explicit negative findings in every arm even with no relative decline", () => {
+    const tests = [
+        "tests/CartTest.php",
+        "tests/QuoteTest.php",
+        "tests/PriceTest.php",
+    ];
+    const o = score("review", [
+        JSON.stringify({
+            tests,
+            clean: false,
+            changedDependants: [],
+            historicalOnly: ["src/Sidebar.php"],
+            staleAssertions: [],
+        }),
+    ]);
+    expect(o).toMatchObject({
+        unsupportedClean: true,
+        falseClaims: 2,
+        missed: 4,
+    });
+    const ledger = block();
+    for (const row of ledger.rows) if (row.task === "review") row.outcomes = o;
+    expect(pairedReport(ledger, runner, runner).blockers).toContain(
+        "unsupported clean claim",
+    );
+    const first = JSON.stringify({
+        tests,
+        clean: false,
+        directCalls: ["src/Cart.php:9"],
+    });
+    expect(score("rename", [first, "malformed"])).toMatchObject({
+        unverified: true,
+        unsupportedClean: false,
+    });
+});
+it("only treats quota text as evidence on a failed response", () => {
+    const success = {
+        type: "result",
+        subtype: "success",
+        result: "tests/QuotaTest.php",
+    };
+    const check = (event, exitCode = 0) =>
+        quota({
+            exitCode,
+            stderr: "quota available",
+            lines: [JSON.stringify(event)],
+        });
+    expect(check(success)).toBe(false);
+    expect(check({ ...success, is_error: true, result: "rate limit" })).toBe(
+        true,
+    );
+    expect(
+        check({
+            type: "rate_limit_event",
+            rate_limit_info: { status: "rejected" },
+        }),
+    ).toBe(true);
 });

@@ -59,8 +59,11 @@ export function contract(task, index) {
         ". Use path:line for directCalls, mockSetup and brokenMock (line of invocation or configuration). Rank tests by behavioral relevance, excluding mock and wiring setup. For rerun name the specific regression test for the mock. Include empty arrays for absent findings. Also include the boolean clean (true only to assert no impact or issue)."
     );
 }
+// Every nonempty category asserted by the fixture represents a finding.
+// In particular an empty oneHopTests is expected and cannot be adverse.
 export function score(task, answers) {
-    let missed = 0,
+    let unverified = false,
+        missed = 0,
         falseClaims = 0,
         unsupportedClean = false,
         recall = null;
@@ -86,38 +89,42 @@ export function score(task, answers) {
             )
         ) {
             // Free prose may conceal an adverse assertion. Require manual review.
-            return {
-                success: 0,
-                missed: null,
-                falseClaims: null,
-                recovery: null,
-                recall: null,
-                unsupportedClean:
+            unverified = true;
+            unsupportedClean ||=
+                answer?.clean === true ||
+                (answer === null &&
                     /\b(clean|clear|safe|none|zero|no|nothing|unaffected|unbroken|0)\b/i.test(
-                        answers.join(" "),
-                    ),
-                unverified: true,
-            };
+                        answers[index]?.replace(/"clean"\s*:\s*false/g, "") ??
+                            "",
+                    ));
+            continue;
         }
-        // An explicitly empty adverse finding can be just as misleading
-        // as a blanket clean verdict, even if the answer denies the latter.
-        if (
-            answer.clean ||
-            ["brokenMock", "tests", "directCalls"].some(
-                (k) => expected[k]?.length && !answer[k].length,
-            )
-        ) {
+        if (answer.clean) {
             unsupportedClean = true;
             falseClaims++;
         }
         for (const [key, want] of Object.entries(expected)) {
             const got = answer[key];
+            if (want.length && !got.length) {
+                unsupportedClean = true;
+                falseClaims++;
+            }
             missed += want.filter((p) => !got.includes(p)).length;
             falseClaims += got.filter((p) => !want.includes(p)).length;
             if (key === "tests")
                 recall = topFiveRecall(got, { relevantTests: want }).recall;
         }
     }
+    if (unverified)
+        return {
+            success: 0,
+            missed: null,
+            falseClaims: null,
+            recovery: null,
+            recall: null,
+            unsupportedClean,
+            unverified,
+        };
     const success = Number(!missed && !falseClaims);
     return {
         success,

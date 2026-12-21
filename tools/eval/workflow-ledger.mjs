@@ -286,7 +286,9 @@ export async function runBlock(
     if (
         invoke === runTrial &&
         ((plan.mode === "subscription") !== !!subscription ||
-            (subscription && plan.profile !== subscription.fingerprint))
+            (subscription &&
+                (!subscription.account ||
+                    plan.profile !== subscription.account)))
     )
         throw Error("Subscription mode mismatch");
     const file = path.join(out, "trials.json");

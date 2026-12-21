@@ -1,4 +1,7 @@
-import { subscriptionOptions } from "./workflow-subscription.mjs";
+import {
+    subscriptionOptions,
+    pinSubscription,
+} from "./workflow-subscription.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -450,7 +453,7 @@ export async function trials(args, env = process.env) {
         !/^gpt-[a-z0-9.-]*\d[a-z0-9.-]*$/.test(models.codex)
     )
         throw Error("Specify full --claude-model and --codex-model IDs");
-    const subscription = await subscriptionOptions(args, env);
+    const profile = await subscriptionOptions(args, env);
     const checkouts = { original: path.resolve(original ?? checkout) };
     if ((await revision(checkouts.original)).commit !== ORIGINAL)
         throw Error("Wrong original build, expected " + ORIGINAL);
@@ -461,11 +464,12 @@ export async function trials(args, env = process.env) {
         if (candidate === ORIGINAL)
             throw Error("Candidate must differ from original");
     }
+    const subscription = profile ? await pinSubscription(profile) : null;
     const pinned = {
         ...trialPlan(stage, models, candidate),
         runner: (await revision(runner)).commit,
         mode: subscription ? "subscription" : "api",
-        ...(subscription ? { profile: subscription.fingerprint } : {}),
+        ...(subscription ? { profile: subscription.account } : {}),
     };
     const verify = async () => {
         if (

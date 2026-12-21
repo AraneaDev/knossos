@@ -307,11 +307,12 @@ async function runPrepared(
                 GIT_CONFIG_NOSYSTEM: "1",
             },
         });
-        stage = "client isolation";
         const subscribed = client === "claude" && !!subscription;
+        if (subscribed) stage = "identity";
         const clientEnv = subscribed
             ? await subscriptionEnv(subscription, env, deps.exec ?? exec, cwd)
             : { ...env };
+        stage = "client isolation";
         const selected = await adapter(client, deps, {
             cwd,
             env: clientEnv,
@@ -392,6 +393,15 @@ async function runPrepared(
                     return unavailable("graph build changed");
                 metadata.build = graph.build;
             }
+            if (subscribed) {
+                stage = "identity";
+                await subscriptionEnv(
+                    subscription,
+                    env,
+                    deps.exec ?? exec,
+                    cwd,
+                );
+            }
             stage = "session";
             const output = await selected.invoke({
                 cwd,
@@ -463,6 +473,8 @@ async function runPrepared(
             expected,
         };
     } catch {
+        if (stage === "identity")
+            throw Error("Subscription identity changed or unavailable");
         if (stage === "fixture" || stage === "transcript")
             return {
                 status: "failed",
