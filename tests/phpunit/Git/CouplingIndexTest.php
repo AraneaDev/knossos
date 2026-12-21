@@ -172,6 +172,22 @@ final class CouplingIndexTest extends KnossosTestCase
         self::assertSame(3, $this->related($this->view())['related'][0]['shared_commits']);
     }
 
+    public function testUnclassifiedEditSurvivesRecreationOnlyInWindowCoverage(): void
+    {
+        $this->edit('A', 'B');
+        file_put_contents($this->repo . '/B', "old\0binary");
+        $this->edit('A');
+        $this->git('rm', 'B');
+        $this->git('commit', '-qm', 'delete');
+        $this->edit('A', 'B');
+        $this->edit('A', 'B');
+        $answer = $this->related($this->view(), 'B');
+        self::assertSame(2, $answer['seed_commits']);
+        self::assertSame([], $answer['related']);
+        self::assertSame(1, $answer['exclusions']['unclassified_edits']);
+        self::assertContains('unclassified', $answer['reasons']);
+    }
+
     public function testUnclassifiedComparisonAndInterruptedReadsAreVisible(): void
     {
         $this->edit('A', 'B');

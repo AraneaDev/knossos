@@ -103,10 +103,10 @@ final class CouplingIndex
                 }
                 if ($row['coupling'] === self::FORMATTING) {
                     ++$exclusions['formatting_edits'];
-                } elseif ($row['coupling'] !== self::BULK && $name !== false) {
-                    if ($row['coupling'] === self::UNCLASSIFIED) {
-                        ++$exclusions['unclassified_edits'];
-                    }
+                } elseif ($row['coupling'] === self::UNCLASSIFIED) {
+                    ++$exclusions['unclassified_edits'];
+                }
+                if ($name !== false && in_array($row['coupling'], [self::ELIGIBLE, self::UNCLASSIFIED], true)) {
                     $sets[$name][$total] = true;
                 }
             }
