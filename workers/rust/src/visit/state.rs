@@ -106,7 +106,7 @@ pub(super) struct Walk<'a> {
     /// `crate::bin::tool::own`. Its `mod helper;` loads `src/bin/helper.rs`,
     /// and `crate::helper` reaches that through the renamed declaration (see
     /// [`Declarations::renamed`]).
-    pub(super) crate_module: String,
+    pub(super) crate_module: super::scope::CrateModule,
     /// The files this file's `mod` declarations load, whose own placement
     /// decided the module each declaration names.
     pub(super) placed: BTreeSet<String>,

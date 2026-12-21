@@ -369,7 +369,9 @@ fn walk_one(
     // can change what `crate` names even when no root declared this file
     // before. Listing every candidate root for every target is quadratic
     // and still misses newly created roots.
-    contribution.reads_partial = layout.is_inferred_target(relative);
+    // A target that never consulted its root can keep ordinary direct reads.
+    contribution.reads_partial =
+        scope.crate_module.was_consulted() && layout.is_inferred_target(relative);
     (contribution, placed)
 }
 

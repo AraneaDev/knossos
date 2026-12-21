@@ -86,7 +86,7 @@ impl<'a> MockResolver<'a> {
         let tail = rest.join("::");
         let written = format!("{head}::{tail}");
         let full = match head.as_str() {
-            "crate" => format!("{}::{tail}", self.scope.crate_module),
+            "crate" => format!("{}::{tail}", self.scope.crate_module.get()),
             "self" | "super" => rebase(container, &written)?,
             _ => match self
                 .scope

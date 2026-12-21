@@ -156,7 +156,7 @@ fn a_generated_mock_found_through_the_index_is_a_read() {
     )]));
     let own = BTreeMap::new();
     let scope = crate::visit::FileScope {
-        crate_module: "crate".to_owned(),
+        crate_module: "crate".to_owned().into(),
         ..Default::default()
     };
     let gates = ModuleGates::new();

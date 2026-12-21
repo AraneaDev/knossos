@@ -903,8 +903,10 @@ so nothing but its own bytes can change it.
 For a Rust target inferred from its path, such as `tests/checks.rs`, the worker
 lists the roots that declare it as a module. A single declaring root determines
 what `crate` names. Another root can add a declaration at any time, even when
-the file previously had no parent. The worker marks these inferred targets
-`reads_partial: true` so Rust input changes refresh their contributions.
+the file previously had no parent. When a lookup consults the declaring
+root or searches for a parent through `super`, the worker marks the inferred
+target `reads_partial: true` so Rust input changes refresh its contribution.
+Targets that never consult their parent keep ordinary direct reads.
 Explicit manifest targets keep their own roots.
 
 A file discovery hashes for the first time reaches every owner that read it

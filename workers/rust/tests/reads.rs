@@ -540,3 +540,41 @@ fn an_inferred_target_is_rebuilt_when_another_root_starts_or_stops_declaring_it(
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn only_inferred_targets_that_consult_their_parent_need_partial_reads() {
+    let files = [
+        ("member/Cargo.toml", "[package]\nname = \"member\"\n[[test]]\nname = \"explicit\"\npath = \"tests/explicit.rs\"\n"),
+        ("member/tests/smoke.rs", "fn smoke() {}"),
+        ("member/tests/local.rs", "fn helper() {} fn run() { helper(); }"),
+        ("member/tests/explicit.rs", "fn run() { crate::probe(); }"),
+        ("member/tests/import.rs", "use crate::util::probe; fn run() { probe(); }"),
+        ("member/tests/parent.rs", "fn run() { super::probe(); }"),
+        ("member/tests/mac.rs", "case!(demo, || { check!(crate::probe()); });"),
+    ];
+    let root = project("inferred-target-reads", &files);
+    let paths = sources(&files);
+    let requested: Vec<_> = paths.iter().map(String::as_str).collect();
+    let answer = scan(
+        &root,
+        &requested,
+        &serde_json::json!({"config_files":["member/Cargo.toml"]}),
+    );
+    let _ = std::fs::remove_dir_all(&root);
+    for name in ["smoke", "local", "explicit"] {
+        assert!(
+            answer
+                .of(&format!("member/tests/{name}.rs"))
+                .get("reads_partial")
+                .is_none(),
+            "{name}"
+        );
+    }
+    for name in ["import", "parent", "mac"] {
+        assert_eq!(
+            answer.of(&format!("member/tests/{name}.rs"))["reads_partial"],
+            true,
+            "{name}"
+        );
+    }
+}

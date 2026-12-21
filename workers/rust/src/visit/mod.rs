@@ -265,7 +265,7 @@ impl<'a> Walk<'a> {
             layout,
             relative,
             renamed_children: BTreeMap::new(),
-            crate_module,
+            crate_module: crate_module.into(),
             placed: BTreeSet::new(),
             exports: BTreeMap::new(),
             export_alternatives: BTreeMap::new(),
