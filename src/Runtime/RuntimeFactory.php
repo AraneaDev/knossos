@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Knossos\Runtime;
 
+use Knossos\Git\HistoryIndex;
 use Knossos\Result\PageStore;
+use Knossos\Roots\AllowedRoots;
 use Knossos\Store\MigrationRunner;
 use Knossos\Store\SqliteConnection;
 use PDO;
@@ -40,6 +42,17 @@ final class RuntimeFactory
         (new MigrationRunner($pdo, $this->installationRoot . '/migrations', $lockPath))->migrate();
 
         return $pdo;
+    }
+
+    /**
+     * Isolate derived history by actual database path, including CLI overrides.
+     *
+     * @param AllowedRoots|list<string> $allowedRoots
+     */
+    public static function historyIndex(PDO $graph, AllowedRoots|array $allowedRoots): HistoryIndex
+    {
+        $path = $graph->query('PRAGMA database_list')->fetchColumn(2);
+        return new HistoryIndex($path ? $path . '.history' : null, $allowedRoots, graph: $graph);
     }
 
     /** Locate the optional lazy page cache beside the actual graph, including --db overrides. */
