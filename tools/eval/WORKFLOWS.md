@@ -90,3 +90,17 @@ node tools/eval/readiness.mjs --run "$RUN" --candidate "$(git rev-parse HEAD)" >
 ```
 
 This command writes JSON to stdout and makes no Git changes. Exit 1 means `blocked`. Inspect the blockers and input digests. The checker replays strict verdicts and reproduces the paired JSON from the ledger. Digests detect stale files. Gate commands, log provenance, manual path review and live operation depend on honest local records. Exit 0 means `ready-for-repository-validation` only. Repeat ancestry and path checks before any pull request and again before merge. Stop for owner approval. Follow the [major upgrade and rollback instructions](../../docs/operate/updating.md).
+
+## Private cross-repository corpus
+
+Prepare each authorized target as a dedicated clean standalone Git snapshot outside the runner checkout. Pin the analyzer builds separately. Include a fixed Knossos target alongside other repositories. Keep the snapshots, manifest, evidence and results in a private directory outside Git. Only synthetic fixtures belong in the repository.
+
+Use `await loadPrivateCorpus(file)` from `tools/eval/corpus.mjs` to validate a local JSON object with a nonempty `targets` array and a `gaps` array of strings describing missing coverage. Each target has these fields.
+
+- `id` is an opaque lowercase identifier using letters, digits and dashes. Use a unique ID, absolute snapshot `path` and distinct `commit` for every target.
+- `commit` is the snapshot HEAD and `parent` is a distinct ancestor available locally for incremental replay. Both are full lowercase Git SHA-1 commit IDs. A shallow snapshot must include the replay base and intervening history.
+- `languages` and `features` are nonempty string arrays. Record the language mix and supported analyses. Describe `size`, `layout` and `permission` in nonempty strings and record `historyDepth` as a positive integer. Review these declarations and authorization independently.
+
+Use trusted local Git metadata and byte-for-byte Git worktrees. Remove ignored extras when preparing dedicated snapshots. The reader rejects staged changes, modified files, untracked files, submodules and links that resolve outside the source. Use self-contained object stores without alternates. The runner copies objects and the shallow boundary into a new repository without inheriting source hooks or filters.
+
+Call `await withSnapshot(target, scratchDir, run)` with an existing private scratch directory outside Git. The async callback receives a disposable `checkout`, a separate empty `dataRoot` and the current Git `tree` ID. Point the analyzer at these paths. Never install dependencies in targets or run their code. Call `await snapshot.verify()` between measurements. Pass `{ incremental: true }` as the fourth argument to start at the replay base, then call `await snapshot.advance()` to switch to the pinned tip with the same data root. Read `snapshot.tree` again after advancing. Return only the required evidence from the callback. The helper checks the source and copy on exit and removes both temporary directories. Discard interrupted runs and clean up their private scratch directories before repeating.

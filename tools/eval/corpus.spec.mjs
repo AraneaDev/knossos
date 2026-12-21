@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import * as fsp from "node:fs/promises";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -10,6 +11,8 @@ import {
     corpusHashFor,
     legacyCorpusHash,
     loadCorpus,
+    loadPrivateCorpus,
+    withSnapshot,
     TIERS,
     tierOf,
     validateRepo,
@@ -322,5 +325,206 @@ describe("task tier", () => {
         expect(validateTask({ ...task, tier: "medium" }, repos)).toEqual([
             `task ${task.id}: tier must be one of easy, hard`,
         ]);
+    });
+});
+
+/** Synthetic shallow snapshot with a non-immediate replay base. */
+async function privateFixture(link = "code") {
+    const scratch = await tmp("eval-private-");
+    const source = path.join(scratch, "source");
+    const file = path.join(scratch, "local.json");
+    const git = (...args) =>
+        execFileSync("git", ["-C", source, ...args], {
+            encoding: "utf8",
+            env: {
+                PATH: process.env.PATH,
+                GIT_CONFIG_NOSYSTEM: "1",
+                GIT_CONFIG_GLOBAL: "/dev/null",
+            },
+        }).trim();
+    await mkdir(source);
+    git("init", "--quiet", "--template=");
+    git("config", "user.name", "Example");
+    git("config", "user.email", "example@example.test");
+    await fsp.symlink(link, path.join(source, "alias"));
+    await writeFile(path.join(source, ".gitignore"), "ignored\n");
+    await writeFile(path.join(source, ".gitattributes"), "code filter=trap\n");
+    const revisions = [];
+    for (const text of ["old", "middle", "new"]) {
+        await writeFile(path.join(source, "code"), text);
+        git("add", ".");
+        git("commit", "-qm", text);
+        revisions.push(git("rev-parse", "HEAD"));
+    }
+    await writeFile(path.join(source, ".git/shallow"), revisions[0] + "\n");
+    const target = {
+        id: "r1",
+        path: source,
+        commit: revisions[2],
+        parent: revisions[0],
+        languages: ["php"],
+        size: "small",
+        layout: "flat",
+        historyDepth: 3,
+        features: ["history"],
+        permission: "local scan",
+    };
+    const load = async (...targets) => {
+        await writeFile(
+            file,
+            JSON.stringify({ targets, gaps: [], keys: "keys.json" }),
+        );
+        return loadPrivateCorpus(file);
+    };
+    return { scratch, git, target, load };
+}
+
+describe("private validation corpus", () => {
+    it("validates full pins, metadata and unique sources", async () => {
+        const { target, load, scratch } = await privateFixture();
+        expect((await load(target)).keys).toBe("keys.json");
+        for (const [field, value] of Object.entries({
+            commit: "HEAD",
+            parent: "abcd",
+            permission: "",
+            languages: [],
+            historyDepth: 0,
+            id: "../escape",
+        }))
+            await expect(load({ ...target, [field]: value })).rejects.toThrow(
+                field,
+            );
+        await expect(load(target, target)).rejects.toThrow(/duplicate/);
+        const alias = path.join(scratch, "other");
+        await fsp.symlink(target.path, alias);
+        await expect(
+            load(target, { ...target, id: "r2", path: alias }),
+        ).rejects.toThrow(/duplicate/);
+        const copy = path.join(scratch, "copy");
+        await fsp.cp(target.path, copy, {
+            recursive: true,
+            verbatimSymlinks: true,
+        });
+        await expect(
+            load(target, { ...target, id: "r2", path: copy }),
+        ).rejects.toThrow(/duplicate/);
+        await expect(
+            load({ ...target, commit: target.parent, parent: target.commit }),
+        ).rejects.toThrow(/HEAD/);
+        await expect(
+            load({ ...target, parent: target.commit }),
+        ).rejects.toThrow(/parent/);
+    });
+    it("requires a commit ancestor within available history", async () => {
+        const { target, load, git } = await privateFixture();
+        git("tag", "-a", "base", target.parent, "-m", "not a commit");
+        await expect(
+            load({ ...target, parent: git("rev-parse", "base") }),
+        ).rejects.toThrow(/parent/);
+        const other = git("commit-tree", "HEAD^{tree}", "-m", "unrelated");
+        await expect(load({ ...target, parent: other })).rejects.toThrow(
+            /parent/,
+        );
+    });
+    it("rejects untracked, ignored, staged and hidden worktree drift", async () => {
+        const { target, load, git } = await privateFixture();
+        const code = path.join(target.path, "code");
+        for (const name of ["ignored", "extra"]) {
+            const extra = path.join(target.path, name);
+            await writeFile(extra, "new");
+            await expect(load(target)).rejects.toThrow(/dirty/);
+            await fsp.unlink(extra);
+        }
+        git("update-index", "--assume-unchanged", "code");
+        await writeFile(code, "bad");
+        await expect(load(target)).rejects.toThrow(/dirty/);
+        git("update-index", "--no-assume-unchanged", "code");
+        git("add", "code");
+        await writeFile(code, "new");
+        await expect(load(target)).rejects.toThrow(/dirty/);
+    });
+    it("isolates object files, data and hooks across replay and clean runs", async () => {
+        const { target, scratch, git } = await privateFixture();
+        const trap = path.join(scratch, "executed");
+        git("config", "filter.trap.clean", `touch "${trap}"; cat`);
+        git("config", "filter.trap.smudge", `touch "${trap}"; cat`);
+        await mkdir(path.join(target.path, ".git/hooks"));
+        await writeFile(
+            path.join(target.path, ".git/hooks/post-checkout"),
+            `#!/bin/sh\ntouch "${trap}"`,
+            { mode: 0o755 },
+        );
+        let previous;
+        const tip = await withSnapshot(
+            target,
+            scratch,
+            async (snapshot) => {
+                const { checkout, dataRoot, advance, verify } = snapshot;
+                previous = dataRoot;
+                expect(
+                    await fsp.readFile(path.join(checkout, "alias"), "utf8"),
+                ).toBe("old");
+                expect(snapshot.tree).toBe(
+                    git("rev-parse", target.parent + "^{tree}"),
+                );
+                await writeFile(path.join(dataRoot, "state"), "persist");
+                const object =
+                    ".git/objects/" +
+                    target.commit.slice(0, 2) +
+                    "/" +
+                    target.commit.slice(2);
+                expect(
+                    (await fsp.stat(path.join(checkout, object))).ino,
+                ).not.toBe(
+                    (await fsp.stat(path.join(target.path, object))).ino,
+                );
+                await advance();
+                await verify();
+                expect(
+                    await fsp.readFile(path.join(checkout, "code"), "utf8"),
+                ).toBe("new");
+                expect(
+                    await fsp.readFile(path.join(dataRoot, "state"), "utf8"),
+                ).toBe("persist");
+                return snapshot.tree;
+            },
+            { incremental: true },
+        );
+        expect(tip).toBe(git("rev-parse", "HEAD^{tree}"));
+        await expect(fsp.stat(previous)).rejects.toMatchObject({
+            code: "ENOENT",
+        });
+        await withSnapshot(target, scratch, async ({ tree, dataRoot }) => {
+            expect(tree).toBe(tip);
+            expect(dataRoot).not.toBe(previous);
+            expect(await fsp.readdir(dataRoot)).toEqual([]);
+        });
+        await expect(fsp.stat(trap)).rejects.toMatchObject({ code: "ENOENT" });
+    });
+    it("checks source and copy on exit, even after errors, and cleans up", async () => {
+        const { target, scratch } = await privateFixture();
+        await expect(
+            withSnapshot(target, target.path, vi.fn()),
+        ).rejects.toThrow(/scratch/);
+        await expect(
+            withSnapshot(target, scratch, async ({ checkout }) => {
+                await writeFile(path.join(checkout, "ignored"), "unexpected");
+                throw Error("probe failed");
+            }),
+        ).rejects.toThrow(/dirty/);
+        await expect(
+            withSnapshot(target, scratch, async () => {
+                await writeFile(path.join(target.path, "code"), "changed");
+            }),
+        ).rejects.toThrow(/dirty/);
+        expect(await fsp.readdir(scratch)).toEqual(["source"]);
+    });
+    it("rejects escaping links before scanning", async () => {
+        const { target, scratch } = await privateFixture("../");
+        const scan = vi.fn();
+        await expect(withSnapshot(target, scratch, scan)).rejects.toThrow(
+            /symlink/,
+        );
+        expect(scan).not.toHaveBeenCalled();
     });
 });

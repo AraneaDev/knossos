@@ -3,8 +3,22 @@
  * questions asked about them, each with a hand-verified answer key.
  */
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import {
+    cp,
+    copyFile,
+    lstat,
+    mkdir,
+    mkdtemp,
+    readdir,
+    readFile,
+    readlink,
+    realpath,
+    rm,
+} from "node:fs/promises";
 import path from "node:path";
+import { Buffer } from "node:buffer";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 
 export const CATEGORIES = [
     "callers",
@@ -238,4 +252,276 @@ export function corpusHashFor(corpus, meta) {
     return (meta.corpusHashVersion ?? 1) >= 2
         ? corpusHash(corpus)
         : legacyCorpusHash(corpus);
+}
+
+const runFile = promisify(execFile);
+const nonblank = (value) =>
+    typeof value === "string" && value.trim().length > 0;
+const labels = (value) => Array.isArray(value) && value.every(nonblank);
+
+/** Run Git locally without inherited repository overrides, hooks or lazy fetch. */
+async function localGit(dir, ...args) {
+    const { stdout } = await runFile(
+        "git",
+        [
+            "--no-optional-locks",
+            "--no-replace-objects",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-C",
+            dir,
+            ...args,
+        ],
+        {
+            env: {
+                PATH: process.env.PATH,
+                GIT_CONFIG_GLOBAL: "/dev/null",
+                GIT_CONFIG_NOSYSTEM: "1",
+                GIT_ALLOW_PROTOCOL: "",
+                GIT_NO_LAZY_FETCH: "1",
+            },
+            maxBuffer: 64 * 1024 * 1024,
+        },
+    );
+    return stdout;
+}
+
+/** Require a specific, authorized target, including an independently pinned replay base. */
+function checkTarget(target) {
+    if (!isObject(target) || !nonblank(target.id) || !NAME.test(target.id))
+        throw Error("invalid target id");
+    if (!nonblank(target.path) || !path.isAbsolute(target.path))
+        throw Error("invalid target path");
+    for (const field of ["commit", "parent"])
+        if (!nonblank(target[field]) || !/^[a-f0-9]{40}$/.test(target[field]))
+            throw Error("invalid " + field);
+    if (target.parent === target.commit)
+        throw Error("parent must precede commit");
+    for (const field of ["size", "layout", "permission"])
+        if (!nonblank(target[field])) throw Error("invalid " + field);
+    for (const field of ["languages", "features"])
+        if (!labels(target[field]) || !target[field].length)
+            throw Error("invalid " + field);
+    if (!Number.isSafeInteger(target.historyDepth) || target.historyDepth < 1)
+        throw Error("invalid historyDepth");
+}
+
+/** Reject links leading out of the scan, including links into repository metadata. */
+async function checkLink(dir, file) {
+    const link = await readlink(file);
+    const resolved = path.relative(dir, await realpath(file));
+    if (
+        path.isAbsolute(link) ||
+        !resolved ||
+        resolved.split(path.sep).some((p) => p === ".." || p === ".git")
+    )
+        throw Error("unsafe symlink");
+    return link;
+}
+
+/** Rehash actual bytes as Git blobs independently of filters, index flags and stat caches. */
+async function checkWorktree(dir, entries, relative = "") {
+    const dirty = () => {
+        throw Error("dirty snapshot worktree");
+    };
+    for (const entry of await readdir(path.join(dir, relative), {
+        withFileTypes: true,
+    })) {
+        if (!relative && entry.name === ".git") continue;
+        const name = path.join(relative, entry.name);
+        if (entry.isDirectory()) {
+            await checkWorktree(dir, entries, name);
+            continue;
+        }
+        if (!entries.has(name)) dirty();
+        const file = path.join(dir, name);
+        const hash = createHash("sha1");
+        let mode;
+        if (entry.isSymbolicLink()) {
+            const link = await checkLink(dir, file);
+            hash.update("blob " + Buffer.byteLength(link) + "\0" + link);
+            mode = "120000";
+        } else if (entry.isFile()) {
+            const bytes = await readFile(file);
+            hash.update("blob " + bytes.length + "\0").update(bytes);
+            mode = (await lstat(file)).mode & 0o100 ? "100755" : "100644";
+        } else dirty();
+        if (entries.get(name) !== mode + " " + hash.digest("hex")) dirty();
+        entries.delete(name);
+    }
+    if (!relative && entries.size) dirty();
+}
+
+/** Compare HEAD, tree, stage-zero index and all files, including ignored extras. */
+async function inspect(dir, commit) {
+    if (!(await lstat(path.join(dir, ".git"))).isDirectory())
+        throw Error("standalone Git snapshot required");
+    const git = (...args) => localGit(dir, ...args);
+    if ((await git("rev-parse", "HEAD")).trim() !== commit)
+        throw Error("HEAD differs from pin");
+    const tree = (await git("rev-parse", commit + "^{tree}")).trim();
+    const entries = new Map();
+    for (const record of (await git("ls-tree", "-rz", tree)).split("\0")) {
+        if (!record) continue;
+        const i = record.indexOf("\t");
+        const [mode, type, oid] = record.slice(0, i).split(" ");
+        if (type !== "blob") throw Error("unsupported snapshot entry");
+        entries.set(record.slice(i + 1), mode + " " + oid);
+    }
+    const index = (await git("ls-files", "--stage", "-z")).split("\0");
+    index.pop();
+    if (
+        index.length !== entries.size ||
+        index.some((record) => {
+            const i = record.indexOf("\t");
+            return (
+                record.slice(0, i) !== entries.get(record.slice(i + 1)) + " 0"
+            );
+        })
+    )
+        throw Error("dirty snapshot index");
+    await checkWorktree(dir, entries);
+    return tree;
+}
+
+/** Validate a clean local snapshot and require the base within available history. */
+async function sourceTree({ path: dir, commit, parent }) {
+    const tree = await inspect(dir, commit);
+    if ((await localGit(dir, "cat-file", "-t", parent)).trim() !== "commit")
+        throw Error("parent must be a commit");
+    await localGit(dir, "merge-base", "--is-ancestor", parent, commit).catch(
+        (error) => {
+            if (error.code === 1)
+                throw Error("parent is outside pinned history");
+            throw error;
+        },
+    );
+    return tree;
+}
+
+/** Read private metadata, retaining optional evidence references for the local runner. */
+export async function loadPrivateCorpus(file) {
+    const manifest = JSON.parse(await readFile(file, "utf8"));
+    if (
+        !Array.isArray(manifest?.targets) ||
+        !manifest.targets.length ||
+        !labels(manifest.gaps)
+    )
+        throw Error("expected targets and gaps");
+    const ids = new Set();
+    const paths = new Set();
+    const commits = new Set();
+    for (const target of manifest.targets) {
+        checkTarget(target);
+        target.path = await realpath(target.path);
+        if (
+            ids.has(target.id) ||
+            paths.has(target.path) ||
+            commits.has(target.commit)
+        )
+            throw Error("duplicate target");
+        ids.add(target.id);
+        paths.add(target.path);
+        commits.add(target.commit);
+        await sourceTree(target);
+    }
+    return manifest;
+}
+
+/** Ignore absent optional metadata only. */
+function missing(error) {
+    if (error.code !== "ENOENT") throw error;
+}
+
+/** Copy independent objects and shallow boundary only. Never reuse hooks, config or refs. */
+async function copyHistory(source, checkout) {
+    await mkdir(checkout);
+    await localGit(checkout, "init", "--quiet", "--template=");
+    const objects = path.join(source, ".git", "objects");
+    await cp(objects, path.join(checkout, ".git", "objects"), {
+        recursive: true,
+        filter: async (file) => {
+            const stat = await lstat(file);
+            if (
+                (!stat.isDirectory() && !stat.isFile()) ||
+                path.basename(file) === "alternates"
+            )
+                throw Error("nonlocal object store");
+            return true;
+        },
+    });
+    const shallow = path.join(source, ".git", "shallow");
+    const stat = await lstat(shallow).catch(missing);
+    if (stat) {
+        if (!stat.isFile()) throw Error("invalid shallow boundary");
+        await copyFile(shallow, path.join(checkout, ".git", "shallow"));
+    }
+}
+
+/** Run one scan on a fresh checkout and data directory. Verify both trees even on failure. */
+export async function withSnapshot(
+    target,
+    scratchDir,
+    run,
+    { incremental = false } = {},
+) {
+    checkTarget(target);
+    const source = { ...target, path: await realpath(target.path) };
+    const pinned = await sourceTree(source);
+    const scratch = await realpath(scratchDir);
+    for (let dir = scratch; ; dir = path.dirname(dir)) {
+        const meta = path.join(dir, ".git");
+        const stat = await lstat(meta).catch(missing);
+        if (
+            stat &&
+            (!stat.isDirectory() ||
+                (await lstat(path.join(meta, "HEAD")).catch(missing)))
+        )
+            throw Error("scratch must be outside Git");
+        if (dir === path.dirname(dir)) break;
+    }
+    const root = await mkdtemp(path.join(scratch, "snapshot-"));
+    const checkout = path.join(root, "checkout");
+    const dataRoot = path.join(root, "data");
+    try {
+        await mkdir(dataRoot);
+        await copyHistory(source.path, checkout);
+        let commit = incremental ? source.parent : source.commit;
+        let tree;
+        const switchTo = async (pin) => {
+            await localGit(checkout, "checkout", "--quiet", "--detach", pin);
+            tree = await inspect(checkout, pin);
+            commit = pin;
+        };
+        const verify = async () => {
+            if (
+                (await inspect(source.path, source.commit)) !== pinned ||
+                (await inspect(checkout, commit)) !== tree
+            )
+                throw Error("snapshot tree changed");
+        };
+        const advance = async () => {
+            if (commit !== source.parent) throw Error("already at tip");
+            await verify();
+            await switchTo(source.commit);
+        };
+        await switchTo(commit);
+        try {
+            return await run({
+                checkout,
+                dataRoot,
+                get tree() {
+                    return tree;
+                },
+                verify,
+                advance,
+            });
+        } finally {
+            await verify();
+        }
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
 }
