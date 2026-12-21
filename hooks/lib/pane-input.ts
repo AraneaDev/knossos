@@ -6,7 +6,7 @@
 import type { AllowState, BranchState, ChurnState, CouplingState, Dashboard, Feedback, GitHead, KnossosView, LiveState, NotesState, NoteState, RefreshState, RescanState, RingsState, RouteState, SearchState, SessionChanges, TurnBrief } from '../../types'
 import { boundariesInput, couplingView, markedCell } from './boundaries'
 import type { BoundariesInput, CouplingView } from './boundaries'
-import { paneCaption, paneCoverage, projectOf } from './coverage'
+import { paneCaption, paneCoverage, projectOf, snapshotCaution } from './coverage'
 import { recoveryAction, validCursor } from './envelopes'
 import { changesInput, lookAtOf } from './changes'
 import { NO_CHANGES } from './session-changes'
@@ -109,7 +109,15 @@ export function paneInput(args: PaneInputArgs): PaneInput {
   const hotspots = churnInput(churn ?? null, d.project_root)
   const dashboardTab = onTab && !['branch', 'churn', 'notes', 'changes'].includes(view.tab)
   const { caption, answer, section } = dashboardTab ? paneCoverage(d, view.tab) : { caption: '', answer: undefined, section: undefined }
-  let coverage = onTab && view.tab === 'changes' ? paneCaption(session, view.tab) || paneCaption(brief, view.tab) : caption
+  let coverage = caption
+  if (onTab && view.tab === 'changes') {
+    // Refreshing the dashboard does not refresh the turn's test search.
+    coverage = paneCaption(session, view.tab)
+    if (!coverage && brief) {
+      const turn = paneCaption(brief, view.tab)
+      if (turn) coverage = snapshotCaution(brief) + turn
+    }
+  }
   if (onTab && view.tab === 'churn') coverage = hotspots.limitation || (hotspots.said ? '' : paneCaption(churn?.answer, view.tab))
   const id = recoveryAction('dashboard', { freshness: d.freshness, answer }, refresh.failed)
   const recovery = !refresh.upgrade && !view.showKeys && id && (id !== 'refresh' || canRescan) ? id : undefined

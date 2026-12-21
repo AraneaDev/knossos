@@ -1,6 +1,7 @@
 import { clientHarness } from "../tui/__tests__/client";
-import { failedDashboard } from "../hooks/__tests__/recovery";
-import { pressOfKey, pressOrder } from "./public/app.mjs";
+import { staleRefreshWorkflow } from "../tools/eval/workflows.mjs";
+import { failedDashboard, staleRefresh } from "../hooks/__tests__/recovery";
+import { pressOfKey, pressOrder, releasedOn } from "./public/app.mjs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mod, reset } from "../hooks/mod/state";
@@ -364,6 +365,42 @@ it.each([
             retained ? 1 : 0,
         );
         expect(p.ran("dashboard")).toHaveLength(2);
+        hub.disconnect("a");
+    },
+);
+
+it.each([60, 100])(
+    "same evidence after stale refresh via pointer at %i columns",
+    async (columns) => {
+        const { expected } = await staleRefreshWorkflow();
+        const p = await staleRefresh();
+        mod.session.host = "web";
+        const hub = new Hub();
+        hub.attach(p.io);
+        const frames = [];
+        hub.connect("a", { columns, rows: 30 }, (e) => frames.push(e));
+        const html = () =>
+            drawRows(frames.at(-1).body)
+                .map((r) => r.html)
+                .join("");
+        await vi.waitFor(() => expect(frames).toHaveLength(1));
+        for (const fact of expected.visible) expect(html()).toContain(fact);
+        expect(html()).toContain(expected.freshness);
+        const target = () =>
+            html().match(/data-press="(retry:dashboard)"/)?.[1];
+        const down = target();
+        expect(down).toBe(expected.retry);
+        expect(releasedOn(down, "refresh")).toBeNull();
+        await p.activate(releasedOn(down, target()));
+        expect(p.ran("dashboard")).toHaveLength(2);
+        expect(p.values.get("dashboard")).toMatchObject({
+            snapshot_id: expected.generation,
+        });
+        hub.changed();
+        await vi.waitFor(() => expect(frames).toHaveLength(2));
+        for (const fact of expected.visible) expect(html()).toContain(fact);
+        expect(html()).toContain(expected.freshness);
+        expect(html()).not.toMatch(/refresh failed|retry:dashboard/);
         hub.disconnect("a");
     },
 );

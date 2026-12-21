@@ -347,12 +347,19 @@ export function paneLayout(input: PaneInput, columns: number, height: number = D
     const action = id === 'find' ? button(id, 'Correct input', 'f') : id ? button(id, id === 'refresh' ? 'Refresh' : 'Retry') : null
     const prefix = action ? cells(action.text) + PART_GAP : 0
     const room = inner - prefix
-    // Wrap at a caption separator so provenance such as “previous graph” stays together.
-    const split = action && cells(input.coverage) > room ? input.coverage.lastIndexOf(' · ') : -1
-    const text = split < 0 ? input.coverage : input.coverage.slice(0, split)
+    // Keep each qualification together, including the reason before a preview count.
+    const lines: string[] = []
+    for (const part of input.coverage.split(' · ')) {
+      const previous = lines.at(-1)
+      if (previous && cells(previous + ' · ' + part) <= room) lines[lines.length - 1] = previous + ' · ' + part
+      else lines.push(part)
+    }
+    const text = lines.shift()!
     const segments = action ? [action, apart(), { text }] : [{ text }]
     rows.push(padded({ key: 'coverage', segments: clip(segments, inner) }, pad, width))
-    if (split >= 0 && room > 0) rows.push(padded({ key: 'coverage-more', segments: clip([{ text: input.coverage.slice(split + 3) }], room) }, pad + prefix, width))
+    if (room > 0) lines.forEach((text, i) => {
+      rows.push(padded({ key: 'coverage-more-' + i, segments: clip([{ text }], room) }, pad + prefix, width))
+    })
   }
   const header = rows.length
   if (input.allow !== null) rows.push(blank('gap-allow-top'), ...allowRows(input.allow, width))

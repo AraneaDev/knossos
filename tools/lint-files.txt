@@ -1281,6 +1281,7 @@ php	tests/phpunit/Result/PageStoreTest.php
 php	tests/phpunit/Result/PaneStatusContractTest.php
 php	tests/phpunit/Result/ResultEnvelopeTest.php
 php	tests/phpunit/Result/SurfaceParityTest.php
+php	tests/phpunit/Result/WorkflowParityTest.php
 php	tests/phpunit/Roots/AllowedRootsTest.php
 php	tests/phpunit/Roots/LauncherRootsRoundTripTest.php
 php	tests/phpunit/Roots/RootExceptionTest.php
@@ -1971,6 +1972,7 @@ js	hooks/mod/watcher.scan.spec.ts
 js	hooks/mod/watcher.spec.ts
 js	hooks/mod/watcher.stream.spec.ts
 js	hooks/mod/watcher.ts
+js	hooks/mod/workflow.spec.ts
 js	hooks/mod/wrapper.contract.spec.ts
 js	hooks/register.freshness.test.ts
 js	hooks/register.test-findings.test.ts

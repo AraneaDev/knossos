@@ -581,3 +581,12 @@ export function topFiveRecall(paths, { relevantTests, wiringTests = [] }) {
         recall: hits / labels.size,
     };
 }
+
+/** Surface expectations stay independent of the pinned trial corpus and its digests. */
+export async function staleRefreshWorkflow() {
+    return JSON.parse(
+        await readFile(
+            new URL("./fixtures/stale-refresh.json", import.meta.url),
+        ),
+    );
+}

@@ -1,4 +1,4 @@
-import { failedDashboard } from '../hooks/__tests__/recovery'
+import { failedDashboard, staleRefresh } from '../hooks/__tests__/recovery'
 import { mod } from '../hooks/mod/state'
 import { Hub } from '../web/hub'
 import { describe, expect, it } from 'vitest'
@@ -600,8 +600,8 @@ describe('startClient odds and ends', () => {
   })
 })
 
-it.each([60, 100])('retry is reachable at narrow width (%i columns)', async columns => {
-  const p = await failedDashboard()
+it.each([60, 100].flatMap(columns => [false, true].map(stale => ({ columns, stale }))))('keyboard retry at $columns columns (stale $stale)', async ({ columns, stale }) => {
+  const p = stale ? await staleRefresh() : { ...await failedDashboard(), expected: null }
   mod.session.host = 'web'
   const hub = new Hub()
   hub.attach(p.io)
@@ -619,6 +619,10 @@ it.each([60, 100])('retry is reachable at narrow width (%i columns)', async colu
     }
     throw new Error('Unreachable ' + id)
   }
+  if (p.expected) {
+    for (const fact of p.expected.visible) expect(h.text()).toContain(fact)
+    expect(h.text()).toContain(p.expected.freshness)
+  }
   focus('retry:dashboard')
   h.client.input('\r')
   expect(h.sent('press')).toEqual([{ kind: 'press', press: 'retry:dashboard' }])
@@ -627,7 +631,12 @@ it.each([60, 100])('retry is reachable at narrow width (%i columns)', async colu
   h.written.length = 0
   h.emit(await draw())
   await h.settle()
-  expect(h.text()).not.toMatch(/refresh failed|Retry|Partial/)
+  expect(h.text()).not.toMatch(/refresh failed|Retry/)
+  if (p.expected) {
+    expect(p.values.get('dashboard')).toMatchObject({ snapshot_id: p.expected.generation })
+    expect(h.text()).toContain(p.expected.freshness)
+    for (const fact of p.expected.visible) expect(h.text()).toContain(fact)
+  } else expect(h.text()).not.toContain('Partial')
   p.values.set('dashboard', { ...p.graph, freshness: { state: 'stale' } })
   h.emit(await draw())
   await h.settle()
