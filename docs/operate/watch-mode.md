@@ -158,8 +158,8 @@ historical suggestions. Existing companion records remain stored.
 
 ```json
 {
-  "version": 1,
-  "history": { "enabled": true, "days": 90 }
+    "version": 1,
+    "history": { "enabled": true, "days": 90 }
 }
 ```
 
