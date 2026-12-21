@@ -1,5 +1,7 @@
 //! Collecting one file's facts in a deterministic order.
 
+mod calls;
+
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use proc_macro2::Span;
@@ -25,6 +27,8 @@ pub fn reference(kind: &str, canonical: &str) -> String {
 pub struct Facts {
     /// Project-relative path every piece of evidence in this file points at.
     relative: String,
+    /// Number of leading bytes stripped by syn.
+    pub(crate) source_prefix: usize,
     /// Nodes in declaration order.
     nodes: Vec<Node>,
     /// Edges, sorted before emission.
@@ -103,6 +107,7 @@ impl Facts {
     pub fn new(relative: &str) -> Self {
         Self {
             relative: relative.to_owned(),
+            source_prefix: 0,
             nodes: Vec::new(),
             edges: Vec::new(),
             diagnostics: Vec::new(),
@@ -393,7 +398,7 @@ impl Facts {
             origin: "ast",
             confidence,
             evidence,
-            attributes: BTreeMap::new(),
+            attributes: self.call_attributes(kind, span),
         });
     }
 
@@ -429,7 +434,7 @@ impl Facts {
     /// inventing an external symbol.
     pub fn speculative_edge(&mut self, kind: &str, source: &str, target: &str, span: Span) {
         let evidence = self.evidence(span, span);
-        let mut attributes = BTreeMap::new();
+        let mut attributes = self.call_attributes(kind, span);
         attributes.insert("speculative".to_owned(), Value::Bool(true));
         let confidence = self.capped("probable");
         self.edges.push(Edge {
@@ -483,7 +488,7 @@ impl Facts {
             origin: "ast",
             confidence,
             evidence,
-            attributes: BTreeMap::new(),
+            attributes: self.call_attributes(kind, span),
         });
     }
 

@@ -180,6 +180,7 @@ fn walk_requested(
             Prepared::Parsed {
                 relative,
                 parsed,
+                prefix,
                 content_hash,
             } => {
                 let module = layout.module_of(&relative);
@@ -197,7 +198,7 @@ fn walk_requested(
                         && (orphans.contains_key(&relative) || layout.in_nested_package(&relative)),
                 };
                 let (contribution, placed) =
-                    walk_one(&relative, &module, &parsed, content_hash, &shared);
+                    walk_one(&relative, &module, &parsed, prefix, content_hash, &shared);
                 let lookups = declarations.take_lookups();
                 let mut keys = reads.of_file(&relative, &module, &lookups, &placed, input_hashes);
                 let files = declarations.take_file_reads();
@@ -281,6 +282,7 @@ fn walk_one(
     relative: &str,
     module: &str,
     parsed: &syn::File,
+    prefix: usize,
     content_hash: String,
     shared: &Shared<'_>,
 ) -> (Contribution, BTreeSet<String>) {
@@ -293,6 +295,7 @@ fn walk_one(
     } = *shared;
     let display = module.rsplit("::").next().unwrap_or(module).to_owned();
     let mut facts = Facts::new(relative);
+    facts.source_prefix = prefix;
     facts.set_content_hash(content_hash);
     let span = proc_macro2::Span::call_site();
     // The module node of a file a `#[cfg(test)] mod name;` loads is test

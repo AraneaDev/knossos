@@ -25,7 +25,11 @@ import {
     realSourcePath,
     walkPath,
 } from "./project-paths.js";
-import { componentSources, parsedContentHashes } from "./source-caches.js";
+import {
+    componentSources,
+    parsedContentHashes,
+    sourceCoordinates,
+} from "./source-caches.js";
 
 /**
  * Read a file for the compiler within the byte cap, decoded as TypeScript
@@ -57,7 +61,7 @@ export function readRecorded(root, file, reads, maxFileBytes) {
                 : createHash("sha256").update(buffer).digest("hex"),
             maxFileBytes,
         );
-    return buffer === undefined ? undefined : decodeLikeTypeScript(buffer);
+    return buffer === undefined ? undefined : decodeLikeTypeScript(buffer).text;
 }
 
 /**
@@ -71,10 +75,10 @@ function decodeLikeTypeScript(buffer) {
         // Copied before swapping: the caller's buffer is what was hashed.
         const swapped = Buffer.from(buffer.subarray(0, buffer.length & ~1));
         swapped.swap16();
-        return swapped.toString("utf16le", 2);
+        return { text: swapped.toString("utf16le", 2), utf16: true, prefix: 2 };
     }
     if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) {
-        return buffer.toString("utf16le", 2);
+        return { text: buffer.toString("utf16le", 2), utf16: true, prefix: 2 };
     }
     if (
         buffer.length >= 3 &&
@@ -82,9 +86,9 @@ function decodeLikeTypeScript(buffer) {
         buffer[1] === 0xbb &&
         buffer[2] === 0xbf
     ) {
-        return buffer.toString("utf8", 3);
+        return { text: buffer.toString("utf8", 3), utf16: false, prefix: 3 };
     }
-    return buffer.toString("utf8");
+    return { text: buffer.toString("utf8"), utf16: false, prefix: 0 };
 }
 
 /**
@@ -152,7 +156,8 @@ export function readHashedSourceFile(
         return undefined;
     }
     const contentHash = createHash("sha256").update(buffer).digest("hex");
-    const decoded = decodeLikeTypeScript(buffer);
+    const original = decodeLikeTypeScript(buffer);
+    const decoded = original.text;
     const component = componentSource(readPath, decoded);
     const sourceFile = ts.createSourceFile(
         fileName,
@@ -164,6 +169,7 @@ export function readHashedSourceFile(
         scriptKind,
     );
     if (component !== undefined) componentSources.set(sourceFile, component);
+    sourceCoordinates.set(sourceFile, original);
     parsedContentHashes.set(sourceFile, contentHash);
     reads.created(sourceFile);
     recordWalked(reads, root, walked, contentHash, maxFileBytes);

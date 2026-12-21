@@ -15,17 +15,22 @@ def _calls(project, scan_collect, source: str) -> list[tuple[str, int, dict]]:
     ]
 
 
+def _end(source: str, expression: str) -> int:
+    return source.encode().index(expression.encode()) + len(expression.encode()) - 1
+
+
 def test_a_method_called_through_its_class_is_unbound(project, scan_collect) -> None:
     source = (
         "import repo\nfrom repo import Repo\n\n\ndef store(item):\n    keeper = Repo()\n"
         "    Repo.save(keeper, item)\n    repo.Repo.save(keeper, item)\n    keeper.save(item)\n    Repo().save(item)\n"
     )
 
+    ends = [i for i, char in enumerate(source.encode()) if char == ord(")")]
     assert _calls(project, scan_collect, source) == [
-        ("py:method:repo.Repo::save", 7, {"unbound": True}),
-        ("py:method:repo.Repo::save", 8, {"unbound": True}),
-        ("py:method:repo.Repo::save", 9, {}),
-        ("py:method:repo.Repo::save", 10, {}),
+        ("py:method:repo.Repo::save", 7, {"unbound": True, "_call_end": ends[2]}),
+        ("py:method:repo.Repo::save", 8, {"unbound": True, "_call_end": ends[3]}),
+        ("py:method:repo.Repo::save", 9, {"_call_end": ends[4]}),
+        ("py:method:repo.Repo::save", 10, {"_call_end": ends[6]}),
     ]
 
 
@@ -39,5 +44,37 @@ def test_a_class_method_reached_through_self_or_cls_is_bound(project, scan_colle
     calls = _calls(project, scan_collect, source)
 
     # An explicit base call hands `self` on as its first argument; `self.save()` binds it.
-    assert ("py:method:repo.Repo::save", 6, {"unbound": True}) in calls
-    assert ("py:method:service.Cached::save", 9, {}) in calls
+    assert (
+        "py:method:repo.Repo::save",
+        6,
+        {"unbound": True, "_call_end": _end(source, "Repo.save(self, item)")},
+    ) in calls
+    assert (
+        "py:method:service.Cached::save",
+        9,
+        {"_call_end": _end(source, "self.save(item)")},
+    ) in calls
+
+
+def test_call_end_bytes(project, scan_collect) -> None:
+    source = (
+        "\ufeff# 🌿\r\nfrom repo import Repo\r\n"
+        "def f(r: Repo):\r\n"
+        "    v = '🌿'; r.save(r.save(1)); r.save(\r\n        2)\r\n"
+    )
+    calls = _calls(project, scan_collect, source)
+    assert (
+        sorted(attrs.get("_call_end", -1) for _, _, attrs in calls)
+        == [i for i, byte in enumerate(source.encode()) if byte == ord(")")][1:]
+    )
+
+
+def test_cookie_changes_ast_column_width(project, scan_collect) -> None:
+    raw = b"# coding: latin-1\r\nfrom repo import Repo\r\ndef f(r: Repo): v = '\xe9'; r.save(1); r.save(2)"
+    root = project({"repo.py": REPO})
+    (root / "service.py").write_bytes(raw)
+    [file] = scan_collect(root, ["service.py"])
+    assert [edge["attributes"]["_call_end"] for edge in file["edges"] if edge["kind"] == "calls"] == [
+        raw.index(b"1)") + 1,
+        len(raw) - 1,
+    ]
