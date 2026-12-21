@@ -126,6 +126,27 @@ final class TestRelevanceTest extends KnossosTestCase
         self::assertSame('tests/AlphaTest.php', $disabled->data['file']['tests']['items'][0]['path']);
     }
 
+    public function testOnlyResolvedDirectCallsDisplaceCertainIndirectPaths(): void
+    {
+        $call = ['distance' => 1, 'edge_kind' => 'calls', 'path_confidence' => 'probable', 'via' => ['test'], 'start_line' => 7, 'reason_code' => 'structural'];
+        $rows = [
+            ['path' => 'weak', 'path_confidence' => 'possible'] + $call,
+            ['path' => 'import', 'edge_kind' => 'imports'] + $call,
+            ['path' => 'indirect', 'distance' => 3, 'path_confidence' => 'certain'] + $call,
+            ['path' => 'z-direct'] + $call,
+            ['path' => 'z-direct', 'distance' => 3, 'path_confidence' => 'certain', 'start_line' => 12] + $call,
+            ['path' => 'certain', 'path_confidence' => 'certain'] + $call,
+            ['path' => 'self', 'distance' => 0, 'path_confidence' => 'certain'] + $call,
+            ['path' => 'member', 'reason_code' => 'direct_changed_member', 'path_confidence' => 'possible'] + $call,
+            ['path' => 'wiring', 'reason_code' => 'wiring', 'path_confidence' => 'certain'] + $call,
+        ];
+        foreach ([$rows, array_reverse($rows)] as $candidates) {
+            $ranked = TestRelevance::rank($candidates, [], []);
+            self::assertSame(['member', 'self', 'certain', 'z-direct', 'indirect', 'import', 'weak', 'wiring'], array_column($ranked, 'path'));
+            self::assertSame(7, $ranked[3]['start_line']);
+        }
+    }
+
     public function testBestStructuralRouteAndEligibleSeedWin(): void
     {
         $row = ['path' => 'Z', 'distance' => 1, 'path_confidence' => 'possible', 'via' => ['weak'], 'start_line' => 1, 'reason_code' => 'structural'];

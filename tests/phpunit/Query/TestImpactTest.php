@@ -38,6 +38,35 @@ final class TestImpactTest extends KnossosTestCase
         assertSame(true, str_contains(implode(' ', $result->warnings), 'lower bound'));
     }
 
+    #[Group('query')]
+    public function testDirectProbableCallSurvivesCertainDetoursBeforeTheDisplayCut(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $service = $this->component($repository, $ids, 'src/Service.php', 'App\\Service');
+        $gateway = $this->component($repository, $ids, 'src/Gateway.php', 'App\\Gateway');
+        $this->calls($repository, $ids, $service, $ids['checkout']);
+        $this->calls($repository, $ids, $gateway, $service);
+        foreach (['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'] as $name) {
+            $test = $this->component($repository, $ids, "tests/{$name}Test.php", "Tests\\{$name}Test", test: true);
+            $this->calls($repository, $ids, $test, $gateway);
+        }
+        // Zulu also has a direct call. Its longer certain route must not replace this evidence.
+        $direct = $this->component($repository, $ids, 'tests/ZuluTest.php', 'Tests\\ZuluTest', test: true);
+        $this->calls($repository, $ids, $direct, $gateway);
+        $this->calls($repository, $ids, $direct, $ids['checkout'], 'probable');
+        $repository->completeScan($ids['project'], $ids['scan']);
+
+        $queries = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries;
+        $result = $queries->testImpact($ids['project'], ['src/Checkout.php'], limit: 5);
+        $rows = $result->data['test_files'];
+        self::assertSame(['tests/ZuluTest.php', 'tests/AlphaTest.php', 'tests/BravoTest.php', 'tests/CharlieTest.php', 'tests/DeltaTest.php'], array_column($rows, 'path'));
+        self::assertSame([1, 3, 3, 3, 3], array_column($rows, 'distance'));
+        self::assertSame('probable', $rows[0]['path_confidence']);
+        self::assertSame('calls', $rows[0]['edge_kind']);
+        self::assertSame('structural', $rows[0]['reason_code']);
+        self::assertSame('certain', $rows[1]['path_confidence']);
+    }
+
     /**
      * A symbol from outside the project (`count`, `Array.prototype.flatMap`)
      * is filed under whichever file first named it. It is no part of that
@@ -342,8 +371,8 @@ final class TestImpactTest extends KnossosTestCase
     }
 
     /** @param array<string, string> $ids */
-    private function calls(GraphRepository $repository, array $ids, string $source, string $target): void
+    private function calls(GraphRepository $repository, array $ids, string $source, string $target, string $confidence = 'certain'): void
     {
-        $repository->saveEdge(StableId::edge($ids['project'], 'calls', $source, $target, 'impact'), $ids['project'], 'calls', $source, $target, $ids['file'], 1, 1, 'ast', 'certain', [], 'php:file:src/Checkout.php', $ids['scan']);
+        $repository->saveEdge(StableId::edge($ids['project'], 'calls', $source, $target, 'impact'), $ids['project'], 'calls', $source, $target, $ids['file'], 1, 1, 'ast', $confidence, [], 'php:file:src/Checkout.php', $ids['scan']);
     }
 }

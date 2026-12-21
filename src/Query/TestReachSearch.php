@@ -281,18 +281,13 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
         if (!$test || ($old === null && isset($walk['tests'][$source]))) {
             return; // A starting test is its own strongest evidence.
         }
-        if ($old !== null) {
-            $oldRank = ConfidenceRank::rank($old['path_confidence']);
-            $better = [!$wired, $rank, -$distance, $kind === 'calls']
-                > [$old['reason_code'] !== 'wiring', $oldRank, -$old['distance'], ($old['edge_kind'] ?? '') === 'calls'];
-            if (!$better) {
-                return;
-            }
-        }
-        $walk['support'][$source] = [
+        $candidate = [
             'distance' => $distance, 'path_confidence' => array_search($rank, ConfidenceRank::NAMES, true),
             'start_line' => $line, 'reason_code' => $wired ? 'wiring' : 'structural',
         ] + ($kind === null ? [] : ['edge_kind' => $kind, 'target_id' => $target]);
+        if ($old === null || TestRelevance::betterSupport($candidate, $old)) {
+            $walk['support'][$source] = $candidate;
+        }
     }
 
     /**

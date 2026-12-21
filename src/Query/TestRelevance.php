@@ -24,12 +24,9 @@ final class TestRelevance
     /** The default warning, abbreviated alongside the minimal test preview. */
     public const LIMITATION = 'Test impact is a static lower bound: run these first, not only these. Data-driven tests, fixtures, and glob-only discovery are not visible to the graph, and the test search is bounded; see answer.reasons and presentation.';
 
-    /** Wiring has a separate tier even when it takes fewer hops. */
-    private const TIER = ['direct_changed_member' => 0, 'structural' => 1, 'wiring' => 2];
-
     /**
      * Keep the strongest observation per file, preserving other declarations
-     * from the same tier. Only an eligible seed can supply a tiebreaker.
+     * with the same reason. Only an eligible seed can supply a tiebreaker.
      * @param list<Candidate> $candidates
      * @param list<string> $seeds
      * @param array<string,list<Pair>> $coupling
@@ -40,12 +37,11 @@ final class TestRelevance
         $best = $names = [];
         foreach ($candidates as $row) {
             $path = $row['path'];
-            $tier = $row['reason_code'];
+            $reason = $row['reason_code'];
             foreach ($row['via'] as $name) {
-                $names[$path][$tier][$name] = $name;
+                $names[$path][$reason][$name] = $name;
             }
-            $order = isset($best[$path]) ? self::structure($row, $best[$path]) : -1;
-            if ($order < 0 || ($order === 0 && ($row['edge_kind'] ?? '') === 'calls' && ($best[$path]['edge_kind'] ?? '') !== 'calls')) {
+            if (!isset($best[$path]) || self::betterSupport($row, $best[$path])) {
                 $best[$path] = $row;
             }
         }
@@ -120,13 +116,45 @@ final class TestRelevance
     }
 
     /**
-     * Prefer the strongest path before considering its length.
+     * Pick a witness for one declaration or file. Prefer calls on exact
+     * ties without displacing history as the tiebreaker between files.
+     * @param array<string,mixed> $candidate
+     * @param array<string,mixed> $old
+     */
+    public static function betterSupport(array $candidate, array $old): bool
+    {
+        $order = self::structure($candidate, $old);
+        return $order < 0 || ($order === 0 && ($candidate['edge_kind'] ?? '') === 'calls' && ($old['edge_kind'] ?? '') !== 'calls');
+    }
+
+    /**
+     * Keep certain direct evidence, including the changed test itself,
+     * ahead of probable direct calls. Both precede indirect paths.
+     * A possible call or probable import alone earns no such priority.
+     * @param array<string,mixed> $row
+     */
+    private static function tier(array $row): int
+    {
+        return match ($row['reason_code']) {
+            'direct_changed_member' => 0,
+            'structural' => match (true) {
+                $row['distance'] <= 1 && $row['path_confidence'] === 'certain' => 1,
+                $row['distance'] === 1 && $row['path_confidence'] === 'probable' && ($row['edge_kind'] ?? '') === 'calls' => 1,
+                default => 2,
+            },
+            'wiring' => 3,
+            default => throw new InvalidArgumentException('Unknown test relevance reason.'),
+        };
+    }
+
+    /**
+     * Within each tier prefer the strongest path before considering its length.
      * @param array<string,mixed> $a
      * @param array<string,mixed> $b
      */
     private static function structure(array $a, array $b): int
     {
-        return (self::TIER[$a['reason_code']] <=> self::TIER[$b['reason_code']])
+        return (self::tier($a) <=> self::tier($b))
             ?: (ConfidenceRank::rank($b['path_confidence']) <=> ConfidenceRank::rank($a['path_confidence']))
             ?: ($a['distance'] <=> $b['distance']);
     }
