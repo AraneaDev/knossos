@@ -2018,7 +2018,7 @@ describe('knossos mod', () => {
     expect(text).toContain('asks again shortly')
     expect(text).not.toContain('has not scanned')
     expect(await ui.find({ key: 'scan-ask' })).toBeUndefined()
-    expect(await ui.findAll({ type: 'Button' })).toEqual([])
+    expect((await ui.findAll({ type: 'Button' })).map(button => button.key)).toEqual(['retry:dashboard'])
     // Retried on its own while the pane shows it, not only at the next turn's end: after two misses, five seconds on.
     await w.clock.advance(6_000)
     expect(w.dashboardRuns()).toHaveLength(3)
