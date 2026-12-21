@@ -2037,6 +2037,9 @@ js	tools/eval/keygen.spec.mjs
 js	tools/eval/ledger.mjs
 js	tools/eval/ledger.spec.mjs
 js	tools/eval/lock.mjs
+js	tools/eval/performance-workload.mjs
+js	tools/eval/performance.mjs
+js	tools/eval/performance.spec.mjs
 js	tools/eval/probe-client.mjs
 js	tools/eval/probe.mjs
 js	tools/eval/probe.spec.mjs

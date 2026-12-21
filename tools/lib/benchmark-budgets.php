@@ -371,3 +371,110 @@ function processTreeRss(int $pid): int
 
     return $rss;
 }
+
+/**
+ * Validate the entire schedule before comparing any samples. A baseline-only
+ * run establishes variation. Match by iteration even when arm order reverses.
+ *
+ * @param list<array<string,mixed>> $schedule
+ * @param array<string,string> $builds
+ * @param list<array<string,mixed>> $samples
+ * @return list<array<string,mixed>>
+ */
+function benchmarkComparison(array $schedule, array $builds, string $environment, array $samples): array
+{
+    if (!$schedule || !preg_match('/^[a-f0-9]{64}$/D', $environment)
+        || !in_array(array_keys($builds), [['baseline'], ['baseline', 'candidate']], true)) {
+        throw new InvalidArgumentException('Missing schedule, environment or build.');
+    }
+    foreach ($builds as $sha) {
+        if (!preg_match('/^[a-f0-9]{40}$/D', $sha)) {
+            throw new InvalidArgumentException('Invalid analyzer revision.');
+        }
+    }
+    $planned = [];
+    foreach ($schedule as $spec) {
+        $id = $spec['scenario'] ?? null;
+        if (!is_string($id) || $id === '' || isset($planned[$id])
+            || !is_string($spec['cache'] ?? null) || $spec['cache'] === ''
+            || !is_int($spec['workers'] ?? null) || $spec['workers'] < 1
+            || !in_array($spec['unit'] ?? null, ['ms', 'bytes', 'files/s', 'calls'], true)
+            || !preg_match('/^[a-f0-9]{64}$/D', $spec['corpus'] ?? '')) {
+            throw new InvalidArgumentException('Invalid or duplicate scenario.');
+        }
+        $planned[$id] = $spec;
+    }
+    $series = [];
+    foreach ($samples as $row) {
+        $id = $row['scenario'] ?? '';
+        $arm = $row['arm'] ?? '';
+        $i = $row['iteration'] ?? null;
+        $value = $row['value'] ?? null;
+        if (!isset($planned[$id], $builds[$arm]) || ($row['analyzer'] ?? null) !== $builds[$arm]
+            || ($row['environment'] ?? null) !== $environment || !in_array($i, [1, 2, 3], true)
+            || isset($series[$id][$arm][$i]) || (!is_int($value) && !is_float($value))
+            || !is_finite($value) || $value < 0 || ($value == 0 && $planned[$id]['unit'] !== 'bytes')) {
+            throw new InvalidArgumentException('Invalid or duplicate sample for ' . $id);
+        }
+        foreach ($planned[$id] as $key => $expected) {
+            if (($row[$key] ?? null) !== $expected) {
+                throw new InvalidArgumentException("Incompatible $key for $id");
+            }
+        }
+        $series[$id][$arm][$i] = $value;
+    }
+    $report = [];
+    foreach ($planned as $id => $spec) {
+        $values = $series[$id] ?? [];
+        foreach ($builds as $arm => $sha) {
+            $runs = $values[$arm] ?? [];
+            if (count($runs) !== 3) {
+                throw new InvalidArgumentException("Missing samples for $arm $id");
+            }
+            sort($runs);
+            $spec[$arm] = ['median' => $runs[1], 'min' => $runs[0], 'max' => $runs[2], 'spread' => $runs[2] - $runs[0]];
+        }
+        if (isset($builds['candidate'])) {
+            $spec += benchmarkDifferences($spec, $values);
+        }
+        $report[] = $spec;
+    }
+
+    return $report;
+}
+
+/**
+ * Use the median matched difference, with support from two individual pairs.
+ * Only elapsed time and storage or memory costs have predeclared thresholds.
+ *
+ * @param array<string,mixed> $spec
+ * @param array<string,array<int,int|float>> $values
+ * @return array<string,mixed>
+ */
+function benchmarkDifferences(array $spec, array $values): array
+{
+    $floor = ['ms' => 10, 'bytes' => 1_048_576][$spec['unit']] ?? INF;
+    $deltas = [];
+    $better = $worse = 0;
+    foreach ([1, 2, 3] as $i) {
+        $before = $values['baseline'][$i];
+        $delta = $values['candidate'][$i] - $before;
+        $deltas[] = $delta;
+        $better += (int) (-$delta >= max($floor, $before * 0.05));
+        $worse += (int) ($delta >= max($floor, $before * 0.10));
+    }
+    $sorted = $deltas;
+    sort($sorted);
+    $median = $sorted[1];
+    $base = $spec['baseline']['median'];
+    $spread = max($spec['baseline']['spread'], $spec['candidate']['spread']);
+
+    return [
+        'differences' => $deltas,
+        'medianDifference' => $median,
+        'percent' => $base > 0 ? $median / $base * 100 : null,
+        'uncertain' => abs($median) <= $spread,
+        'flag' => $better >= 2 && -$median >= $base * 0.05 ? 'improvement'
+            : ($worse >= 2 && $median >= $base * 0.10 ? 'regression' : null),
+    ];
+}

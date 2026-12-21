@@ -122,6 +122,7 @@ async function scan(ctx, mode, commit) {
         ctx.project,
         "--mode=" + mode,
         "--no-enrichers",
+        ...(ctx.workers ? ["--language-concurrency=" + ctx.workers] : []),
     ]);
     const { project_id, snapshot_id: snapshot, data } = result.envelope;
     assert.ok(project_id && snapshot, "missing published scan");
@@ -154,7 +155,9 @@ async function scan(ctx, mode, commit) {
 
 /** Each mode opens a new server. Both transports query the same graph with no intervening scan. */
 async function queryMode(ctx, mode, cases, rows) {
-    const { envelope } = await cli(ctx, ["list-projects", "--include-roots"]);
+    const opened = await measure(ctx, ["list-projects", "--include-roots"]);
+    const { envelope } = opened;
+    ctx.observe?.open(mode, opened.elapsedMs);
     const project = envelope.data.projects.find((p) => p.root === ctx.project);
     assert.ok(
         project?.id === ctx.project_id &&
@@ -164,6 +167,7 @@ async function queryMode(ctx, mode, cases, rows) {
     const run = async (transport, send) => {
         for (const { id, query } of cases) {
             const result = await replayCase({ ...ctx, transport }, query, send);
+            ctx.observe?.answer(mode, transport);
             rows.push({
                 target: ctx.target,
                 commit: ctx.commit,
@@ -192,6 +196,8 @@ export async function replayTarget({
     scratch,
     analyzer,
     checkout,
+    observe,
+    workers,
 }) {
     const rows = [],
         scans = [];
@@ -217,8 +223,11 @@ export async function replayTarget({
                     project,
                     dataDir,
                     timeoutMs: 600000,
+                    observe,
+                    workers,
                 };
                 ctx.tools = await corpusSession(ctx, (tools) => tools);
+                if (!incremental) observe?.start();
                 const base = await scan(
                     ctx,
                     "full",
@@ -249,6 +258,8 @@ export async function replayTarget({
                     ? ["incremental"]
                     : ["cold", "warm"]) {
                     await queryMode(ctx, mode, cases, rows);
+                    if (mode === "warm" && observe)
+                        await observe.warm(ctx, cases);
                 }
             },
             { incremental },
@@ -258,7 +269,7 @@ export async function replayTarget({
 }
 
 /** Refuse to attribute tracked modifications to the analyzer's recorded commit. */
-async function revision(checkout) {
+export async function revision(checkout) {
     assert.equal(
         (await localGit(checkout, "rev-parse", "--show-toplevel")).trim(),
         checkout,

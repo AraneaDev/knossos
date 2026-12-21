@@ -477,6 +477,11 @@ it("freezes the candidate with reproducible inputs, costs and source evidence", 
         path.dirname(f.file("run")),
     ]);
     const workload = await f.read("workload");
+    const { readWorkload } = await import("./performance.mjs");
+    const pin = () => readWorkload(f.file("workload"));
+    expect((await pin()).frozen).toEqual(f.candidate);
+    await f.save("candidate", { ...f.candidate, rows: [] });
+    await expect(pin()).rejects.toThrow(/frozen input changed/);
     expect(workload.costs.candidate.rows[0].bytes).toBe(10);
     expect(workload).toMatchObject({
         validated: true,

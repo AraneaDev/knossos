@@ -3,8 +3,9 @@
 declare(strict_types=1);
 
 /*
- *   tools/benchmark [--budgets=FILE] [--history-budgets=FILE] [--report=FILE]
+ *   tools/benchmark [--budgets=FILE] [--history-budgets=FILE] [--report=FILE] [--analyzer=DIR]
  *   tools/benchmark [BUDGETS [REPORT]]
+ *   tools/benchmark --compare < samples.json
  *
  * Runs each size of the budget file, then each of its scenarios.
  *
@@ -65,13 +66,13 @@ const SCENARIO_ROUNDS = 5;
  *
  * @return array<string, mixed>
  */
-function runTestFidelityScenario(string $scenario, string $directory, float $limit): array
+function runTestFidelityScenario(string $analyzer, string $scenario, string $directory, float $limit): array
 {
     $corpus = $directory . '/corpus';
     $database = $directory . '/knossos.sqlite';
     $generation = jsonObject(runMeasured([PHP_BINARY, __DIR__ . '/generate-test-fidelity-corpus.php', $corpus, BENCHMARK_SCENARIOS[$scenario]], 30));
     $scan = static fn(string $mode, float $timeout): array => runMeasured([
-        PHP_BINARY, BENCHMARK_ROOT . '/bin/knossos', 'scan', $corpus,
+        PHP_BINARY, $analyzer . '/bin/knossos', 'scan', $corpus,
         '--mode=' . $mode, '--snapshot-retention=2', '--db=' . $database, '--json',
     ], $timeout);
     $cold = $scan('full', $limit * 3 + 30);
@@ -116,7 +117,7 @@ function runTestFidelityScenario(string $scenario, string $directory, float $lim
  *
  * @return array<string, mixed>
  */
-function runQueryScenario(string $scenario, string $directory, float $limit): array
+function runQueryScenario(string $analyzer, string $scenario, string $directory, float $limit): array
 {
     $spec = BENCHMARK_QUERY_SCENARIOS[$scenario];
     $corpus = $directory . '/corpus';
@@ -137,7 +138,7 @@ function runQueryScenario(string $scenario, string $directory, float $limit): ar
         }
     }
     $cold = runMeasured([
-        PHP_BINARY, BENCHMARK_ROOT . '/bin/knossos', 'scan', $corpus,
+        PHP_BINARY, $analyzer . '/bin/knossos', 'scan', $corpus,
         '--mode=full', '--snapshot-retention=2', '--db=' . $database, '--json',
     ], 120);
     $scan = jsonObject($cold);
@@ -145,7 +146,7 @@ function runQueryScenario(string $scenario, string $directory, float $limit): ar
     $answer = [];
     for ($round = 0; $round < SCENARIO_ROUNDS; ++$round) {
         $query = runMeasured([
-            PHP_BINARY, BENCHMARK_ROOT . '/bin/knossos', $spec['command'], (string) $scan['project_id'],
+            PHP_BINARY, $analyzer . '/bin/knossos', $spec['command'], (string) $scan['project_id'],
             ...$spec['arguments'], '--db=' . $database, '--json',
         ], $limit * 1.5 + 30);
         $answer = jsonObject($query)['data'] ?? [];
@@ -218,7 +219,7 @@ function benchmarkBytes(string $pattern): int
  *
  * @return array<string,array<string,array<string,mixed>>>
  */
-function benchmarkHistory(string $directory, int $count, string $hash): array
+function benchmarkHistory(string $analyzer, string $directory, int $count, string $hash): array
 {
     $corpus = $directory . '/corpus';
     $generation = jsonObject(runMeasured([PHP_BINARY, __DIR__ . '/generate-benchmark-corpus.php', $corpus, (string) $count], 30));
@@ -249,7 +250,7 @@ function benchmarkHistory(string $directory, int $count, string $hash): array
         foreach (['disabled', 'combined'] as $mode) {
             $enabled = $mode === 'combined';
             file_put_contents("$corpus/knossos.jsonc", json_encode(['version' => 1, 'history' => ['enabled' => $enabled]], JSON_THROW_ON_ERROR));
-            $samples[$phase] += benchmarkPhase("$directory/$mode.sqlite", $corpus, $file, $phase, $enabled);
+            $samples[$phase] += benchmarkPhase($analyzer, "$directory/$mode.sqlite", $corpus, $file, $phase, $enabled);
         }
     }
     return $samples;
@@ -261,13 +262,13 @@ function benchmarkHistory(string $directory, int $count, string $hash): array
  *
  * @return array<string,array<string,mixed>>
  */
-function benchmarkPhase(string $db, string $corpus, string $file, string $phase, bool $enabled): array
+function benchmarkPhase(string $analyzer, string $db, string $corpus, string $file, string $phase, bool $enabled): array
 {
     $counter = "$db-$phase";
     $graph = benchmarkGitCounter("$counter/graph");
     $worker = benchmarkGitCounter("$counter/worker");
     $cli = static fn(string $path, string $command, string ...$args): array => [
-        'env', $path, 'KNOSSOS_ALLOWED_ROOTS=' . $corpus, PHP_BINARY, BENCHMARK_ROOT . '/bin/knossos',
+        'env', $path, 'KNOSSOS_ALLOWED_ROOTS=' . $corpus, PHP_BINARY, $analyzer . '/bin/knossos',
         $command, $corpus, ...$args, '--json', '--db=' . $db,
     ];
     $mode = $phase === 'cold' ? 'full' : 'incremental';
@@ -348,17 +349,26 @@ $positional = [];
 require_once __DIR__ . '/lib/cli-arguments.php';
 // $argv is only a global where register_argc_argv is on (see tools/lib/cli-arguments.php).
 $argv = cliArguments();
+if (array_slice($argv, 1) === ['--compare']) {
+    $request = json_decode((string) stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
+    $summary = benchmarkComparison($request['schedule'], $request['builds'], $request['environment'], $request['samples']);
+    echo json_encode($summary, JSON_THROW_ON_ERROR), "\n";
+    exit(0);
+}
+$analyzer = BENCHMARK_ROOT;
 foreach (array_slice($argv, 1) as $argument) {
     if (str_starts_with($argument, '--budgets=') && $argument !== '--budgets=') {
         $budgetPath = substr($argument, strlen('--budgets='));
     } elseif (str_starts_with($argument, '--history-budgets=') && $argument !== '--history-budgets=') {
         $historyPath = substr($argument, strlen('--history-budgets='));
+    } elseif (str_starts_with($argument, '--analyzer=') && $argument !== '--analyzer=') {
+        $analyzer = substr($argument, strlen('--analyzer='));
     } elseif (str_starts_with($argument, '--report=') && $argument !== '--report=') {
         $reportPath = substr($argument, strlen('--report='));
     } elseif (!str_starts_with($argument, '--') && count($positional) < 2) {
         $positional[] = $argument;
     } else {
-        fwrite(STDERR, "usage: tools/benchmark [--budgets=FILE] [--history-budgets=FILE] [--report=FILE]\n");
+        fwrite(STDERR, "usage: tools/benchmark [--budgets=FILE] [--history-budgets=FILE] [--report=FILE] [--analyzer=DIR]\n");
         exit(2);
     }
 }
@@ -422,7 +432,7 @@ try {
         $generation = jsonObject($generated);
 
         $cold = runMeasured([
-            PHP_BINARY, BENCHMARK_ROOT . '/bin/knossos', 'scan', $corpus,
+            PHP_BINARY, $analyzer . '/bin/knossos', 'scan', $corpus,
             '--mode=full', '--snapshot-retention=2', '--db=' . $database, '--json',
         ], (float) $limits['cold_scan_seconds'] * 1.5 + 5);
         $scan = jsonObject($cold);
@@ -430,13 +440,13 @@ try {
         $changedFile = $corpus . '/typescript/src/service-0000.ts';
         file_put_contents($changedFile, (string) file_get_contents($changedFile) . "\nexport const benchmarkChange = true;\n");
         $incremental = runMeasured([
-            PHP_BINARY, BENCHMARK_ROOT . '/bin/knossos', 'scan', $corpus,
+            PHP_BINARY, $analyzer . '/bin/knossos', 'scan', $corpus,
             '--mode=incremental', '--snapshot-retention=2', '--db=' . $database, '--json',
         ], (float) $limits['incremental_scan_seconds'] * 1.5 + 5);
         $incrementalScan = jsonObject($incremental);
 
         $query = runMeasured([
-            PHP_BINARY, BENCHMARK_ROOT . '/bin/knossos', 'architecture-summary', (string) $scan['project_id'],
+            PHP_BINARY, $analyzer . '/bin/knossos', 'architecture-summary', (string) $scan['project_id'],
             '--limit=100', '--db=' . $database, '--json',
         ], (float) $limits['query_seconds'] * 1.5 + 2);
         jsonObject($query);
@@ -472,14 +482,14 @@ try {
     foreach ($budgets['scenarios'] ?? [] as $scenario => $limits) {
         if (isset(BENCHMARK_QUERY_SCENARIOS[$scenario])) {
             $limit = (float) $limits['query_seconds'];
-            $actual = runQueryScenario((string) $scenario, $temporaryRoot . '/scenario-' . $scenario, $limit);
+            $actual = runQueryScenario($analyzer, (string) $scenario, $temporaryRoot . '/scenario-' . $scenario, $limit);
             $scenarios[$scenario] = ['limits' => $limits, 'actual' => $actual];
             $violations = [...$violations, ...benchmarkScenarioViolations((string) $scenario, $limit, $actual['query_seconds'], 'query_seconds')];
             fwrite(STDOUT, sprintf("%s: cold=%.2fs query=%.2fs (median of %d, %d items)\n", $scenario, $actual['cold_scan_seconds'], $actual['query_seconds'], SCENARIO_ROUNDS, $actual['items']));
             continue;
         }
         $limit = (float) $limits['incremental_scan_seconds'];
-        $actual = runTestFidelityScenario((string) $scenario, $temporaryRoot . '/scenario-' . $scenario, $limit);
+        $actual = runTestFidelityScenario($analyzer, (string) $scenario, $temporaryRoot . '/scenario-' . $scenario, $limit);
         $scenarios[$scenario] = ['limits' => $limits, 'actual' => $actual];
         $violations = [...$violations, ...benchmarkScenarioViolations((string) $scenario, $limit, $actual['incremental_scan_seconds'])];
         fwrite(STDOUT, sprintf("%s: cold=%.2fs incremental=%.2fs (median of %d)\n", $scenario, $actual['cold_scan_seconds'], $actual['incremental_scan_seconds'], SCENARIO_ROUNDS));
@@ -489,7 +499,7 @@ try {
     if ($history !== null) {
         foreach ($budgets['sizes'] as $size => $limits) {
             $caps = $history['costs'][$size];
-            $samples = benchmarkHistory($temporaryRoot . '/history-' . $size, $limits['files_per_language'], $results[$size]['actual']['corpus_sha256']);
+            $samples = benchmarkHistory($analyzer, $temporaryRoot . '/history-' . $size, $limits['files_per_language'], $results[$size]['actual']['corpus_sha256']);
             $costs[$size] = ['corpus_sha256' => $results[$size]['actual']['corpus_sha256'], 'limits' => $caps] + $samples;
             foreach (BENCHMARK_PHASES as $phase) {
                 array_push($violations, ...benchmarkPhaseViolations("$size.$phase", $caps, $samples[$phase] ?? []));

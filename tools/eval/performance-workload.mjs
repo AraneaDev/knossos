@@ -1,0 +1,223 @@
+/** Timed reads against the same disposable indexes used for correctness replay. */
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { performance } from "node:perf_hooks";
+import { cli } from "./probe-client.mjs";
+import { corpusSession } from "./probe.mjs";
+import { cliQuery, replayCase, verifyDispatch } from "./corpus-query.mjs";
+import { compareReplay, replayTarget } from "./corpus-replay.mjs";
+
+export const workers = 2;
+
+/** Preserve each observation but exclude the first request from the median. */
+async function repeat(scenario, read) {
+    const warmup = await read();
+    const rounds = [];
+    for (let i = 0; i < 5; i++) rounds.push(await read());
+    return { scenario, warmup, rounds };
+}
+
+/** Freeze the complete ordered response, including resolution and paging. */
+function checkAnswer(row, expected) {
+    assert.equal(row.status, "ok", "missing answer");
+    assert.equal(row.project_id, expected.project_id, "project changed");
+    assert.equal(
+        row.semanticHash,
+        expected.semanticHash,
+        "answer changed for " + row.caseId,
+    );
+}
+
+/** Repeat CLI processes separately from requests over one initialized MCP session. */
+async function repeatQueries(ctx, cases, frozen) {
+    const repeated = [];
+    const run = async (transport, send) => {
+        for (const { id, query } of cases) {
+            const reference = frozen.find(
+                (r) =>
+                    r.caseId === id &&
+                    r.mode === "warm" &&
+                    r.transport === transport,
+            );
+            repeated.push(
+                await repeat(transport + "/" + id, async () => {
+                    const result = await replayCase(
+                        { ...ctx, transport },
+                        query,
+                        send,
+                    );
+                    const row = {
+                        ...result,
+                        transport,
+                        caseId: id,
+                        project_id: ctx.project_id,
+                        snapshot: ctx.snapshot,
+                    };
+                    checkAnswer(row, reference);
+                    verifyDispatch(row, query);
+                    const pages = row.calls
+                        .filter((c) => c.tool === "continue_result")
+                        .map(({ elapsedMs, bytes }) => ({ elapsedMs, bytes }));
+                    return {
+                        elapsedMs: row.elapsedMs,
+                        bytes: row.bytes,
+                        semanticHash: row.semanticHash,
+                        pages,
+                    };
+                }),
+            );
+        }
+    };
+    await run("cli", (name, args) => cliQuery(ctx, name, args));
+    await corpusSession(ctx, async (tools, send) => {
+        assert.deepEqual(tools, ctx.tools);
+        await run("mcp", send);
+    });
+    repeated.push(
+        await repeat("dashboard", async () => {
+            const before = performance.now();
+            const { bytes, envelope } = await cli(ctx, [
+                "dashboard",
+                ctx.project,
+            ]);
+            const elapsedMs = performance.now() - before;
+            assert.equal(envelope.status, "ok");
+            assert.equal(envelope.project_id, ctx.project_id);
+            assert.equal(envelope.snapshot_id, ctx.snapshot);
+            return {
+                elapsedMs,
+                bytes,
+                answer: envelope.answer,
+                sections: envelope.sections,
+                presentation: envelope.presentation,
+            };
+        }),
+    );
+    return repeated;
+}
+
+/** Start the cold clock after capability discovery and stop at the first successful CLI read. */
+export async function measureTarget(options, frozen) {
+    const { cases, analyzer, target } = options;
+    const references = frozen.rows.filter((row) => row.target === target.id);
+    let start, firstUsefulMs, reopenedMs, repeated;
+    const observe = {
+        start() {
+            start = performance.now();
+        },
+        open(mode, elapsedMs) {
+            if (mode === "warm") reopenedMs = elapsedMs;
+        },
+        answer(mode, transport) {
+            if (mode === "cold" && transport === "cli")
+                firstUsefulMs ??= performance.now() - start;
+        },
+        async warm(ctx, cases) {
+            repeated = await repeatQueries(ctx, cases, references);
+        },
+    };
+    const result = await replayTarget({ ...options, workers, observe });
+    const comparisons = compareReplay({ ...result, cases, analyzer });
+    for (const row of result.rows) {
+        checkAnswer(
+            row,
+            references.find(
+                (r) =>
+                    r.caseId === row.caseId &&
+                    r.mode === row.mode &&
+                    r.transport === row.transport,
+            ),
+        );
+    }
+    assert.ok(
+        comparisons.every((c) => c.matching),
+        "transport or cache parity changed",
+    );
+    for (const scan of result.scans) {
+        const reference = frozen.scans.find(
+            (s) =>
+                s.target === target.id &&
+                s.commit === scan.commit &&
+                s.mode === scan.mode,
+        );
+        assert.equal(scan.tree, reference.tree);
+        const data = scan.envelope.data;
+        for (const field of [
+            "files",
+            "nodes",
+            "edges",
+            "left_out_files",
+            "degraded_languages",
+        ]) {
+            assert.deepEqual(
+                data[field],
+                reference.envelope.data[field],
+                "scan coverage changed: " + field,
+            );
+        }
+        assert.equal(
+            scan.history.at(-1)?.envelope.status,
+            reference.history.at(-1)?.envelope.status,
+        );
+        assert.ok(
+            scan.history.length &&
+                scan.history.at(-1).envelope.status !== "building",
+            "incomplete history",
+        );
+    }
+    return { ...result, firstUsefulMs, reopenedMs, repeated };
+}
+
+/** Common retained-page control even for workloads without a naturally paginated list. */
+export async function pagination({ scratch, checkout }) {
+    const root = await mkdtemp(path.join(scratch, "pages-"));
+    try {
+        const project = path.join(root, "project"),
+            dataDir = path.join(root, "data");
+        await mkdir(project);
+        await mkdir(dataDir);
+        await writeFile(
+            path.join(project, "Page.php"),
+            "<?php function greet(){} function bye(){ greet();greet();greet();}\n",
+        );
+        const ctx = { project, checkout, dataDir, timeoutMs: 60000 };
+        const { envelope: scan } = await cli(ctx, [
+            "scan",
+            project,
+            "--mode=full",
+            "--no-enrichers",
+            "--language-concurrency=" + workers,
+        ]);
+        const { envelope: first } = await cli(ctx, [
+            "list-usages",
+            project,
+            "greet",
+            "--limit=1",
+            "--response-profile=full",
+        ]);
+        const action = first.actions.find(
+            (a) => a.tool === "continue_result" && a.section === "usages",
+        );
+        assert.equal(action.args.project_id, scan.project_id);
+        assert.match(action.args.cursor, /^[a-f0-9]{64}$/);
+        return await repeat("pagination", async () => {
+            const before = performance.now();
+            const { bytes, envelope } = await cli(ctx, [
+                "continue-result",
+                project,
+                action.args.cursor,
+                "--response-profile=full",
+            ]);
+            const elapsedMs = performance.now() - before;
+            assert.equal(envelope.snapshot_id, scan.snapshot_id);
+            assert.equal(envelope.project_id, scan.project_id);
+            assert.equal(envelope.data.offset, 1);
+            assert.equal(envelope.data.section, "usages");
+            assert.ok(envelope.data.rows.length);
+            return { elapsedMs, bytes, rows: envelope.data.rows.length };
+        });
+    } finally {
+        await rm(root, { recursive: true });
+    }
+}

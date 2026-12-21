@@ -37,6 +37,50 @@ final class BenchmarkBudgetTest extends KnossosTestCase
         mkdir($this->directory . '/tmp', 0o700);
     }
 
+    /** A pair needs every planned repetition under the same conditions. */
+    public function testPairedSamplesRequireCompleteCompatibleRuns(): void
+    {
+        $pin = str_repeat('a', 64);
+        $scenario = ['scenario' => 'example/query', 'cache' => 'warm', 'workers' => 1, 'unit' => 'ms', 'corpus' => $pin];
+        $builds = ['baseline' => str_repeat('a', 40), 'candidate' => str_repeat('b', 40)];
+        $rows = [];
+        foreach ([1, 2, 3] as $i) {
+            foreach ($builds as $arm => $sha) {
+                $rows[] = $scenario + ['arm' => $arm, 'analyzer' => $sha, 'iteration' => $i, 'environment' => $pin, 'value' => $arm === 'baseline' ? 100 : 80 + $i];
+            }
+        }
+        $compare = static fn(array $samples): array => \benchmarkComparison([$scenario], $builds, $pin, $samples);
+        $summary = $compare($rows)[0];
+        assertSame([-19, -18, -17], $summary['differences']);
+        assertSame('improvement', $summary['flag']);
+        assertSame(82, $summary['candidate']['median']);
+        $changed = $rows;
+        $changed[1]['value'] = 150;
+        $changed[3]['value'] = 110;
+        $summary = $compare($changed)[0];
+        assertSame('regression', $summary['flag']);
+        assertSame(true, $summary['uncertain']);
+        $changed[3]['value'] = 109;
+        assertSame(null, $compare($changed)[0]['flag']);
+        $baseline = \benchmarkComparison([$scenario], ['baseline' => $builds['baseline']], $pin, [$rows[0], $rows[2], $rows[4]]);
+        assertSame(0, $baseline[0]['baseline']['spread']);
+        self::assertArrayNotHasKey('flag', $baseline[0]);
+        $invalid = [[], array_slice($rows, 1), [...$rows, $rows[0]]];
+        foreach (['environment', 'analyzer', 'corpus', 'workers', 'unit', 'cache', 'iteration', 'scenario', 'arm', 'value'] as $field) {
+            $changed = $rows;
+            $changed[1][$field] = $field === 'value' ? null : 'different';
+            $invalid[] = $changed;
+        }
+        foreach ($invalid as $samples) {
+            try {
+                $compare($samples);
+                self::fail('Accepted missing or incompatible samples.');
+            } catch (\InvalidArgumentException $exception) {
+                self::assertNotEmpty($exception->getMessage());
+            }
+        }
+    }
+
     /** Missing and invalid samples fail even when the remaining measurements fit. */
     public function testMissingMeasurementCannotPass(): void
     {
