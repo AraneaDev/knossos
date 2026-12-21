@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use Knossos\Git\HistoryIndex;
 use Knossos\Result\Answer;
 use Knossos\Result\BudgetedResult;
+use Knossos\Result\Presentation;
 use Knossos\Result\ResultEnvelope;
 use PDO;
 
@@ -22,6 +23,9 @@ use PDO;
  */
 final readonly class ArchitectureContextService extends AbstractArchitectureQueryService
 {
+    /** Display rows from the ranked union, independently of the bounded graph walk. */
+    private const IMPACT_PREVIEW = 25;
+
     public function __construct(PDO $pdo, ?Closure $clock, private GraphSummaryQuery $summaryQueries, private ChangeImpactQueryService $changeQueries, private ComponentQueryService $componentQueries, private LocationSuggestionService $locationQueries, ?RequestBudget $budget = null, private ?HistoryIndex $historyIndex = null)
     {
         parent::__construct($pdo, $clock, $budget);
@@ -49,13 +53,19 @@ final readonly class ArchitectureContextService extends AbstractArchitectureQuer
             $projectId,
             $files,
             maxDepth: 3,
-            limit: 25,
+            limit: ImpactAnalysisQuery::MAX_LIMIT,
             timeoutMs: $timeoutMs,
         );
         $budget = $this->budget ?? RequestBudget::start(max(0, intdiv($deadline - $this->now(), 1_000_000)), $this->now(...));
-        $relevance = ContextRelevance::forTask($this->pdo, $this->historyIndex, $projectId, $project['root_realpath'], $change->data['direct_components'] ?? [], $budget);
-        if ($change !== null && $budget->stopReason() === null) {
-            $change = $relevance->impact($this->pdo, $change);
+        // A missing declaration can hide a second seed or a governing boundary.
+        $limited = in_array('direct_component_limit', $change->answer->reasons ?? [], true);
+        $direct = $limited ? [] : ($change->data['direct_components'] ?? []);
+        $relevance = ContextRelevance::forTask($this->pdo, $this->historyIndex, $projectId, $project['root_realpath'], $direct, $budget);
+        if ($change !== null) {
+            if ($budget->stopReason() === null) {
+                $change = $relevance->impact($this->pdo, $change);
+            }
+            $change = self::impactPreview($change);
         }
         $locations = $taskDescription === '' || $this->now() >= $deadline ? null : $this->locationQueries->suggestLocation(
             $projectId,
@@ -151,6 +161,16 @@ final readonly class ArchitectureContextService extends AbstractArchitectureQuer
             bounds: ['max_bytes' => $maxBytes, 'timeout_ms' => $timeoutMs],
         );
         return $deferFit ? $result : BudgetedResult::fit($result, $maxBytes, 'full', $this->budget);
+    }
+
+    /** Preserve the search verdict and complete ranked list for continuation. */
+    private static function impactPreview(ResultEnvelope $change): ResultEnvelope
+    {
+        $data = $change->data;
+        $data['impacted_components'] = array_slice($data['impacted_components'], 0, self::IMPACT_PREVIEW);
+        $counts = $change->presentation;
+        $counts['impacted_components'] = Presentation::list($counts['impacted_components']['found'], count($data['impacted_components']));
+        return $change->withData($data)->with(presentation: $counts);
     }
 
     /**

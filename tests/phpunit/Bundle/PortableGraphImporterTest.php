@@ -1223,13 +1223,13 @@ SQL,
     /** Edge and classification attributes travel with them, and a classification keeps a mapped id. */
     public function testEdgeAndClassificationRowsKeepTheirAttributesAndIds(): void
     {
+        $sites = '{"_call_sites":[[1,1,"certain",5],[1,1,"certain",9]],"via":"constructor"}';
         $this->expectImportSuccess([
             'nodes' => [$this->nodeRow('n1')],
-            'edges' => [array_merge($this->edgeRow('e1', 'n1', 'n1'), ['attributes_json' => '{"via":"constructor"}'])],
+            'edges' => [['kind' => 'constructs', 'attributes_json' => $sites] + $this->edgeRow('e1', 'n1', 'n1')],
             'classifications' => [array_merge($this->classificationRow('c1', 'n1', null), ['attributes_json' => '{"rule":"suffix"}'])],
         ]);
-
-        assertSame('{"via":"constructor"}', $this->pdo->query('SELECT attributes_json FROM edges')->fetchColumn());
+        assertSame($sites, $this->pdo->query('SELECT attributes_json FROM edges')->fetchColumn());
         $classification = $this->pdo->query('SELECT id, attributes_json FROM classifications')->fetch();
         assertSame(BundleIdMapBuilder::mappedId(self::PROJECT_ID, 'classifications', 'c1'), $classification['id']);
         assertSame('{"rule":"suffix"}', $classification['attributes_json']);

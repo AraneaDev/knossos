@@ -351,7 +351,7 @@ final readonly class PortableGraphImporter
         if ($sites === null) {
             return $json;
         }
-        if (($edge['kind'] ?? null) !== 'calls' || !is_array($sites) || count($sites) < 2) {
+        if (!in_array($edge['kind'] ?? null, ['calls', 'constructs'], true) || !is_array($sites) || count($sites) < 2) {
             throw new InvalidArgumentException('Invalid call sites.');
         }
         $previous = -1;

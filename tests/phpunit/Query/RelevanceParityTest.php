@@ -44,6 +44,52 @@ final class RelevanceParityTest extends KnossosTestCase
         self::assertSame('structural', $impact[0]['reason_code']);
     }
 
+    public function testContextRanksBeyondThePreview(): void
+    {
+        [$query, $id] = $this->fixture(static function (string $root): void {
+            foreach (range(1, 50) as $i) {
+                file_put_contents("$root/Middle$i.php", "<?php class Middle$i { function run() { return Invoice::total(); } }");
+            }
+        });
+        $result = $query->services()->contextQueries->architectureContext($id, files: ['Billing/Invoice.php'], maxBytes: 100000, deferFit: true);
+        $section = 'context.sections.change_impact.content.data.impacted_components';
+        $change = $result->data['context']['sections']['change_impact']['content'];
+        self::assertSame(['found' => 52, 'shown' => 25, 'more' => true], $result->presentation[$section]);
+        self::assertSame($result->presentation[$section], $change['presentation']['impacted_components']);
+        self::assertSame('Zulu/Printer.php', $change['data']['impacted_components'][0]['path']);
+        self::assertSame(array_slice($result->ranked[$section], 0, 25), $change['data']['impacted_components']);
+        self::assertNotContains('Zulu/Printer.php', array_column($result->data['historical_suggestions'], 'path'));
+        self::assertNotContains('result_limit', $change['answer']['reasons']);
+    }
+
+    public function testIncompleteDeclarationsCannotSupplyASeed(): void
+    {
+        [$query, $id] = $this->fixture(static function (string $root): void {
+            $classes = array_map(static fn(int $i): string => "class Extra$i {}", range(1, 1000));
+            file_put_contents("$root/Billing/Invoice.php", ' ' . implode(' ', $classes), FILE_APPEND);
+        });
+        $context = $query->services()->contextQueries;
+        foreach ([['Billing/Invoice.php'], ['Billing/Invoice.php', 'Zulu/Printer.php']] as $files) {
+            $result = $context->architectureContext($id, 'invoice printer', $files, 100000, 5000, deferFit: true);
+            self::assertContains('direct_component_limit', $result->answer->reasons);
+            self::assertNull($result->historyGeneration);
+            self::assertArrayNotHasKey('historical_suggestions', $result->data);
+        }
+    }
+
+    public function testRepeatedConstructorSites(): void
+    {
+        [$query, $id] = $this->fixture(static function (string $root): void {
+            file_put_contents("$root/Make.php", '<?php function make() { return [new Invoice(), new Invoice()]; }');
+        });
+        $result = $query->listUsages($id, 'Invoice', ['constructs'], limit: 1);
+        self::assertSame(2, $result->data['bounds']['total_matched']);
+        self::assertSame(2, $result->data['bounds']['outside_tests']);
+        self::assertSame([1, 1], array_column($result->ranked['usages'], 'start_line'));
+        self::assertCount(2, array_unique(array_column($result->ranked['usages'], 'occurrence_id')));
+        self::assertCount(1, array_unique(array_column($result->ranked['usages'], 'edge_id')));
+    }
+
     public function testEachCallKeepsItsOwnIdentityBeforeTheCut(): void
     {
         [$query, $id, $generation, $pdo] = $this->fixture();
@@ -133,7 +179,7 @@ final class RelevanceParityTest extends KnossosTestCase
     }
 
     /** @return array{ArchitectureQueryService,string,string,\PDO,string} */
-    private function fixture(): array
+    private function fixture(?\Closure $prepare = null): array
     {
         if (self::locateGit() === null) {
             self::markTestSkipped('Git unavailable.');
@@ -160,6 +206,7 @@ final class RelevanceParityTest extends KnossosTestCase
         }
         file_put_contents("$root/Alpha/Printer.php", '<?php class AlphaPrinter { function run() { return Invoice::total(); } }');
         file_put_contents("$root/Strong/Printer.php", '<?php class StrongInvoicePrinter {}');
+        $prepare?->__invoke($root);
         $pdo = (new RuntimeFactory(self::repositoryRoot()))->database(dirname($root) . '/graph.sqlite');
         $id = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root)->projectId;
         $index = RuntimeFactory::historyIndex($pdo, [$root]);

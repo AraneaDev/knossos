@@ -147,7 +147,7 @@ final class EdgeCollapse
         }
 
         unset($attributes['_call_end'], $attributes['_call_sites']);
-        if ($winner->kind === 'calls' && count($edges) > 1) {
+        if (in_array($winner->kind, ['calls', 'constructs'], true) && count($edges) > 1) {
             $sites = self::callSites($winner, $edges);
             if (count($sites) > 1) {
                 $attributes['_call_sites'] = $sites;
