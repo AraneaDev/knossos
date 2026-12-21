@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -86,6 +86,54 @@ export async function readWorkload(file) {
     return { workload, frozen, scratch: path.dirname(inputs.manifest.file) };
 }
 
+/** Trace the current cgroup to the widest visible cgroup2 mount. Missing
+ * controllers have no local quota. An inaccessible membership fails the run. */
+export async function cgroupLimits(membership, mountinfo) {
+    const group = membership.match(/^0::(\/.*)$/m)?.[1];
+    assert.ok(
+        group && path.normalize(group) === group,
+        "invalid cgroup membership",
+    );
+    const decode = (value) =>
+        value.replace(/\\([0-7]{3})/g, (_, octal) =>
+            String.fromCharCode(parseInt(octal, 8)),
+        );
+    const mounts = mountinfo
+        .split("\n")
+        .filter((line) => line.includes(" - cgroup2 "))
+        .map((line) => {
+            const [, , , root, mount] = line.split(" ");
+            return { root: decode(root), mount: decode(mount) };
+        })
+        .filter(
+            ({ root }) =>
+                root === "/" || group === root || group.startsWith(root + "/"),
+        )
+        .sort((a, b) => a.root.length - b.root.length);
+    assert.ok(mounts.length, "missing cgroup2 mount");
+    const { root, mount } = mounts[0];
+    const quota = async (dir, name) => {
+        try {
+            return (await readFile(path.join(dir, name), "utf8")).trim();
+        } catch (error) {
+            if (error.code === "ENOENT") return null;
+            throw error;
+        }
+    };
+    const limits = [];
+    for (let current = group; ; current = path.dirname(current)) {
+        const dir = path.join(mount, path.relative(root, current));
+        assert.ok((await stat(dir)).isDirectory(), "missing cgroup");
+        limits.push({
+            group: current,
+            cpu: await quota(dir, "cpu.max"),
+            memory: await quota(dir, "memory.max"),
+        });
+        if (current === root) break;
+    }
+    return limits;
+}
+
 /** Pin the Linux host and runtime limits. Leave unrelated user environment variables behind. */
 async function environment() {
     const read = async (file) => (await readFile(file, "utf8")).trim();
@@ -96,8 +144,10 @@ async function environment() {
         arch: os.arch(),
         cpus: os.cpus().map((c) => c.model),
         ram: os.totalmem(),
-        cpuLimit: await read("/sys/fs/cgroup/cpu.max"),
-        memoryLimit: await read("/sys/fs/cgroup/memory.max"),
+        cgroups: await cgroupLimits(
+            await read("/proc/self/cgroup"),
+            await read("/proc/self/mountinfo"),
+        ),
         affinity: (await read("/proc/self/status")).match(
             /^Cpus_allowed_list:\s*(.+)$/m,
         )[1],
@@ -134,7 +184,7 @@ export function samplesFor({
     limits,
 }) {
     const samples = [];
-    const add = (corpus, scenario, cache, value, unit = "ms") => {
+    const add = (corpus, scenario, cache, value, unit = "ms", semanticHash) => {
         assert.ok(Number.isFinite(value), "missing " + scenario);
         samples.push({
             arm,
@@ -147,10 +197,18 @@ export function samplesFor({
             cache,
             unit,
             value,
+            ...(semanticHash ? { semanticHash } : {}),
         });
     };
-    const loops = (corpus, name, { rounds }) => {
+    const loops = (corpus, name, { warmup, rounds }) => {
         assert.equal(rounds.length, 5);
+        assert.match(warmup.semanticHash, /^[a-f0-9]{64}$/);
+        for (const round of rounds)
+            assert.equal(
+                round.semanticHash,
+                warmup.semanticHash,
+                "answer changed for " + name,
+            );
         for (const [field, unit] of [
             ["elapsedMs", "ms"],
             ["bytes", "bytes"],
@@ -166,6 +224,7 @@ export function samplesFor({
                 "warm",
                 values.sort((a, b) => a - b)[2],
                 unit,
+                warmup.semanticHash,
             );
         }
     };
@@ -452,14 +511,26 @@ async function main() {
 
 /** Recheck a complete block against the first validated replay's scenario identities. */
 export function compareSamples(samples, builds, env) {
+    for (const sample of samples) {
+        if (
+            sample.scenario.startsWith("control/pagination/") ||
+            /^private\/[^/]+\/repeat\//.test(sample.scenario)
+        )
+            assert.match(
+                sample.semanticHash,
+                /^[a-f0-9]{64}$/,
+                "missing semantic digest",
+            );
+    }
     const schedule = samples
         .filter((s) => s.arm === "baseline" && s.iteration === 1)
-        .map(({ scenario, cache, workers, unit, corpus }) => ({
+        .map(({ scenario, cache, workers, unit, corpus, semanticHash }) => ({
             scenario,
             cache,
             workers,
             unit,
             corpus,
+            semanticHash,
         }));
     const input = JSON.stringify({
         schedule,
@@ -468,7 +539,10 @@ export function compareSamples(samples, builds, env) {
         samples,
     });
     return JSON.parse(
-        run("php", ["tools/benchmark.php", "--compare"], { input }),
+        run("php", ["tools/benchmark.php", "--compare"], {
+            input,
+            stdio: "pipe",
+        }),
     );
 }
 

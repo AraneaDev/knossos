@@ -5,16 +5,46 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { cli } from "./probe-client.mjs";
 import { corpusSession } from "./probe.mjs";
-import { cliQuery, replayCase, verifyDispatch } from "./corpus-query.mjs";
+import {
+    cliQuery,
+    replayCase,
+    semanticHash,
+    verifyDispatch,
+} from "./corpus-query.mjs";
 import { compareReplay, replayTarget } from "./corpus-replay.mjs";
 
 export const workers = 2;
 
+/** Hash all ordered fields after removing generated handles, cache paths and timings. */
+export function responseHash(tool, envelope, index) {
+    // Dashboard cursors are stored by section instead of under a cursor key.
+    if (tool === "dashboard" && envelope.pages) {
+        const pages = { ...envelope.pages };
+        for (const section of ["hubs", "hotspots"]) {
+            if (pages[section] != null) {
+                assert.match(pages[section], /^[a-f0-9]{64}$/);
+                pages[section] = "<cursor>";
+            }
+        }
+        envelope = { ...envelope, pages };
+    }
+    return semanticHash({ status: "ok", calls: [{ tool, envelope }] }, index);
+}
+
 /** Preserve each observation but exclude the first request from the median. */
-async function repeat(scenario, read) {
+export async function repeat(scenario, read) {
     const warmup = await read();
     const rounds = [];
-    for (let i = 0; i < 5; i++) rounds.push(await read());
+    assert.match(warmup.semanticHash, /^[a-f0-9]{64}$/);
+    for (let i = 0; i < 5; i++) {
+        const sample = await read();
+        assert.equal(
+            sample.semanticHash,
+            warmup.semanticHash,
+            "answer changed for " + scenario,
+        );
+        rounds.push(sample);
+    }
     return { scenario, warmup, rounds };
 }
 
@@ -88,6 +118,7 @@ async function repeatQueries(ctx, cases, frozen) {
             return {
                 elapsedMs,
                 bytes,
+                semanticHash: responseHash("dashboard", envelope, ctx.dataDir),
                 answer: envelope.answer,
                 sections: envelope.sections,
                 presentation: envelope.presentation,
@@ -215,7 +246,16 @@ export async function pagination({ scratch, checkout }) {
             assert.equal(envelope.data.offset, 1);
             assert.equal(envelope.data.section, "usages");
             assert.ok(envelope.data.rows.length);
-            return { elapsedMs, bytes, rows: envelope.data.rows.length };
+            return {
+                elapsedMs,
+                bytes,
+                rows: envelope.data.rows.length,
+                semanticHash: responseHash(
+                    "continue_result",
+                    envelope,
+                    dataDir,
+                ),
+            };
         });
     } finally {
         await rm(root, { recursive: true });
