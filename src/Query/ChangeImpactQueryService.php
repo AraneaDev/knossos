@@ -325,8 +325,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
      * @param list<string> $files
      * @param list<string> $edgeKinds
      * @return array{changeSet: array, search: array,
-     *     testFiles: list<array{path: string, distance: int, via: list<string>}>,
-     *     wiredFiles: list<array{path: string, distance: int, via: list<string>}>,
+     *     candidates: list<array<string,mixed>>,
      *     reasons: list<string>, answer: Answer}
      */
     public function testReach(string $projectId, array $files, int $maxDepth, int $timeoutMs, bool $workingTree = false, ?string $baseRef = null, array $edgeKinds = [], string $minConfidence = 'possible'): array
@@ -341,21 +340,25 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         $changeSet = $this->changeSet($projectId, $files, $workingTree, $baseRef, $deadline);
         $search = (new TestReachSearch($this->pdo, $this->clock))
             ->search($projectId, array_column($changeSet['direct'], 'id'), $maxDepth, $edgeKinds, $minimumRank, $deadline, budget: $this->budget);
-        // A file holding any test that reaches the change by a call is a direct one;
-        // the rest reach it only because they build the application.
-        $testFiles = $this->testFiles(array_diff_key($search['tests'], $search['wired']), $search['details']);
-        $direct = array_flip(array_column($testFiles, 'path'));
-        $wiredFiles = array_values(array_filter(
-            $this->testFiles(array_intersect_key($search['tests'], $search['wired']), $search['details']),
-            static fn(array $entry): bool => !isset($direct[$entry['path']]),
-        ));
+        $candidates = [];
+        foreach ($search['tests'] as $id => $distance) {
+            [$path, $name] = $search['details'][$id];
+            if ($path !== null) {
+                $candidates[] = [
+                    'path' => $path, 'via' => [$name], 'test' => $name,
+                    'reason_code' => isset($search['wired'][$id]) ? 'wiring' : 'structural',
+                ] + ($search['support'][$id] ?? [
+                    'distance' => $distance, 'path_confidence' => $distance === 0 ? 'certain' : 'possible', 'start_line' => null,
+                ]);
+            }
+        }
         $reasons = [...$changeSet['truncation_reasons'], ...$search['truncation_reasons']];
         $answer = ChangeImpactReport::answer(
             $search['depth_horizon'] ? [...$reasons, 'depth_horizon'] : $reasons,
             $changeSet['unresolved'],
-            $testFiles !== [] || $wiredFiles !== [] || ($search['edges_examined'] > 0 && !in_array('time_limit', $reasons, true)) || ($changeSet['direct'] !== [] && $reasons === []),
+            $candidates !== [] || ($search['edges_examined'] > 0 && !in_array('time_limit', $reasons, true)) || ($changeSet['direct'] !== [] && $reasons === []),
         );
-        return compact('changeSet', 'search', 'testFiles', 'wiredFiles', 'reasons', 'answer');
+        return compact('changeSet', 'search', 'candidates', 'reasons', 'answer');
     }
 
     /**
@@ -367,8 +370,18 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
     public function testImpact(string $projectId, array $files = [], bool $workingTree = false, ?string $baseRef = null, int $maxDepth = 4, int $limit = 100, array $edgeKinds = [], string $minConfidence = 'possible', int $timeoutMs = 1000): ResultEnvelope
     {
         self::assertLimit($limit);
-        ['changeSet' => $changeSet, 'search' => $search, 'testFiles' => $testFiles, 'wiredFiles' => $wiredFiles, 'reasons' => $reasons, 'answer' => $answer]
+        $budget = $this->budget ?? RequestBudget::start($timeoutMs, static fn(): int => hrtime(true));
+        ['changeSet' => $changeSet, 'search' => $search, 'candidates' => $candidates, 'reasons' => $reasons, 'answer' => $answer]
             = $this->testReach($projectId, $files, $maxDepth, $timeoutMs, $workingTree, $baseRef, $edgeKinds, $minConfidence);
+        [$rows, $generation] = $this->rankTests($projectId, $candidates, $changeSet['files'], $budget);
+        $testFiles = $wiredFiles = [];
+        foreach ($rows as $row) {
+            if ($row['reason_code'] === 'wiring') {
+                $wiredFiles[] = $row;
+            } else {
+                $testFiles[] = $row;
+            }
+        }
         $found = count($testFiles);
         $foundWired = count($wiredFiles);
         $summary = match (true) {
@@ -392,7 +405,8 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 self::MAX_TEST_DEPTH,
             );
         }
-        $ranked = ['test_files' => $testFiles, 'test_files_via_wiring' => $wiredFiles, 'evidence' => $testFiles];
+        $evidence = array_map(static fn(array $entry): array => ['path' => $entry['path'], 'start_line' => $entry['start_line'], 'end_line' => $entry['start_line']], $testFiles);
+        $ranked = ['test_files' => $testFiles, 'test_files_via_wiring' => $wiredFiles, 'evidence' => $evidence];
         // One limit for both lists, the direct files first.
         if ($found + $foundWired > $limit) {
             $reasons[] = 'result_limit';
@@ -419,7 +433,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                     'test_files_found' => $found, 'test_files_via_wiring_found' => $foundWired, 'truncation_reasons' => $reasons,
                 ],
             ],
-            array_slice(array_map(static fn(array $entry): array => ['path' => $entry['path'], 'start_line' => null, 'end_line' => null], $testFiles), 0, self::MAX_EVIDENCE),
+            array_slice($evidence, 0, min(count($testFiles), self::MAX_EVIDENCE)),
             ['Test impact is a static lower bound: run these first, not only these. Data-driven tests, fixtures, and glob-only discovery are not visible to the graph, and the test search is bounded; see answer.reasons and presentation.'],
             $reasons !== [],
             answer: $answer,
@@ -427,36 +441,25 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 + ['evidence' => Presentation::list($found, min(count($testFiles), self::MAX_EVIDENCE))],
             bounds: ChangeImpactReport::bounds($data['bounds']),
             ranked: $ranked,
+            historyGeneration: $generation,
         );
     }
 
     /**
-     * Group test components by file: nearest distance first, then path.
-     *
-     * @param array<string, int> $tests test node id => shortest distance
-     * @param array<string, array{?string, string}> $details test id => declaration path and display name
-     * @return list<array{path: string, distance: int, via: list<string>}>
+     * Rank a complete search or a union of bounded searches before any display cuts.
+     * @param list<array<string,mixed>> $candidates
+     * @param list<string> $seeds
+     * @return array{list<array<string,mixed>>,?string}
      */
-    private function testFiles(array $tests, array $details): array
+    public function rankTests(string $projectId, array $candidates, array $seeds, RequestBudget $budget): array
     {
-        $byPath = [];
-        foreach ($tests as $id => $distance) {
-            [$path, $name] = $details[$id];
-            if ($path === null) {
-                continue;
-            }
-            $byPath[$path] ??= ['path' => $path, 'distance' => PHP_INT_MAX, 'via' => []];
-            $byPath[$path]['distance'] = min($byPath[$path]['distance'], $distance);
-            $byPath[$path]['via'][] = $name;
+        $pairs = [];
+        $generation = null;
+        if ($this->historyIndex !== null && $candidates !== [] && ($this->budget ?? $budget)->stopReason() === null) {
+            $root = $this->project($projectId)['root_realpath'];
+            [$pairs, $generation] = TestRelevance::history($this->historyIndex, $projectId, $root, $candidates, $seeds, $this->budget ?? $budget);
         }
-        $testFiles = [];
-        foreach ($byPath as $entry) {
-            sort($entry['via'], SORT_STRING);
-            $entry['via'] = array_values(array_unique($entry['via']));
-            $testFiles[] = $entry;
-        }
-        usort($testFiles, static fn(array $a, array $b): int => ($a['distance'] <=> $b['distance']) ?: ($a['path'] <=> $b['path']));
-        return $testFiles;
+        return [TestRelevance::rank($candidates, $seeds, $pairs), $generation];
     }
 
     /**

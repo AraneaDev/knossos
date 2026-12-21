@@ -454,6 +454,7 @@ php	src/Query/TestFidelity/SymbolResolution.php
 php	src/Query/TestFidelityQueryService.php
 php	src/Query/TestFindingsDiff.php
 php	src/Query/TestReachSearch.php
+php	src/Query/TestRelevance.php
 php	src/Query/Truncation.php
 php	src/Query/TurnBriefService.php
 php	src/Query/UnseenDispatch.php
@@ -1217,6 +1218,7 @@ php	tests/phpunit/Query/TestFindingsCountedTest.php
 php	tests/phpunit/Query/TestImpactReportTest.php
 php	tests/phpunit/Query/TestImpactTest.php
 php	tests/phpunit/Query/TestReachSearchTest.php
+php	tests/phpunit/Query/TestRelevanceTest.php
 php	tests/phpunit/Query/TestSupportCandidatesTest.php
 php	tests/phpunit/Query/TrendProgressTest.php
 php	tests/phpunit/Query/TrendRowLimitTest.php

@@ -123,7 +123,7 @@ final class QueryCommand implements CliCommand
         $arguments = $this->arguments($tool, $positionals, $options, $context);
         $values = ToolBindings::read($tool, $arguments, $response);
         ToolArgumentPreflight::check($tool, $arguments);
-        $path = in_array($command, ['file-history', 'change-impact', 'continue-result'], true) && $positionals[0] !== $arguments['project_id'] ? $positionals[0] : null;
+        $path = in_array($command, ['file-history', 'change-impact', 'test-impact', 'continue-result'], true) && $positionals[0] !== $arguments['project_id'] ? $positionals[0] : null;
         $queries = $context->queries($command, $path);
         $budget = QueryAdmission::budget($tool, $queries, $values, $admitted);
         $result = ToolBindings::call($tool, $queries, $values, $budget, $response);
@@ -234,6 +234,7 @@ final class QueryCommand implements CliCommand
             'continue-result' => $result->summary . PHP_EOL . json_encode($result->data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
             'list-projects' => self::projectLines($result),
             'file-history' => self::historyLines($result),
+            'test-impact' => $json ? '' : self::testLines($result),
             'untested-code' => self::untestedLines($result),
             'audit-tests' => self::auditLines($result),
             'list-test-rules' => self::ruleLines($result),
@@ -279,6 +280,38 @@ final class QueryCommand implements CliCommand
         }
 
         return implode("\n", $lines);
+    }
+
+    /** Explain each recommendation at the same location used by the structured answer. */
+    private static function testLines(ResultEnvelope $result): string
+    {
+        $lines = [$result->summary];
+        $quote = static fn(string $text): string => json_encode($text, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        foreach (['test_files', 'test_files_via_wiring'] as $list) {
+            foreach ($result->data[$list] ?? [] as $row) {
+                $line = sprintf(
+                    '%s:%s  %s  %s  %s  distance %d',
+                    $quote($row['path']),
+                    $row['start_line'] ?? '?',
+                    $row['reason_code'],
+                    $quote($row['test']),
+                    $row['path_confidence'],
+                    $row['distance'],
+                );
+                if (isset($row['shared_commits'])) {
+                    $line .= sprintf(
+                        '  %d/%d shared with %s over %d days%s',
+                        $row['shared_commits'],
+                        $row['union_commits'],
+                        $quote($row['seed_path']),
+                        $row['covered_days'],
+                        $row['history_reasons'] === [] ? '' : ' (' . implode(', ', $row['history_reasons']) . ')',
+                    );
+                }
+                $lines[] = $line;
+            }
+        }
+        return implode(PHP_EOL, $lines);
     }
 
     /** Activity includes bulk and formatting edits. Each score uses only the eligible counts. */

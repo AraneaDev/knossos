@@ -13,7 +13,7 @@ use PDO;
  *
  * A test search over a set of files says which tests reach the set, not
  * which file each reaches; so each file is searched on its own
- * ({@see ChangeImpactQueryService::testImpact()}), the most depended on
+ * ({@see ChangeImpactQueryService::testReach()}), the most depended on
  * first, within a cap on files and a deadline across them all. A file is
  * answered with a count only when that is known: a file the graph places no
  * component in (a document, a configuration file) has no tests to count, and
@@ -75,11 +75,11 @@ final readonly class FileTestReach
             if ($left <= 0) {
                 break;
             }
-            $found = $changes->testImpact($projectId, [$file], maxDepth: self::DEPTH, limit: self::COUNTED, timeoutMs: max(1, min(self::PER_FILE_MS, $left)));
-            // A test that only builds the application still runs the file's code.
-            $tests = count($found->data['test_files'] ?? []) + count($found->data['test_files_via_wiring'] ?? []);
-            $unplaced = in_array($file, $found->data['unresolved_files'] ?? [], true);
-            if ($unplaced || ($tests === 0 && $found->answer?->state !== 'complete')) {
+            $found = $changes->testReach($projectId, [$file], self::DEPTH, max(1, min(self::PER_FILE_MS, $left)));
+            // Counting distinct paths needs no history read.
+            $tests = min(self::COUNTED, count(array_unique(array_column($found['candidates'], 'path'))));
+            $unplaced = in_array($file, $found['changeSet']['unresolved'], true);
+            if ($unplaced || ($tests === 0 && $found['answer']->state !== 'complete')) {
                 continue;
             }
             $counts[$file] = $tests;
@@ -89,9 +89,9 @@ final readonly class FileTestReach
     }
 
     /**
-     * The tests that reach any of `$files`, nearest first, at most `$limit`:
+     * The tests that reach any of `$files`, strongest first, at most `$limit`:
      * asked {@see ChangeImpactQueryService::MAX_FILES} files at a time (the
-     * most one search takes), each test kept at its nearest distance. A set
+     * most one search takes), each test kept with its strongest support. A set
      * of changed files larger than one search takes was refused outright
      * before, so a big turn reported no tests at all.
      *
@@ -110,8 +110,8 @@ final readonly class FileTestReach
     {
         $now = $clock ?? static fn(): float => microtime(true) * 1000;
         $until = $now() + self::TESTS_DEADLINE_MS;
-        // Tests that reach a file by a call, then those that only build the application.
-        $nearest = ['direct' => [], 'wired' => []];
+        $budget = RequestBudget::start(self::TESTS_DEADLINE_MS, static fn(): int => hrtime(true));
+        $candidates = $seeds = [];
         $truncated = false;
         $answers = [];
         $unresolved = [];
@@ -126,26 +126,19 @@ final readonly class FileTestReach
             $truncated = $truncated || $found['reasons'] !== [] || $found['search']['depth_horizon'];
             $answers[] = $found['answer'];
             array_push($unresolved, ...$found['changeSet']['unresolved']);
-            foreach (['direct' => 'testFiles', 'wired' => 'wiredFiles'] as $group => $key) {
-                foreach ($found[$key] as $test) {
-                    $path = (string) $test['path'];
-                    $nearest[$group][$path] = min($nearest[$group][$path] ?? PHP_INT_MAX, (int) $test['distance']);
-                }
-            }
+            array_push($candidates, ...$found['candidates']);
+            array_push($seeds, ...$chunk);
         }
-        $tests = [];
-        foreach ([$nearest['direct'], array_diff_key($nearest['wired'], $nearest['direct'])] as $group) {
-            $listed = [];
-            foreach ($group as $path => $distance) {
-                $listed[] = ['path' => (string) $path, 'distance' => $distance];
-            }
-            usort($listed, static fn(array $a, array $b): int => [$a['distance'], $a['path']] <=> [$b['distance'], $b['path']]);
-            array_push($tests, ...$listed);
-        }
+        [$tests] = $changes->rankTests($projectId, $candidates, array_values(array_unique($seeds)), $budget);
 
         // Separate chunks may find the same path. Count only known distinct files.
         $observed = count($tests);
         [$tests, $cut] = Page::cut($tests, $limit);
+        // Briefs name the supporting test. Keep the unbounded declaration
+        // list on the paged test-impact surface.
+        foreach ($tests as $index => $test) {
+            unset($tests[$index]['via']);
+        }
 
         return ['tests' => $tests, 'truncated' => $truncated || $cut, 'found' => $observed, 'unresolved_files' => $unresolved,
             'answer' => $answers === [] ? \Knossos\Result\Answer::complete() : \Knossos\Result\Answer::aggregate($answers)];

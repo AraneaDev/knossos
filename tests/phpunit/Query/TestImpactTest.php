@@ -171,7 +171,11 @@ final class TestImpactTest extends KnossosTestCase
 
         $result = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->testImpact($ids['project'], files: ['src/Checkout.php']);
 
-        self::assertSame([['path' => 'tests/HubTest.php', 'distance' => 2, 'via' => ['HubTest']]], $result->data['test_files']);
+        self::assertSame([[
+            'path' => 'tests/HubTest.php', 'via' => ['HubTest'], 'test' => 'HubTest', 'reason_code' => 'structural',
+            'distance' => 2, 'path_confidence' => 'certain', 'start_line' => 5, 'edge_kind' => 'calls',
+            'target_id' => StableId::symbol($ids['project'], 'php', 'class', 'App\Caller150'),
+        ]], $result->data['test_files']);
         self::assertFalse($result->truncated);
         self::assertSame('1 test file statically exercises the change.', $result->summary);
         self::assertSame([], $result->data['bounds']['truncation_reasons']);

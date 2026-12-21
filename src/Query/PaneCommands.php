@@ -185,20 +185,28 @@ final readonly class PaneCommands
             )],
             'component-detail' => ['options' => [], 'target' => self::NAMED, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array => (new ComponentDetailService($p->pdo))->detail($path, (string) ($more['name'] ?? ''))],
             'file-detail' => ['options' => [], 'target' => self::FILE, 'answer' => static fn(self $p, string $path): array => (new FileDetailService($p->pdo))->detail($path)],
-            'file-context' => ['options' => [], 'target' => self::FILE, 'answer' => static fn(self $p, string $path): array => (new FileContextService($p->pdo))->pane($path)],
-            'session-changes' => ['options' => ['since', 'working-tree'], 'target' => self::PATH, 'answer' => static function (self $p, string $path, Closure $single, Closure $flag): array {
+            'file-context' => ['options' => [], 'target' => self::FILE, 'answer' => static fn(self $p, string $path): array => (new FileContextService($p->pdo, services: $p->testQueries()))->pane($path)],
+            'session-changes' => ['options' => ['since', 'working-tree'], 'target' => self::PATH, 'answer' => static function (self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array {
                 $since = $single('since');
                 $working = $flag('working-tree');
                 if (($since === null) === !$working) {
                     throw new InvalidArgumentException('Exactly one of --since and --working-tree is required.');
                 }
 
-                return $working ? (new SessionChangesService($p->pdo))->workingChanges($path) : (new SessionChangesService($p->pdo))->changes($path, (string) $since);
+                $session = new SessionChangesService($p->pdo, services: $p->testQueries($more['history_path'] ?? ''));
+                return $working ? $session->workingChanges($path) : $session->changes($path, (string) $since);
             }],
             'boundary-couplings' => ['options' => ['from', 'to'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required): array => (new BoundaryCouplingsService($p->pdo))->couplings($path, $required('from'), $required('to'))],
             'graph-search' => ['options' => ['query'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single): array => (new GraphSearchService($p->pdo))->search($path, $single('query') ?? '')],
             'branch-diff' => ['options' => [], 'target' => self::PATH, 'answer' => static fn(self $p, string $path): array => (new BranchDiffService($p->pdo))->diff($path)],
         ];
+    }
+
+    /** A file argument cannot grant access to its entire parent repository. */
+    private function testQueries(string $grant = ''): QueryServices
+    {
+        $roots = new AllowedRoots([...AllowedRoots::fromEnvironment(), $grant], $this->databasePath === '' ? null : AllowedRoots::defaultConfigPath($this->databasePath));
+        return QueryServices::wire($this->pdo, historyIndex: RuntimeFactory::historyIndex($this->pdo, $roots));
     }
 
     /**

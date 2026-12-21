@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use Knossos\Classification\ManifestEntryPointRule;
+use Knossos\Configuration\ProjectConfigurationLoader;
 use Knossos\Git\GitCommand;
 use Knossos\Git\{GitProcessRunner, GitProcessRunnerInterface};
 use PDO;
@@ -42,9 +43,10 @@ final readonly class FileContextService
     /**
      * @param PDO $pdo an existing, migrated graph database
      * @param GitProcessRunnerInterface|null $git how git is run; the hardened runner unless a test stands in
-     * @param QueryServices|null $services the query services to read through; null wires them against `$pdo` per call
+     * @param QueryServices|null $services pane services for the current root
+     * @param ChangeImpactQueryService|null $changes the test query already bound to this MCP request
      */
-    public function __construct(private PDO $pdo, ?GitProcessRunnerInterface $git = null, private ?QueryServices $services = null)
+    public function __construct(private PDO $pdo, ?GitProcessRunnerInterface $git = null, private ?QueryServices $services = null, private ?ChangeImpactQueryService $changes = null)
     {
         $this->git = $git ?? new GitProcessRunner();
     }
@@ -95,12 +97,10 @@ final readonly class FileContextService
         $projectId = (string) $detail['project_id'];
         $relative = (string) $file['path'];
         $root = substr((string) $detail['path'], 0, -strlen($relative) - 1);
-        $tests = ($this->services ?? QueryServices::wire($this->pdo))->changeQueries->testImpact($projectId, [$relative], limit: self::NAMED, timeoutMs: self::TESTS_TIMEOUT_MS);
+        $changes = $this->changes ?? $this->services->changeQueries ?? QueryServices::wire($this->pdo)->changeQueries;
+        $tests = $changes->testImpact($projectId, [$relative], limit: self::NAMED, timeoutMs: self::TESTS_TIMEOUT_MS);
         // Tests that reach the file by a call first, then those that only build the application.
-        $listed = array_slice(array_map(
-            static fn(array $t): array => ['path' => (string) $t['path'], 'distance' => (int) $t['distance']],
-            [...$tests->data['test_files'] ?? [], ...$tests->data['test_files_via_wiring'] ?? []],
-        ), 0, self::NAMED);
+        $listed = [...$tests->data['test_files'] ?? [], ...$tests->data['test_files_via_wiring'] ?? []];
 
         return [['file' => [
             'path' => $relative,
@@ -160,6 +160,9 @@ final readonly class FileContextService
     public function commits(string $root, string $relative): array
     {
         try {
+            if (!ProjectConfigurationLoader::load($root, [$root])->historyEnabled) {
+                return [];
+            }
             $out = $this->git->run([...GitCommand::in($root), 'log', '-n', (string) self::COMMITS, '--format=%h%x1f%ct%x1f%s', '--', $relative], self::GIT_TIMEOUT_MS, 'file context');
         } catch (Throwable) {
             return [];

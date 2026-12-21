@@ -28,6 +28,15 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('query')]
 final class RecoveryWalkTest extends KnossosTestCase
 {
+    public function testSelectedRouteCarriesTheWeakestLink(): void
+    {
+        [$pdo, $project] = $this->graph();
+        $result = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->testImpact($project, ['src/Checkout.php'], edgeKinds: ['calls']);
+        self::assertSame(['Direct.php', 'Deep.php', 'Weak.php'], array_column($result->data['test_files'], 'path'));
+        self::assertSame(['probable', 'probable', 'possible'], array_column($result->data['test_files'], 'path_confidence'));
+        self::assertSame([1, 2, 1], array_column($result->data['test_files'], 'distance'));
+    }
+
     public function testPublicReportsRetainEvidenceWithoutReadsAfterExpiry(): void
     {
         $readsAfter = [];
@@ -44,7 +53,10 @@ final class RecoveryWalkTest extends KnossosTestCase
             self::assertSame(1, $reads->count);
             match ($report) {
                 'rings' => self::assertSame(1, $result->data['rings'][0]['tests']),
-                'tests' => self::assertSame([['path' => 'Direct.php', 'distance' => 1, 'via' => ['Direct']]], $result->data['test_files']),
+                'tests' => self::assertSame([[
+                    'path' => 'Direct.php', 'via' => ['Direct'], 'test' => 'Direct', 'reason_code' => 'structural',
+                    'distance' => 1, 'path_confidence' => 'probable', 'start_line' => 1, 'edge_kind' => 'calls', 'target_id' => $checkout,
+                ]], $result->data['test_files']),
                 'change' => self::assertSame(['src/Checkout.php', 'Direct.php'], array_column($result->data['risk_ranking'], 'relative_path')),
             };
             $readsAfter[$report] = $reads->afterEdge;

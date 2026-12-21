@@ -47,7 +47,7 @@ use PDOStatement;
  * A start component is never taken as a composition root: a change to the
  * wiring itself is what its tests exercise.
  *
- * @phpstan-type Walk array{maxVisited: int, maxEdges: int, beforeRecovery?: array<string, true>, seen: array<string, true>, passed: array<string, true>, wired: array<string, bool>, tests: array<string, int>, details: array<string, array{?string, string}>, examined: int}
+ * @phpstan-type Walk array{rank: array<string,int>, support: array<string,array>, maxVisited: int, maxEdges: int, beforeRecovery?: array<string, true>, seen: array<string, true>, passed: array<string, true>, wired: array<string, bool>, tests: array<string, int>, details: array<string, array{?string, string}>, examined: int}
  */
 final readonly class TestReachSearch extends AbstractArchitectureQueryService
 {
@@ -88,7 +88,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
      * @param list<string> $startIds direct components, distance 0
      * @param list<string> $edgeKinds validated impact edge kinds
      * @param bool $first stop after the level the first test is met at: enough to say whether any test reaches
-     * @return array{tests: array<string, int>, details: array<string, array{?string, string}>, wired: array<string, true>, visited: int, edges_examined: int, truncation_reasons: list<string>, depth_horizon: bool, recovery?: array<string, mixed>}
+     * @return array{support: array<string,array>, tests: array<string, int>, details: array<string, array{?string, string}>, wired: array<string, true>, visited: int, edges_examined: int, truncation_reasons: list<string>, depth_horizon: bool, recovery?: array<string, mixed>}
      *         tests: test-role node id => shortest distance; wired: the tests among them reached only through wiring;
      *         depth_horizon: the walk stopped at max_depth with a dependant of its last level still unread
      */
@@ -120,7 +120,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
         $budget?->charge('paths', count($seen));
         // `passed`: supertype methods and constructed classes already read through, apart from `seen`,
         // so one found later as a dependant in its own right still counts.
-        $walk = ['maxVisited' => $maxVisited, 'maxEdges' => $maxEdges, 'seen' => $seen, 'passed' => [], 'wired' => $wired, 'tests' => $tests, 'details' => $details, 'examined' => 0];
+        $walk = ['rank' => array_fill_keys($frontier, 3), 'support' => [], 'maxVisited' => $maxVisited, 'maxEdges' => $maxEdges, 'seen' => $seen, 'passed' => [], 'wired' => $wired, 'tests' => $tests, 'details' => $details, 'examined' => 0];
         for ($level = 0; $reason === null && $level < $maxDepth && $frontier !== [] && !($first && $walk['tests'] !== []); ++$level) {
             [$frontier, $reason] = $this->readLevel($projectId, $frontier, $level, $starts, $edgeKinds, $minimumRank, $deadline, $walk, recover: $level === 0 && $maxDepth > 1, budget: $budget);
         }
@@ -143,7 +143,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
             }
         }
 
-        $result = ['tests' => $walk['tests'], 'details' => $walk['details'], 'wired' => $wiredTests, 'visited' => count($walk['seen']), 'edges_examined' => $walk['examined'], 'truncation_reasons' => $reason === null ? [] : [$reason], 'depth_horizon' => $horizon];
+        $result = ['support' => $walk['support'], 'tests' => $walk['tests'], 'details' => $walk['details'], 'wired' => $wiredTests, 'visited' => count($walk['seen']), 'edges_examined' => $walk['examined'], 'truncation_reasons' => $reason === null ? [] : [$reason], 'depth_horizon' => $horizon];
         if (isset($walk['beforeRecovery'])) {
             $result['recovery'] = [
                 'strategy' => 'direct_only',
@@ -205,6 +205,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
                     $sourceId = (string) $sourceId;
                     $launch = $kind === self::LAUNCH;
                     $viaWiring = isset($roots[(string) $targetId]) || ($walk['wired'][(string) $targetId] ?? false);
+                    self::observe($walk, $edge, $viaWiring, $launch ? $level : $level + 1, isset($found[$sourceId]));
                     if (isset($walk['seen'][$sourceId])) {
                         // Met again on the level it was found at: any edge that is not wiring makes it direct.
                         if (isset($found[$sourceId]) && !$viaWiring) {
@@ -259,6 +260,44 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
         $next = array_map('strval', array_keys($next));
 
         return [$next, $reason];
+    }
+
+    /**
+     * Propagate the weakest edge of each observed route. Preserve the
+     * supporting test edge when another declaration or a launch also
+     * reaches this file. Keep BFS visit distances independent of ranking.
+     * @param Walk $walk
+     * @param array<int,mixed> $edge
+     */
+    private static function observe(array &$walk, array $edge, bool $wired, int $distance, bool $sameLevel): void
+    {
+        [$target, $source, $kind, $test, , , $confidence, $line] = $edge;
+        $source = (string) $source;
+        $previous = $walk['wired'][$source] ?? false;
+        $closed = isset($walk['seen'][$source]) && !$sameLevel;
+        // A later observation may improve test evidence inside the existing
+        // tier. Never change the classification or rank already propagated.
+        if ($closed && (!$test || $wired !== $previous)) {
+            return;
+        }
+        $rank = min($walk['rank'][$target] ?? 1, ConfidenceRank::NAMES[$confidence] ?? 1);
+        $old = $walk['support'][$source] ?? null;
+        if (isset($walk['rank'][$source])) {
+            $oldRank = $old === null ? $walk['rank'][$source] : ConfidenceRank::rank($old['path_confidence']);
+            $better = [$rank, -$distance, $kind === 'calls'] > [$oldRank, -($old['distance'] ?? 0), ($old['edge_kind'] ?? '') === 'calls'];
+            if ($wired !== $previous ? $wired : !$better) {
+                return;
+            }
+        }
+        if (!$closed) {
+            $walk['rank'][$source] = $rank;
+        }
+        if ($test) {
+            $walk['support'][$source] = [
+                'distance' => $distance, 'path_confidence' => array_search($rank, ConfidenceRank::NAMES, true),
+                'start_line' => $line, 'edge_kind' => $kind, 'target_id' => $target,
+            ];
+        }
     }
 
     /**
@@ -526,7 +565,8 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
     {
         $statement = $this->pdo->prepare(sprintf(
             'SELECT e.target_id, e.source_id, e.kind, EXISTS (SELECT 1 FROM classifications c INDEXED BY classifications_project_node_idx ' .
-            'WHERE c.project_id = e.project_id AND c.node_id = e.source_id AND c.role = ?), ' . NodeQueries::SOURCE_PATH . ', source.display_name ' .
+            'WHERE c.project_id = e.project_id AND c.node_id = e.source_id AND c.role = ?), ' . NodeQueries::SOURCE_PATH . ', source.display_name, e.confidence, ' .
+            'COALESCE(CASE WHEN e.file_id = source.file_id THEN e.start_line END, source.start_line) ' .
             'FROM edges e INDEXED BY edges_project_target_idx JOIN nodes source ON source.id = e.source_id WHERE e.project_id = ? AND e.target_id IN (%s) AND e.kind IN (%s) ' .
             'AND ' . ConfidenceRank::atLeast('e.confidence') . ' ' .
             'ORDER BY e.target_id, e.source_id, e.id' . ($recover ? ' LIMIT ' . self::CHUNK : ''),

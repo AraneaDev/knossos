@@ -55,7 +55,7 @@ final class PageRows
         if (in_array($name, ['violations', 'violations_touching_change'], true) && array_is_list($row)) {
             return ['edge_id' => $row[1], 'rule_id' => $row[0]];
         }
-        if ($name === 'items' && isset($row['path'], $row['distance'])) {
+        if ($name === 'items' && isset($row['path'], $row['distance']) && !isset($row['reason_code'])) {
             return ['path' => $row['path'], 'distance' => $row['distance']];
         }
         if ($name === 'evidence') {

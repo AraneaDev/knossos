@@ -250,7 +250,7 @@ final class ContinuationTest extends KnossosTestCase
     public function testFileContextRetainsTheNestedTestRanking(): void
     {
         $full = $this->query(100, 'full');
-        $expected = array_map(static fn(array $test): array => ['path' => $test['path'], 'distance' => $test['distance']], $full['data']['test_files']);
+        $expected = $full['data']['test_files'];
         $context = $this->tools->call('file_context', ['project_id' => $this->id, 'path' => 'Demo.php', 'response_profile' => 'full'])->jsonSerialize();
         $cursor = $this->cursor($context, 'file.tests.items');
         $page = $this->tools->call('continue_result', ['project_id' => $this->id, 'cursor' => $cursor, 'response_profile' => 'full']);

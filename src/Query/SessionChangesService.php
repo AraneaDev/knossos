@@ -57,7 +57,7 @@ final readonly class SessionChangesService
     /** Files listed, most dependents first. */
     public const MAX_FILES = 200;
 
-    /** Tests listed, nearest first. */
+    /** Tests listed, strongest support first. */
     public const MAX_TESTS = 50;
 
     /** Scans named per file, the newest kept: a file changed more often than this is still told by its latest. */
@@ -77,7 +77,7 @@ final readonly class SessionChangesService
     private GitWorkingTreeProvider $git;
 
     /** The real git runner and provider by default; a test double replaces either. */
-    public function __construct(private PDO $pdo, ?GitProcessRunnerInterface $runner = null, ?GitWorkingTreeProvider $git = null)
+    public function __construct(private PDO $pdo, ?GitProcessRunnerInterface $runner = null, ?GitWorkingTreeProvider $git = null, private ?QueryServices $services = null)
     {
         $this->runner = $runner ?? new GitProcessRunner();
         $this->git = $git ?? new ProcessGitWorkingTreeProvider(runner: $this->runner);
@@ -256,7 +256,7 @@ final readonly class SessionChangesService
         }
         uksort($files, static fn(string $a, string $b): int => $files[$b]['dependents'] <=> $files[$a]['dependents'] ?: strcmp($a, $b));
         $sources = array_slice(array_map('strval', array_values(array_filter(array_keys($files), static fn(string $f): bool => $files[$f]['status'] !== 'deleted'))), 0, self::MAX_TEST_SOURCES);
-        $queries = QueryServices::wire($this->pdo);
+        $queries = $this->services ?? QueryServices::wire($this->pdo);
         $tests = $sources === [] ? ['tests' => [], 'truncated' => false] : FileTestReach::testsOf($queries->changeQueries, $projectId, $sources, self::MAX_TESTS);
         foreach ((new FileTestReach($this->pdo, services: $queries))->reach($projectId, $sources) as $file => $reached) {
             $files[$file]['tests'] = $reached;

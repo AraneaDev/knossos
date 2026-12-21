@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Knossos\Query;
 
+use Closure;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use PDO;
 
 /**
  * The `file_context` tool: {@see FileContextService} addressed by project id
@@ -18,13 +20,19 @@ use Knossos\Result\ResultEnvelope;
  */
 final readonly class FileContextQueryService extends AbstractArchitectureQueryService
 {
+    /** Share the authorized history index and request budget with test selection. */
+    public function __construct(PDO $pdo, ?Closure $clock = null, private ?ChangeImpactQueryService $changes = null)
+    {
+        parent::__construct($pdo, $clock);
+    }
+
     /** The context of `$path` in the project, or `status` not-found / unscanned with no file and no rules. */
     public function fileContext(string $projectId, string $path): ResultEnvelope
     {
         $project = $this->project($projectId);
         $root = rtrim((string) $project['root_realpath'], '/');
         $relative = ProjectRelativePath::of($root, $path);
-        [$context, $tests, $boundaries, $ranked] = (new FileContextService($this->pdo))->withCoverage($root . '/' . $relative);
+        [$context, $tests, $boundaries, $ranked] = (new FileContextService($this->pdo, changes: $this->changes))->withCoverage($root . '/' . $relative);
         $file = $context['file'];
         // A link to another project's file resolves to that project: it is not this one's to answer.
         if ($context['status'] !== 'ok' && ProjectFile::exists($root, $relative)) {
@@ -78,6 +86,7 @@ final readonly class FileContextQueryService extends AbstractArchitectureQuerySe
             $file['tests']['more'],
             answer: Answer::aggregate([Answer::complete(), $testAnswer, $policyAnswer]),
             ranked: $ranked,
+            historyGeneration: $tests->historyGeneration,
             presentation: QueryCoverage::lists(['policies' => $policies]) + QueryCoverage::lists($file, prefix: 'file.')
                 + QueryCoverage::lists($file['dependents'], ['top' => $file['dependents']['count'], 'boundaries' => $boundaries], 'file.dependents.')
                 + QueryCoverage::lists($file['tests'], ['items' => $found], 'file.tests.'),

@@ -53,6 +53,26 @@ final class WiringReachTest extends KnossosTestCase
     }
 
     #[Group('query')]
+    public function testLongerPathDoesNotReclassifyWiringAfterTheLevelCloses(): void
+    {
+        [$pdo, $projectId, $root] = $this->wired([
+            'src/Core/Inner.php' => 'final class Inner { public static function run() { return (new Target())->run(); } }',
+            'src/Core/Outer.php' => 'final class Outer { public static function run() { return Inner::run(); } }',
+        ]);
+        try {
+            $file = $root . '/tests/AppTest.php';
+            file_put_contents($file, str_replace('Wiring::wire()', 'Wiring::wire() + [\App\Outer::run()]', (string) file_get_contents($file)));
+            (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root);
+            $found = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->testImpact($projectId, files: ['src/Core/Target.php']);
+            self::assertSame(['tests/AppTest.php'], array_column($found->data['test_files_via_wiring'], 'path'));
+            self::assertSame('wiring', $found->data['test_files_via_wiring'][0]['reason_code']);
+            self::assertSame('calls', $found->data['test_files'][0]['edge_kind']);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    #[Group('query')]
     public function testATestReachingTheChangeOnlyThroughACompositionRootIsReportedApart(): void
     {
         [$pdo, $projectId, $root] = $this->wired();

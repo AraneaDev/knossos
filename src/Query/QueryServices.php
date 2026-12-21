@@ -119,7 +119,7 @@ final readonly class QueryServices
             stalenessProbe: new StalenessProbe($pdo, oracle: $driftOracle, historyIndex: $historyIndex, continuationTarget: $continuationTarget),
             briefQueries: new AgentBriefService($pdo, $clock, $healthQueries),
             annotationQueries: new AnnotationService($pdo, $clock),
-            fileContextQueries: new FileContextQueryService($pdo, $clock),
+            fileContextQueries: new FileContextQueryService($pdo, $clock, $changeQueries),
             creationBriefQueries: new CreationBriefQueryService($pdo, $clock),
             diagnosticsQueries: new DiagnosticsQueryService($pdo, $clock),
             testFidelityQueries: new TestFidelityQueryService($pdo, $clock, $gitWorkingTree, $fixtureChecks, budget: $budget),

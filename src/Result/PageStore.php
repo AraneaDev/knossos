@@ -30,7 +30,7 @@ final readonly class PageStore
         'path', 'line', 'start_line', 'end_line', 'start_column', 'end_column', 'language',
         'component_id', 'source_id', 'target_id', 'edge_id', 'boundary_id', 'file_id', 'node_id',
         'source_component_id', 'target_component_id', 'edge_kind', 'relationship', 'direction',
-        'seed_commits', 'related_commits', 'shared_commits', 'union_commits',
+        'seed_path', 'covered_days', 'bulk_commits', 'formatting_edits', 'unclassified_edits', 'seed_commits', 'related_commits', 'shared_commits', 'union_commits',
         'in_degree', 'out_degree', 'cross_boundary_degree', 'rank', 'score', 'distance', 'depth', 'count', 'size', 'weight', 'fan_in', 'fan_out',
         'total', 'changed', 'added', 'removed', 'severity', 'status', 'rule_id', 'category',
         'line_count', 'bytes', 'no_inbound_edge', 'path_confidence', 'test', 'reachability', 'reason_code', 'code', 'relative_path',
@@ -430,7 +430,7 @@ final readonly class PageStore
     /** Never treat string values as records or accept arbitrary text in numeric columns. */
     private static function scalar(string $key, mixed $value): bool
     {
-        if (in_array($key, ['seed_commits', 'related_commits', 'shared_commits', 'union_commits', 'in_degree', 'out_degree', 'cross_boundary_degree', 'line', 'start_line', 'end_line', 'start_column', 'end_column', 'distance', 'depth', 'count', 'rank', 'size'], true)) {
+        if (in_array($key, ['covered_days', 'bulk_commits', 'formatting_edits', 'unclassified_edits', 'seed_commits', 'related_commits', 'shared_commits', 'union_commits', 'in_degree', 'out_degree', 'cross_boundary_degree', 'line', 'start_line', 'end_line', 'start_column', 'end_column', 'distance', 'depth', 'count', 'rank', 'size'], true)) {
             return $value === null || is_int($value);
         }
         return $value === null || is_bool($value) || is_int($value) || is_float($value) || self::label($value);
@@ -452,6 +452,7 @@ final readonly class PageStore
         foreach ($value as $item) {
             $valid = match ($key) {
                 'evidence' => self::citation($item),
+                'history_reasons' => in_array($item, ['shallow', 'window_limit', 'unclassified'], true),
                 'roles', 'boundaries' => self::label($item) && !str_contains($item, ' '),
                 'via', 'files' => self::label($item),
                 'members', 'components' => self::label($item) || self::record($item, self::DESCRIPTOR),
@@ -487,7 +488,7 @@ final readonly class PageStore
                 'location' => self::citation($value),
                 'via_supertype' => $section === 'usages' && self::label($value),
                 'source' => in_array($value, ['explicit', 'inferred'], true),
-                'roles', 'via', 'members', 'boundaries', 'files', 'evidence',
+                'history_reasons', 'roles', 'via', 'members', 'boundaries', 'files', 'evidence',
                 'items', 'nodes', 'edges' => self::collection($key, $value),
                 default => in_array($key, self::FIELDS, true) && self::scalar($key, $value),
             };

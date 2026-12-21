@@ -10,6 +10,7 @@ use Knossos\Filesystem\RelativePathRule;
 use Knossos\Git\ProcessGitWorkingTreeProvider;
 use Knossos\Result\Answer;
 use Knossos\Result\PaneStatus;
+use Knossos\Runtime\RuntimeFactory;
 use Knossos\Scan\{ProjectWriterLease, ProjectWriterLock, ScanLedger, ScanTarget};
 use Knossos\Scan\ScanOptions;
 use Knossos\TestFidelity\{ActiveTestFindings, TurnTestFindings};
@@ -101,7 +102,7 @@ final readonly class TurnBriefService
         $projectId = (string) $project['id'];
         $reported = self::relative($root, $extraFiles);
         // Wired once for the whole brief: the policy check, the test search and the per-file reach all read through it.
-        $queries = QueryServices::wire($this->pdo, gitWorkingTree: new ProcessGitWorkingTreeProvider());
+        $queries = QueryServices::wire($this->pdo, gitWorkingTree: new ProcessGitWorkingTreeProvider(), historyIndex: RuntimeFactory::historyIndex($this->pdo, $allowed));
         $violations = new FileViolationQuery($this->pdo, $this->policyTimeoutMs, $this->policyMaxEdges, $queries);
         ['policies' => $policies, 'error' => $unreadable] = $enforcePolicies ? FileViolationQuery::policies($root, $policies) : ['policies' => [], 'error' => null];
         $ledger = new ScanLedger($this->pdo);
