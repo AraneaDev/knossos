@@ -37,6 +37,106 @@ final class BenchmarkBudgetTest extends KnossosTestCase
         mkdir($this->directory . '/tmp', 0o700);
     }
 
+    /** Missing and invalid samples fail even when the remaining measurements fit. */
+    public function testMissingMeasurementCannotPass(): void
+    {
+        assertSame(0, \benchmarkPeak([10, 0, 20]));
+        assertSame(20, \benchmarkPeak([10, 20]));
+        assertSame(['history.small.warm was not measured'], \benchmarkCostViolations('history.small.warm', ['seconds' => 2], []));
+        $limits = ['seconds' => 2, 'peak_rss_bytes' => 200];
+        foreach ([null, 0, '10', NAN, -1] as $sample) {
+            $actual = ['seconds' => 1];
+            if ($sample !== null) {
+                $actual['peak_rss_bytes'] = $sample;
+            }
+            assertSame(['history.small.cold.peak_rss_bytes was not measured'], \benchmarkCostViolations('history.small.cold', $limits, $actual));
+        }
+        foreach (['history', 'combined'] as $group) {
+            $name = $group . '.small.warm';
+            assertSame([], \benchmarkCostViolations($name, $limits, $limits));
+            assertSame([$name . '.seconds 3 exceeds 2'], \benchmarkCostViolations($name, $limits, ['seconds' => 3] + $limits));
+        }
+        $actual = $this->measured(['query_seconds' => 31]);
+        unset($actual['sqlite_mb']);
+        assertSame(['tiny.query_seconds 31.00 exceeds 30.00', 'tiny.sqlite_mb was not measured'], \benchmarkViolations('tiny', self::GENEROUS, $actual, true));
+    }
+
+    /** The combined measurement includes both live command trees and their children. */
+    public function testConcurrentMemory(): void
+    {
+        if (!is_dir('/proc/self')) {
+            self::markTestSkipped('RSS measurement requires Linux procfs.');
+        }
+        $child = 'usleep(250000);';
+        $worker = [PHP_BINARY, '-r', 'passthru(escapeshellarg(PHP_BINARY) . " -r " . escapeshellarg("usleep(250000);"));'];
+        $runs = \measureCommands(['graph' => [PHP_BINARY, '-r', $child], 'worker' => $worker], 5);
+        $graph = $runs['graph'];
+        $worker = $runs['worker'];
+        self::assertSame(0, $worker['exit_code']);
+        self::assertGreaterThan($graph['peak_rss_bytes'], $worker['peak_rss_bytes']);
+        self::assertGreaterThan($worker['peak_rss_bytes'], $graph['overlap_rss_bytes']);
+        self::assertLessThanOrEqual($graph['peak_rss_bytes'] + $worker['peak_rss_bytes'], $graph['group_peak_rss_bytes']);
+    }
+
+    /** Pin every original structural and runtime limit independently of the new calibration. */
+    public function testExistingLimitsAreUnchanged(): void
+    {
+        assertSame('259ab102d7f2425d41e70e48c9e039141f0318233c98e8f02a5c615c4561ae0c', hash_file('sha256', self::repositoryRoot() . '/benchmarks/budgets.json'));
+        $history = $this->historyBudgets();
+        assertSame([
+            'small' => [18, 262144, 500, 8388608, 1],
+            'medium' => [90, 1048576, 750, 33554432, 1],
+            'large' => [300, 4194304, 1500, 134217728, 1],
+        ], array_map('array_values', $history['sizes']));
+    }
+
+    /** The real worker and graph command must both be accounted for, even on a failed gate. */
+    public function testComparativeCosts(): void
+    {
+        $history = $this->historyBudgets();
+        $history['costs']['small']['history']['refresh_seconds'] = 0;
+        $history['costs']['small']['combined']['storage_bytes'] = 0;
+        [$exit, $output, $errors] = $this->benchmark(['schema_version' => 1, 'sizes' => ['small' => ['files_per_language' => 6] + self::GENEROUS]], $history);
+        assertSame(1, $exit, $output . $errors);
+        $report = $this->report();
+        assertSame(false, $report['passed']);
+        foreach (['cold', 'warm', 'incremental'] as $phase) {
+            assertContains("history.small.$phase.refresh_seconds", $errors);
+            assertContains("combined.small.$phase.storage_bytes", $errors);
+            $row = $report['costs']['small'][$phase];
+            $worker = $row['history'];
+            $total = $row['combined'];
+            self::assertGreaterThan(0, $worker['git_calls']);
+            self::assertGreaterThan(0, $worker['bulk_commits']);
+            self::assertGreaterThan($worker['sidecar_bytes'], $total['storage_bytes']);
+            self::assertGreaterThan(0, $total['overlap_rss_bytes']);
+            self::assertGreaterThanOrEqual($worker['peak_rss_bytes'], $total['peak_rss_bytes']);
+            assertSame($total['graph_bytes'] + $total['cache_bytes'] + $worker['sidecar_bytes'], $total['storage_bytes']);
+            assertSame(0, $row['disabled']['sidecar_bytes']);
+            assertSame(0, $row['disabled']['git_log_calls']);
+            assertSame(0, $total['fallback_count']);
+        }
+        assertSame(19, $report['costs']['small']['warm']['combined']['replayed_files']);
+        assertSame([], array_values(array_diff((array) scandir($this->directory . '/tmp'), ['.', '..'])));
+    }
+
+    /** A malformed history file must fail before generating any fixtures. */
+    public function testInvalidHistoryBudget(): void
+    {
+        $history = $this->historyBudgets();
+        unset($history['costs']['small']['combined']['peak_rss_bytes']);
+        [$exit, $output, $errors] = $this->benchmark(['schema_version' => 1, 'sizes' => ['small' => ['files_per_language' => 6] + self::GENEROUS]], $history);
+        assertSame(2, $exit, $errors);
+        assertContains('costs.small.combined.peak_rss_bytes', $errors);
+        assertSame('', $output);
+    }
+
+    /** @return array<string,mixed> */
+    private function historyBudgets(): array
+    {
+        return json_decode((string) file_get_contents(self::repositoryRoot() . '/benchmarks/history-budgets.json'), true, flags: JSON_THROW_ON_ERROR);
+    }
+
     public function testARunWithinItsLimitsPasses(): void
     {
         [$exit, $output, $errors] = $this->benchmark(['schema_version' => 1, 'sizes' => ['tiny' => self::GENEROUS]]);
@@ -273,14 +373,19 @@ final class BenchmarkBudgetTest extends KnossosTestCase
      * @param array<string, mixed> $budgets
      * @return array{0: int, 1: string, 2: string}
      */
-    private function benchmark(array $budgets): array
+    private function benchmark(array $budgets, ?array $history = null): array
     {
         $file = $this->directory . '/budgets.json';
         file_put_contents($file, json_encode($budgets, JSON_THROW_ON_ERROR));
 
+        $options = [];
+        if ($history !== null) {
+            file_put_contents($this->directory . '/history.json', json_encode($history, JSON_THROW_ON_ERROR));
+            $options[] = '--history-budgets=' . $this->directory . '/history.json';
+        }
         return $this->runFixtureCommandOutput([
             'env', 'KNOSSOS_DATA_DIR=' . $this->directory . '/data', 'TMPDIR=' . $this->directory . '/tmp',
-            PHP_BINARY, self::guardTool('benchmark.php'), '--budgets=' . $file, '--report=' . $this->directory . '/report.json',
+            PHP_BINARY, self::guardTool('benchmark.php'), '--budgets=' . $file, '--report=' . $this->directory . '/report.json', ...$options,
         ]);
     }
 

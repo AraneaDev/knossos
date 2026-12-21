@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /*
- *   tools/benchmark [--budgets=FILE] [--report=FILE]
+ *   tools/benchmark [--budgets=FILE] [--history-budgets=FILE] [--report=FILE]
  *   tools/benchmark [BUDGETS [REPORT]]
  *
  * Runs each size of the budget file, then each of its scenarios.
@@ -17,84 +17,6 @@ require_once __DIR__ . '/lib/benchmark-budgets.php';
 putenv('KNOSSOS_NO_WARM=1');
 
 const BENCHMARK_ROOT = __DIR__ . '/..';
-
-/**
- * Run a command under a wall-clock and peak-RSS measurement, killing it past the timeout.
- *
- * @return array{exit_code: int, stdout: string, stderr: string, seconds: float, peak_rss_bytes: int}
- */
-function runMeasured(array $command, float $timeoutSeconds): array
-{
-    $pipes = [];
-    $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, BENCHMARK_ROOT);
-    if (!is_resource($process)) {
-        throw new RuntimeException('Unable to start benchmark command.');
-    }
-    foreach ($pipes as $pipe) {
-        stream_set_blocking($pipe, false);
-    }
-
-    $started = hrtime(true);
-    $stdout = '';
-    $stderr = '';
-    $peakRss = 0;
-    $exitCode = -1;
-    while (true) {
-        $status = proc_get_status($process);
-        $peakRss = max($peakRss, processTreeRss((int) $status['pid']));
-        $stdout .= stream_get_contents($pipes[1]);
-        $stderr .= stream_get_contents($pipes[2]);
-        $elapsed = (hrtime(true) - $started) / 1_000_000_000;
-        if (!$status['running']) {
-            $exitCode = (int) $status['exitcode'];
-            break;
-        }
-        if ($elapsed > $timeoutSeconds) {
-            proc_terminate($process, 15);
-            usleep(100_000);
-            proc_terminate($process, 9);
-            throw new RuntimeException(sprintf('Benchmark command exceeded %.1f seconds.', $timeoutSeconds));
-        }
-        usleep(10_000);
-    }
-    $stdout .= stream_get_contents($pipes[1]);
-    $stderr .= stream_get_contents($pipes[2]);
-    foreach ($pipes as $pipe) {
-        fclose($pipe);
-    }
-    proc_close($process);
-
-    return [
-        'exit_code' => $exitCode,
-        'stdout' => $stdout,
-        'stderr' => $stderr,
-        'seconds' => round((hrtime(true) - $started) / 1_000_000_000, 4),
-        'peak_rss_bytes' => $peakRss,
-    ];
-}
-
-/** Peak resident memory across a process and its children, since scanners fan out into workers. */
-function processTreeRss(int $pid): int
-{
-    if ($pid <= 0) {
-        return 0;
-    }
-    $rss = 0;
-    $status = @file_get_contents(sprintf('/proc/%d/status', $pid));
-    if (is_string($status) && preg_match('/^VmRSS:\s+(\d+)\s+kB$/m', $status, $match)) {
-        $rss += (int) $match[1] * 1024;
-    }
-    $children = @file_get_contents(sprintf('/proc/%d/task/%d/children', $pid, $pid));
-    if (is_string($children)) {
-        foreach (preg_split('/\s+/', trim($children)) ?: [] as $child) {
-            if ($child !== '') {
-                $rss += processTreeRss((int) $child);
-            }
-        }
-    }
-
-    return $rss;
-}
 
 /**
  * Shape one run's measurements for the machine-readable report.
@@ -247,8 +169,181 @@ function runQueryScenario(string $scenario, string $directory, float $limit): ar
     ];
 }
 
+/** Commit deterministic changes only in the temporary fixture. */
+function benchmarkCommit(string $corpus, string $message): void
+{
+    $steps = [['add', '--all', '--', '.', ':(exclude)knossos.jsonc'], ['commit', '-qm', $message]];
+    if (!is_dir($corpus . '/.git')) {
+        array_unshift($steps, ['init', '-q']);
+    }
+    foreach ($steps as $args) {
+        $run = runMeasured(['git', '-C', $corpus, '-c', 'user.name=benchmark', '-c', 'user.email=benchmark@example.invalid', '-c', 'core.hooksPath=/dev/null', ...$args], 10);
+        if ($run['exit_code'] !== 0) {
+            throw new RuntimeException('Benchmark Git setup failed: ' . $run['stderr']);
+        }
+    }
+}
+
+/**
+ * Count all Git invocations including hardening probes. Record one byte per
+ * call, with separate counters for the graph and history commands.
+ */
+function benchmarkGitCounter(string $directory): string
+{
+    mkdir($directory, 0700, true);
+    $script = "#!/bin/sh\nprintf x >> " . escapeshellarg($directory . '/count') . " || exit 1\n"
+        . 'for arg do if [ "$arg" = log ]; then printf x >> ' . escapeshellarg($directory . '/logs') . ' || exit 1; fi; done' . "\n"
+        . 'PATH=' . escapeshellarg((string) getenv('PATH')) . ' exec git "$@"' . "\n";
+    file_put_contents($directory . '/git', $script);
+    chmod($directory . '/git', 0700);
+    return 'PATH=' . $directory . ':' . getenv('PATH');
+}
+
+/** Sum persistent files after all workers close, including any remaining SQLite journals. */
+function benchmarkBytes(string $pattern): int
+{
+    clearstatcache();
+    $total = 0;
+    foreach (glob($pattern, GLOB_NOSORT) ?: [] as $path) {
+        if (is_file($path)) {
+            $total += filesize($path);
+        }
+    }
+    return $total;
+}
+
+/**
+ * Hold HEAD and the source tree fixed across both modes, changing only
+ * history.enabled. The two independent databases persist across phases.
+ *
+ * @return array<string,array<string,array<string,mixed>>>
+ */
+function benchmarkHistory(string $directory, int $count, string $hash): array
+{
+    $corpus = $directory . '/corpus';
+    $generation = jsonObject(runMeasured([PHP_BINARY, __DIR__ . '/generate-benchmark-corpus.php', $corpus, (string) $count], 30));
+    if ($generation['corpus_sha256'] !== $hash) {
+        throw new RuntimeException('History corpus differs from the structural corpus.');
+    }
+    $file = 'typescript/src/service-0000.ts';
+    $source = (string) file_get_contents("$corpus/$file");
+    // Add and retire 51 eligible paths so even the smallest profile has bulk commits.
+    for ($i = 0; $i < 51; ++$i) {
+        file_put_contents("$corpus/Bulk$i.php", "<?php // $i\n");
+    }
+    benchmarkCommit($corpus, 'bulk');
+    for ($i = 0; $i < 51; ++$i) {
+        unlink("$corpus/Bulk$i.php");
+    }
+    for ($i = 1; $i <= 30; ++$i) {
+        file_put_contents("$corpus/$file", $i === 30 ? $source : $source . "\nexport const version = $i;\n");
+        benchmarkCommit($corpus, "revision $i");
+    }
+    $samples = [];
+    foreach (BENCHMARK_PHASES as $phase) {
+        $samples[$phase] = [];
+        if ($phase === 'incremental') {
+            file_put_contents("$corpus/$file", $source . "\nexport const benchmarkChange = true;\n");
+            benchmarkCommit($corpus, 'incremental');
+        }
+        foreach (['disabled', 'combined'] as $mode) {
+            $enabled = $mode === 'combined';
+            file_put_contents("$corpus/knossos.jsonc", json_encode(['version' => 1, 'history' => ['enabled' => $enabled]], JSON_THROW_ON_ERROR));
+            $samples[$phase] += benchmarkPhase("$directory/$mode.sqlite", $corpus, $file, $phase, $enabled);
+        }
+    }
+    return $samples;
+}
+
+/**
+ * Start the foreground equivalent of the post-publication job concurrently
+ * with the first graph query. A history-only query then checks the publication.
+ *
+ * @return array<string,array<string,mixed>>
+ */
+function benchmarkPhase(string $db, string $corpus, string $file, string $phase, bool $enabled): array
+{
+    $counter = "$db-$phase";
+    $graph = benchmarkGitCounter("$counter/graph");
+    $worker = benchmarkGitCounter("$counter/worker");
+    $cli = static fn(string $path, string $command, string ...$args): array => [
+        'env', $path, 'KNOSSOS_ALLOWED_ROOTS=' . $corpus, PHP_BINARY, BENCHMARK_ROOT . '/bin/knossos',
+        $command, $corpus, ...$args, '--json', '--db=' . $db,
+    ];
+    $mode = $phase === 'cold' ? 'full' : 'incremental';
+    $start = hrtime(true);
+    $scan = runMeasured($cli($graph, 'scan', '--mode=' . $mode, '--snapshot-retention=2'), 60);
+    $data = jsonObject($scan)['data'];
+    $beforeQuery = hrtime(true);
+    $jobs = measureCommands([
+        'refresh' => $cli($worker, 'history-refresh', '--foreground'),
+        'impact' => $cli($graph, 'change-impact', $file),
+    ], 15);
+    $first = ($beforeQuery - $start) / 1e9 + $jobs['impact']['seconds'];
+    $answer = jsonObject($jobs['impact']);
+    $refresh = jsonObject($jobs['refresh']);
+    $query = runMeasured($cli($worker, 'file-history', $file), 15);
+    $elapsed = (hrtime(true) - $start) / 1e9;
+    $result = jsonObject($query)['data'];
+    $history = $result['history'];
+    $sidecar = benchmarkBytes("$db.history/*");
+    $cache = benchmarkBytes("$db.pages.sqlite*");
+    $graphBytes = benchmarkBytes($db) + benchmarkBytes("$db-*");
+    $logReads = benchmarkBytes("$counter/worker/logs");
+    $workerCalls = benchmarkBytes("$counter/worker/count");
+    $graphCalls = benchmarkBytes("$counter/graph/count");
+    if (empty($answer['data']['risk_ranking']) || !isset($data['metrics']['replayed_files']) || $graphBytes <= 0
+        || ($phase === 'warm' && $data['metrics']['replayed_files'] !== $data['files'])
+        || ($phase === 'incremental' && $data['parsed_files'] < 1)) {
+        throw new RuntimeException("Missing graph result for $phase.");
+    }
+    $total = [
+        'scan_seconds' => $scan['seconds'],
+        'first_useful_seconds' => $first,
+        'elapsed_seconds' => $elapsed,
+        'query_seconds' => $jobs['impact']['seconds'],
+        'peak_rss_bytes' => benchmarkPeak([$scan['peak_rss_bytes'], $jobs['impact']['group_peak_rss_bytes'], $query['peak_rss_bytes']]),
+        'overlap_rss_bytes' => $jobs['impact']['overlap_rss_bytes'],
+        'graph_bytes' => $graphBytes,
+        'sidecar_bytes' => $sidecar,
+        'cache_bytes' => $cache,
+        'storage_bytes' => $graphBytes + $sidecar + $cache,
+        'git_log_calls' => $logReads + benchmarkBytes("$counter/graph/logs"),
+        'git_calls' => $graphCalls + $workerCalls,
+        'parsed_files' => $data['parsed_files'],
+        'replayed_files' => $data['metrics']['replayed_files'],
+        'fallback_count' => (int) isset($answer['data']['recovery']),
+        'static_only_count' => (int) !$answer['data']['git']['available'],
+        'impact_history_state' => $answer['data']['git']['state'],
+        'answer_bytes' => strlen($jobs['impact']['stdout']),
+        'answer_state' => $answer['answer']['state'],
+    ];
+    if (!$enabled) {
+        if ($refresh['status'] !== 'disabled' || $history['state'] !== 'disabled' || $sidecar !== 0 || $total['git_log_calls'] !== 0) {
+            throw new RuntimeException("History disable control failed for $phase.");
+        }
+        return ['disabled' => $total];
+    }
+    if ($refresh['status'] !== 'current' || $history['state'] !== 'current' || $refresh['generation'] !== $history['generation']
+        || $history['commits_examined'] !== ($phase === 'incremental' ? 32 : 31) || $history['exclusions']['bulk_commits'] !== 2) {
+        throw new RuntimeException("Incomplete history for $phase: " . json_encode([$refresh, $history]));
+    }
+    return ['combined' => $total, 'history' => [
+        'refresh_seconds' => $jobs['refresh']['seconds'],
+        'query_seconds' => $query['seconds'],
+        'peak_rss_bytes' => benchmarkPeak([$jobs['refresh']['peak_rss_bytes'], $query['peak_rss_bytes']]),
+        'sidecar_bytes' => $sidecar,
+        'git_calls' => $workerCalls,
+        'git_log_calls' => $logReads,
+        'commits_examined' => $history['commits_examined'],
+        'bulk_commits' => $history['exclusions']['bulk_commits'],
+        'answer_bytes' => strlen($query['stdout']),
+    ]];
+}
+
 $budgetPath = BENCHMARK_ROOT . '/benchmarks/budgets.json';
 $reportPath = BENCHMARK_ROOT . '/coverage/benchmarks/report.json';
+$historyPath = null;
 $positional = [];
 require_once __DIR__ . '/lib/cli-arguments.php';
 // $argv is only a global where register_argc_argv is on (see tools/lib/cli-arguments.php).
@@ -256,12 +351,14 @@ $argv = cliArguments();
 foreach (array_slice($argv, 1) as $argument) {
     if (str_starts_with($argument, '--budgets=') && $argument !== '--budgets=') {
         $budgetPath = substr($argument, strlen('--budgets='));
+    } elseif (str_starts_with($argument, '--history-budgets=') && $argument !== '--history-budgets=') {
+        $historyPath = substr($argument, strlen('--history-budgets='));
     } elseif (str_starts_with($argument, '--report=') && $argument !== '--report=') {
         $reportPath = substr($argument, strlen('--report='));
     } elseif (!str_starts_with($argument, '--') && count($positional) < 2) {
         $positional[] = $argument;
     } else {
-        fwrite(STDERR, "usage: tools/benchmark [--budgets=FILE] [--report=FILE]\n");
+        fwrite(STDERR, "usage: tools/benchmark [--budgets=FILE] [--history-budgets=FILE] [--report=FILE]\n");
         exit(2);
     }
 }
@@ -283,12 +380,37 @@ if ($budgets['sizes'] === []) {
     fwrite(STDERR, sprintf("benchmark budgets %s: no sizes measured; the file must declare at least one.\n", $budgetPath));
     exit(1);
 }
+// Custom structural fixtures remain usable without a matching history corpus.
+if (realpath($budgetPath) === realpath(BENCHMARK_ROOT . '/benchmarks/budgets.json')) {
+    $historyPath ??= BENCHMARK_ROOT . '/benchmarks/history-budgets.json';
+}
+$history = null;
+if ($historyPath !== null) {
+    [$history, $errors] = readBudgetFile($historyPath);
+    if ($history !== null) {
+        $errors = benchmarkHistoryErrors($history, $budgets['sizes']);
+    }
+    if ($errors !== []) {
+        fwrite(STDERR, "Invalid history budgets $historyPath: " . implode("\n", $errors) . "\n");
+        exit(2);
+    }
+}
 $memoryMeasurable = is_dir('/proc/self');
 if (!$memoryMeasurable) {
     fwrite(STDERR, "peak_rss_mb NOT measured: there is no /proc to read resident memory from.\n");
 }
 
 $temporaryRoot = sys_get_temp_dir() . '/knossos-benchmark-' . bin2hex(random_bytes(8));
+mkdir($temporaryRoot, 0700);
+putenv('KNOSSOS_DATA_DIR=' . $temporaryRoot . '/data');
+// Keep Git's repository, index, hooks and author settings local to the fixtures.
+foreach (array_keys(getenv()) as $variable) {
+    if (str_starts_with($variable, 'GIT_')) {
+        putenv($variable);
+    }
+}
+putenv('GIT_CONFIG_GLOBAL=/dev/null');
+putenv('GIT_CONFIG_NOSYSTEM=1');
 $results = [];
 $violations = [];
 try {
@@ -321,7 +443,7 @@ try {
 
         clearstatcache(true, $database);
         $sqliteBytes = is_file($database) ? (int) filesize($database) : 0;
-        $peakRss = max($cold['peak_rss_bytes'], $incremental['peak_rss_bytes'], $query['peak_rss_bytes']);
+        $peakRss = benchmarkPeak([$cold['peak_rss_bytes'], $incremental['peak_rss_bytes'], $query['peak_rss_bytes']]);
         $actual = [
             'source_files' => $generation['generated_source_files'],
             'corpus_sha256' => $generation['corpus_sha256'],
@@ -363,11 +485,34 @@ try {
         fwrite(STDOUT, sprintf("%s: cold=%.2fs incremental=%.2fs (median of %d)\n", $scenario, $actual['cold_scan_seconds'], $actual['incremental_scan_seconds'], SCENARIO_ROUNDS));
     }
 
+    $costs = [];
+    if ($history !== null) {
+        foreach ($budgets['sizes'] as $size => $limits) {
+            $caps = $history['costs'][$size];
+            $samples = benchmarkHistory($temporaryRoot . '/history-' . $size, $limits['files_per_language'], $results[$size]['actual']['corpus_sha256']);
+            $costs[$size] = ['corpus_sha256' => $results[$size]['actual']['corpus_sha256'], 'limits' => $caps] + $samples;
+            foreach (BENCHMARK_PHASES as $phase) {
+                foreach (BENCHMARK_COSTS as $group => $metrics) {
+                    array_push($violations, ...benchmarkCostViolations("$group.$size.$phase", $caps[$group], $samples[$phase][$group] ?? []));
+                }
+            }
+        }
+    }
     $report = [
+        'costs' => $costs,
         'schema_version' => 1,
         'passed' => $violations === [],
         'environment' => [
             'php' => PHP_VERSION,
+            'kernel' => php_uname('r'),
+            'node' => trim(runMeasured(['node', '--version'], 10)['stdout']),
+            'git' => trim(runMeasured(['git', '--version'], 10)['stdout']),
+            'sqlite' => (new PDO('sqlite::memory:'))->getAttribute(PDO::ATTR_SERVER_VERSION),
+            'sampling_ms' => 5,
+            'rss' => 'Linux VmRSS summed per sample over concurrent roots and descendants, shared pages counted per process',
+            'history_worker' => 'one foreground history-refresh overlapping change-impact after graph publication',
+            'cold' => 'fresh graph, sidecar and continuation cache, OS page cache retained',
+            'legacy_mb' => 'MiB',
             'platform' => PHP_OS_FAMILY . '-' . php_uname('m'),
         ],
         'results' => $results,
@@ -375,12 +520,18 @@ try {
         'violations' => $violations,
     ];
     writeJsonReport($reportPath, $report, 'benchmark report', 0o755);
+    if (!is_file($reportPath) || json_decode((string) file_get_contents($reportPath), true, flags: JSON_THROW_ON_ERROR) != $report) {
+        throw new RuntimeException('Unable to verify the benchmark report.');
+    }
     if ($violations !== []) {
         fwrite(STDERR, implode("\n", $violations) . "\n");
     }
+} catch (Throwable $failure) {
+    fwrite(STDERR, 'Benchmark failed: ' . $failure->getMessage() . "\n");
+    $failed = true;
 } finally {
     removeTree($temporaryRoot);
 }
 // Outside the try: exit() ends the script without running a finally block,
 // so exiting from inside it left the whole corpus in the temp directory.
-exit($violations === [] ? 0 : 1);
+exit(isset($failed) ? 2 : ($violations === [] ? 0 : 1));
