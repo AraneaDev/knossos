@@ -55,7 +55,7 @@ final class SessionBriefRendererBoundaryTest extends KnossosTestCase
     {
         $text = (new SessionBriefRenderer())->render(self::brief('unscanned', rules: ['core -x-> tests']));
 
-        assertSame("NOT SCANNED. Run scan_project path=/work/shop to map this repository.\n" . self::POINTER, $text);
+        assertSame("NOT SCANNED. With permission, run scan_project path=/work/shop to map this repository.\n" . self::POINTER, $text);
     }
 
     /** An unscanned path with declared gates still puts the pointer straight after the verdict. */

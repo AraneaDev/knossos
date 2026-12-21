@@ -7,6 +7,7 @@ namespace Knossos\Query;
 use InvalidArgumentException;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Roots\RootException;
 use Knossos\Store\ProjectRepository;
 use PDO;
 
@@ -24,19 +25,37 @@ final readonly class ProjectCatalogQueryService extends AbstractArchitectureQuer
     /**
      * Scanned projects with freshness and graph size, so a caller can pick the right project_id.
      *
-     * Every parameter is required. The `list_projects` tool and the CLI take
-     * their defaults from the tool catalogue and always pass all three, so
-     * defaults here would be a second copy of those values: unreachable, and
-     * free to drift out of step with the ones callers actually get. The
-     * catalogue owns them.
+     * A path selects one checkout before paging. CLI paths are explicit local
+     * authority. MCP supplies its live root check for the path and each ancestor.
+     * @param (\Closure(string): bool)|null $admit
      */
-    public function listProjects(int $limit, int $offset, bool $includeRoots): ResultEnvelope
+    public function listProjects(int $limit, int $offset, bool $includeRoots, ?string $path = null, ?\Closure $admit = null): ResultEnvelope
     {
         self::assertLimit($limit);
         if ($offset < 0 || $offset > 100_000) {
             throw new InvalidArgumentException('offset must be between 0 and 100000.');
         }
-        $rows = (new ProjectRepository($this->pdo))->catalogPage($limit, $offset);
+        $repository = new ProjectRepository($this->pdo);
+        $selection = null;
+        $root = null;
+        if ($path !== null) {
+            $admit ??= static fn(): bool => true;
+            if (!str_starts_with($path, '/') || str_contains($path, "\0")) {
+                throw new InvalidArgumentException('Supply the absolute worktree directory.');
+            }
+            $directory = realpath($path);
+            if ($directory === false || !is_dir($directory) || !$admit($directory)) {
+                throw new RootException('Choose an existing worktree directory under an allowed root.');
+            }
+            $root = $repository->resolvePath($directory, $admit)['root_realpath'] ?? null;
+            $selection = match (true) {
+                $root === $directory => 'exact',
+                $root !== null => 'ancestor',
+                $repository->multipleBelow($directory) => 'ambiguous',
+                default => 'missing',
+            };
+        }
+        $rows = $path !== null && $root === null ? [] : $repository->catalogPage($limit, $offset, $root);
         [$rows, $truncated] = Page::cut($rows, $limit);
         $projects = [];
         foreach ($rows as $row) {
@@ -80,8 +99,9 @@ final readonly class ProjectCatalogQueryService extends AbstractArchitectureQuer
         return new ResultEnvelope(
             'catalog',
             '',
-            sprintf('Found %d persisted project%s.', $count, $count === 1 ? '' : 's'),
+            $selection === 'ambiguous' ? 'Choose the active worktree and retry list_projects with its absolute path.' : sprintf('Found %d persisted project%s.', $count, $count === 1 ? '' : 's'),
             [
+                ...($selection === null ? [] : ['selection' => $selection]),
                 'projects' => $projects,
                 'roots_included' => $includeRoots,
                 'pagination' => [

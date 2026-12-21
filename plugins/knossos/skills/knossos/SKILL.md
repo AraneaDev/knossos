@@ -8,10 +8,13 @@ description: Use Knossos to find callers and dependants before editing a symbol,
 # Asking the graph instead of reading the tree
 
 Knossos maps PHP, Python, JavaScript, TypeScript and Rust with file and line
-evidence. Use `list_projects` with `include_roots: true` to match the active
-worktree to its `project_id`. Ask if ambiguous. If the project is missing or
-stale, use `scan_project` only with permission on the absolute project path
-under an allowed root. Continue with local tools if the graph is unavailable.
+evidence. Call `list_projects` with `path` set to the absolute active worktree
+directory under an allowed root. Confirm an ancestor match. Ask which root to
+use if ambiguous. Never guess from a project name or unscoped inventory.
+Read `knossos://{project_id}/brief` or run `knossos session-brief <path>` locally
+if the client lacks resources or MCP is unavailable. For a missing or stale
+graph, use `scan_project` only with permission on the confirmed absolute root.
+Continue with local tools if the graph or worker is unavailable.
 
 Session setup is optional. For Claude Code only,
 `knossos install-agent-plugin` previews the setup. Never install automatically. Graph queries work without hooks.
@@ -22,8 +25,8 @@ Session setup is optional. For Claude Code only,
 2. Before editing, use `find_component` to locate the owning type. Pass its
    canonical name as `symbol` to `verify_test_doubles` to identify affected mocks.
 3. After editing, refresh the graph with permission and run `audit_tests`.
-   Use `test_impact` with the changed files to select tests to run first,
-   then run the full suite. Check `review_diff` before pushing.
+   Use `test_impact` with the changed files to recommend tests. Run only the
+   authorized verification. Check `review_diff` before pushing.
 
 ## Read the answer before claiming a result
 

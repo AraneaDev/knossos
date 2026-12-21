@@ -107,12 +107,11 @@ final readonly class ToolCatalog
             [
                 'name' => 'list_projects',
                 'title' => 'List projects',
-                'description' => 'Start here to find a project_id. Lists scanned projects with freshness and graph size so you can pick the right project_id before any other call.',
+                'description' => 'Find a project_id using path for the active allowed worktree. Omit path only for offline inventory, which can include unrelated or inaccessible projects.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
-                        // Without refresh_if_stale: this tool takes no
-                        // project_id, and a refresh is something that happens
+                        // A refresh is something that happens
                         // to one project. Advertising the option here promised
                         // a rescan that ToolService returns from before it
                         // scans anything, so the annotation below can also say
@@ -120,6 +119,7 @@ final readonly class ToolCatalog
                         ...self::commonReadProperties(withRefresh: false),
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 50],
                         'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 100000, 'default' => 0],
+                        'path' => ['type' => 'string', 'minLength' => 1, 'description' => 'Absolute worktree directory or subdirectory. Ask which root to use if ambiguous.'],
                         'include_roots' => ['type' => 'boolean', 'default' => false],
                     ],
                     'additionalProperties' => false,

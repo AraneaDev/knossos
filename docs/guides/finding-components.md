@@ -25,6 +25,11 @@ What the components, edges and evidence in the answers are is explained in
 
 ## Project catalogue
 
+To [select the active checkout](../agents/agent-integration.md#select-the-active-checkout),
+use `knossos list-projects --path=/absolute/worktree` or pass that directory as
+`path` to `list_projects`. The unscoped inventory below can include offline
+graphs outside the current server grants.
+
 Knossos stores stable project IDs in SQLite. Use the catalogue instead of
 rescanning merely to recover an ID:
 

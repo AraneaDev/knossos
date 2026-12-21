@@ -234,11 +234,13 @@ final class SessionBriefRendererTest extends TestCase
             new SessionBrief('unscanned', null, null, '/root/Elsewhere', null, 0, 0, [], [], [], []),
         );
         assertSame(true, str_starts_with($unscanned, 'NOT SCANNED.'));
+        self::assertStringContainsString('permission', $unscanned);
         assertSame(true, str_contains($unscanned, 'scan_project path=/root/Elsewhere'));
         assertSame(true, strlen($unscanned) - strlen("\n" . SessionBriefRenderer::POINTER) <= SessionBriefRenderer::BUDGETS['unscanned']);
 
         $missing = (new SessionBriefRenderer())->render($this->brief('missing', null));
         assertSame(true, str_starts_with($missing, 'NO GRAPH.'));
+        self::assertStringContainsString('permission', $missing);
         assertSame(true, strlen($missing) - strlen("\n" . SessionBriefRenderer::POINTER) <= SessionBriefRenderer::BUDGETS['missing']);
     }
 
@@ -326,12 +328,10 @@ final class SessionBriefRendererTest extends TestCase
     #[Group('query')]
     public function testUnscannedKeepsTodaysWordingWhenAllowed(): void
     {
-        // Pinned so the plumbing that computes the flag cannot silently start
-        // warning on every allowed path without a test noticing.
         $brief = new SessionBrief('unscanned', null, null, '/root/Elsewhere', null, 0, 0, [], [], [], [], true);
         $text = (new SessionBriefRenderer())->render($brief);
 
-        assertSame(true, str_contains($text, 'NOT SCANNED. Run scan_project path=/root/Elsewhere to map this repository.'));
+        assertSame(true, str_contains($text, 'NOT SCANNED. With permission, run scan_project path=/root/Elsewhere to map this repository.'));
         assertSame(false, str_contains($text, 'allow-root'));
     }
 
@@ -356,7 +356,7 @@ final class SessionBriefRendererTest extends TestCase
         $brief = new SessionBrief('missing', 'project_1b4f41', 'Knossos-MCP', '/root/Knossos-MCP', null, 0, 402, [], [], [], [], true);
         $text = (new SessionBriefRenderer())->render($brief);
 
-        assertSame(true, str_contains($text, 'NO GRAPH. Run scan_project path=/root/Knossos-MCP first.'));
+        assertSame(true, str_contains($text, 'NO GRAPH. With permission, run scan_project path=/root/Knossos-MCP first.'));
         assertSame(false, str_contains($text, 'allow-root'));
     }
 
@@ -590,7 +590,7 @@ final class SessionBriefRendererTest extends TestCase
         assertSame(true, str_contains($text, '`knossos:graph` skill'));
         assertSame(
             true,
-            str_contains($text, sprintf('NOT SCANNED. Run scan_project path=%s to map this repository.', $path)),
+            str_contains($text, sprintf('NOT SCANNED. With permission, run scan_project path=%s to map this repository.', $path)),
         );
     }
 

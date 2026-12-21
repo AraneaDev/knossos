@@ -22,7 +22,7 @@ Annotations: read-only `yes`; destructive `no`; idempotent `yes`; open-world `no
 
 ## `list_projects`
 
-Start here to find a project_id. Lists scanned projects with freshness and graph size so you can pick the right project_id before any other call.
+Find a project_id using path for the active allowed worktree. Omit path only for offline inventory, which can include unrelated or inaccessible projects.
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
@@ -30,6 +30,7 @@ Start here to find a project_id. Lists scanned projects with freshness and graph
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `limit` | integer | no | minimum=1; maximum=100; default=50 | none |
 | `offset` | integer | no | minimum=0; maximum=100000; default=0 | none |
+| `path` | string | no | minLength=1 | Absolute worktree directory or subdirectory. Ask which root to use if ambiguous. |
 | `include_roots` | boolean | no | default=false | none |
 
 Annotations: read-only `yes`; destructive `no`; idempotent `yes`; open-world `no`.

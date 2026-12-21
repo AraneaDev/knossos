@@ -63,7 +63,7 @@ suppression for one it has judged intended.
 
 The server also exposes two MCP surfaces with no CLI equivalent: per-project
 resources at `knossos://<project_id>/summary`, `/boundaries` and `/brief` (the
-first two JSON, the last the markdown `export_agent_brief` renders), and the
+first two JSON, the last a compact Markdown session brief), and the
 `orient` and `review_diff` prompts. `resources/list` returns 100 projects per
 page, oldest first; pass its `nextCursor` back as `cursor` to read the next
 page. A project scanned, added or removed between pages does not shift the
@@ -192,6 +192,24 @@ carry `readOnlyHint: false` and a client that confirms write tools will confirm
 here. Pass `refresh_if_stale: false` for a call that is read-only. The
 annotation details are in
 [response envelopes](../reference/response-envelopes.md#refreshing-a-stale-graph).
+
+## Select the active checkout
+
+Call `list_projects` with `path` set to the absolute active worktree directory
+on the server. It resolves symlinks, checks current grants and returns at most
+one project before pagination. `selection` is `exact` for the scanned directory
+or `ancestor` for the nearest scanned parent inside the same Git checkout.
+Confirm that parent before proceeding. Request `include_roots: true` only if
+you need the path. For `ambiguous`, ask which worktree to use and retry with
+that path. For `missing`, offer `scan_project` on the confirmed root with
+permission. A denied path needs an existing authorized directory.
+
+Without `path`, the catalogue is offline inventory. It can include graphs
+outside current grants and cannot establish the active project by name.
+Use the selected ID to read `knossos://{project_id}/brief` for freshness,
+constraints and next steps. Outside the grants, live checks are unavailable.
+Without MCP, use `knossos session-brief <path>` with local filesystem authority.
+Continue with local files if the worker or graph is unavailable.
 
 ## Agent brief
 

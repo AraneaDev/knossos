@@ -237,6 +237,9 @@ final readonly class ToolService
         if (ToolBindings::binds($name)) {
             $values = ToolBindings::read($name, $arguments, $response);
             ToolArgumentPreflight::check($name, $arguments);
+            if ($name === 'list_projects' && isset($values['path']) && ($this->environment === null || $arguments['path'] !== $values['path'])) {
+                throw new ToolInputException('Supply an exact absolute worktree path on a server with configured roots.');
+            }
             $refreshMs = $refresh && !array_key_exists('timeout_ms', $values)
                 ? $this->refresher->configuredBudget($values['project_id'] ?? '')
                 : null;

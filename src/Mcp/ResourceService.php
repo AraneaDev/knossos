@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Mcp;
 
+use Closure;
 use InvalidArgumentException;
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\StalenessProbe;
@@ -23,7 +24,8 @@ final readonly class ResourceService
 
     private const URI_PATTERN = '#^knossos://(project_[a-f0-9]{64})/(summary|boundaries|brief)$#';
 
-    public function __construct(private ArchitectureQueryService $queries, private ?ResultEnricher $enricher = null) {}
+    /** @param (Closure(string): bool)|null $admit Live root check. Standalone resources read only the graph. */
+    public function __construct(private ArchitectureQueryService $queries, private ?ResultEnricher $enricher = null, private ?Closure $admit = null) {}
 
     /**
      * One page of resources, PAGE_SIZE projects at a time in creation order,
@@ -125,7 +127,6 @@ final readonly class ResourceService
             [$mimeType, $text] = match ($section) {
                 'summary' => ['application/json', $this->json('architecture_summary', $projectId)],
                 'boundaries' => ['application/json', $this->json('list_boundaries', $projectId)],
-                // The brief at the size export_agent_brief answers with by default.
                 'brief' => ['text/markdown', $this->brief($projectId)],
             };
         } catch (InvalidArgumentException) {
@@ -142,10 +143,9 @@ final readonly class ResourceService
         return json_encode($enricher->enrich($result, $tool, ResponseOptions::DEFAULT_PROFILE, ResponseOptions::DEFAULT_BYTES), JsonRpc::WIRE_FLAGS);
     }
 
-    /** Return a whole brief or the recovery instruction if the heading alone exceeds the cap. */
+    /** Read live constraints only where the server admits this exact checkout. */
     private function brief(string $projectId): string
     {
-        $result = $this->queries->services()->briefQueries->exportAgentBrief($projectId, ResponseOptions::DEFAULT_BYTES);
-        return $result->data['markdown'] ?? $result->summary;
+        return $this->queries->services()->sessionBrief(null)->resource($projectId, $this->admit);
     }
 }

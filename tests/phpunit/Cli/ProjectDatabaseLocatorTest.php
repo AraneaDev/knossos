@@ -38,6 +38,24 @@ final class ProjectDatabaseLocatorTest extends KnossosTestCase
     }
 
     #[Group('cli')]
+    public function testScopedCatalogueUsesTheTargetDatabaseFromAnUnrelatedDirectory(): void
+    {
+        $root = self::scratchDirectory();
+        mkdir($root . '/.knossos');
+        $pdo = (new RuntimeFactory(self::repositoryRoot()))->database($root . '/.knossos/knossos.sqlite');
+        $id = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root)->projectId;
+        $cwd = (string) getcwd();
+        try {
+            chdir(self::scratchDirectory());
+            [$exit, $text] = $this->runFixtureCommandOutput([PHP_BINARY, self::repositoryRoot() . '/bin/knossos', 'list-projects', '--path=' . $root, '--json']);
+            self::assertSame(0, $exit);
+            self::assertStringContainsString($id, $text);
+        } finally {
+            chdir($cwd);
+        }
+    }
+
+    #[Group('cli')]
     public function testASubdirectoryResolvesToTheProjectDatabaseAbove(): void
     {
         $root = self::scratchPath('knossos-stale-locator');
@@ -112,8 +130,12 @@ final class ProjectDatabaseLocatorTest extends KnossosTestCase
             // A local graph that holds it: the local one serves.
             (new ProjectScanService($runtime->database($local), self::repositoryRoot(), [$root]))->scan($root);
             assertSame($local, (new ProjectDatabaseLocator())->locate($root . '/src', [], $this->context()));
-            // Once the home graph holds it too, the home graph serves.
+            // A broader graph in the home database must not hide this checkout.
             (new ProjectScanService($runtime->database($home), self::repositoryRoot(), [$root]))->scan($root);
+            (new ProjectScanService($runtime->database($local), self::repositoryRoot(), [$root]))->scan($root . '/src');
+            assertSame($local, (new ProjectDatabaseLocator())->locate($root . '/src', [], $this->context()));
+            // Once the home graph holds it too, the home graph serves.
+            (new ProjectScanService($runtime->database($home), self::repositoryRoot(), [$root]))->scan($root . '/src');
             assertSame($home, (new ProjectDatabaseLocator())->locate($root . '/src', [], $this->context()));
         } finally {
             foreach (glob(dirname($home) . '/*') ?: [] as $file) {

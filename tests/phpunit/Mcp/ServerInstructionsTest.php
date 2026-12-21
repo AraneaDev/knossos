@@ -48,6 +48,11 @@ final class ServerInstructionsTest extends KnossosTestCase
                 self::assertStringContainsString($name, $text);
             }
             self::assertStringContainsString('allowed root', $text);
+            self::assertStringContainsString('list_projects with path', $text);
+            self::assertStringContainsString('knossos://', $text);
+            self::assertStringContainsString('session-brief', $text);
+            self::assertStringContainsString('recommend tests', $text);
+            self::assertStringNotContainsString('then run the full suite', $text);
             self::assertStringNotContainsString('mcp__', $text);
         }
         foreach (['PHP', 'Python', 'JavaScript', 'TypeScript', 'Rust'] as $language) {

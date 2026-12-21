@@ -100,6 +100,12 @@ final class QueryCommand implements CliCommand
         try {
             if (isset(ToolBindings::arguments($tool)['project_id'], $positionals[0])) {
                 $context = $context->forTarget($positionals[0], $options, $early);
+            } elseif ($tool === 'list_projects' && isset($options['path'])) {
+                $path = (string) $context->options->single($options, 'path');
+                if ($path !== trim($path) || !str_starts_with($path, '/')) {
+                    throw new InvalidArgumentException('Supply the exact absolute worktree directory.');
+                }
+                $context = $context->forTarget($path, $options, $early);
             }
             $work = fn(): ResultEnvelope => $this->query($command, $tool, $positionals, $options, $context, $admitted, $response);
             $result = $early === null ? $work() : $early->run($context->database($early), $work);

@@ -11,10 +11,11 @@ namespace Knossos\Mcp;
 final readonly class PromptService
 {
     /** Project selection and recovery shared with server discovery. */
-    public const PROJECT = 'First call list_projects to find the project_id matching the active worktree (include_roots: true). Ask if ambiguous. If missing or stale, use scan_project only with permission on the absolute project path under an allowed root.';
+    public const PROJECT = 'First call list_projects with path set to the absolute active worktree directory' . self::RECOVERY;
+    private const RECOVERY = ' under an allowed root. Ask if ambiguous. Confirm any ancestor match. Read knossos://{project_id}/brief or use knossos session-brief <path> locally. For missing or stale graphs, use scan_project only with permission on that worktree.';
 
     /** Route checks to the owning type even when the edited symbol is a method. */
-    public const CHECKS = 'Before changing a signature, use find_component to locate the owning type and pass its canonical name as symbol to verify_test_doubles. After editing, refresh the graph with permission and run audit_tests. Use test_impact with the changed files to select tests to run first, then run the full suite.';
+    public const CHECKS = 'Before changing a signature, use find_component to locate the owning type and pass its canonical name as symbol to verify_test_doubles. After editing, refresh the graph with permission and run audit_tests. Use test_impact with the changed files to recommend tests. Run tests only within authorized verification scope.';
 
     /** @return list<array<string, mixed>> */
     public function list(): array
@@ -23,9 +24,9 @@ final readonly class PromptService
             [
                 'name' => 'orient',
                 'title' => 'Orient in a scanned project',
-                'description' => 'Scan (or refresh) a project, then survey its architecture before coding.',
+                'description' => 'Identify the active worktree and survey its architecture before coding.',
                 'arguments' => [
-                    ['name' => 'path', 'description' => 'Absolute project path under an allowed root; omit to reuse an already-scanned project.', 'required' => false],
+                    ['name' => 'path', 'description' => 'Absolute project path under an allowed root. Defaults to the active worktree.', 'required' => false],
                 ],
             ],
             [
@@ -75,7 +76,7 @@ final readonly class PromptService
     {
         $scanLine = $path === null
             ? self::PROJECT
-            : sprintf('Confirm permission and the active worktree under an allowed root. Call scan_project with path "%s" and use the returned project_id below.', $path);
+            : 'First call list_projects with path ' . json_encode($path, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . self::RECOVERY;
         $checks = self::CHECKS;
         return <<<TEXT
             Orient yourself in this codebase using the Knossos architecture graph instead of reading the source tree.

@@ -54,8 +54,8 @@ Each renders one line. The placeholders are filled in when it renders:
 | `fresh`      | `FRESH (scanned {age} ago).`                                                                |
 | `stale`      | `STALE ({n} files, {age}). Run scan_project path={path} first.`                             |
 | `unverified` | `UNVERIFIED ({n} files, over probe limit; scanned {age} ago). Rescan if exactness matters.` |
-| `missing`    | `NO GRAPH. Run scan_project path={path} first.`                                             |
-| `unscanned`  | `NOT SCANNED. Run scan_project path={path} to map this repository.`                         |
+| `missing`    | `NO GRAPH. With permission, run scan_project path={path} first.`                            |
+| `unscanned`  | `NOT SCANNED. With permission, run scan_project path={path} to map this repository.`        |
 
 `age` is a coarse, single-token duration (`17d`, `3h`, `9m`).
 
@@ -90,8 +90,9 @@ started in resolved to an ancestor project, it says so, in one of two forms:
 - `…, rooted at {root}. {path} lies inside it and is not a scanned project of its own.`
 - `…, rooted at {root}. {path} does not exist; this describes the project it would lie inside.`
 
-That matters for a repository nested inside a scanned one: everything below the
-line describes the ancestor.
+Everything below the line describes the ancestor. A Git checkout boundary
+stops that lookup. A directory containing multiple scanned projects without a
+matching root asks you to choose the active worktree.
 
 **Rules**: the boundary policies from `knossos.json` on disk, so a policy edited
 since the last scan is still the one CI enforces. `core -x-> tests` means core
@@ -192,10 +193,13 @@ then:
 1. `--db=FILE`, when given.
 2. `KNOSSOS_DATA_DIR`, as the plugin's hooks set it (see
    [the data directory](plugin.md#the-data-directory)).
-3. `.knossos/knossos.sqlite` under the path, then under each of its parents,
-   the nearest that exists.
+3. Compare the nearest `.knossos/knossos.sqlite` under the path or its
+   parents with the installation graph in `~/.knossos`. Prefer the database
+   with the most specific matching project. Home wins a tie for that project.
 
 The parent walk lets a session started in `src/` reach its repository's graph.
+Project lookup stops at a Git checkout boundary, including the `.git` file
+of a linked worktree. A new checkout inside a scanned project needs its own scan.
 No database found renders `NOT SCANNED` and touches nothing. The hook changes
 into the project directory before it calls the binary, so the working
 directory and the path agree.

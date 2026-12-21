@@ -57,6 +57,37 @@ final readonly class SessionBriefRenderer
      */
     private const NOTE_RULE = 'Record what a Knossos answer missed: when you find it by digging, write it with annotate_component before you answer, so a fresh session starts from your note. A standing instruction, not a side effect.';
 
+    /**
+     * Compact client-neutral resource. Omit local paths, command bodies and hook instructions.
+     * @param list<string> $rules
+     * @param array{declared: list<array{name: string, command: string}>, found: list<string>} $gates
+     */
+    public function resource(string $id, string $name, string $state, bool $allowed, array $rules, array $gates): string
+    {
+        $lines = [sprintf('# %s (%s)', $name, $id), strtoupper($state)];
+        if ($state === 'stale' || $state === 'unverified') {
+            $lines[] = 'Snapshot only. Verify against local files before relying on it.';
+        }
+        $lines[] = match (true) {
+            !$allowed => 'Live checks unavailable. Confirm the allowed worktree with its owner or continue with local tools.',
+            $state === 'fresh' => 'Use architecture_summary for structure. Static analysis cannot guarantee runtime behavior.',
+            default => 'With permission, call scan_project on the confirmed absolute worktree root or continue with local tools.',
+        };
+        $declared = array_column($gates['declared'], 'name');
+        if ($declared !== [] || $gates['found'] !== []) {
+            $lines[] = $declared !== [] ? 'Gates: ' . implode(', ', $declared) : 'Available scripts: ' . implode(', ', $gates['found']);
+        }
+        $lines[] = 'Check project constraints in knossos.json or knossos.jsonc before edits.';
+        foreach ($rules as $rule) {
+            if (strlen(implode("\n", $lines)) + strlen($rule) > 1800) {
+                $lines[] = 'Additional rules omitted.';
+                break;
+            }
+            $lines[] = '- ' . $rule;
+        }
+        return implode("\n", $lines);
+    }
+
     /** The brief as injected text: verdict, identity and pointer first and always present, then the optional sections kept within budget. */
     public function render(SessionBrief $brief): string
     {
@@ -64,7 +95,7 @@ final readonly class SessionBriefRenderer
         $verdict = $this->verdict($brief);
         if (in_array($brief->state, ['stale', 'unverified'], true)) {
             $verdict .= ' Snapshot only.';
-            if ($brief->state === 'stale' && $brief->pathExists && $brief->pathAllowed) {
+            if ($brief->pathExists && $brief->pathAllowed) {
                 $verdict .= ' Refresh only with permission.';
             }
         }
@@ -236,11 +267,12 @@ final readonly class SessionBriefRenderer
         }
         return $state . match ($brief->state) {
             'fresh' => '.',
-            'stale', 'missing' => sprintf('. Run scan_project path=%s first.', $brief->path),
+            'stale' => sprintf('. Run scan_project path=%s first.', $brief->path),
+            'missing' => sprintf('. With permission, run scan_project path=%s first.', $brief->path),
             // Not stale's wording: probing was skipped, so the graph may well
             // be current and the instruction is conditional rather than owed.
             'unverified' => '. Rescan if exactness matters.',
-            default => sprintf('. Run scan_project path=%s to map this repository.', $brief->path),
+            default => sprintf('. With permission, run scan_project path=%s to map this repository.', $brief->path),
         };
     }
 

@@ -141,6 +141,8 @@ final class ToolBindings
 
         if ($tool === 'continue_result') {
             $values[] = $response;
+        }
+        if ($tool === 'continue_result' || $tool === 'list_projects') {
             $values[] = $admit;
         }
         try {
@@ -217,7 +219,7 @@ final class ToolBindings
         return [
             'list_projects' => [
                 'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->catalogQueries->listProjects(...$v),
-                'arguments' => ['limit' => [], 'offset' => [], 'include_roots' => []],
+                'arguments' => ['limit' => [], 'offset' => [], 'include_roots' => [], 'path' => []],
             ],
             'continue_result' => [
                 'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->stalenessProbe->continuations($v[3])->resume($v[0], $v[1], $v[2], $q->services()->budget),

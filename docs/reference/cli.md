@@ -16,7 +16,7 @@ Usage:
   knossos usage
   knossos version [--json]
   knossos doctor [--db=PATH] [--json]
-  knossos list-projects [--limit=N] [--offset=N] [--include-roots]
+  knossos list-projects [--path=DIR] [--limit=N] [--offset=N] [--include-roots]
                         [--db=PATH] [--json]
                         [--response-profile=PROFILE] [--max-bytes=N]
   knossos list-snapshots <path|project-id> [--limit=N] [--offset=N] [--json]

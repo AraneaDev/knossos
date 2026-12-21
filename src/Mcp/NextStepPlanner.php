@@ -56,9 +56,7 @@ final readonly class NextStepPlanner
             }
         }
         $steps = match ($toolName) {
-            'list_projects' => ($data['projects'] ?? null) === [] && ($data['pagination']['offset'] ?? null) === 0
-                ? [['kind' => 'guidance', 'args' => [], 'why' => 'No projects found. With permission, call scan_project on the absolute worktree path under an allowed root.']]
-                : [],
+            'list_projects' => $this->afterCatalogue($envelope),
             'find_component' => $this->afterFind($data),
             'inspect_component' => $this->afterInspect($data),
             'impact_analysis' => $this->afterImpact($data, $arguments),
@@ -85,6 +83,27 @@ final readonly class NextStepPlanner
         }
 
         return $result;
+    }
+
+    /**
+     * Never propose scanning a shared parent or infer an empty graph from a later page.
+     * @return list<array<string, mixed>>
+     */
+    private function afterCatalogue(ResultEnvelope $envelope): array
+    {
+        $data = $envelope->data;
+        if (($data['pagination']['offset'] ?? null) !== 0) {
+            return [];
+        }
+        $first = $data['projects'][0] ?? null;
+        $why = match (true) {
+            ($data['selection'] ?? null) === 'ambiguous' => $envelope->summary,
+            isset($data['selection']) && ($first['latest_scan']['status'] ?? null) === 'running' => 'Wait for the running scan and retry list_projects with the same path.',
+            ($data['projects'] ?? null) === [], isset($data['selection']) && ($first['freshness'] ?? null) === 'unscanned'
+                => 'No active graph. With permission, call scan_project on the absolute worktree path under an allowed root.',
+            default => null,
+        };
+        return $why === null ? [] : [['kind' => 'guidance', 'args' => [], 'why' => $why]];
     }
 
     /**
