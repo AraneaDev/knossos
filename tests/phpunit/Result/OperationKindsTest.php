@@ -54,6 +54,7 @@ final class OperationKindsTest extends KnossosTestCase
         ['cli', 'AutostartCommand', 'launcher', 'Cli/AutostartCommand', 'administration', 'autostart'],
         ['cli', 'SelfUpdateCommand', 'launcher', 'Cli/SelfUpdateCommand', 'administration', 'self-update'],
         ['cli', 'EnricherCommand', 'launcher', 'Cli/EnricherCommand', 'administration', 'enricher'],
+        ['cli', 'ClientRepairCommand', 'terminal', 'Install/ClientRepair', 'administration', 'repair-client'],
         ['cli', 'PluginCommand', 'launcher', 'Cli/PluginCommand', 'administration', 'install-agent-plugin'],
         ['cli', 'MaintenanceCommand', 'terminal', 'Cli/Commands', 'administration', 'doctor remove-project cleanup-stale-scans maintain-database'],
         ['cli', 'MaintenanceCommand', 'terminal', 'Cli/MoveProjectCommand', 'administration', 'move-project'],
@@ -221,7 +222,7 @@ final class OperationKindsTest extends KnossosTestCase
             'log_truncated' => 'DatabaseMaintenanceService',
         ],
         'command state' => [
-            'status' => 'GraphBundleService PortableGraphImporter ActiveScanCommand AutostartCommand BriefCommand ClaimCommand SelfUpdateCommand SessionDiffCommand HistoryCommand WarmMetricsCommand WatchCommand SelfUpdater HttpEndpoint BlastRadiusService BoundaryCouplingsService BranchDiffService ChurnService ComponentDetailService DashboardService FileContextService FileDetailService GraphSearchService NotesService PaneCommands PanePages PaneProject PathBetweenService ProjectCatalogQueryService PageRows RescanService SessionChangesService SessionDiffService SnapshotResolver TurnBriefService DoctorService ScanTarget SqliteScanLifecycle SqliteSnapshotArchive SharedWatch',
+            'status' => 'GraphBundleService PortableGraphImporter ActiveScanCommand AutostartCommand BriefCommand ClaimCommand ClientDiagnostics ClientRepair SelfUpdateCommand SessionDiffCommand HistoryCommand WarmMetricsCommand WatchCommand SelfUpdater HttpEndpoint BlastRadiusService BoundaryCouplingsService BranchDiffService ChurnService ComponentDetailService DashboardService FileContextService FileDetailService GraphSearchService NotesService PaneCommands PanePages PaneProject PathBetweenService ProjectCatalogQueryService PageRows RescanService SessionChangesService SessionDiffService SnapshotResolver TurnBriefService DoctorService ScanTarget SqliteScanLifecycle SqliteSnapshotArchive SharedWatch',
             'component_status' => 'GraphSearchService NotesService',
         ],
     ];
@@ -236,6 +237,30 @@ final class OperationKindsTest extends KnossosTestCase
             }
         } finally {
             $this->removeTempTree($root);
+        }
+    }
+
+    public function testClientStatusesDescribeAdministrationOfTheSameMissingLauncher(): void
+    {
+        $home = self::scratchDirectory();
+        $settings = $home . '/.claude.json';
+        $original = json_encode(['mcpServers' => ['knossos' => [
+            'command' => "$home/missing/tools/mcp-serve",
+            'env' => ['KNOSSOS_DATA_DIR' => $home, 'KNOSSOS_ROOTS_FILE' => "$home/roots.json"],
+        ]]], JSON_THROW_ON_ERROR);
+        file_put_contents($settings, $original);
+        $cli = ['env', '-i', "HOME=$home", "KNOSSOS_DATA_DIR=$home", 'PATH=' . getenv('PATH'), PHP_BINARY, self::repositoryRoot() . '/bin/knossos'];
+        [$exit, $stdout] = $this->runFixtureCommandOutput([...$cli, 'doctor', '--clients', '--json']);
+        self::assertSame(1, $exit);
+        $diagnosis = json_decode($stdout, true, flags: JSON_THROW_ON_ERROR)['clients']['claude'];
+        self::assertSame('missing', $diagnosis['launcher']);
+        self::assertSame('error', $diagnosis['status']);
+        [$exit, $stdout] = $this->runFixtureCommandOutput([...$cli, 'repair-client', 'claude', '--json']);
+        self::assertSame(0, $exit);
+        self::assertSame('preview', json_decode($stdout, true, flags: JSON_THROW_ON_ERROR)['status']);
+        self::assertSame($original, file_get_contents($settings));
+        foreach (['ClientDiagnostics.status', 'ClientRepair.status'] as $field) {
+            self::assertSame(['command state'], self::migrationFixtures()[$field] ?? []);
         }
     }
 

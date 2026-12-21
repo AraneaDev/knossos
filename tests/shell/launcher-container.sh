@@ -187,6 +187,15 @@ for sub in history-refresh file-history; do
     esac
 done
 
+# A named worktree selects its own mount, even through a host-only alias.
+ln -s "$OTHER" "$WORK/checkout alias"
+: > "$FAKE_DOCKER_STATE/calls"
+(cd "$PROJECT" && kn list-projects --json "--path=$WORK/checkout alias" --limit=1 </dev/null >/dev/null 2>&1)
+case $(grep '^call \[exec\]' "$FAKE_DOCKER_STATE/calls") in
+    *"[-w] [$OTHER] "*"[/opt/knossos/bin/knossos] [list-projects] [--json] [--path=$OTHER] [--limit=1]") pass 'list-projects --path selects the physical worktree and preserves option order' ;;
+    *) fail "list-projects exec: $(calls)" ;;
+esac
+
 # A hook command passes the project as its first argument, from anywhere.
 : > "$FAKE_DOCKER_STATE/calls"
 (cd / && kn session-brief "$PROJECT/src" </dev/null >/dev/null 2>&1)
@@ -962,6 +971,37 @@ out_call() {
     reset_docker
     out=$(cd "$PROJECT" && TMPDIR="$WORK/tmp" kn "$@" </dev/null 2>&1); status=$?
 }
+for request in relative duplicate missing home; do
+    case $request in
+        relative) out_call list-projects --path=src ;;
+        duplicate) out_call list-projects "--path=$PROJECT" "--path=$OTHER" ;;
+        missing) out_call list-projects "--path=$PROJECT/absent" ;;
+        home) out_call list-projects "--path=$HOME" ;;
+    esac
+    if [ "$status" -eq 1 ] && [ "$(count_calls run)" -eq 0 ] && [ "$(count_calls exec)" -eq 0 ]; then
+        pass "list-projects refuses an invalid worktree before starting a container ($request)"
+    else
+        fail "invalid worktree ($request): $status, $out"
+    fi
+done
+for request in preview execute clients enabled newline; do
+    case $request in
+        preview) out_call repair-client claude ;;
+        execute) out_call repair-client codex --execute ;;
+        clients) out_call doctor --json --clients ;;
+        enabled) out_call doctor --clients=off --clients=yes ;;
+        newline) out_call doctor "--clients=off$NL" ;;
+    esac
+    case $out in *host*) said=yes ;; *) said=no ;; esac
+    if [ "$status" -eq 1 ] && [ "$said" = yes ] && [ "$(count_calls run)" -eq 0 ] && [ "$(count_calls exec)" -eq 0 ]; then
+        pass "client settings stay on the host ($request)"
+    else
+        fail "host command ($request): $status, $out"
+    fi
+done
+out_call doctor --clients --clients=OFF
+if [ "$status" -eq 0 ] && [ "$(count_calls exec)" -eq 1 ]; then pass 'doctor with clients turned off stays available'; else fail "ordinary doctor: $status, $out"; fi
+
 OUT_IN="$PROJECT/out/bundle.json"
 mkdir -p "$PROJECT/out" "$WORK/outside"
 OUT_OUT="$WORK/outside/brief.md"

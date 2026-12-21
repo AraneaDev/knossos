@@ -270,6 +270,31 @@ die() {
     exit 1
 }
 
+# Read a switch like CliOptionParser::flag. The last occurrence before -- wins.
+cli_flag() {
+    switch=$1
+    shift
+    enabled=no
+    for argument in "$@"; do
+        case $argument in
+            --) break ;;
+            "$switch") enabled=yes ;;
+            "$switch"=*)
+                case ${argument#*=} in
+                    [Ff][Aa][Ll][Ss][Ee] | 0 | [Nn][Oo] | [Oo][Ff][Ff]) enabled=no ;;
+                    *) enabled=yes ;;
+                esac
+                ;;
+        esac
+    done
+    [ "$enabled" = yes ]
+}
+
+# The container's HOME is private. Never diagnose or edit it as the host profile.
+if [ "${1-}" = repair-client ] || { [ "${1-}" = doctor ] && cli_flag --clients "$@"; }; then
+    die 'Client settings belong to the host. Run this command with a native Knossos installation or checkout on the host.'
+fi
+
 # What every refusal about the install directory itself says to do: the
 # installer, run again for the same install directory, repairs it in place
 # and keeps the roots list and the settings.
@@ -1093,6 +1118,25 @@ if [ "$takes_path" = yes ] && [ $# -ge 2 ]; then
             fi
             ;;
     esac
+fi
+# list-projects takes its worktree by option. Resolve it on the host so a
+# symlink outside the mount need not be visible inside the container.
+if [ "${1-}" = list-projects ]; then
+    for argument in "$@"; do
+        case $argument in
+            --) break ;;
+            --path=/*)
+                [ -z "$TARGET_GIVEN" ] || die 'Supply --path only once.'
+                TARGET_GIVEN=${argument#--path=}
+                case $TARGET_GIVEN in *["$WHITE"]) die 'Supply the exact absolute worktree directory.' ;; esac
+                # Keep any trailing newline visible until the path is checked.
+                given=$(physical "$TARGET_GIVEN" && printf .) || die 'Choose an existing worktree directory.'
+                TARGET=${given%"$NEWLINE".}
+                case $TARGET in *"$NEWLINE"* | *["$WHITE"]) die 'Supply the exact absolute worktree directory.' ;; esac
+                ;;
+            --path | --path=*) die 'Supply the exact absolute worktree directory.' ;;
+        esac
+    done
 fi
 answer=$(project_root "$TARGET")
 ROOT=${answer%%"$NEWLINE"*}
@@ -1931,6 +1975,7 @@ check-architecture --policies input
 review-diff --budgets input
 review-diff --policies input
 turn-brief --policies input
+list-projects --path project
 architecture-context @2... project
 changed-files-impact @2... project
 test-impact @2... project
@@ -2177,20 +2222,7 @@ JSON=no
 INPUTS=0
 OUTPUT_EXISTING=''
 PENDING="$DATA_REAL/.knossos-files.pending-$$"
-# --json as the CLI reads a flag: on unless it says false, 0, no or off; the
-# last one counts.
-for argument in "$@"; do
-    [ "$argument" != -- ] || break
-    case $argument in
-        --json) JSON=yes ;;
-        --json=*)
-            case $(printf '%s' "${argument#--json=}" | tr '[:upper:]' '[:lower:]') in
-                false | 0 | no | off) JSON=no ;;
-                *) JSON=yes ;;
-            esac
-            ;;
-    esac
-done
+if cli_flag --json "$@"; then JSON=yes; fi
 if [ "$COMMAND" = install-agent-plugin ]; then
     die 'This is a container install: its plugin is managed from the host. Run knossos self-update there, or re-run the installer.'
 fi
@@ -2240,6 +2272,9 @@ if [ $# -gt 0 ]; then
                 place_output "$value"
                 given=$OUTPUT_SCRATCH
                 if [ "$key" = --file ]; then file_named=yes; fi
+                ;;
+            project)
+                if [ "$COMMAND" = list-projects ] && [ "$key" = --path ]; then given=$TARGET; fi
                 ;;
             input) take_input "$value" ;;
             database) take_database "$value" ;;

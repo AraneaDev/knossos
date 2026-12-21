@@ -43,7 +43,7 @@ final class OperationKinds
             'administration' => [
                 ...self::PANE['administration'], 'help', '--help', '-h', 'usage', 'version', '--version',
                 'annotate-component', 'allow-root', 'claim', 'autostart', 'self-update', 'enricher',
-                'install-agent-plugin', 'doctor', 'remove-project', 'move-project', 'export-notes', 'import-notes',
+                'install-agent-plugin', 'doctor', 'repair-client', 'remove-project', 'move-project', 'export-notes', 'import-notes',
                 'cleanup-stale-scans', 'maintain-database',
             ],
             'artifact' => ['export-bundle', 'import-bundle'],
