@@ -830,6 +830,7 @@ php	tests/phpunit/Cli/WarmMetricsCommandTest.php
 php	tests/phpunit/Cli/WatchCommandTest.php
 php	tests/phpunit/Cli/WebCommandTest.php
 php	tests/phpunit/Configuration/EnrichersFileTest.php
+php	tests/phpunit/Configuration/HistoryConfigurationTest.php
 php	tests/phpunit/Configuration/ProjectConfigurationBoundsTest.php
 php	tests/phpunit/Configuration/ProjectConfigurationLoaderTest.php
 php	tests/phpunit/Configuration/ProjectConfigurationSchemaAgreementTest.php

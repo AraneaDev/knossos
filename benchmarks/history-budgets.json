@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "calibration": {
+    "method": "Phase 0 run 77ae4483, three languages. On each matching corpus, 31 local commits touching every source, seven NUL-delimited name-status log reads with rename detection, and a SQLite WITHOUT ROWID membership table only.",
+    "small": {
+      "log_bytes": 18904,
+      "max_log_ms": 10.02,
+      "membership_bytes": 57344
+    },
+    "medium": {
+      "log_bytes": 84376,
+      "max_log_ms": 10.98,
+      "membership_bytes": 258048
+    },
+    "large": {
+      "log_bytes": 275336,
+      "max_log_ms": 21.42,
+      "membership_bytes": 827392
+    }
+  },
+  "rationale": {
+    "source_files": "Select the smallest fitting source count, using large above 300 files.",
+    "subprocess_bytes": "Per Git process, at least 12 times the 31-commit log for a year of daily changes, rounded to the next power of two.",
+    "chunk_ms": "Wall time per chunk, at least 40 times the slowest log read for process guards, attribute checks, parsing and writes.",
+    "retained_bytes": "Per project, at least 120 times sampled membership bytes, rounded to the next power of two. Allows twelve months and tenfold overhead for full records, indexes and overlapping generations. Verify with the full index.",
+    "worker_concurrency": "One history writer per project. Calibration used a single process, so avoid multiplying memory and disk demand."
+  },
+  "sizes": {
+    "small": {
+      "source_files": 18,
+      "subprocess_bytes": 262144,
+      "chunk_ms": 500,
+      "retained_bytes": 8388608,
+      "worker_concurrency": 1
+    },
+    "medium": {
+      "source_files": 90,
+      "subprocess_bytes": 1048576,
+      "chunk_ms": 750,
+      "retained_bytes": 33554432,
+      "worker_concurrency": 1
+    },
+    "large": {
+      "source_files": 300,
+      "subprocess_bytes": 4194304,
+      "chunk_ms": 1500,
+      "retained_bytes": 134217728,
+      "worker_concurrency": 1
+    }
+  }
+}

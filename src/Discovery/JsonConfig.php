@@ -28,9 +28,10 @@ final class JsonConfig
      * that is decided from the first significant byte rather than from the
      * decoded value, because PHP decodes `{}` and `[]` to the same empty array.
      *
+     * @param list<string> $objectFields top-level fields that must be objects when present
      * @return array<string, mixed>
      */
-    public static function decode(string $contents, bool $allowComments = false): array
+    public static function decode(string $contents, bool $allowComments = false, array $objectFields = []): array
     {
         if (str_starts_with($contents, self::BYTE_ORDER_MARK)) {
             $contents = substr($contents, strlen(self::BYTE_ORDER_MARK));
@@ -48,6 +49,17 @@ final class JsonConfig
 
         if (!is_array($decoded) || !str_starts_with(ltrim($contents), '{')) {
             throw new DiscoveryException('Configuration root must be a JSON object.');
+        }
+
+        foreach ($objectFields as $field) {
+            if (!array_key_exists($field, $decoded)) {
+                continue;
+            }
+            // Only empty arrays need a second decode to distinguish [] from {}.
+            $value = $decoded[$field];
+            if (!is_array($value) || ($value === [] ? !is_object(json_decode($contents)->$field ?? null) : array_is_list($value))) {
+                throw new DiscoveryException('PROJECT_CONFIG_INVALID: ' . $field . ' must be an object.');
+            }
         }
 
         return $decoded;

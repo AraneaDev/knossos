@@ -31,7 +31,7 @@ final class ProjectConfigurationLoader
     /** The framework hints knossos.json accepts; the schema's `frameworks` enum must list the same. */
     public const FRAMEWORKS = ['laravel', 'livewire', 'symfony', 'django', 'fastapi', 'flask', 'nextjs', 'nestjs', 'react', 'vue', 'axum', 'actix', 'rocket'];
 
-    public const ROOT_KEYS = ['$schema', 'version', 'ignores', 'limits', 'boundaries', 'frameworks', 'snapshot_retention', 'policies', 'quality_budgets', 'dead_code_suppressions', 'diagnostic_suppressions', 'test_finding_suppressions', 'web_roots', 'enrichers', 'gates'];
+    public const ROOT_KEYS = ['$schema', 'version', 'ignores', 'history', 'limits', 'boundaries', 'frameworks', 'snapshot_retention', 'policies', 'quality_budgets', 'dead_code_suppressions', 'diagnostic_suppressions', 'test_finding_suppressions', 'web_roots', 'enrichers', 'gates'];
     public const BUDGET_KEYS = ['new_cycles', 'boundary_violations', 'error_diagnostics', 'warning_diagnostics', 'hub_degree_growth', 'unreferenced_candidates', 'public_surface_changes', 'new_definite_test_findings'];
 
     /**
@@ -45,6 +45,7 @@ final class ProjectConfigurationLoader
      * {@see \Knossos\Tests\Phpunit\Configuration\ProjectConfigurationSchemaAgreementTest} now does.
      */
     public const LIMIT_KEYS = ['max_files', 'max_file_bytes', 'worker_timeout_ms', 'worker_memory_mb', 'language_concurrency', 'watch_scan_timeout_ms', 'refresh_budget_ms', 'warm_metrics', 'walk_timeout_ms'];
+    public const HISTORY_KEYS = ['enabled', 'days'];
     public const BOUNDARY_KEYS = ['name', 'path_prefix', 'namespace_prefix'];
     public const GATE_KEYS = ['name', 'command', 'applies_to'];
     public const POLICY_KEYS = ['id', 'from_boundary', 'allow_targets', 'deny_targets', 'edge_kinds'];
@@ -69,6 +70,8 @@ final class ProjectConfigurationLoader
             throw new DiscoveryException('PROJECT_CONFIG_VERSION_UNSUPPORTED: version must be 1.');
         }
         $ignores = self::ignores($data['ignores'] ?? []);
+        $history = self::object($data['history'] ?? [], 'history');
+        self::knownKeys($history, self::HISTORY_KEYS, 'history');
         $limits = self::limits($data['limits'] ?? []);
         $retention = self::optionalInteger($data, 'snapshot_retention', 0, 20);
         $frameworks = self::stringList($data['frameworks'] ?? [], 'frameworks', 20);
@@ -110,6 +113,8 @@ final class ProjectConfigurationLoader
             webRoots: $webRoots,
             enrichers: $enrichers,
             gates: $gates,
+            historyEnabled: self::optionalBoolean($history, 'enabled') ?? true,
+            historyDays: self::optionalInteger($history, 'days', 1, 3650) ?? 365,
         );
     }
 
@@ -140,7 +145,7 @@ final class ProjectConfigurationLoader
             throw new DiscoveryException('PROJECT_CONFIG_UNREADABLE: unable to read project configuration.');
         }
 
-        return [$path, JsonConfig::decode($contents, str_ends_with($path, '.jsonc'))];
+        return [$path, JsonConfig::decode($contents, str_ends_with($path, '.jsonc'), objectFields: ['history'])];
     }
 
     /**
