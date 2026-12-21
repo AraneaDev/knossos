@@ -225,6 +225,7 @@ php	src/Git/HistoryGeneration.php
 php	src/Git/HistoryIndex.php
 php	src/Git/HistoryReader.php
 php	src/Git/HistoryRecord.php
+php	src/Git/HistoryRetention.php
 php	src/Git/NotAWorkTree.php
 php	src/Git/ProcessGitHistoryProvider.php
 php	src/Git/ProcessGitWorkingTreeProvider.php

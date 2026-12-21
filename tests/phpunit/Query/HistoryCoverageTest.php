@@ -83,6 +83,57 @@ final class HistoryCoverageTest extends KnossosTestCase
         self::assertSame(5, $impact->data['risk_ranking'][0]['score']);
     }
 
+    public function testBoundaryDiffIsUnknownUntilDeepened(): void
+    {
+        file_put_contents($this->root . '/B.php', '<?php class Other {}');
+        $this->git('add', 'B.php');
+        $this->git('commit', '-qm', 'second');
+        $origin = $this->root . '-origin';
+        rename($this->root, $origin);
+        $this->runFixtureCommand(['git', 'clone', '-q', '--depth=1', 'file://' . $origin, $this->root]);
+        $this->publish();
+        $pane = $this->churn();
+        self::assertContains('shallow', $pane['history']['reasons']);
+        self::assertSame([], $pane['files']);
+        self::assertSame(0, $pane['commits']);
+        $signals = $this->impact()->data['risk_ranking'][0]['change_signals'];
+        self::assertNull($signals['commit_count']);
+        self::assertNull($signals['author_count']);
+        self::assertSame(1, $this->index->current($this->id, $this->root)?->offset);
+
+        $this->git('fetch', '-q', '--unshallow', 'origin');
+        $this->publish();
+        self::assertSame($pane['head'], $this->churn()['head']);
+        self::assertSame(2, $this->churn()['commits']);
+        self::assertSame(1, $this->impact()->data['risk_ranking'][0]['change_signals']['commit_count']);
+    }
+
+    public function testExpiredRecreationSeparatesRanksAndAuthors(): void
+    {
+        $path = $this->root . '/A.php';
+        $source = file_get_contents($path);
+        $this->git('rm', 'A.php');
+        $this->oldCommit();
+        file_put_contents($path, $source . "\n");
+        $this->git('add', 'A.php');
+        $this->oldCommit();
+        file_put_contents($path, $source);
+        $this->git('commit', '-qam', 'edit', '--author=Other <other@example.test>');
+        $this->publish();
+        $pane = $this->churn();
+        self::assertSame(2, $pane['commits']);
+        self::assertSame(1, $pane['files'][0]['commits']);
+        $signals = $this->impact()->data['risk_ranking'][0]['change_signals'];
+        self::assertSame(1, $signals['commit_count']);
+        self::assertSame(1, $signals['author_count']);
+    }
+
+    private function oldCommit(): void
+    {
+        $this->runFixtureCommand(['env', 'GIT_COMMITTER_DATE=2020-01-01T00:00:00Z', 'git', '-C', $this->root,
+            '-c', 'user.name=Private', '-c', 'user.email=private@example.test', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'old']);
+    }
+
     public function testShallowIsNotEmpty(): void
     {
         $this->missing('absent');

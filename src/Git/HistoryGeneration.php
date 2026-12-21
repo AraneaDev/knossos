@@ -41,6 +41,20 @@ final readonly class HistoryGeneration
      */
     public function records(?RequestBudget $budget = null): iterable
     {
+        foreach ($this->walk($budget) as $row) {
+            if ($row['timestamp'] >= $this->cutoff) {
+                yield $row;
+            }
+        }
+    }
+
+    /**
+     * Include non-counting transitions between retained commits. Compacted
+     * transitions have no Git identity, only a unique traversal position.
+     * @return iterable<Membership>
+     */
+    private function walk(?RequestBudget $budget): iterable
+    {
         if ($this->open === null || $this->id === null) {
             throw new RuntimeException('History unavailable.');
         }
@@ -52,11 +66,13 @@ final readonly class HistoryGeneration
                 throw new RuntimeException('History superseded.');
             }
             $rows = $db->prepare(<<<'SQL'
-                SELECT c.commit_id, c.timestamp, c.author_key, m.path, m.kind, m.from_path
+                SELECT coalesce(c.commit_id, c.batch || ':' || c.position) AS commit_id,
+                       coalesce(c.timestamp, -1) AS timestamp, coalesce(c.author_key, '') AS author_key,
+                       m.path, m.kind, m.from_path
                 FROM commits c CROSS JOIN memberships m USING (batch, position)
-                WHERE c.batch BETWEEN ? AND ? AND c.timestamp >= ? ORDER BY c.batch DESC, c.position, m.path
+                WHERE c.batch BETWEEN ? AND ? ORDER BY c.batch DESC, c.position, m.path
                 SQL);
-            $rows->execute([$published['first_batch'], $published['batch'], $published['cutoff']]);
+            $rows->execute([$published['first_batch'], $published['batch']]);
             while ($row = $rows->fetch(PDO::FETCH_ASSOC)) {
                 if ($budget?->spent()) {
                     throw new GitTimeout('History read timed out.');
@@ -81,7 +97,8 @@ final readonly class HistoryGeneration
         $authors = $latest = $names = $counts = $renames = $seen = [];
         $commit = null;
         $total = 0;
-        foreach ($this->records($budget) as $row) {
+        $since = max($since, $this->cutoff ?? 0);
+        foreach ($this->walk($budget) as $row) {
             if ($row['commit_id'] !== $commit) {
                 foreach ($renames as $source => $destination) {
                     $names[$source] = $destination;

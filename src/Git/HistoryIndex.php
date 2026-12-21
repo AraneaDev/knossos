@@ -8,7 +8,6 @@ use Closure;
 use InvalidArgumentException;
 use Knossos\Configuration\ProjectConfiguration;
 use Knossos\Configuration\ProjectConfigurationLoader;
-use Knossos\Discovery\FilesystemContentReader;
 use Knossos\Query\RequestBudget;
 use Knossos\Roots\AllowedRoots;
 use Knossos\Roots\RootGuard;
@@ -112,7 +111,7 @@ final readonly class HistoryIndex
             if ($this->matches($published, $target) && ($published['oldest'] === null || $published['oldest'] >= $target['cutoff'])) {
                 if ($write) {
                     $db->exec("DELETE FROM generations WHERE slot='stage'");
-                    $this->clean($db, $published, $budget, true);
+                    HistoryRetention::clean($db, $published, $budget, true);
                     $db->exec('COMMIT');
                 }
                 $excluded = $paths === [] ? [] : (new HistoryReader($config, $files, $this->runner))->excluded($root, $paths, $budget);
@@ -324,19 +323,9 @@ final readonly class HistoryIndex
             throw new RuntimeException('Invalid history scope.');
         }
         [$file, $shallow, $head] = $lines;
-        $boundary = '';
-        if ($shallow === 'true') {
-            if (!is_file($file) || realpath($file) !== $file) {
-                throw new RuntimeException('Invalid shallow file.');
-            }
-            $content = (new FilesystemContentReader())->read($file, $limits['subprocess_bytes']);
-            if ($content->oversized) {
-                throw new GitOutputLimitExceeded('Shallow boundary exceeds budget.');
-            }
-            $boundary = $content->bytes ?? throw new RuntimeException('Missing shallow boundary.');
-        }
+        $boundary = $shallow === 'true' ? implode("\n", array_keys(HistoryReader::boundaries($file, $limits['subprocess_bytes']))) : '';
         return [
-            'scope' => hash('sha256', implode("\0", [$project, $root, $fingerprint, $limits['retained_bytes'], $shallow, $boundary])),
+            'scope' => hash('sha256', implode("\0", ['history-v2', $project, $root, $fingerprint, $limits['retained_bytes'], $shallow, $boundary])),
             'head' => $head, 'shallow' => (int) ($shallow === 'true'),
             'cutoff' => max(0, ($this->clock === null ? time() : ($this->clock)()) - $config->historyDays * 86400),
         ];
@@ -371,7 +360,7 @@ final readonly class HistoryIndex
         if (!$resume) {
             $db->exec("DELETE FROM generations WHERE slot='stage'");
         }
-        if (!$this->clean($db, $published, $budget, !$resume)) {
+        if (!HistoryRetention::clean($db, $published, $budget, !$resume)) {
             return new HistoryGeneration('building', ['capped'], head: $target['head'], cutoff: $target['cutoff']);
         }
         if (!$resume) {
@@ -426,45 +415,12 @@ final readonly class HistoryIndex
             $db->exec('BEGIN IMMEDIATE');
             $published = $db->query("SELECT * FROM generations WHERE slot='published'")->fetch(PDO::FETCH_ASSOC);
             if ($published) {
-                $this->clean($db, $published, $budget, false);
+                HistoryRetention::clean($db, $published, $budget, false);
             }
             $db->exec('COMMIT');
         } catch (PDOException|GitTimeout) {
             // A busy reader or writer can defer reclamation to the next batch.
         }
-    }
-
-    /**
-     * Limit each cascading delete to a single bounded commit. Keep a
-     * matching in-progress traversal intact even if its cutoff is older.
-     *
-     * @param array<string,mixed>|null $published
-     */
-    private function clean(PDO $db, ?array $published, RequestBudget $budget, bool $abandon): bool
-    {
-        $high = $published['batch'] ?? 0;
-        $removed = false;
-        $rules = [
-            'batch < ?' => [$published['first_batch'] ?? 0],
-            'timestamp < ? AND batch <= ?' => [$published['cutoff'] ?? 0, $high],
-        ];
-        if ($abandon) {
-            $rules['batch > ?'] = [$high];
-        }
-        foreach ($rules as $where => $values) {
-            $delete = $db->prepare("DELETE FROM commits WHERE (batch,position) = (SELECT batch,position FROM commits WHERE $where LIMIT 1)");
-            do {
-                $delete->execute($values);
-                $removed = $removed || $delete->rowCount() > 0;
-                if ($budget->spent()) {
-                    if (!$removed) {
-                        throw new GitTimeout('History budget spent.');
-                    }
-                    return false;
-                }
-            } while ($delete->rowCount() > 0);
-        }
-        return true;
     }
 
     /**
@@ -503,7 +459,7 @@ final readonly class HistoryIndex
      */
     private function ingest(PDO $db, array &$stage, string $root, ProjectConfiguration $config, int $files, RequestBudget $budget): void
     {
-        $reader = new HistoryReader($config, $files, $this->runner, $stage['offset']);
+        $reader = new HistoryReader($config, $files, $this->runner, $stage['offset'], preserveContinuity: true);
         $commit = $db->prepare('INSERT INTO commits VALUES (?,?,?,?,?)');
         $membership = $db->prepare('INSERT INTO memberships VALUES (?,?,?,?,?)');
         $start = $stage['offset'];

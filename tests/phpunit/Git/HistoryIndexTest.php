@@ -261,6 +261,92 @@ final class HistoryIndexTest extends KnossosTestCase
         self::assertSame(['a' => 1, 'b' => 2], $result['counts']);
     }
 
+    public function testLargeShallowSnapshotDoesNotConsumeTheDiffBudget(): void
+    {
+        file_put_contents($this->repo . '/.git/shallow', $this->git('rev-parse', 'HEAD') . "\n");
+        $runner = $this->runner(static function (array $command): void {
+            if (in_array('--raw', $command, true)) {
+                throw new GitOutputLimitExceeded('synthetic root exceeds page limit');
+            }
+        });
+        $view = $this->refresh($this->index($runner));
+        self::assertSame('current', $view->state);
+        self::assertSame(['shallow'], $view->reasons);
+        self::assertSame(1, $view->offset);
+        self::assertSame([], $view->activity(0)['counts']);
+    }
+
+    public function testExpiryPreservesLifetimeBoundariesAcrossBatches(): void
+    {
+        $this->refresh();
+        $date = gmdate('c', $this->now - 100 * 86400);
+        $this->git('rm', 'a');
+        $this->datedCommit($date);
+        file_put_contents($this->repo . '/a', 'new');
+        $this->git('add', 'a');
+        $this->datedCommit($date);
+        file_put_contents($this->repo . '/a', 'edit');
+        $this->git('commit', '-qam', 'edit');
+        $before = $this->compare();
+        self::assertSame(['a' => 2], $before->activity(0)['counts']);
+        self::assertSame(['a' => 1], $before->activity($this->now - 30 * 86400)['counts']);
+        $this->now += 300 * 86400;
+        $after = $this->compare();
+        self::assertCount(2, iterator_to_array($after->records()));
+        self::assertSame(2, $after->activity(0)['commits']);
+        self::assertSame(['a' => 1], $after->activity(0)['counts']);
+        $db = new PDO('sqlite:' . $this->index->path('p'));
+        self::assertSame(2, $db->query('SELECT count(*) FROM commits WHERE commit_id IS NULL AND timestamp IS NULL AND author_key IS NULL')->fetchColumn());
+        $this->now += 70 * 86400;
+        self::assertSame([], $this->compare()->activity(0)['counts']);
+        self::assertSame(0, $db->query('SELECT count(*) FROM memberships')->fetchColumn());
+    }
+
+    public function testExpiredRenameLinksOnlyTheCorrectLifetime(): void
+    {
+        $this->refresh();
+        $this->git('mv', 'a', 'b');
+        $this->datedCommit('2020-01-01T00:00:00Z');
+        $view = $this->compare();
+        self::assertSame(['b' => 1], $view->activity(0)['counts']);
+        self::assertSame(1, $view->activity(0)['commits']);
+    }
+
+    public function testCheckpointIncludesExpiredTransitionsAndSkipsOlderTail(): void
+    {
+        $this->datedCommit('2020-01-01T00:00:00Z', '--amend');
+        $this->commit('b');
+        $this->git('mv', 'b', 'c');
+        $this->datedCommit('2020-01-01T00:00:00Z');
+        $this->commit('d');
+        $runner = $this->runner(static function (array $command): void {
+            if (in_array('log', $command, true)) {
+                if (!in_array('--max-count=1', $command, true)) {
+                    throw new GitOutputLimitExceeded('single records only');
+                }
+                if (in_array('--skip=2', $command, true)) {
+                    throw new GitTimeout('interrupt after expired rename');
+                }
+            }
+        });
+        $stage = $this->refresh($this->index($runner));
+        self::assertSame('building', $stage->state);
+        self::assertSame(2, $stage->offset);
+        $runner = $this->runner();
+        $view = $this->compare($this->index($runner));
+        self::assertContains('--skip=2', $runner->commandsWith('log')[0]);
+        self::assertSame(3, $view->offset);
+        self::assertSame(['d' => 1, 'c' => 1], $view->activity(0)['counts']);
+        self::assertSame(['d' => 1], $view->activity(0, maxCommits: 1)['counts']);
+        self::assertCount(2, iterator_to_array($view->records()));
+    }
+
+    private function datedCommit(string $date, string ...$args): void
+    {
+        $this->runFixtureCommand(['env', 'GIT_COMMITTER_DATE=' . $date, 'git', '-C', $this->repo,
+            '-c', 'user.name=Old', '-c', 'user.email=old@example.test', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'dated', ...$args]);
+    }
+
     public function testExpiryUsesExactSecondsAndRecoversFromClockReversal(): void
     {
         $this->now = (int) $this->git('show', '-s', '--format=%ct') + 365 * 86400;

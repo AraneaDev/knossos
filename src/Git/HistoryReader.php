@@ -34,6 +34,7 @@ final class HistoryReader
         int $sourceFiles = 0,
         ?GitProcessRunnerInterface $runner = null,
         private readonly int $offset = 0,
+        private readonly bool $preserveContinuity = false,
     ) {
         $limits = ProjectConfiguration::historyLimits($sourceFiles);
         $this->chunkMs = $limits['chunk_ms'];
@@ -81,26 +82,60 @@ final class HistoryReader
             $this->deadline = hrtime(true) + $this->chunkMs * 1_000_000;
             $root = realpath($root) ?: throw new RuntimeException('Missing worktree.');
             $shallow = trim($this->git($root, $budget, ['rev-parse', '--is-shallow-repository']));
+            $boundaries = [];
             if ($shallow === 'true') {
+                $file = rtrim($this->git($root, $budget, ['rev-parse', '--path-format=absolute', '--git-path', 'shallow']), "\n");
+                $boundaries = self::boundaries($file, $this->bytes);
                 $this->reasons[] = 'shallow';
             } elseif ($shallow !== 'false') {
                 throw new RuntimeException('Unknown shallow boundary.');
             }
             [$matcher, $ignores] = $this->filters($root, $budget);
             $range = $base === null ? $head : $base . '..' . $head;
-            $size = 128;
-            do {
-                $page = $this->page($root, $range, $since, $size, $budget);
+            // A new batch may have older, still-live parents in the published
+            // prefix. A rebuild only needs transitions up to its last live row.
+            $last = $this->preserveContinuity && $base === null && $since > 0
+                ? $this->lastInWindow($root, $head, $since, $budget) : null;
+            if ($last === '') {
+                return;
+            }
+            $window = $this->preserveContinuity ? [] : ['--since-as-filter=' . gmdate('Y-m-d\TH:i:s\Z', $since)];
+            $limit = 128;
+            while (true) {
+                [$size, $done] = $this->pageLimit($root, $range, $window, $boundaries, $last, $limit, $budget);
+                if ($size === 0) {
+                    ++$this->next;
+                    if ($done) {
+                        return;
+                    }
+                    continue;
+                }
+                $requested = $size;
+                $page = $this->page($root, $range, $window, $size, $budget);
+                if ($size < $requested) {
+                    $limit = $size;
+                    $done = false;
+                }
                 $included = $this->included($root, $page, $matcher, $ignores, $budget);
                 foreach ($page as $record) {
                     $this->remaining($budget);
-                    $filtered = $record->filtered($included);
                     ++$this->next;
+                    // Git emits a synthetic add for every file at a shallow root.
+                    if (isset($boundaries[$record->commitId])) {
+                        continue;
+                    }
+                    $filtered = $record->filtered($included);
+                    if ($record->timestamp < $since) {
+                        $filtered = $filtered->transitions();
+                    }
                     if ($filtered->changes !== []) {
                         yield $filtered;
                     }
                 }
-            } while (count($page) === $size);
+                if ($done || count($page) < $size) {
+                    return;
+                }
+            }
         } catch (GitTimeout|GitOutputLimitExceeded) {
             $this->reasons[] = 'capped';
         } catch (RuntimeException|InvalidArgumentException) {
@@ -108,21 +143,92 @@ final class HistoryReader
         }
     }
 
+    /** Read the same bounded shallow set for identity checks and diff exclusion.
+     * @return array<string,true>
+     */
+    public static function boundaries(string $file, int $bytes): array
+    {
+        if (!is_file($file) || realpath($file) !== $file) {
+            throw new RuntimeException('Invalid shallow file.');
+        }
+        $content = (new FilesystemContentReader())->read($file, $bytes);
+        if ($content->oversized) {
+            throw new GitOutputLimitExceeded('Shallow boundary exceeds budget.');
+        }
+        $result = [];
+        foreach (explode("\n", trim($content->bytes ?? '')) as $id) {
+            if (!HistoryRecord::validId($id)) {
+                throw new RuntimeException('Invalid shallow boundary.');
+            }
+            $result[$id] = true;
+        }
+        return $result;
+    }
+
+    /**
+     * Ask for a count and one id so neither output grows with history.
+     * Keep the same path simplification and traversal order as the raw log.
+     */
+    private function lastInWindow(string $root, string $head, int $since, RequestBudget $budget): string
+    {
+        $range = ['--no-merges', '--full-history', '--topo-order', '--since-as-filter=' . gmdate('Y-m-d\TH:i:s\Z', $since), $head, '--', '.'];
+        $count = trim($this->git($root, $budget, ['rev-list', '--count', ...$range]));
+        if (!ctype_digit($count)) {
+            throw new RuntimeException('Invalid history count.');
+        }
+        if ($count === '0') {
+            return '';
+        }
+        $last = trim($this->git($root, $budget, ['rev-list', '--max-count=1', '--skip=' . ((int) $count - 1), ...$range]));
+        if (!HistoryRecord::validId($last)) {
+            throw new RuntimeException('Invalid history endpoint.');
+        }
+        return $last;
+    }
+
+    /**
+     * Avoid requesting synthetic root diffs or any history beyond the final
+     * live commit. A zero limit consumes one boundary without a raw diff.
+     * @param list<string> $window
+     * @param array<string,true> $boundaries
+     * @return array{int,bool} raw page size and whether it ends the walk
+     */
+    private function pageLimit(string $root, string $range, array $window, array $boundaries, ?string $last, int $limit, RequestBudget $budget): array
+    {
+        if ($boundaries === [] && $last === null) {
+            return [$limit, false];
+        }
+        $ids = $this->git($root, $budget, [
+            'rev-list', '--no-merges', '--full-history', '--topo-order', ...$window,
+            '--skip=' . $this->next, '--max-count=' . $limit, $range, '--', '.',
+        ]);
+        foreach (explode("\n", trim($ids)) as $i => $id) {
+            if (isset($boundaries[$id])) {
+                return [$i, $i === 0 && $id === $last];
+            }
+            if ($id === $last) {
+                return [$i + 1, true];
+            }
+        }
+        return [$limit, false];
+    }
+
     /**
      * Keep all reachable sides of merges, including commits behind a parent
      * with an older timestamp. Reduce the page on an output overflow, down
      * to a single indivisible commit.
      *
+     * @param list<string> $window
      * @return list<HistoryRecord>
      */
-    private function page(string $root, string $range, int $since, int &$size, RequestBudget $budget): array
+    private function page(string $root, string $range, array $window, int &$size, RequestBudget $budget): array
     {
         while (true) {
             try {
                 $output = $this->git($root, $budget, [
                     'log', '--root', '--no-merges', '--full-history', '--topo-order', '--relative',
                     '--no-ext-diff', '--no-textconv', '--no-notes', '--no-color', '--no-decorate',
-                    '--since-as-filter=' . gmdate('Y-m-d\TH:i:s\Z', $since),
+                    ...$window,
                     '--skip=' . $this->next, '--max-count=' . $size,
                     '--format=%x00H%x1f%H%x1f%ct%x1f%ae', '-z', '--raw', '--no-abbrev',
                     '--find-renames', '--find-copies-harder', '--find-copies', $range, '--', '.',

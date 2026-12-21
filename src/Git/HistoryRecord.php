@@ -91,6 +91,13 @@ final readonly class HistoryRecord
         return new self($this->commitId, $this->timestamp, $this->authorKey, $changes);
     }
 
+    /** An expired change can close or redirect a lifetime, but cannot add activity. */
+    public function transitions(): self
+    {
+        $changes = array_filter($this->changes, static fn(array $change): bool => in_array($change['kind'], ['A', 'D', 'C', 'R'], true));
+        return new self($this->commitId, $this->timestamp, '', array_values($changes));
+    }
+
     /** Accept only complete Git SHA-1 or SHA-256 object names. */
     public static function validId(string $id): bool
     {
