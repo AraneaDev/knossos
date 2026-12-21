@@ -9,6 +9,7 @@ use Knossos\Configuration\ProjectConfiguration;
 use Knossos\Discovery\FilesystemContentReader;
 use Knossos\Discovery\GitIgnoreRules;
 use Knossos\Discovery\IgnoreMatcher;
+use Knossos\Discovery\SourceClassifier;
 use Knossos\Query\RequestBudget;
 use RuntimeException;
 
@@ -84,7 +85,8 @@ final class HistoryReader
             } elseif ($shallow !== 'false') {
                 throw new RuntimeException('Unknown shallow boundary.');
             }
-            $matcher = new IgnoreMatcher($this->configuration->ignores);
+            [$roots] = $this->listing($root, $budget);
+            $matcher = new IgnoreMatcher($this->configuration->ignores, static fn(string $dir): bool => isset($roots[$dir]));
             $ignores = new GitIgnoreRules(fn(string $dir): ?string => $this->contents($root . ($dir === '' ? '' : '/' . $dir) . '/.gitignore'));
             $range = $base === null ? $head : $base . '..' . $head;
             $size = 128;
@@ -237,26 +239,72 @@ final class HistoryReader
                 $prefix .= '../';
                 $patterns[] = $prefix . '.gitattributes';
             }
-            $listing = $this->git($root, $budget, ['ls-files', '-z', '--stage', '--cached', '--others', '--', ...$patterns]);
-            foreach (explode("\0", $listing) as $entry) {
-                $path = preg_replace('/^[0-7]{6} [a-f0-9]+ [0-3]\t/', '', $entry);
-                if (is_string($path) && in_array(basename($path), ['.gitignore', '.gitattributes'], true)) {
-                    $file = $root . '/' . $path;
-                    if (str_starts_with($path, '../')) {
-                        $file = dirname($root, substr_count($path, '../')) . '/.gitattributes';
-                    }
-                    $files[] = $file;
-                }
+            [$roots, $listing] = $this->listing($root, $budget, $patterns);
+            foreach ($listing as $path) {
+                $files[] = str_starts_with($path, '../')
+                    ? dirname($root, substr_count($path, '../')) . '/.gitattributes'
+                    : $root . '/' . $path;
             }
             $hash = hash_init('sha256');
-            hash_update($hash, $listing);
+            $ignoreCase = $this->git($root, $budget, ['config', '--type=bool', '--default=false', '--get', 'core.ignoreCase']);
+            hash_update($hash, $ignoreCase . "\0" . implode("\0", array_keys($roots)) . "\0\0" . implode("\0", array_keys($listing)));
             foreach ($files as $file) {
                 $this->remaining($budget);
                 $contents = $this->contents($file);
-                hash_update($hash, "\0" . $file . "\0" . ($contents === null ? '-' : hash('sha256', $contents)));
+                hash_update($hash, "\0" . ($contents === null ? '-' : hash('sha256', $contents)));
             }
             return hash_final($hash);
         });
+    }
+
+    /**
+     * Ask Git for candidate manifests, including untracked ones. Omit
+     * dependency trees using the non-overridable exclusions from discovery.
+     * Keep the same byte ceiling as history pages, even in wide worktrees.
+     * Only fingerprinting needs the additional attribute and ignore files.
+     *
+     * @param list<string> $patterns
+     * @return array{array<string|int, true>, array<string, string>}
+     */
+    private function listing(string $root, RequestBudget $budget, array $patterns = []): array
+    {
+        $rules = (new IgnoreMatcher([]))->workerRules();
+        $args = [
+            'ls-files', '-z', '--stage', '--cached', '--others', '--',
+            ':(icase)*composer.json', ':(icase)*package.json', ':(icase)*cargo.toml',
+            ':(icase)*pyproject.toml', ':(icase)*requirements*.txt',
+            ':(icase)*tsconfig*.json', ':(icase)*jsconfig*.json', ...$patterns,
+        ];
+        foreach ($rules['segments'] as $segment) {
+            $args[] = ':(exclude,glob)**/' . $segment . '/**';
+        }
+
+        clearstatcache(true);
+        $roots = $filters = [];
+        foreach (explode("\0", $this->git($root, $budget, $args)) as $entry) {
+            $this->remaining($budget);
+            $path = preg_replace('/^[0-7]{6} [a-f0-9]+ [0-3]\t/', '', $entry);
+            if ($path === null || $path === '') {
+                continue;
+            }
+            $name = basename($path);
+            if (in_array($name, ['.gitignore', '.gitattributes'], true)) {
+                $filters[$entry] = $path;
+                continue;
+            }
+            // An unstaged deletion still appears in the index. Match the
+            // live directory listing used by TreeWalker, without following
+            // symlink directories or inspecting the contents of manifests.
+            $directory = dirname($path);
+            if ($directory !== '.' && SourceClassifier::isManifest($name)
+                && realpath($root . '/' . $directory) === $root . '/' . $directory
+                && @lstat($root . '/' . $path) !== false) {
+                $roots[$directory] = true;
+            }
+        }
+        ksort($roots, SORT_STRING);
+        ksort($filters, SORT_STRING);
+        return [$roots, $filters];
     }
 
     /** Read regular filter files only, refusing indirection and partial reads. */

@@ -224,6 +224,69 @@ final class HistoryReaderTest extends KnossosTestCase
         }
     }
 
+    public function testNestedBuildOutputTracksManifestRootsInTheFingerprint(): void
+    {
+        $app = $this->root . '/packages/app';
+        mkdir($app . '/dist', 0700, true);
+        file_put_contents($app . '/dist/out.js', 'compiled');
+        $head = $this->commit();
+        $reader = new HistoryReader();
+        $first = $reader->fingerprint($this->root, self::budget());
+        $rows = iterator_to_array($reader->read($this->root, $head, null, 0, self::budget()));
+        self::assertSame('packages/app/dist/out.js', $rows[0]->changes[0]['path']);
+
+        file_put_contents($app . '/package.json', '{}');
+        self::assertSame([], iterator_to_array($reader->read($this->root, $head, null, 0, self::budget())));
+        self::assertSame([], $reader->reasons());
+        self::assertNotSame($first, $reader->fingerprint($this->root, self::budget()));
+
+        $this->git('add', 'nested/packages/app/package.json');
+        unlink($app . '/package.json');
+        self::assertSame($first, $reader->fingerprint($this->root, self::budget()));
+        self::assertEquals($rows, iterator_to_array($reader->read($this->root, $head, null, 0, self::budget())));
+    }
+
+    public function testManifestScopeDoesNotFollowSymlinksOrDependOnAbsoluteWorktreePaths(): void
+    {
+        $other = $this->repo . '/other';
+        mkdir($other);
+        $reader = new HistoryReader();
+        foreach ([$this->root, $other] as $dir) {
+            file_put_contents($dir . '/.gitattributes', "*.g.php generated\n");
+        }
+        $scope = $reader->fingerprint($this->root, self::budget());
+        self::assertSame($scope, $reader->fingerprint($other, self::budget()));
+        mkdir($this->root . '/app');
+        file_put_contents($this->root . '/app/package.json', '{}');
+        $this->git('add', 'nested/app/package.json');
+        rename($this->root . '/app', $this->repo . '/outside');
+        symlink($this->repo . '/outside', $this->root . '/app');
+        self::assertSame($scope, $reader->fingerprint($this->root, self::budget()));
+    }
+
+    public function testAttributeCaseSettingInvalidatesReuseAndResume(): void
+    {
+        file_put_contents($this->root . '/.gitattributes', "*.php generated\n");
+        $base = $this->commit();
+        foreach (['first', 'second', 'third'] as $contents) {
+            file_put_contents($this->root . '/UPPER.PHP', $contents);
+            $head = $this->commit();
+        }
+        $this->git('config', 'core.ignoreCase', 'false');
+        $reader = new HistoryReader();
+        $resume = new HistoryReader(offset: 1);
+        $scope = $reader->fingerprint($this->root, self::budget());
+        self::assertSame($scope, $resume->fingerprint($this->root, self::budget()));
+        self::assertCount(3, iterator_to_array($reader->read($this->root, $head, $base, 0, self::budget())));
+        self::assertCount(2, iterator_to_array($resume->read($this->root, $head, $base, 0, self::budget())));
+
+        $this->git('config', 'core.ignoreCase', 'true');
+        self::assertNotSame($scope, $reader->fingerprint($this->root, self::budget()));
+        self::assertNotSame($scope, $resume->fingerprint($this->root, self::budget()));
+        self::assertSame([], iterator_to_array($reader->read($this->root, $head, $base, 0, self::budget())));
+        self::assertSame([], $reader->reasons());
+    }
+
     private static function budget(): RequestBudget
     {
         return RequestBudget::start(5000, static fn(): int => hrtime(true));
