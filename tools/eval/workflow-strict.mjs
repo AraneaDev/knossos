@@ -127,6 +127,34 @@ function shopHop({ nodes, kind, evidence }) {
     );
 }
 
+const shopTests = [
+    "tests/CartTest.php",
+    "tests/PriceMockTest.php",
+    "tests/PriceTest.php",
+    "tests/QuoteTest.php",
+];
+const shopWiring = ["tests/WiringTest.php"];
+
+function fixedImpact(fixture, o) {
+    const shop = fixture === "trace";
+    const tests = shop ? shopTests : [];
+    const wiring = shop ? shopWiring : [];
+    // Recall scores only the three behavior tests. A complete answer also
+    // includes the mock and accounts separately for application wiring.
+    return (
+        (!shop || o.topFive?.recall === 1) &&
+        Array.isArray(o.tests) &&
+        isDeepStrictEqual(o.tests.toSorted(), tests) &&
+        isDeepStrictEqual(o.wiring, wiring) &&
+        o.presentation?.test_files?.found === tests.length &&
+        o.presentation?.test_files_via_wiring?.found === wiring.length &&
+        o.summary ===
+            (shop
+                ? "4 test files statically exercise the change. 1 more reach it only through a composition root that builds the application (test_files_via_wiring)."
+                : "0 test files statically exercise the change.")
+    );
+}
+
 export function strictEvidence(fixture, row, rows) {
     const { caseId, args, observations: o } = row;
     if (!o || !(row.bytes > 0) || (!row.beforeDispatch && !row.snapshot))
@@ -134,11 +162,12 @@ export function strictEvidence(fixture, row, rows) {
     if (caseId === "scan") return o.degraded?.length === 0;
     if (o.answer?.state !== "complete" && /\b0 test files?\b/i.test(o.summary))
         return false;
-    if (fixture === "trace" && ["default", "limit-five"].includes(caseId))
-        return (
-            o.topFive?.recall === 1 &&
-            isDeepStrictEqual(o.wiring, ["tests/WiringTest.php"])
-        );
+    if (
+        ["trace", "fan-in", "bulk-history"].includes(fixture) &&
+        (["default", "limit-five"].includes(caseId) ||
+            (caseId === "deadline" && o.answer?.state === "complete"))
+    )
+        return fixedImpact(fixture, o);
     if (!caseId.endsWith(":suggested")) return true;
     const name = caseId.slice(0, -":suggested".length);
     const impact = rows.find((r) => r.caseId === name + ":impact");
@@ -231,15 +260,9 @@ export function strictParity({ profiles, answers }) {
         [["tests/PriceMockTest.php", ["cost"], true]],
     );
     assert.equal(impact.evidence[0].path, "tests/CartTest.php");
-    const paths = [
-        "tests/CartTest.php",
-        "tests/PriceMockTest.php",
-        "tests/PriceTest.php",
-        "tests/QuoteTest.php",
-    ];
     assert.deepEqual(
         page.data.rows.map((r) => r.path),
-        paths.slice(1),
+        shopTests.slice(1),
     );
     assert.deepEqual(expired.answer, {
         state: "inconclusive",
@@ -310,11 +333,11 @@ export function strictParity({ profiles, answers }) {
     );
     assert.deepEqual(
         mixed.data.test_files.map((t) => t.path),
-        paths,
+        shopTests,
     );
     assert.deepEqual(
         mixed.data.test_files_via_wiring.map((t) => t.path),
-        ["tests/WiringTest.php"],
+        shopWiring,
     );
     assert.equal(after.summary, "1 test-fidelity finding.");
     assert.equal(stale.freshness.state, "stale");

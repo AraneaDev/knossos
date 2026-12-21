@@ -77,6 +77,22 @@ import path from "node:path";
 import { prepareWorkflow, SIZING_WORKFLOW_IDS } from "./workflows.mjs";
 import { probe } from "./probe.mjs";
 
+function checkImpactMutations(fixture, rows, mutations) {
+    for (const row of rows.filter((r) =>
+        ["default", "limit-five"].includes(r.caseId),
+    )) {
+        const check = (r) => verdict("candidate", fixture, r, rows, true);
+        expect(check(row)).toBe("pass");
+        for (const [name, mutate] of Object.entries(mutations)) {
+            const copy = globalThis.structuredClone(row);
+            mutate(copy.observations);
+            expect
+                .soft(check(copy), row.caseId + ": " + name)
+                .toBe("unexpected-failure");
+        }
+    }
+}
+
 it.each(SIZING_WORKFLOW_IDS)(
     "measures a real input in %s without assuming a flow exists",
     async (id) => {
@@ -96,6 +112,30 @@ it.each(SIZING_WORKFLOW_IDS)(
                 "unresolved",
             ]);
             expect(rows[1].observations.unresolved).toEqual([]);
+            checkImpactMutations(id, rows, {
+                invented(o) {
+                    o.tests = ["tests/InventedTest.php"];
+                    o.presentation.test_files = {
+                        found: 1,
+                        shown: 1,
+                        more: false,
+                    };
+                    o.summary = "1 test file statically exercises the change.";
+                },
+                inventedWiring(o) {
+                    o.wiring = ["tests/WiringTest.php"];
+                    o.presentation.test_files_via_wiring = {
+                        found: 1,
+                        shown: 1,
+                        more: false,
+                    };
+                    o.summary =
+                        "1 test file reaches the change only through application wiring.";
+                },
+                wrongCount(o) {
+                    o.summary = "1 test file statically exercises the change.";
+                },
+            });
         } finally {
             await rm(root, { recursive: true, force: true });
         }
@@ -348,6 +388,35 @@ it("requires a real source hop for every strict fixture replay", async () => {
             fixture,
             transport: "2026-07-28",
             limits: { strict: true },
+        });
+        checkImpactMutations("trace", rows, {
+            zero(o) {
+                o.summary = "0 test files statically exercise the change.";
+            },
+            wrongWiringCount(o) {
+                o.summary = o.summary.replace("1 more", "2 more");
+            },
+            missingMock(o) {
+                o.tests = o.tests.filter(
+                    (path) => path !== "tests/PriceMockTest.php",
+                );
+                o.presentation.test_files = { found: 3, shown: 3, more: false };
+                o.summary = o.summary.replace("4 test", "3 test");
+            },
+            fabricated(o) {
+                o.tests[o.tests.indexOf("tests/PriceMockTest.php")] =
+                    "tests/InventedTest.php";
+            },
+            hiddenTests(o) {
+                o.presentation.test_files = { found: 5, shown: 4, more: true };
+            },
+            hiddenWiring(o) {
+                o.presentation.test_files_via_wiring = {
+                    found: 2,
+                    shown: 1,
+                    more: true,
+                };
+            },
         });
         const replays = rows.filter((r) => r.caseId.endsWith(":suggested"));
         expect(replays).toHaveLength(6);

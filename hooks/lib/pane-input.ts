@@ -112,11 +112,9 @@ export function paneInput(args: PaneInputArgs): PaneInput {
   let coverage = caption
   if (onTab && view.tab === 'changes') {
     // Refreshing the dashboard does not refresh the turn's test search.
-    coverage = paneCaption(session, view.tab)
-    if (!coverage && brief) {
-      const turn = paneCaption(brief, view.tab)
-      if (turn) coverage = snapshotCaution(brief) + turn
-    }
+    coverage = changes.sinceStart || session.answer || !brief
+      ? paneCaption(session, view.tab)
+      : (snapshotCaution(brief) + paneCaption(brief, view.tab)).trim()
   }
   if (onTab && view.tab === 'churn') coverage = hotspots.limitation || (hotspots.said ? '' : paneCaption(churn?.answer, view.tab))
   const id = recoveryAction('dashboard', { freshness: d.freshness, answer }, refresh.failed)
