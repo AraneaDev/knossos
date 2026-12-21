@@ -2048,6 +2048,7 @@ js	tools/eval/workflow-ledger.mjs
 js	tools/eval/workflow-ledger.spec.mjs
 js	tools/eval/workflow-run.mjs
 js	tools/eval/workflow-run.spec.mjs
+js	tools/eval/workflow-strict.mjs
 js	tools/eval/workflows.mjs
 js	tools/eval/workflows.spec.mjs
 js	tools/jsx-runtime-stub.mjs

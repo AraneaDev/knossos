@@ -381,6 +381,30 @@ jobs:
             -v "$RUNNER_TEMP/trivy-cache:/tmp/trivy-cache" \
             -v "$PWD:/workspace:ro" \
             knossos:quality full "$LANE"
+      # The image has the scanners but no Git metadata. Keep the checkout
+      # read-only and stage a private copy for revision and freshness checks.
+      - name: Verify deterministic agent workflows
+        if: matrix.lane == 'tests-mod'
+        run: |
+          docker run --name knossos-workflows --network none \
+            -v "$PWD:/workspace:ro" --entrypoint bash knossos:quality -ec '
+              export HOME="$(mktemp -d)"
+              cp -R /workspace /tmp/candidate
+              for dep in vendor node_modules workers/php/vendor workers/typescript/node_modules workers/rust/bin; do
+                cp -R "$dep" "/tmp/candidate/$dep"
+              done
+              cd /tmp/candidate
+              node tools/eval/workflow-run.mjs probe --strict --checkout "$PWD" --out /tmp/report
+            '
+          docker cp knossos-workflows:/tmp/report/strict.json "$RUNNER_TEMP/strict.json"
+      - name: Archive workflow verdicts
+        if: matrix.lane == 'tests-mod'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deterministic-workflows
+          path: ${{ runner.temp }}/strict.json
+          if-no-files-found: error
+          retention-days: 7
       # The synthesize_mock goldens compiled for real (G6-03): the jest
       # templates against jest's types in the tests lane, beside the
       # TypeScript worker's checks, and the Rust templates against mockall in

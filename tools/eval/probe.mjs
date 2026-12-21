@@ -9,9 +9,11 @@ import { execFileSync } from "node:child_process";
 import { cli, legacy, current, connect } from "./probe-client.mjs";
 import { performance } from "node:perf_hooks";
 
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+
+import { candidateTargets, authorizeFlow } from "./workflow-strict.mjs";
 
 export const selfTargets = [
     "Knossos\\Scan\\LanguageScanRunner",
@@ -40,11 +42,18 @@ function observations(envelope) {
         result.wiring = data.test_files_via_wiring.map((t) => t.path);
         result.unresolved = data.unresolved_files;
     }
-    if (data.paths) result.paths = data.paths.length;
+    if (data.degraded_languages) result.degraded = data.degraded_languages;
+    if (data.paths) {
+        result.paths = data.paths.length;
+        if (schema_version === 2)
+            result.hops = data.paths.flatMap(({ nodes, hops }) =>
+                hops.length === 1 ? [{ nodes, ...hops[0] }] : [],
+            );
+    }
     return result;
 }
 
-async function replay(call, project_id, name, version, self) {
+async function replay(call, project_id, name, version, self, strict) {
     const profile = self && version === 2 ? { response_profile: "full" } : {};
     const found = await call(name + ":resolve", "find_component", {
         project_id,
@@ -68,6 +77,7 @@ async function replay(call, project_id, name, version, self) {
         !action.args.to
     )
         throw new Error("Missing flow suggestion for " + name);
+    if (strict) authorizeFlow(action, project_id, component.id);
     await call(name + ":suggested", action.tool, action.args);
     const { from, to } = action.args;
     await call(name + ":swapped", action.tool, {
@@ -179,13 +189,18 @@ async function execute(ctx) {
             ctx.transport !== "cli" &&
             !["bulk-history", "fan-in"].includes(ctx.fixtureId)
         ) {
-            for (const name of ctx.self ? selfTargets : ["App\\Price::cost"])
+            for (const name of ctx.strict
+                ? candidateTargets(ctx.fixtureId)
+                : ctx.self
+                  ? selfTargets
+                  : ["App\\Price::cost"])
                 await replay(
                     call,
                     project_id,
                     name,
                     rows.at(-1).observations.schema_version,
                     ctx.self,
+                    ctx.strict,
                 );
         }
     }
@@ -231,6 +246,7 @@ export async function probe({ checkout, fixture, transport, limits = {} }) {
             transport,
             timeoutMs: limits.timeoutMs ?? 120000,
             warm: limits.warm,
+            strict: limits.strict,
         });
     } finally {
         if (!limits.dataDir)
@@ -300,7 +316,11 @@ async function compareProfiles(ctx, fixture, clients) {
         const responses = [];
         for (const client of clients)
             responses.push(
-                await client.query(operation, args, key === "denied"),
+                await client.query(
+                    operation,
+                    args,
+                    ["denied", "malformed"].includes(key),
+                ),
             );
         if (fallbackQuery) {
             const fallback = await fallbackQuery();
@@ -382,6 +402,33 @@ async function compareProfiles(ctx, fixture, clients) {
     );
     await pages("expired");
     await applyWorkflowEdit(fixture);
+    if (ctx.strict) {
+        await compare("malformed", "test_impact", {
+            project_id,
+            files: [42],
+            refresh_if_stale: true,
+        });
+        await compare(
+            "mixed",
+            "test_impact",
+            { ...scope, files: ["src/Price.php", "src/NoSuchFile.php"] },
+            () => local("test-impact", "src/Price.php", "src/NoSuchFile.php"),
+        );
+        // A separate installation with no scanners must declare the lost language.
+        const installation = path.join(ctx.dataDir, "no-workers");
+        for (const dir of ["bin", "src", "vendor", "migrations", "schemas"])
+            await cp(
+                path.join(ctx.checkout, dir),
+                path.join(installation, dir),
+                { recursive: true },
+            );
+        answers.worker = (
+            await cli(
+                { ...ctx, checkout: installation, dataDir: installation },
+                ["scan", project],
+            )
+        ).envelope;
+    }
     await verify("stale");
     await local("scan");
     await compare("after", "audit_tests", scope, () => local("audit-tests"));
@@ -389,7 +436,11 @@ async function compareProfiles(ctx, fixture, clients) {
 }
 
 // Keep the four clients on one private graph through a real signature edit.
-export async function parityProbe({ checkout, timeoutMs = 10000 }) {
+export async function parityProbe({
+    checkout,
+    strict = false,
+    timeoutMs = 10000,
+}) {
     const dataDir = await mkdtemp(path.join(os.tmpdir(), "knossos-parity-"));
     try {
         const fixture = await prepareWorkflow("rename", dataDir, 1);
@@ -397,6 +448,7 @@ export async function parityProbe({ checkout, timeoutMs = 10000 }) {
             checkout: path.resolve(checkout),
             dataDir,
             project: fixture.project,
+            strict,
             timeoutMs,
         };
         ctx.project_id = (

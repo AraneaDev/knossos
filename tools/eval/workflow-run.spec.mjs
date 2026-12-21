@@ -281,3 +281,68 @@ it("requires v2 search coverage independently of display limits", () => {
         ),
     ).toBe("unexpected-failure");
 });
+
+it("rejects original waivers in strict mode", async () => {
+    expect(
+        verdict(original, "trace", suggestion, [suggestion, control], true),
+    ).toBe("unexpected-failure");
+    const { strictSchedule, strictParity } =
+        await import("./workflow-strict.mjs");
+    expect(() => strictSchedule(original, [])).toThrow(/original/);
+    expect(() => strictSchedule("candidate", [])).toThrow(/missing/i);
+    const { parityProbe } = await import("./probe.mjs");
+    const result = await parityProbe({ checkout: process.cwd(), strict: true });
+    expect(() => strictParity(result)).not.toThrow();
+    for (const corrupt of [
+        (r) => r.profiles.pop(),
+        (r) => delete r.answers.malformed,
+        (r) => (r.answers.malformed.error.code = "OTHER"),
+        (r) => (r.answers.mixed.answer.state = "complete"),
+        (r) =>
+            (r.answers.unresolved.summary =
+                "0 test files statically exercise the change."),
+        (r) => (r.answers.stale.snapshot_id = "refreshed"),
+        (r) => (r.answers.stale.actions[0].args.refresh_if_stale = true),
+        (r) =>
+            r.answers.stale.actions.push({
+                kind: "query",
+                tool: "remove_project",
+            }),
+        (r) => delete r.answers.worker,
+        (r) => (r.answers.worker.summary = "All clear."),
+        (r) => (r.answers.after.data.items = []),
+        (r) => (r.answers.after.data.items[0].line = 14),
+        (r) => r.answers.page.data.rows.pop(),
+    ]) {
+        const copy = globalThis.structuredClone(result);
+        corrupt(copy);
+        expect(() => strictParity(copy)).toThrow();
+    }
+}, 60000);
+
+it("requires a real source hop for every strict fixture replay", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "strict-flow-"));
+    try {
+        const fixture = await prepareWorkflow("trace", root, 1);
+        const rows = await probe({
+            checkout: process.cwd(),
+            fixture,
+            transport: "2026-07-28",
+            limits: { strict: true },
+        });
+        const replays = rows.filter((r) => r.caseId.endsWith(":suggested"));
+        expect(replays).toHaveLength(6);
+        for (const row of replays) {
+            const check = () => verdict("candidate", "trace", row, rows, true);
+            expect(check()).toBe("pass");
+            const hops = row.observations.hops;
+            row.observations.hops = [];
+            expect(check()).toBe("unexpected-failure");
+            row.observations.hops = hops;
+            row.args = { ...row.args, refresh_if_stale: true };
+            expect(check()).toBe("unexpected-failure");
+        }
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+}, 30000);

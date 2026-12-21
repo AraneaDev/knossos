@@ -28,5 +28,22 @@
         "Knossos\\Mcp\\NextStepPlanner::plan:suggested"
       ]
     }
+  },
+  "candidate": {
+    "trace": [
+      "App\\Price",
+      "App\\Cart",
+      "App\\Quote",
+      "App\\Cart::total",
+      "App\\Quote::subtotal",
+      "App\\Price::cost"
+    ],
+    "self": [
+      "Knossos\\Scan\\LanguageScanRunner",
+      "Knossos\\Result\\ResultEnvelope",
+      "Knossos\\Mcp\\McpDispatcher",
+      "Knossos\\Query\\ChangeImpactQueryService::testImpact",
+      "Knossos\\Mcp\\NextStepPlanner::plan"
+    ]
   }
 }

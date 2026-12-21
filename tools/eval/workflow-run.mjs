@@ -14,7 +14,12 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { ORIGINAL, runBlock, trialPlan } from "./workflow-ledger.mjs";
 import { provenance } from "./provenance.mjs";
-import { probe, selfTargets } from "./probe.mjs";
+import {
+    strictParity,
+    strictSchedule,
+    strictEvidence,
+} from "./workflow-strict.mjs";
+import { probe, parityProbe, selfTargets } from "./probe.mjs";
 import { prepareWorkflow, SIZING_WORKFLOW_IDS } from "./workflows.mjs";
 
 const runner = fileURLToPath(new URL("../../", import.meta.url));
@@ -174,10 +179,16 @@ function check(fixture, row, rows) {
     return "pass";
 }
 
-export function verdict(revision, fixture, row, rows) {
-    const expected = plan.expectedFailures[revision]?.[fixture]?.includes(
-        row.caseId,
-    );
+export function verdict(revision, fixture, row, rows, strict = false) {
+    if (
+        strict &&
+        (revision === ORIGINAL || !strictEvidence(fixture, row, rows))
+    )
+        return failure;
+    const expected =
+        !strict &&
+        revision === ORIGINAL &&
+        plan.expectedFailures[revision]?.[fixture]?.includes(row.caseId);
     if (revision !== ORIGINAL && row.caseId !== "scan") {
         const o = row.observations;
         if (
@@ -245,9 +256,10 @@ async function benchmark(checkout, out) {
     return { passed, headroom };
 }
 
-async function run(checkout, out, root) {
+async function run(checkout, out, root, strict) {
     const meta = {
         ...plan,
+        strict,
         planSha256: createHash("sha256").update(config).digest("hex"),
         runner: await revision(runner),
         target: await revision(checkout),
@@ -261,12 +273,15 @@ async function run(checkout, out, root) {
             }).trim(),
         },
         commands: [
-            "node tools/eval/workflow-run.mjs probe --checkout PATH --out DIR",
+            "node tools/eval/workflow-run.mjs probe --checkout PATH --out DIR" +
+                (strict ? " --strict" : ""),
             "bin/knossos scan PROJECT --json",
             "bin/knossos list-projects --include-roots --json",
             "bin/knossos test-impact PROJECT FILE [--limit=5] [--timeout-ms=1] --json",
             "tools/mcp-serve --allow-root=PROJECT",
-            "tools/benchmark --report=FILE",
+            strict
+                ? "php -S 127.0.0.1:0 ROUTER"
+                : "tools/benchmark --report=FILE",
         ],
         conditions: {
             cold: "First queries per transport after one shared CLI scan",
@@ -275,6 +290,8 @@ async function run(checkout, out, root) {
         manifests: {},
         complete: false,
     };
+    if (strict && meta.target.commit === ORIGINAL)
+        throw Error("Strict requires a candidate distinct from original");
     const fixtures = { self: { id: "self", project: checkout } };
     for (const [id, digest] of Object.entries(plan.fixtures)) {
         const fixture = await prepareWorkflow(id, root, plan.seed);
@@ -290,9 +307,11 @@ async function run(checkout, out, root) {
         writeFile(manifest, JSON.stringify(meta, null, 2) + "\n", { flag });
     await save("wx");
     await writeFile(ledger, "", { flag: "wx" });
-    const verdicts = [];
+    const verdicts = [],
+        scheduled = [];
     async function record(row) {
         verdicts.push(row.verdict);
+        if (strict) scheduled.push(row);
         await appendFile(ledger, JSON.stringify(row) + "\n");
     }
     for (const id of ["self", "trace", ...SIZING_WORKFLOW_IDS]) {
@@ -310,6 +329,7 @@ async function run(checkout, out, root) {
                             dataDir: path.join(root, id + "-data"),
                             timeoutMs: plan.timeoutMs,
                             warm: !!snapshot,
+                            strict,
                         },
                     });
                     snapshot ??= rows[0].snapshot;
@@ -320,6 +340,7 @@ async function run(checkout, out, root) {
                     )
                         throw Error("Snapshot changed");
                     if (
+                        !strict &&
                         transport !== "cli" &&
                         !SIZING_WORKFLOW_IDS.includes(id)
                     ) {
@@ -338,7 +359,13 @@ async function run(checkout, out, root) {
                         await record({
                             ...context,
                             ...row,
-                            verdict: verdict(meta.target.commit, id, row, rows),
+                            verdict: verdict(
+                                meta.target.commit,
+                                id,
+                                row,
+                                rows,
+                                strict,
+                            ),
                         });
                 } catch (error) {
                     await record({
@@ -350,7 +377,16 @@ async function run(checkout, out, root) {
                 }
             }
     }
-    meta.performance = await benchmark(checkout, out);
+    if (strict) {
+        strictSchedule(meta.target.commit, scheduled);
+        const parity = await parityProbe({
+            checkout,
+            strict,
+            timeoutMs: plan.timeoutMs,
+        });
+        strictParity(parity);
+        meta.parity = Object.keys(parity.answers);
+    } else meta.performance = await benchmark(checkout, out);
     for (const [source, initial] of [
         [runner, meta.runner],
         [checkout, meta.target],
@@ -359,8 +395,40 @@ async function run(checkout, out, root) {
             throw Error("Checkout changed during run");
     }
     meta.complete = true;
-    meta.exitCode = exitCode(verdicts);
+    meta.exitCode = strict
+        ? Number(verdicts.some((v) => v !== "pass"))
+        : exitCode(verdicts);
     await save("w");
+    if (strict)
+        await writeFile(
+            path.join(out, "strict.json"),
+            JSON.stringify(
+                {
+                    commit: meta.target.commit,
+                    planSha256: meta.planSha256,
+                    rows: scheduled.map(
+                        ({
+                            fixture,
+                            condition,
+                            transport,
+                            caseId,
+                            verdict,
+                        }) => ({
+                            fixture,
+                            condition,
+                            transport,
+                            caseId,
+                            verdict,
+                        }),
+                    ),
+                    parity: meta.parity,
+                    exitCode: meta.exitCode,
+                },
+                null,
+                2,
+            ) + "\n",
+            { flag: "wx" },
+        );
     return meta.exitCode;
 }
 
@@ -423,24 +491,29 @@ if (
             original: string,
             "claude-model": string,
             "codex-model": string,
+            strict: { type: "boolean" },
             execute: { type: "boolean" },
         },
     });
     const { checkout, out } = values;
     if (positionals.length !== 1 || !checkout || !out)
         throw Error("Expected probe or trials --checkout PATH --out DIR");
-    if (positionals[0] === "trials") {
+    if (positionals[0] === "trials" && !values.strict) {
         const summary = await trials(values);
         console.log(JSON.stringify(summary, null, 2));
         if (values.execute && summary.statuses.ok !== summary.units)
             process.exitCode = 1;
-    } else if (positionals[0] === "probe" && Object.keys(values).length === 2) {
+    } else if (
+        positionals[0] === "probe" &&
+        Object.keys(values).length === (values.strict ? 3 : 2)
+    ) {
         const root = await mkdtemp(path.join(os.tmpdir(), "workflow-run-"));
         try {
             process.exitCode = await run(
                 path.resolve(checkout),
                 path.resolve(out),
                 root,
+                values.strict,
             );
         } finally {
             await rm(root, { recursive: true, force: true });
