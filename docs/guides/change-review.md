@@ -335,9 +335,16 @@ Read `data.git.state`, `generation`, `head`, `requested_days`, `covered_days`,
 `max_commits` and `reasons` alongside graph freshness. A current generation
 may still have limited coverage. Counts describe only the observed commits.
 A file with no observations has null change weights unless the query covered
-the entire window. When history is unavailable the ranking uses static
+the entire window. A generated or ignored file has null counts and the reason
+`history_excluded`. Eligible files in the same ranking keep their own counts.
+When history is unavailable the ranking uses static
 proximity alone and retains the structural evidence.
 
 If `git.reason` is `unmatched_target` or `ambiguous_target`, the symbol did
 not resolve to one component. The tool skips history and returns an empty
 `risk_ranking`.
+
+For a history-backed CLI result requested by path, each `continue_result`
+action keeps that path as its `project_id` argument. Pass the target and
+cursor to `knossos continue-result` from the same directory. Replacing the
+path with a bare project ID requires a configured grant.

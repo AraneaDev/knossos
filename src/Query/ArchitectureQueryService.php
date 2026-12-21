@@ -44,8 +44,9 @@ final readonly class ArchitectureQueryService
         ?GitWorkingTreeProvider $gitWorkingTree = null,
         ?DriftOracle $driftOracle = null,
         ?HistoryIndex $historyIndex = null,
+        ?string $continuationTarget = null,
     ): self {
-        return new self(QueryServices::wire($pdo, $clock, $semanticRanker, $gitHistory, $gitWorkingTree, $driftOracle, historyIndex: $historyIndex));
+        return new self(QueryServices::wire($pdo, $clock, $semanticRanker, $gitHistory, $gitWorkingTree, $driftOracle, historyIndex: $historyIndex, continuationTarget: $continuationTarget));
     }
 
     /**

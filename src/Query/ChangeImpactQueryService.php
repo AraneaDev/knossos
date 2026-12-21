@@ -86,7 +86,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 'node' => $record['node'], 'distance' => $record['distance'], 'path_confidence' => $record['path_confidence'],
             ];
         }
-        $history = HistoryCoverage::read($this->historyIndex, $projectId, $project['root_realpath'], $sinceDays, $maxCommits, $budget, $this->gitHistory);
+        $history = HistoryCoverage::read($this->historyIndex, $projectId, $project['root_realpath'], $sinceDays, $maxCommits, $budget, $this->gitHistory, array_values(array_intersect_key($paths, $components)));
         $gitMetadata = $history->metadata;
         $warnings = $impact->warnings;
         if (!$gitMetadata['available']) {

@@ -24,7 +24,7 @@ final readonly class ContinuationService
     private const RERUN = 'Bounded rerun required. Repeat the original query with a larger display limit or narrower scope.';
 
     /** @param (Closure(string): bool)|null $admit The MCP server's live root check. */
-    public function __construct(private PDO $pdo, private ?Closure $admit = null, private ?HistoryIndex $historyIndex = null) {}
+    public function __construct(private PDO $pdo, private ?Closure $admit = null, private ?HistoryIndex $historyIndex = null, private ?string $continuationTarget = null) {}
 
     /**
      * Reserve fixed-width actions before storing any suffix. Adding one can
@@ -46,7 +46,9 @@ final readonly class ContinuationService
             unset($arguments['response_profile'], $arguments['max_bytes'], $arguments['refresh_if_stale']);
             $digest = PageScope::digest($tool, $arguments);
             $store = RuntimeFactory::pageStore($this->pdo);
-            $candidate = BudgetedResult::reserve($original, $preview, $first, $fit, $bytes, $budget);
+            // Reserve the exact CLI target as well as the fixed-size handle.
+            $target = $original->historyGeneration === null ? $original->projectId : ($this->continuationTarget ?? $original->projectId);
+            $candidate = BudgetedResult::reserve($original, $preview, $first, $fit, $bytes, $budget, $target);
             if ($budget?->spent()) {
                 return $first;
             }
@@ -77,7 +79,7 @@ final readonly class ContinuationService
                     continue;
                 }
                 $stored = true;
-                $actions[] = NextStepPlanner::page($original->projectId, $name, $cursor);
+                $actions[] = NextStepPlanner::page($target, $name, $cursor);
             }
             if (!$stored) {
                 return $this->fallback($first, $preview, $fit);
@@ -130,7 +132,8 @@ final readonly class ContinuationService
         if (count($result->data['rows'] ?? []) === $remaining) {
             return $result;
         }
-        $action = NextStepPlanner::page($projectId, $scope->section, self::PLACEHOLDER);
+        $target = $scope->historyGeneration === null ? $projectId : ($this->continuationTarget ?? $projectId);
+        $action = NextStepPlanner::page($target, $scope->section, self::PLACEHOLDER);
         $result = BudgetedResult::fit($base->with(nextSteps: [$action]), $bytes, $profile, $budget);
         $shown = count($result->data['rows'] ?? []);
         if ($shown === 0) {
@@ -140,7 +143,7 @@ final readonly class ContinuationService
         if ($next === null) {
             return self::restart($projectId, $profile, $bytes);
         }
-        return BudgetedResult::measured($result->with(nextSteps: [NextStepPlanner::page($projectId, $scope->section, $next)]));
+        return BudgetedResult::measured($result->with(nextSteps: [NextStepPlanner::page($target, $scope->section, $next)]));
     }
 
     /**

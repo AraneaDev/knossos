@@ -30,7 +30,7 @@ final readonly class StalenessProbe
      * @param Closure(string): bool|null $rootAdmitted whether a project root may be read; null (the
      *        CLI, the dashboard, the session brief: the user's own process) admits every root
      */
-    public function __construct(private PDO $pdo, ?Closure $wallClock = null, ?DriftOracle $oracle = null, private ?Closure $rootAdmitted = null, private ?HistoryIndex $historyIndex = null)
+    public function __construct(private PDO $pdo, ?Closure $wallClock = null, ?DriftOracle $oracle = null, private ?Closure $rootAdmitted = null, private ?HistoryIndex $historyIndex = null, private ?string $continuationTarget = null)
     {
         $this->wallClock = $wallClock ?? static fn(): int => time();
         $this->oracle = $oracle;
@@ -39,7 +39,7 @@ final readonly class StalenessProbe
     /** Use the same graph and root authorization as this probe for retained results. */
     public function continuations(?Closure $admit = null): ContinuationService
     {
-        return new ContinuationService($this->pdo, $this->rootAdmitted ?? $admit, $this->historyIndex);
+        return new ContinuationService($this->pdo, $this->rootAdmitted ?? $admit, $this->historyIndex, $this->continuationTarget);
     }
 
     /**

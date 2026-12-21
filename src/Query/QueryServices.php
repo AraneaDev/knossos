@@ -77,6 +77,7 @@ final readonly class QueryServices
         ?DriftOracle $driftOracle = null,
         ?RequestBudget $budget = null,
         ?HistoryIndex $historyIndex = null,
+        ?string $continuationTarget = null,
     ): self {
         $refreshPolicy = new RefreshPolicy($pdo);
         $policyQueries = new ArchitecturePolicyQueryService($pdo, $clock, budget: $budget);
@@ -113,7 +114,7 @@ final readonly class QueryServices
             diagramQueries: new DiagramExportService($pdo, $clock),
             fileMetricsQueries: new FileMetricsQueryService($pdo, $clock),
             untestedQueries: new UntestedQueryService($pdo, $clock, budget: $budget),
-            stalenessProbe: new StalenessProbe($pdo, oracle: $driftOracle, historyIndex: $historyIndex),
+            stalenessProbe: new StalenessProbe($pdo, oracle: $driftOracle, historyIndex: $historyIndex, continuationTarget: $continuationTarget),
             briefQueries: new AgentBriefService($pdo, $clock, $healthQueries),
             annotationQueries: new AnnotationService($pdo, $clock),
             fileContextQueries: new FileContextQueryService($pdo, $clock),
@@ -126,7 +127,7 @@ final readonly class QueryServices
             refreshPolicy: $refreshPolicy,
             clock: $clock ?? static fn(): int => hrtime(true),
             budget: $budget,
-            forRequest: static fn(RequestBudget $request): self => self::wire($pdo, $clock, $semanticRanker, $gitHistory, $gitWorkingTree, $driftOracle, $request, $historyIndex),
+            forRequest: static fn(RequestBudget $request): self => self::wire($pdo, $clock, $semanticRanker, $gitHistory, $gitWorkingTree, $driftOracle, $request, $historyIndex, $continuationTarget),
         );
     }
 

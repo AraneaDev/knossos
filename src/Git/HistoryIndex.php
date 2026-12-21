@@ -62,14 +62,18 @@ final readonly class HistoryIndex
         return $result->state === 'current' ? $result : null;
     }
 
-    /** Return a reason instead of treating absent or incomplete evidence as zero. */
-    public function status(string $projectId, string $root, ?RequestBudget $budget = null): HistoryGeneration
+    /** Return a reason instead of treating absent or incomplete evidence as zero.
+     * @param list<string> $paths Ranked graph paths whose eligibility must be verified.
+     */
+    public function status(string $projectId, string $root, ?RequestBudget $budget = null, array $paths = []): HistoryGeneration
     {
-        return $this->access($projectId, $root, $budget, false);
+        return $this->access($projectId, $root, $budget, false, $paths);
     }
 
-    /** Resolve admission and configuration before starting any Git operation. */
-    private function access(string $project, string $root, ?RequestBudget $parent, bool $write): HistoryGeneration
+    /** Resolve admission and configuration before starting any Git operation.
+     * @param list<string> $paths
+     */
+    private function access(string $project, string $root, ?RequestBudget $parent, bool $write, array $paths = []): HistoryGeneration
     {
         $start = hrtime(true);
         try {
@@ -111,7 +115,8 @@ final readonly class HistoryIndex
                     $this->clean($db, $published, $budget, true);
                     $db->exec('COMMIT');
                 }
-                return $this->view($project, $root, $published, $target['cutoff']);
+                $excluded = $paths === [] ? [] : (new HistoryReader($config, $files, $this->runner))->excluded($root, $paths, $budget);
+                return $this->view($project, $root, $published, $target['cutoff'], $excluded);
             }
             if (!$write) {
                 if ($this->matches($stage, $target)) {
@@ -565,8 +570,9 @@ final readonly class HistoryIndex
      * Reject stale handles even if a consumer retained one across refreshes.
      *
      * @param array<string,mixed> $published
+     * @param array<string|int,true> $excluded
      */
-    private function view(string $project, string $root, array $published, int $cutoff): HistoryGeneration
+    private function view(string $project, string $root, array $published, int $cutoff, array $excluded = []): HistoryGeneration
     {
         $id = $published['id'];
         return new HistoryGeneration(
@@ -582,6 +588,7 @@ final readonly class HistoryIndex
                 }
                 return $this->database($this->path($project), false);
             },
+            $excluded,
         );
     }
 }

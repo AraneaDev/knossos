@@ -77,9 +77,10 @@ final class CliCommandContext
     {
         return ArchitectureQueryService::forDatabase(
             $this->database(),
+            continuationTarget: $projectPath,
             historyIndex: in_array($command, ['change-impact', 'continue-result'], true) ? RuntimeFactory::historyIndex(
                 $this->database(),
-                new AllowedRoots([...AllowedRoots::fromEnvironment(), $projectPath ?? ''], AllowedRoots::defaultConfigPath($this->databasePath())),
+                new AllowedRoots([...AllowedRoots::fromEnvironment(), $projectPath === null ? '' : (realpath($projectPath) ?: '')], AllowedRoots::defaultConfigPath($this->databasePath())),
             ) : null,
             gitWorkingTree: in_array($command, ['changed-files-impact', 'test-impact', 'review-diff', 'audit-tests'], true) ? new ProcessGitWorkingTreeProvider() : null,
         );

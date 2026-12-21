@@ -37,7 +37,7 @@ final class BudgetedResult
      * fit a primary result cursor even when auxiliary citations cannot fit.
      * @param Closure(ResultEnvelope): ResultEnvelope $fit
      */
-    public static function reserve(ResultEnvelope $original, ResultEnvelope $preview, ResultEnvelope $first, Closure $fit, int $bytes, ?RequestBudget $budget = null): ?ResultEnvelope
+    public static function reserve(ResultEnvelope $original, ResultEnvelope $preview, ResultEnvelope $first, Closure $fit, int $bytes, ?RequestBudget $budget = null, ?string $target = null): ?ResultEnvelope
     {
         $reserved = [];
         $candidate = $first;
@@ -65,7 +65,7 @@ final class BudgetedResult
                 }
                 if ($count['more'] && !isset($attempted[$name]) && count(PageRows::list($original, $name)) > $count['shown']) {
                     $attempted[$name] = true;
-                    $reserved[$name] = NextStepPlanner::page($original->projectId, $name, str_repeat('0', 64));
+                    $reserved[$name] = NextStepPlanner::page($target ?? $original->projectId, $name, str_repeat('0', 64));
                 }
             }
             if (count($reserved) === $before) {

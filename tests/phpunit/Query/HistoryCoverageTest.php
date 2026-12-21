@@ -164,6 +164,58 @@ final class HistoryCoverageTest extends KnossosTestCase
         self::assertSame('inconclusive', $pages->resume($this->id, $cursor)->answer?->state);
     }
 
+    public function testGeneratedFileHasUnknownActivity(): void
+    {
+        file_put_contents($this->root . '/Eligible.php', '<?php class Eligible extends Target {}');
+        (new ProjectScanService($this->graph, self::repositoryRoot(), [$this->root]))->scan($this->root);
+        file_put_contents($this->root . '/.gitattributes', "A.php linguist-generated\n");
+        $this->publish();
+        $result = $this->impact();
+        $signals = $result->data['risk_ranking'][0]['change_signals'];
+        self::assertNull($signals['commit_count']);
+        self::assertNull($signals['author_count']);
+        self::assertSame('history_excluded', $signals['reason']);
+        self::assertSame('Eligible.php', $result->data['risk_ranking'][1]['relative_path']);
+        self::assertSame(0, $result->data['risk_ranking'][1]['change_signals']['commit_count']);
+        self::assertContains('history_excluded', $result->data['git']['reasons']);
+        self::assertSame('partial', $result->answer?->state);
+    }
+
+    /** @param list<string> $args @return array<string,mixed> */
+    private function cli(array $args, int $bytes): array
+    {
+        [$exit, $stdout, $stderr] = $this->runFixtureCommandOutput([
+            PHP_BINARY, self::repositoryRoot() . '/bin/knossos', ...$args,
+            '--db=' . dirname($this->root) . '/graph.sqlite', '--json', '--max-bytes=' . $bytes,
+        ]);
+        self::assertSame(0, $exit, $stderr . $stdout);
+        self::assertLessThanOrEqual($bytes, strlen(trim($stdout)));
+        return json_decode($stdout, true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    public function testReplayHistoryActionsWithOnlyAnExplicitRootGrant(): void
+    {
+        $source = '<?php ';
+        foreach (range(1, 60) as $n) {
+            $source .= "class Dependent$n extends Target {}\n";
+        }
+        file_put_contents($this->root . '/Uses.php', $source);
+        (new ProjectScanService($this->graph, self::repositoryRoot(), [$this->root]))->scan($this->root);
+        $this->publish();
+        $this->withoutAmbientAllowedRoots(function (): void {
+            // The grant is this exact CLI target, including its byte cost on every page.
+            $target = $this->root . str_repeat('/.', 65);
+            $result = $this->cli(['change-impact', $target, 'Target'], 7500);
+            for ($i = 0; $i < 3; ++$i) {
+                $action = array_column($result['actions'], null, 'section')['risk_ranking'] ?? null;
+                self::assertNotNull($action, json_encode($result, JSON_THROW_ON_ERROR));
+                self::assertSame($target, $action['args']['project_id']);
+                $result = $this->cli([str_replace('_', '-', $action['tool']), ...array_values($action['args'])], 2000);
+                self::assertNotEmpty($result['data']['rows']);
+            }
+        });
+    }
+
     public function testWindowAndCommitCaps(): void
     {
         file_put_contents($this->root . '/A.php', "\n", FILE_APPEND);

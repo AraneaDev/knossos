@@ -11,6 +11,7 @@ use Knossos\Discovery\GitIgnoreRules;
 use Knossos\Discovery\IgnoreMatcher;
 use Knossos\Discovery\SourceClassifier;
 use Knossos\Query\RequestBudget;
+use Knossos\Scanner\Protocol\RelativePath;
 use RuntimeException;
 
 /** A single bounded traversal of a captured revision, in child-before-parent order. */
@@ -85,9 +86,7 @@ final class HistoryReader
             } elseif ($shallow !== 'false') {
                 throw new RuntimeException('Unknown shallow boundary.');
             }
-            [$roots] = $this->listing($root, $budget);
-            $matcher = new IgnoreMatcher($this->configuration->ignores, static fn(string $dir): bool => isset($roots[$dir]));
-            $ignores = new GitIgnoreRules(fn(string $dir): ?string => $this->contents($root . ($dir === '' ? '' : '/' . $dir) . '/.gitignore'));
+            [$matcher, $ignores] = $this->filters($root, $budget);
             $range = $base === null ? $head : $base . '..' . $head;
             $size = 128;
             do {
@@ -148,6 +147,36 @@ final class HistoryReader
         return $records;
     }
 
+    /** Apply exactly the ingestion filters to the ranked paths in bounded batches.
+     * @param list<string> $paths
+     * @return array<string|int,true>
+     */
+    public function excluded(string $root, array $paths, RequestBudget $budget): array
+    {
+        if (!$this->configuration->historyEnabled || $paths === []) {
+            return array_fill_keys($paths, true);
+        }
+        $this->deadline = hrtime(true) + $this->chunkMs * 1_000_000;
+        $unique = [];
+        foreach ($paths as $path) {
+            RelativePath::assertValid($path);
+            $unique[$path] = $path;
+        }
+        [$matcher, $ignores] = $this->filters($root, $budget);
+        return array_diff_key(array_fill_keys($paths, true), $this->eligible($root, $unique, $matcher, $ignores, $budget));
+    }
+
+    /** Build the project and directory-specific matchers for one authorized read.
+     * @return array{IgnoreMatcher, GitIgnoreRules}
+     */
+    private function filters(string $root, RequestBudget $budget): array
+    {
+        [$roots] = $this->listing($root, $budget);
+        $matcher = new IgnoreMatcher($this->configuration->ignores, static fn(string $dir): bool => isset($roots[$dir]));
+        $ignores = new GitIgnoreRules(fn(string $dir): ?string => $this->contents($root . ($dir === '' ? '' : '/' . $dir) . '/.gitignore'));
+        return [$matcher, $ignores];
+    }
+
     /**
      * Ask Git once per distinct candidate per page, bounding argv and
      * attribute output independently of the size of the log.
@@ -167,6 +196,15 @@ final class HistoryReader
             }
         }
 
+        return $this->eligible($root, $paths, $matcher, $ignores, $budget);
+    }
+
+    /** Bound both argv and output while sharing each attribute lookup across components.
+     * @param array<string|int,string> $paths
+     * @return array<string|int,true>
+     */
+    private function eligible(string $root, array $paths, IgnoreMatcher $matcher, GitIgnoreRules $ignores, RequestBudget $budget): array
+    {
         $included = $batch = [];
         $bytes = 0;
         foreach ($paths as $path) {

@@ -111,6 +111,7 @@ final class HistoryReaderTest extends KnossosTestCase
         $sha = str_repeat('a', 40);
         self::assertSame([], iterator_to_array($reader->read($this->root, $sha, null, 0, self::budget())));
         self::assertSame(['disabled'], $reader->reasons());
+        self::assertSame(['a.php' => true], $reader->excluded($this->root, ['a.php'], self::budget()));
         $reader = new HistoryReader(runner: $runner);
         self::assertSame([], iterator_to_array($reader->read($this->root, $sha, '--all', 0, self::budget())));
         self::assertSame(['unreadable'], $reader->reasons());

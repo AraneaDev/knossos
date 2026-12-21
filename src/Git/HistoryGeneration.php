@@ -19,6 +19,7 @@ final readonly class HistoryGeneration
 {
     /**
      * @param list<string> $reasons
+     * @param array<string|int,true> $excluded
      * @param null|Closure(?RequestBudget):PDO $open revalidate before a new read
      */
     public function __construct(
@@ -29,6 +30,7 @@ final readonly class HistoryGeneration
         public ?int $cutoff = null,
         public int $offset = 0,
         private ?Closure $open = null,
+        public array $excluded = [],
     ) {}
 
     /**
