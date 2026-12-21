@@ -124,8 +124,9 @@ final readonly class PageStore
      * The caller still checks scan existence and refreshes drift on every read.
      *
      * @param array<string, mixed> $project
+     * @param string|(Closure(?string):bool)|null $historyGeneration Verify only a generation actually used.
      */
-    public function resolve(array $project, string $cursor, ?string $historyGeneration = null): ?PageScope
+    public function resolve(array $project, string $cursor, string|Closure|null $historyGeneration = null): ?PageScope
     {
         try {
             $record = $this->lookup($cursor);
@@ -133,10 +134,14 @@ final readonly class PageStore
                 return null;
             }
             $scope = PageScope::decode($record['scope']);
+            unset($record); // Release the page read transaction before a possible Git probe.
             return $scope->projectId === ($project['id'] ?? null)
                 && $scope->root === ($project['root_realpath'] ?? null)
                 && $scope->snapshotId === ($project['active_scan_id'] ?? null)
-                && $scope->historyGeneration === $historyGeneration ? $scope : null;
+                && $scope->archiveGeneration === ($project['generation'] ?? null)
+                && ($historyGeneration instanceof Closure
+                    ? $historyGeneration($scope->historyGeneration)
+                    : $scope->historyGeneration === $historyGeneration) ? $scope : null;
         } catch (Throwable) {
             return null;
         }

@@ -46,6 +46,8 @@ final readonly class ResultEnvelope implements JsonSerializable
         /** Search facts alone when a renderer replaces the producer's preview. */
         public ?string $searchSummary = null,
         public array $ranked = [],
+        /** The published local generation that contributed to this ranking. Never serialized. */
+        public ?string $historyGeneration = null,
     ) {
         foreach ($presentation as $counts) {
             $expected = Presentation::list($counts['found'], $counts['shown']);
@@ -87,6 +89,7 @@ final readonly class ResultEnvelope implements JsonSerializable
             $this->bounds,
             $this->searchSummary,
             $this->ranked,
+            $this->historyGeneration,
         );
     }
 
@@ -113,6 +116,7 @@ final readonly class ResultEnvelope implements JsonSerializable
             $this->bounds,
             $this->searchSummary,
             $this->ranked,
+            $this->historyGeneration,
         );
     }
 
@@ -139,6 +143,7 @@ final readonly class ResultEnvelope implements JsonSerializable
             $this->bounds,
             $this->searchSummary,
             $this->ranked,
+            $this->historyGeneration,
         );
     }
 

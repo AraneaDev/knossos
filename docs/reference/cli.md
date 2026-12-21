@@ -221,6 +221,9 @@ Usage:
                 (for the hook wrappers: keeps a scan that was killed or timed out in
                  scan-failures.jsonl beside the database, where doctor reads it; C is
                  killed, lock, worker, other, timed-out or brief-timeout)
+  knossos history-refresh <project> [--foreground] [--db=FILE] [--json]
+                (schedule local Git indexing for an allowed project by id or root,
+                 or run a bounded batch here with --foreground)
   knossos warm-metrics <project-id> [--foreground] [--db=FILE] [--json]
                 (every scan that publishes a snapshot starts this in the background:
                  it computes the trend and quality-gate figures the next dashboard

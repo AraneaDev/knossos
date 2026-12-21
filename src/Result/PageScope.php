@@ -18,6 +18,7 @@ final readonly class PageScope
         public ?string $historyGeneration = null,
         public ?string $operation = null,
         public ?Answer $sectionAnswer = null,
+        public ?string $archiveGeneration = null,
     ) {}
 
     /**

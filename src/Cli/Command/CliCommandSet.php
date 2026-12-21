@@ -44,6 +44,7 @@ final readonly class CliCommandSet
             new ClaimCommand(),
             new RecordScanFailureCommand(),
             new WarmMetricsCommand(),
+            new HistoryCommand(),
             new AutostartCommand(),
             new SelfUpdateCommand(),
             new EnricherCommand(),

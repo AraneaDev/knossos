@@ -38,7 +38,7 @@ final readonly class ContinuationService
             return $first;
         }
         try {
-            $project = $this->project($original->projectId);
+            $project = $this->project($original->projectId, $original->historyGeneration, $budget);
             if ($project === null || $project['active_scan_id'] !== $original->snapshotId) {
                 return $this->fallback($first, $preview, $fit);
             }
@@ -66,7 +66,7 @@ final readonly class ContinuationService
                 }
                 $rows = PageRows::list($original, $name);
                 $shown = $candidate->presentation[$name]['shown'];
-                $scope = new PageScope($project['root_realpath'], $original->projectId, $original->snapshotId, $digest, $name, $original->answer, $project['generation'], $tool, PageRows::answer($original, $name));
+                $scope = new PageScope($project['root_realpath'], $original->projectId, $original->snapshotId, $digest, $name, $original->answer, $original->historyGeneration, $tool, PageRows::answer($original, $name), $project['generation']);
                 $cursor = $store->put($scope, $rows, $shown, projectRow: PageRows::project(...), budget: $budget);
                 if ($budget?->spent()) {
                     return $first;
@@ -106,12 +106,12 @@ final readonly class ContinuationService
         $bytes = $response->maxBytes ?? ResponseOptions::DEFAULT_BYTES;
         $project = $this->project($projectId);
         $store = RuntimeFactory::pageStore($this->pdo);
-        $scope = $project === null ? null : $store->resolve($project, $cursor, $project['generation']);
+        $scope = $project === null ? null : $this->resolve($project, $cursor, $budget);
         if ($scope === null || ($page = $store->read($scope, $cursor, 1000, $bytes)) === []) {
             return self::restart($projectId, $profile, $bytes);
         }
         $snapshot = (new StalenessProbe($this->pdo, rootAdmitted: $this->admit))->snapshot($projectId, $budget);
-        if ($snapshot->activeScanId !== $scope->snapshotId || $this->project($projectId) !== $project) {
+        if ($snapshot->activeScanId !== $scope->snapshotId || $this->project($projectId, $scope->historyGeneration, $budget) !== $project) {
             return self::restart($projectId, $profile, $bytes);
         }
         $remaining = $page['total'] - $page['offset'];
@@ -143,11 +143,35 @@ final readonly class ContinuationService
     }
 
     /**
+     * Resolve only on this graph and these archives. Structural pages have
+     * no history dependency, so they never need a Git probe here.
+     * @param array<string, mixed> $project
+     */
+    public function resolve(array $project, string $cursor, ?RequestBudget $budget = null): ?PageScope
+    {
+        return RuntimeFactory::pageStore($this->pdo)->resolve($project, $cursor, fn(?string $generation): bool => $this->matches($project, $generation, $budget));
+    }
+
+    /**
+     * Revalidate a history dependency against the live authorized worktree.
+     * @param array<string, mixed> $project The canonical row already checked by project().
+     */
+    private function matches(array $project, ?string $generation, ?RequestBudget $budget): bool
+    {
+        if ($generation === null) {
+            return true;
+        }
+        $root = $project['root_realpath'];
+        $index = RuntimeFactory::historyIndex($this->pdo, [$root]);
+        return $index->current($project['id'], $root, $budget)?->id === $generation;
+    }
+
+    /**
      * A retained baseline may disappear without the active scan changing.
-     * Bind to the ordered archive identities until a history index is present.
+     * Always bind the archive identities, even for a history-backed rank.
      * @return array<string, mixed>|null
      */
-    public function project(string $id): ?array
+    public function project(string $id, ?string $generation = null, ?RequestBudget $budget = null): ?array
     {
         $query = $this->pdo->prepare('SELECT p.id, p.root_realpath, p.active_scan_id FROM projects p
             JOIN scans s ON s.id=p.active_scan_id AND s.project_id=p.id
@@ -160,7 +184,7 @@ final readonly class ContinuationService
         $history = $this->pdo->prepare('SELECT scan_id FROM scan_snapshots WHERE project_id=? ORDER BY scan_id');
         $history->execute([$id]);
         $project['generation'] = PageScope::digest('archives', $history->fetchAll(PDO::FETCH_COLUMN));
-        return $project;
+        return $this->matches($project, $generation, $budget) ? $project : null;
     }
 
     /** Refuse all misses identically without disclosing any stored scope. */

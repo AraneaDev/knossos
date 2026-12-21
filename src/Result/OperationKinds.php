@@ -38,7 +38,7 @@ final class OperationKinds
             'projection' => [...self::PANE['projection'], 'export-diagram', 'export-agent-brief', 'session-brief', 'session-diff'],
             'lifecycle' => [
                 ...self::PANE['lifecycle'], 'scan', 'watch', 'session-head', 'active-scan', 'record-scan-failure',
-                'warm-metrics', 'serve', 'web', 'tui',
+                'warm-metrics', 'history-refresh', 'serve', 'web', 'tui',
             ],
             'administration' => [
                 ...self::PANE['administration'], 'help', '--help', '-h', 'usage', 'version', '--version',

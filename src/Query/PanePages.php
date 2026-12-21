@@ -61,11 +61,11 @@ final class PanePages
             }
             $dashboard['pages'][$name] = null;
             try {
-                $project = $this->pages->project($health->projectId);
+                $project = $this->pages->project($health->projectId, $health->historyGeneration);
                 if ($project === null || $project['active_scan_id'] !== $health->snapshotId || $health->snapshotId !== $dashboard['snapshot_id']) {
                     continue;
                 }
-                $scope = new PageScope($project['root_realpath'], $health->projectId, $health->snapshotId, PageScope::digest('dashboard', $options + $health->bounds), $name, PageScope::verdict($dashboard['answer']), $project['generation'], 'dashboard', PageScope::verdict($dashboard['sections'][$name]));
+                $scope = new PageScope($project['root_realpath'], $health->projectId, $health->snapshotId, PageScope::digest('dashboard', $options + $health->bounds), $name, PageScope::verdict($dashboard['answer']), $health->historyGeneration, 'dashboard', PageScope::verdict($dashboard['sections'][$name]), $project['generation']);
                 $dashboard['pages'][$name] = RuntimeFactory::pageStore($this->pdo)->put($scope, $health->ranked[$ranking], $count['shown'], projectRow: $this->row);
             } catch (\PDOException) {
                 // Storage is optional. The pane offers a bounded rerun for a null handle.
@@ -85,7 +85,7 @@ final class PanePages
             $miss = ['status' => 'error', 'reason' => 'continuation_unavailable', 'guidance' => 'Restart the dashboard query.'];
             $before = $this->pages->project($id);
             $store = RuntimeFactory::pageStore($this->pdo);
-            $scope = $before === null ? null : $store->resolve($before, $cursor, $before['generation']);
+            $scope = $before === null ? null : $this->pages->resolve($before, $cursor);
             if ($scope?->operation !== 'dashboard' || !in_array($scope->section, ['hubs', 'hotspots'], true) || $scope->snapshotId !== $project['snapshot_id']) {
                 return $miss;
             }
@@ -94,7 +94,7 @@ final class PanePages
                 return $miss;
             }
             $rows = $this->hydrate($id, $page['rows']);
-            if (count($rows) !== count($page['rows']) || $this->pages->project($id) !== $before) {
+            if (count($rows) !== count($page['rows']) || $this->pages->project($id, $scope->historyGeneration) !== $before) {
                 return $miss;
             }
             $counts = Presentation::list($page['total'] - $page['offset'], count($rows));

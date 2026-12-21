@@ -7,11 +7,10 @@ namespace Knossos\Maintenance;
 use InvalidArgumentException;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Roots\{AllowedRoots, RootsFile};
-use Knossos\Scan\{ProjectScanService, ProjectScanner, ProjectWriterLock};
+use Knossos\Scan\{ProjectScanService, ProjectScanner};
 use Knossos\Scan\ScanOptions;
 use Knossos\Store\ProjectRepository;
 use PDO;
-use Throwable;
 
 /**
  * Carries a moved checkout's annotations to the project its new root scans as.
@@ -211,9 +210,7 @@ final readonly class ProjectMoveService
     private function moveAndRemove(string $sourceId, string $targetId, array $conflicts): void
     {
         $delete = $this->pdo->prepare('DELETE FROM annotations WHERE project_id = :project AND canonical_name = :name AND kind = :kind AND author = :author');
-        $lease = (new ProjectWriterLock($this->pdo))->acquire($sourceId);
-        $this->pdo->beginTransaction();
-        try {
+        (new HistoryRetirement($this->pdo))->remove($sourceId, function () use ($conflicts, $delete, $sourceId, $targetId): void {
             foreach ($conflicts as $conflict) {
                 $delete->execute([
                     'project' => $conflict['kept'] === 'from' ? $targetId : $sourceId,
@@ -224,18 +221,7 @@ final readonly class ProjectMoveService
             }
             $this->pdo->prepare('UPDATE annotations SET project_id = :target WHERE project_id = :source')
                 ->execute(['target' => $targetId, 'source' => $sourceId]);
-            // As DatabaseMaintenanceService::removeProject does it: the cascade
-            // takes the graph, snapshots and scan history with the row.
-            (new ProjectRepository($this->pdo))->remove($sourceId);
-            $this->pdo->commit();
-        } catch (Throwable $error) {
-            if ($this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
-            }
-            throw $error;
-        } finally {
-            $lease->release();
-        }
+        });
     }
 
     /**

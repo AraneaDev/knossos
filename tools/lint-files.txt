@@ -116,6 +116,7 @@ php	src/Cli/Command/ClaimCommand.php
 php	src/Cli/Command/CliCommandSet.php
 php	src/Cli/Command/EmitTransaction.php
 php	src/Cli/Command/EnricherCommand.php
+php	src/Cli/Command/HistoryCommand.php
 php	src/Cli/Command/MaintenanceCommand.php
 php	src/Cli/Command/MetaCommand.php
 php	src/Cli/Command/NodeHandOver.php
@@ -242,6 +243,7 @@ php	src/Install/UpdateNotice.php
 php	src/Install/VersionLease.php
 php	src/Install/VersionSwitch.php
 php	src/Maintenance/DatabaseMaintenanceService.php
+php	src/Maintenance/HistoryRetirement.php
 php	src/Maintenance/ProjectMoveService.php
 php	src/Mcp/AuditTestsToolDefinition.php
 php	src/Mcp/BoundaryLegend.php
@@ -515,6 +517,7 @@ php	src/Scan/Conventions/TestPathPattern.php
 php	src/Scan/DegradedReason.php
 php	src/Scan/DegradedRescanGuard.php
 php	src/Scan/FatalWatch.php
+php	src/Scan/HistorySpawner.php
 php	src/Scan/InvalidationWalk.php
 php	src/Scan/LanguageBatchLanes.php
 php	src/Scan/LanguageBatchRun.php
@@ -912,6 +915,7 @@ php	tests/phpunit/Git/GitListingRunnerTest.php
 php	tests/phpunit/Git/GitLogRecordsTest.php
 php	tests/phpunit/Git/GitProcessRunnerHardeningTest.php
 php	tests/phpunit/Git/HistoryIndexTest.php
+php	tests/phpunit/Git/HistoryLifecycleTest.php
 php	tests/phpunit/Git/HistoryReaderTest.php
 php	tests/phpunit/Git/ProcessGitProviderLimitsTest.php
 php	tests/phpunit/Git/ProcessGitProviderTest.php

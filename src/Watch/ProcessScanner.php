@@ -8,6 +8,8 @@ use Closure;
 use Knossos\Cancellation\CancellationToken;
 use Knossos\Cancellation\ScanCancelledException;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Roots\AllowedRoots;
+use Knossos\Scan\HistorySpawner;
 use Knossos\Scan\ScanProcessException;
 use RuntimeException;
 
@@ -54,6 +56,7 @@ final readonly class ProcessScanner
         private ?Closure $heartbeat = null,
         private int $heartbeatMs = 15_000,
         private ?Closure $progress = null,
+        private ?AllowedRoots $historyRoots = null,
     ) {}
 
     /** Runs one scan of `$root` in `$mode` and reads back its result. */
@@ -72,7 +75,8 @@ final readonly class ProcessScanner
     {
         $argv = [PHP_BINARY, $this->installationRoot . '/bin/knossos', 'scan', $root, '--db=' . $this->databasePath, '--json', ...($this->progress === null ? [] : ['--progress']), ...$arguments];
         $setsid = self::setsid();
-        $process = proc_open($setsid === null ? $argv : [$setsid, ...$argv], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $environment = $this->historyRoots === null ? null : HistorySpawner::environment($root, $this->historyRoots) + getenv();
+        $process = proc_open($setsid === null ? $argv : [$setsid, ...$argv], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, env_vars: $environment);
         if (!is_resource($process)) {
             throw new RuntimeException('Could not start a scan process.');
         }

@@ -136,19 +136,7 @@ final readonly class DatabaseMaintenanceService
             ], warnings: ['Set execute=true to permanently remove this project and its stored graph.']);
         }
 
-        $lease = (new ProjectWriterLock($this->pdo))->acquire($projectId);
-        try {
-            $this->pdo->beginTransaction();
-            (new ProjectRepository($this->pdo))->remove($projectId);
-            $this->pdo->commit();
-        } catch (Throwable $error) {
-            if ($this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
-            }
-            throw $error;
-        } finally {
-            $lease->release();
-        }
+        (new HistoryRetirement($this->pdo))->remove($projectId);
 
         return new ResultEnvelope($projectId, $project['active_scan_id'] ?? '', 'Project and stored graph removed.', [
             'executed' => true, 'project' => ['id' => $projectId, 'name' => $project['name']], 'removed' => $counts,

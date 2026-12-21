@@ -262,7 +262,7 @@ final class ContinuationTest extends KnossosTestCase
     {
         $scan = $this->pdo->query('SELECT active_scan_id FROM projects')->fetchColumn();
         $generation = PageScope::digest('archives', $this->pdo->query('SELECT scan_id FROM scan_snapshots ORDER BY scan_id')->fetchAll(PDO::FETCH_COLUMN));
-        $scope = new PageScope($this->root, $this->id, $scan, PageScope::digest('file_metrics', []), 'files', Answer::complete(), $generation, 'file_metrics');
+        $scope = new PageScope($this->root, $this->id, $scan, PageScope::digest('file_metrics', []), 'files', Answer::complete(), operation: 'file_metrics', archiveGeneration: $generation);
         $rows = [['path' => str_repeat('a', 3000)], ['path' => 'next']];
         $cursor = RuntimeFactory::pageStore($this->pdo)->put($scope, $rows, 0);
         self::assertNotNull($cursor);

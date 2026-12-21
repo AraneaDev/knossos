@@ -7,6 +7,7 @@ namespace Knossos\Query;
 use Knossos\Configuration\EnrichersFile;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Roots\AllowedRoots;
+use Knossos\Scan\HistorySpawner;
 use Knossos\Scan\MetricsWarmSpawner;
 use Knossos\Scan\ProjectScanner;
 use Knossos\Scan\ProjectScanService;
@@ -70,10 +71,10 @@ final readonly class LedgeredScanner implements ProjectScanner
      * @param ?ScanFailureLog $failures where a failed scan's reason is kept; null keeps none
      * @param ?MetricsWarmSpawner $warmer what starts the metrics warmer after a scan that publishes; null starts none
      */
-    public static function local(PDO $pdo, string $installationRoot, AllowedRoots|array $roots, ?array $policies = null, ?EnrichersFile $enrichers = null, ?ScanFailureLog $failures = null, ?MetricsWarmSpawner $warmer = null): self
+    public static function local(PDO $pdo, string $installationRoot, AllowedRoots|array $roots, ?array $policies = null, ?EnrichersFile $enrichers = null, ?ScanFailureLog $failures = null, ?MetricsWarmSpawner $warmer = null, ?HistorySpawner $history = null): self
     {
         $allowed = AllowedRoots::of($roots);
-        return new self($pdo, new ProjectScanService($pdo, $installationRoot, $allowed, enrichers: $enrichers, failures: $failures, warmer: $warmer), $allowed, $policies, failures: $failures);
+        return new self($pdo, new ProjectScanService($pdo, $installationRoot, $allowed, enrichers: $enrichers, failures: $failures, warmer: $warmer, history: $history), $allowed, $policies, failures: $failures);
     }
 
     /**

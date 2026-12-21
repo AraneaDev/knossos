@@ -88,7 +88,7 @@ final readonly class HistoryIndex
                 return new HistoryGeneration('absent', ['absent']);
             }
             if ($write) {
-                $lock = $this->writerLock($path);
+                $lock = $this->writerLock($project);
                 if (!flock($lock, LOCK_EX | LOCK_NB)) {
                     return new HistoryGeneration('busy', ['busy']);
                 }
@@ -226,8 +226,9 @@ final readonly class HistoryIndex
      *
      * @return resource
      */
-    private function writerLock(string $path)
+    public function writerLock(string $project)
     {
+        $path = $this->path($project);
         if (is_link(dirname($path)) || is_link($path . '.lock')) {
             throw new RuntimeException('Invalid history lock.');
         }
