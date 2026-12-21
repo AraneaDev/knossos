@@ -488,10 +488,11 @@ final class QueryTest extends KnossosTestCase
             assertSame(7, count($lines));
             $responses = array_map(fn(string $line): array => json_decode($line, true, 512, JSON_THROW_ON_ERROR), $lines);
             assertSame('2025-11-25', $responses[0]['result']['protocolVersion']);
-            // 44 graph tools plus server_info and diagnose_runtime, which a real
+            // 45 graph tools plus server_info and diagnose_runtime, which a real
             // `serve` offers because it wires a ServerEnvironment.
             $toolNames = array_column($responses[1]['result']['tools'], 'name');
-            assertSame(46, count($toolNames));
+            assertSame(47, count($toolNames));
+            assertArrayContains('file_history', $toolNames);
             assertArrayContains('continue_result', $toolNames);
             assertArrayContains('server_info', $toolNames);
             assertArrayContains('diagnose_runtime', $toolNames);
