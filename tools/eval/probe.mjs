@@ -1,12 +1,17 @@
-import { topFiveRecall, testLabels } from "./workflows.mjs";
-import { Buffer } from "node:buffer";
+import {
+    topFiveRecall,
+    testLabels,
+    prepareWorkflow,
+    applyWorkflowEdit,
+} from "./workflows.mjs";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { cli, legacy, current, connect } from "./probe-client.mjs";
 import { performance } from "node:perf_hooks";
-import { spawn } from "node:child_process";
+
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createInterface } from "node:readline";
-import { setTimeout as delay } from "node:timers/promises";
 
 export const selfTargets = [
     "Knossos\\Scan\\LanguageScanRunner",
@@ -15,165 +20,6 @@ export const selfTargets = [
     "Knossos\\Query\\ChangeImpactQueryService::testImpact",
     "Knossos\\Mcp\\NextStepPlanner::plan",
 ];
-const legacy = "2025-11-25";
-const current = "2026-07-28";
-
-async function bounded(operation, ms, work) {
-    let timer;
-    try {
-        return await Promise.race([
-            work(),
-            new Promise((_, reject) => {
-                timer = setTimeout(
-                    () =>
-                        reject(
-                            new Error(`${operation} timed out after ${ms} ms`),
-                        ),
-                    ms,
-                );
-            }),
-        ]);
-    } finally {
-        clearTimeout(timer);
-    }
-}
-
-// The shell wrapper has a PHP child, and a scan may have its own workers.
-// Give each launch a separate process group so a deadline covers them all.
-async function withProcess(ctx, command, args, work) {
-    const child = spawn(path.join(ctx.checkout, command), args, {
-        cwd: ctx.checkout,
-        detached: true,
-        env: {
-            PATH: process.env.PATH,
-            HOME: ctx.dataDir,
-            KNOSSOS_DATA_DIR: ctx.dataDir,
-            KNOSSOS_NO_WARM: "1",
-            GIT_CONFIG_NOSYSTEM: "1",
-            GIT_CONFIG_GLOBAL: "/dev/null",
-        },
-    });
-    child.stderr.resume();
-    child.stdin.on("error", () => {}); // Early exit is reported by close or EOF.
-    const closed = new Promise((resolve) => {
-        child.once("error", resolve);
-        child.once("close", resolve);
-    });
-    try {
-        return await work(child, closed);
-    } finally {
-        await stop(child, closed);
-    }
-}
-
-async function stop(child, closed) {
-    child.stdin.end();
-    if (
-        child.pid &&
-        (await Promise.race([closed, delay(250, "hung")])) === "hung"
-    ) {
-        try {
-            process.kill(-child.pid, "SIGKILL");
-        } catch (error) {
-            if (error.code !== "ESRCH") throw error;
-        }
-        await closed;
-    }
-}
-
-async function cli(ctx, argv) {
-    return withProcess(
-        ctx,
-        "bin/knossos",
-        [...argv, "--json"],
-        async (child, closed) => {
-            child.stdin.end();
-            let output = "";
-            child.stdout
-                .setEncoding("utf8")
-                .on("data", (chunk) => (output += chunk));
-            const code = await bounded(argv[0], ctx.timeoutMs, () => closed);
-            if (code !== 0) throw new Error(`${argv[0]} exited with ${code}`);
-            return {
-                bytes: Buffer.byteLength(output),
-                envelope: JSON.parse(output),
-            };
-        },
-    );
-}
-
-async function stdio(ctx, run) {
-    return withProcess(
-        ctx,
-        "tools/mcp-serve",
-        [`--allow-root=${ctx.project}`],
-        async (child) => {
-            const lines = createInterface({ input: child.stdout })[
-                Symbol.asyncIterator
-            ]();
-            function send(message) {
-                child.stdin.write(
-                    JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n",
-                );
-            }
-            async function request(id, method, params) {
-                if (ctx.transport === current)
-                    params._meta = {
-                        "io.modelcontextprotocol/protocolVersion": current,
-                    };
-                send({ id, method, params });
-                for (;;) {
-                    const { done, value } = await lines.next();
-                    if (done)
-                        throw new Error(`Unexpected EOF for request ${id}`);
-                    const message = JSON.parse(value);
-                    if (
-                        message.id === undefined &&
-                        message.method?.startsWith("notifications/")
-                    )
-                        continue;
-                    if (message.jsonrpc !== "2.0" || message.id !== id)
-                        throw new Error(`Unexpected response to request ${id}`);
-                    if (message.error || message.result?.isError)
-                        throw new Error(
-                            `${params.name ?? method} failed: ${message.error?.code ?? message.result.structuredContent?.error?.code}`,
-                        );
-                    return {
-                        bytes: Buffer.byteLength(value) + 1,
-                        result: message.result,
-                    };
-                }
-            }
-            if (ctx.transport === legacy) {
-                const { result } = await bounded(
-                    "initialize",
-                    ctx.timeoutMs,
-                    () =>
-                        request(0, "initialize", {
-                            protocolVersion: legacy,
-                            capabilities: {},
-                            clientInfo: {
-                                name: "workflow-probe",
-                                version: "1",
-                            },
-                        }),
-                );
-                if (result.protocolVersion !== legacy)
-                    throw new Error("Protocol version mismatch");
-                send({ method: "notifications/initialized" });
-            }
-            return run(async (id, name, args) => {
-                const { bytes, result } = await bounded(
-                    name,
-                    ctx.timeoutMs,
-                    () => request(id, "tools/call", { name, arguments: args }),
-                );
-                return { bytes, envelope: result.structuredContent };
-            });
-        },
-    );
-}
-
 function observations(envelope) {
     const { summary, warnings, data, schema_version = 1 } = envelope;
     if (![1, 2].includes(schema_version))
@@ -353,7 +199,16 @@ async function execute(ctx) {
                 ...(args.timeout_ms ? ["--timeout-ms=" + args.timeout_ms] : []),
             ]),
         );
-    } else await stdio(ctx, queries);
+    } else
+        await connect(ctx, "stdio", async ({ request }) =>
+            queries(async (id, name, args) => {
+                const { bytes, result } = await request(id, "tools/call", {
+                    name,
+                    arguments: args,
+                });
+                return { bytes, envelope: result.structuredContent };
+            }),
+        );
     return rows;
 }
 
@@ -380,5 +235,190 @@ export async function probe({ checkout, fixture, transport, limits = {} }) {
     } finally {
         if (!limits.dataDir)
             await rm(dataDir, { recursive: true, force: true });
+    }
+}
+
+// Compare the entire analytical envelope apart from elapsed time, framing
+// costs and opaque handles. Each real handle is replayed before and after TTL.
+function normalize(envelope) {
+    return JSON.parse(
+        JSON.stringify(envelope, (key, value) => {
+            if (["age_seconds", "result_bytes"].includes(key)) return;
+            if (key === "cursor") {
+                assert.match(value, /^[0-9a-f]{64}$/);
+                return "<cursor>";
+            }
+            return value;
+        }),
+    );
+}
+
+async function startProfile(ctx, transport, client) {
+    const { request } = client;
+    let id = 1;
+    const rpc = async (method, params, denied) =>
+        (await request(id++, method, params, denied)).result;
+    const discovery = client.discovery ?? (await rpc("server/discover"));
+    if (!client.discovery)
+        assert.ok(discovery.protocolVersions.includes(ctx.transport));
+    assert.ok(discovery.capabilities.resources);
+    assert.match(discovery.instructions, /verify_test_doubles/);
+    assert.match(discovery.instructions, /audit_tests/);
+    const uri = `knossos://${ctx.project_id}/brief`;
+    const list = await rpc("resources/list");
+    assert.ok(list.resources.some((resource) => resource.uri === uri));
+    const { contents } = await rpc("resources/read", { uri });
+    assert.ok(contents[0].text.includes(ctx.project_id));
+    return {
+        metadata: {
+            transport,
+            revision: ctx.transport,
+            session: transport === "http" && !!client.discovery,
+            cacheScope: list.cacheScope,
+            resultType: list.resultType,
+        },
+        instructions: discovery.instructions,
+        brief: contents,
+        async query(name, args, denied = false) {
+            return (await rpc("tools/call", { name, arguments: args }, denied))
+                .structuredContent;
+        },
+    };
+}
+
+async function compareProfiles(ctx, fixture, clients) {
+    const answers = {};
+    const { project, project_id } = ctx;
+    const scope = { project_id, refresh_if_stale: false };
+    for (const client of clients) {
+        assert.equal(client.instructions, clients[0].instructions);
+        assert.deepEqual(client.brief, clients[0].brief);
+    }
+    const local = async (command, ...args) =>
+        (await cli(ctx, [command, project, ...args])).envelope;
+    async function compare(key, operation, args, fallbackQuery) {
+        const responses = [];
+        for (const client of clients)
+            responses.push(
+                await client.query(operation, args, key === "denied"),
+            );
+        if (fallbackQuery) {
+            const fallback = await fallbackQuery();
+            // CLI queries never auto-refresh. Express that implicit scope in MCP terms.
+            for (const action of fallback.actions)
+                if (["input", "refresh"].includes(action.kind))
+                    action.args.refresh_if_stale ??= false;
+            responses.push(fallback);
+        }
+        answers[key] = normalize(responses[0]);
+        for (const response of responses.slice(1))
+            assert.deepEqual(normalize(response), answers[key]);
+        return responses;
+    }
+    await compare(
+        "selection",
+        "list_projects",
+        { path: project },
+        async () =>
+            (await cli(ctx, ["list-projects", "--path=" + project])).envelope,
+    );
+    assert.ok((await local("session-brief")).brief.includes(project_id));
+    await compare(
+        "unresolved",
+        "test_impact",
+        { ...scope, files: ["src/NoSuchFile.php"] },
+        () => local("test-impact", "src/NoSuchFile.php"),
+    );
+    await compare("denied", "list_projects", { path: ctx.dataDir });
+    assert.equal(answers.denied.error.code, "KNOSSOS_UNSAFE_PATH");
+    const verify = (key) =>
+        compare(
+            key,
+            "verify_test_doubles",
+            { ...scope, symbol: "App\\Price" },
+            () => local("verify-test-doubles", "App\\Price"),
+        );
+    await verify("before");
+    const impacts = await compare(
+        "impact",
+        "test_impact",
+        { ...scope, files: ["src/Price.php"], limit: 1 },
+        () => local("test-impact", "src/Price.php", "--limit=1"),
+    );
+    const handles = impacts.map(
+        (impact) =>
+            impact.actions.find(
+                (a) =>
+                    a.tool === "continue_result" && a.section === "test_files",
+            ).args,
+    );
+    async function pages(key) {
+        for (const [index, args] of handles.entries()) {
+            const reply = clients[index]
+                ? await clients[index].query("continue_result", args)
+                : (
+                      await cli(
+                          ctx,
+                          ["continue-result", project, args.cursor],
+                          key === "expired" ? 2 : 0,
+                      )
+                  ).envelope;
+            answers[key] ??= normalize(reply);
+            assert.deepEqual(normalize(reply), answers[key]);
+        }
+    }
+    await pages("page");
+    execFileSync(
+        "php",
+        [
+            "-r",
+            '$db=new PDO("sqlite:".$argv[1]); if(!$db->exec("UPDATE lists SET created=0"))exit(1);',
+            path.join(ctx.dataDir, "knossos.sqlite.pages.sqlite"),
+        ],
+        {
+            timeout: ctx.timeoutMs,
+            env: { HOME: ctx.dataDir, PATH: process.env.PATH },
+        },
+    );
+    await pages("expired");
+    await applyWorkflowEdit(fixture);
+    await verify("stale");
+    await local("scan");
+    await compare("after", "audit_tests", scope, () => local("audit-tests"));
+    return { answers, profiles: clients.map((client) => client.metadata) };
+}
+
+// Keep the four clients on one private graph through a real signature edit.
+export async function parityProbe({ checkout, timeoutMs = 10000 }) {
+    const dataDir = await mkdtemp(path.join(os.tmpdir(), "knossos-parity-"));
+    try {
+        const fixture = await prepareWorkflow("rename", dataDir, 1);
+        const ctx = {
+            checkout: path.resolve(checkout),
+            dataDir,
+            project: fixture.project,
+            timeoutMs,
+        };
+        ctx.project_id = (
+            await cli(ctx, ["scan", ctx.project])
+        ).envelope.project_id;
+        const profiles = [legacy, current].flatMap((revision) =>
+            ["stdio", "http"].map((transport) => [revision, transport]),
+        );
+        async function open(clients) {
+            if (clients.length === profiles.length)
+                return compareProfiles(ctx, fixture, clients);
+            const [revision, transport] = profiles[clients.length];
+            const connection = { ...ctx, transport: revision };
+            return connect(connection, transport, async (client) =>
+                open([
+                    ...clients,
+                    await startProfile(connection, transport, client),
+                ]),
+            );
+        }
+        return await open([]);
+    } finally {
+        await rm(dataDir, { recursive: true, force: true });
     }
 }

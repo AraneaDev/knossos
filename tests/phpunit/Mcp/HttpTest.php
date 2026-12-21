@@ -39,6 +39,7 @@ final class HttpTest extends KnossosTestCase
             'secret',
             maxRequestBytes: 1024,
             maxResponseBytes: 1_000_000,
+            resources: new \Knossos\Mcp\ResourceService(ArchitectureQueryService::forDatabase($pdo)),
         );
         $headers = [
             'Host' => '127.0.0.1:8080', 'Origin' => 'http://127.0.0.1:8080',
@@ -68,6 +69,9 @@ final class HttpTest extends KnossosTestCase
 
         $initialized = $endpoint->handle('POST', $headers, $initialize);
         assertSame(200, $initialized['status']);
+        $discovery = json_decode($initialized['body'], true, 512, JSON_THROW_ON_ERROR)['result'];
+        self::assertArrayHasKey('resources', $discovery['capabilities']);
+        self::assertStringContainsString('verify_test_doubles', $discovery['instructions']);
         $session = $initialized['headers']['Mcp-Session-Id'];
         assertSame(64, strlen($session));
         assertSame(0, (int) $pdo->query("SELECT COUNT(*) FROM http_sessions WHERE id = '" . $session . "'")->fetchColumn());

@@ -11,6 +11,30 @@ Claude Code session ([session brief](../claude-code/session-brief.md)), and the
 skill that decides which questions reach these tools at all
 ([the routing skill](../claude-code/skill.md)).
 
+## Choose a worktree
+
+For PHP, Python, JavaScript, TypeScript and Rust, start with `list_projects`
+and the active directory's absolute `path`. Use an exact match, confirm an
+ancestor and ask which checkout to use on ambiguity. A similar name is
+insufficient. For a missing graph, ask before scanning an allowed checkout.
+Read its `/brief` resource for freshness and constraints. Without MCP, use
+the same data directory and worktree from the CLI.
+
+```sh
+knossos list-projects --path="$PWD" --json
+knossos session-brief "$PWD"
+knossos verify-test-doubles "$PWD" 'App\Price' --json
+# After the edit and an authorized scan
+knossos audit-tests "$PWD" --json
+```
+
+If a client or worker is missing, continue with source inspection and
+authorized local tests. Treat stale findings as snapshot evidence. If a
+continuation expires, restart the original bounded query and keep its new
+pages separate.
+
+## Agent tools
+
 | Tool                   | CLI                    | Answers                                                   |
 | ---------------------- | ---------------------- | --------------------------------------------------------- |
 | `export_agent_brief`   | `export-agent-brief`   | Markdown orientation to paste into a memory file.         |
@@ -32,7 +56,9 @@ is intended can be silenced with `test_finding_suppressions` in `knossos.json`
 
 The other four test tools belong at fixed points of a change:
 
-- **Before editing a doubled symbol**, call `verify_test_doubles` with its name.
+- **Before editing a doubled symbol**, resolve the owning type with
+  `find_component`. Pass its canonical name as `symbol` to `verify_test_doubles`
+  before changing a signature.
   It lists every double that stands in for it, with file, line and framework,
   so the agent knows which tests to update with the change, and which doubles
   already no longer fit.
