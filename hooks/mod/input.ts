@@ -82,7 +82,7 @@ export async function currentInput(io: Port, terminal: boolean): Promise<PaneInp
     if ('snapshot' in cell && cell.snapshot !== d.snapshot_id) return false
     const failed = cell.failed || !facts || facts.status === 'error'
     const id = recoveryAction(source, facts, failed)
-    let caption = paneCoverage(facts).caption
+    let caption = source === 'churn' && input.churn.limitation ? input.churn.limitation : paneCoverage(facts).caption
     if (failed && id) {
       const age = cell.fetchedAt === undefined ? 'age unknown' : formatAge(now - cell.fetchedAt) + ' old'
       const previous = cell.evidenceSnapshot && cell.evidenceSnapshot !== d.snapshot_id

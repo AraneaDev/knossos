@@ -183,6 +183,10 @@ async function readDashboard(io: Port, current?: Current): Promise<void> {
   if (inspected !== null) await requestDetail(io, inspected)
   // And the Boundaries tab's cell: its couplings are read for the graph on show; and the Branch tab's comparison.
   await request(io, 'couplings')
+  if ((await io.state.churn.read())?.answer?.history) {
+    await io.state.churn.update(() => null)
+    await request(io, 'churn')
+  }
   await request(io, 'branch')
   await request(io, 'peek')
   await request(io, 'route')
@@ -353,11 +357,7 @@ export const LOADERS = {
     parse: parseBranchDiff,
     landed: (c, w, parsed) => (c !== null && c.snapshot === w.snapshot ? { snapshot: w.snapshot, phase: 'done', answer: parsed } : c),
   } satisfies Loader<BranchState, { snapshot: string | null; root: string | undefined }, NonNullable<ReturnType<typeof parseBranchDiff>>>,
-  /**
-   * The churn hotspots while the Churn tab is open, for the commit the
-   * checkout is at: the history is kept per commit, so a new commit, not a
-   * new scan, reads it again. The last answer stays on show meanwhile.
-   */
+  /** Reopening the tab or refreshing the dashboard can reveal a new generation at the same HEAD. */
   churn: {
     cell: io => io.state.churn,
     want: async io => {
@@ -368,7 +368,7 @@ export const LOADERS = {
       return { head: (await io.state.gitHead.read())?.rev ?? null, root: d.project_root ?? undefined }
     },
     holds: (c, w) => c !== null && c.head === w.head,
-    loading: (c, w): ChurnState => ({ head: w.head, phase: 'loading', answer: c?.answer ?? null }),
+    loading: (c, w): ChurnState => ({ head: w.head, phase: 'loading', answer: c?.answer?.history ? null : c?.answer ?? null }),
     ask: async (_, w) => ({ sub: 'churn', args: [], timeoutMs: CHURN_TIMEOUT_MS, root: w.root }),
     parse: parseChurn,
     landed: (c, w, parsed) => (c !== null && c.head === w.head ? { head: w.head, phase: 'done', answer: parsed } : c),

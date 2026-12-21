@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Knossos\Mcp;
 
-use Knossos\Git\ProcessGitHistoryProvider;
 use Knossos\Git\ProcessGitWorkingTreeProvider;
 use Knossos\Maintenance\DatabaseMaintenanceService;
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\ScannerFactory;
 use Knossos\Query\StalenessProbe;
 use Knossos\Roots\AllowedRoots;
+use Knossos\Runtime\RuntimeFactory;
 use Knossos\Runtime\ServerEnvironment;
 use PDO;
 
@@ -40,14 +40,15 @@ final readonly class McpServerAssembly
         AllowedRoots $allowedRoots,
         ?DatabaseMaintenanceService $maintenance = null,
     ) {
+        $index = RuntimeFactory::historyIndex($pdo, $allowedRoots);
         $this->queries = ArchitectureQueryService::forDatabase(
             $pdo,
-            gitHistory: new ProcessGitHistoryProvider(),
+            historyIndex: $index,
             gitWorkingTree: new ProcessGitWorkingTreeProvider(),
         );
         $environment = new ServerEnvironment($allowedRoots, $databasePath, $installationRoot, $pdo);
         // The probe reads files and runs Git. Share the same root guard with JSON resources.
-        $this->enricher = new ResultEnricher(new StalenessProbe($pdo, rootAdmitted: $environment->admitsRoot(...)));
+        $this->enricher = new ResultEnricher(new StalenessProbe($pdo, rootAdmitted: $environment->admitsRoot(...), historyIndex: $index));
         $this->tools = new ToolService(
             // In a process of its own, which records the scan in the ledger itself: the server never holds a
             // scan's memory. A database only this connection can see has to be scanned in this process.

@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace Knossos\Tests\Phpunit\Query;
 
-use Knossos\Git\GitProcessRunnerInterface;
+use Knossos\Git\HistoryIndex;
 use Knossos\Query\BlastRadiusService;
 use Knossos\Query\ChurnService;
 use Knossos\Query\PaneCommands;
 use Knossos\Query\PathBetweenService;
+use Knossos\Query\RequestBudget;
 use Knossos\Runtime\RuntimeFactory;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Tests\Phpunit\KnossosTestCase;
@@ -18,7 +19,6 @@ use function PHPUnit\Framework\assertSame;
 use function PHPUnit\Framework\assertStringContainsString;
 
 use PHPUnit\Framework\Attributes\Group;
-use RuntimeException;
 
 /**
  * The architecture pane's wider reads and its one write: churn hotspots, a
@@ -43,11 +43,12 @@ final class PaneCommandsTest extends KnossosTestCase
     }
 
     #[Group('query')]
-    public function testChurnRanksFilesByCommitsTimesDependentsAndSaysWhenThereIsNoGit(): void
+    public function testChurnRanksFilesByCommitsTimesDependentsAndSaysWhenThereIsNoIndex(): void
     {
-        [$pdo, , $root] = $this->scanTempFixture(self::FIXTURE);
+        [$pdo, $id, $root] = $this->scanTempFixture(self::FIXTURE);
         try {
-            assertSame('no-git', (new ChurnService($pdo))->churn($root)['status']);
+            $index = new HistoryIndex(self::scratchPath('history'), [$root]);
+            assertSame('absent', (new ChurnService($pdo, $index))->churn($root)['history']['state']);
             $this->runFixtureCommand(['git', 'init', '--quiet', $root]);
             $this->git($root, ['add', '.']);
             $this->git($root, ['commit', '--quiet', '-m', 'first']);
@@ -56,7 +57,8 @@ final class PaneCommandsTest extends KnossosTestCase
                 file_put_contents($root . '/' . $file, (string) file_get_contents($root . '/' . $file) . "\n// {$n}\n");
                 $this->git($root, ['commit', '--quiet', '-am', "change {$n}"]);
             }
-            $churn = (new ChurnService($pdo))->churn($root);
+            $index->refresh($id, $root, RequestBudget::start(3000, static fn(): int => hrtime(true)));
+            $churn = (new ChurnService($pdo, $index))->churn($root);
             assertSame('ok', $churn['status']);
             assertSame([4, 30, false], [$churn['commits'], $churn['days'], $churn['truncated']]);
             assertSame(40, strlen((string) $churn['head']));
@@ -72,94 +74,23 @@ final class PaneCommandsTest extends KnossosTestCase
     }
 
     #[Group('query')]
-    public function testALogTooLargeToReadWholeIsReadShorterAndSaidToBeCut(): void
-    {
-        [$pdo, , $root] = $this->scanTempFixture(self::FIXTURE);
-        try {
-            // A repository whose full window outruns git's output bound: only a shorter log can be read.
-            $runner = new class implements GitProcessRunnerInterface {
-                /** @var list<string> */
-                public array $asked = [];
-
-                public function run(array $command, int $timeoutMs, string $operation): string
-                {
-                    if (in_array('rev-parse', $command, true)) {
-                        return str_repeat('a', 40) . "\n";
-                    }
-                    $count = (string) current(array_filter($command, static fn(string $arg): bool => str_starts_with($arg, '--max-count=')));
-                    $this->asked[] = $count;
-                    if ($count === '--max-count=' . ChurnService::COMMITS) {
-                        throw new RuntimeException('Git churn output exceeded its configured byte limit.');
-                    }
-                    return "\0KNOSSOS_CHURN\x1f\0\nsrc/Core/Greeter.php\0\0KNOSSOS_CHURN\x1f\0\nsrc/Core/Greeter.php\0";
-                }
-            };
-            $churn = (new ChurnService($pdo, $runner))->churn($root);
-            assertSame(['ok', 2, true], [$churn['status'], $churn['commits'], $churn['truncated']]);
-            assertSame('src/Core/Greeter.php', $churn['files'][0]['path']);
-            assertSame(2, count($runner->asked));
-        } finally {
-            $this->removeTempTree($root);
-        }
-    }
-
-    /**
-     * Without -z git C-quoted a path holding a double quote, so its churn was
-     * counted under `"src/Core/we\"ird.php"`, a name the graph does not hold,
-     * and the file never ranked; trim() also cut a real edge space.
-     */
-    #[Group('query')]
     public function testChurnCountsAPathGitWouldQuoteUnderItsRealName(): void
     {
-        [$pdo, , $root] = $this->scanTempFixture(self::FIXTURE);
-        try {
-            file_put_contents($root . '/src/Core/we"ird.php', "<?php\n\ndeclare(strict_types=1);\n\nnamespace App\\Core;\n\nfinal class Weird\n{\n}\n");
-            (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root);
-            $runner = new class implements GitProcessRunnerInterface {
-                /** @var list<string> */
-                public array $log = [];
-
-                public function run(array $command, int $timeoutMs, string $operation): string
-                {
-                    if (in_array('rev-parse', $command, true)) {
-                        return str_repeat('a', 40) . "\n";
-                    }
-                    $this->log = $command;
-
-                    // The second commit names its file twice: a commit counts once per file.
-                    return "\0KNOSSOS_CHURN\x1f\0\nsrc/Core/we\"ird.php\0src/Core/Greeter.php\0\0KNOSSOS_CHURN\x1f\0\nsrc/Core/we\"ird.php\0src/Core/we\"ird.php\0";
-                }
-            };
-            $churn = (new ChurnService($pdo, $runner))->churn($root);
-            assertSame(['ok', 2], [$churn['status'], $churn['commits']]);
-            $commits = array_column($churn['files'], 'commits', 'path');
-            assertSame([2, 1], [$commits['src/Core/we"ird.php'] ?? null, $commits['src/Core/Greeter.php'] ?? null]);
-            assertSame(true, in_array('-z', $runner->log, true));
-            assertSame(true, in_array('--since=' . ChurnService::DAYS . '.days.ago', $runner->log, true));
-        } finally {
-            $this->removeTempTree($root);
-        }
-    }
-
-    #[Group('query')]
-    public function testALogGitCannotPrintEvenShorterIsSaidToBeUnreadNeverAnEmptyWindow(): void
-    {
-        [$pdo, , $root] = $this->scanTempFixture(self::FIXTURE);
-        try {
-            $runner = new class implements GitProcessRunnerInterface {
-                public function run(array $command, int $timeoutMs, string $operation): string
-                {
-                    if (in_array('rev-parse', $command, true)) {
-                        return str_repeat('a', 40) . "\n";
-                    }
-                    throw new RuntimeException('Git churn timed out.');
-                }
-            };
-            $churn = (new ChurnService($pdo, $runner))->churn($root);
-            assertSame(['unreadable', 0, []], [$churn['status'], $churn['commits'], $churn['files']]);
-        } finally {
-            $this->removeTempTree($root);
-        }
+        [$pdo, $id, $root] = $this->scanTempFixture(self::FIXTURE);
+        $path = 'src/Core/we"ird.php';
+        file_put_contents($root . '/' . $path, '<?php class Weird {}');
+        (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root);
+        $this->git($root, ['init', '-q']);
+        $this->git($root, ['add', '.']);
+        $this->git($root, ['commit', '-qm', 'one']);
+        file_put_contents($root . '/' . $path, "\n", FILE_APPEND);
+        $this->git($root, ['commit', '-qam', 'two']);
+        $index = new HistoryIndex(self::scratchPath('history'), [$root]);
+        $index->refresh($id, $root, RequestBudget::start(3000, static fn(): int => hrtime(true)));
+        $churn = (new ChurnService($pdo, $index))->churn($root);
+        assertSame(['ok', 2], [$churn['status'], $churn['commits']]);
+        $commits = array_column($churn['files'], 'commits', 'path');
+        assertSame([2, 1], [$commits[$path] ?? null, $commits['src/Core/Greeter.php'] ?? null]);
     }
 
     #[Group('query')]

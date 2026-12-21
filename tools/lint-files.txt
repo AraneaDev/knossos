@@ -362,6 +362,7 @@ php	src/Query/FrameworkHookMethods.php
 php	src/Query/GraphSearchService.php
 php	src/Query/GraphSizedBudget.php
 php	src/Query/GraphSummaryQuery.php
+php	src/Query/HistoryCoverage.php
 php	src/Query/ImpactAnalysisQuery.php
 php	src/Query/ImpactReport.php
 php	src/Query/IncompleteWalk.php
@@ -1106,6 +1107,7 @@ php	tests/phpunit/Query/GraphSizedBudgetPlanTest.php
 php	tests/phpunit/Query/HealthCycleReadTest.php
 php	tests/phpunit/Query/HealthFiltersTest.php
 php	tests/phpunit/Query/HealthTest.php
+php	tests/phpunit/Query/HistoryCoverageTest.php
 php	tests/phpunit/Query/HubRankingPlanTest.php
 php	tests/phpunit/Query/ImpactAnalysisOptionsTest.php
 php	tests/phpunit/Query/ImpactConfidencePropagationTest.php
@@ -1906,6 +1908,7 @@ js	hooks/mod/field-actions.ts
 js	hooks/mod/finder-actions.ts
 js	hooks/mod/frame.spec.ts
 js	hooks/mod/frame.ts
+js	hooks/mod/history.spec.ts
 js	hooks/mod/input.ts
 js	hooks/mod/loaders.dashboard.spec.ts
 js	hooks/mod/loaders.spec.ts

@@ -7,7 +7,6 @@ namespace Knossos\Mcp;
 use Closure;
 use InvalidArgumentException;
 use Knossos\Query\ArchitectureQueryService;
-use Knossos\Query\ContinuationService;
 use Knossos\Query\MissingGraph;
 use Knossos\Query\RequestBudget;
 use Knossos\Result\OperationKinds;
@@ -221,7 +220,7 @@ final class ToolBindings
                 'arguments' => ['limit' => [], 'offset' => [], 'include_roots' => []],
             ],
             'continue_result' => [
-                'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => (new ContinuationService($q->services()->pdo, $v[3]))->resume($v[0], $v[1], $v[2], $q->services()->budget),
+                'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->stalenessProbe->continuations($v[3])->resume($v[0], $v[1], $v[2], $q->services()->budget),
                 'arguments' => [
                     'project_id' => self::at('Usage: knossos continue-result <path|project-id> <cursor>'),
                     'cursor' => self::at('A result cursor is required.'),

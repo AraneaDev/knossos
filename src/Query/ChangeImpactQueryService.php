@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use Knossos\Git\GitHistoryProvider;
 use Knossos\Git\GitTimeout;
 use Knossos\Git\GitWorkingTreeProvider;
+use Knossos\Git\HistoryIndex;
 use Knossos\Result\Answer;
 use Knossos\Result\Presentation;
 use Knossos\Result\ResultEnvelope;
@@ -39,7 +40,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
     /** Most bytes of a Git failure quoted back, which is plenty to name the cause. */
     private const MAX_REASON_BYTES = 500;
 
-    public function __construct(PDO $pdo, ?Closure $clock, private ImpactAnalysisQuery $impactQueries, private ?GitHistoryProvider $gitHistory = null, private ?GitWorkingTreeProvider $gitWorkingTree = null, ?RequestBudget $budget = null)
+    public function __construct(PDO $pdo, ?Closure $clock, private ImpactAnalysisQuery $impactQueries, private ?GitHistoryProvider $gitHistory = null, private ?GitWorkingTreeProvider $gitWorkingTree = null, ?RequestBudget $budget = null, private ?HistoryIndex $historyIndex = null)
     {
         parent::__construct($pdo, $clock, $budget);
     }
@@ -60,6 +61,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         if ($maxCommits < 1 || $maxCommits > 5000) {
             throw new InvalidArgumentException('max_commits must be between 1 and 5000.');
         }
+        $budget = $this->budget ?? RequestBudget::start($timeoutMs, static fn(): int => hrtime(true));
         $project = $this->project($projectId);
         $paths = [];
         $impact = $this->impactQueries->impactAnalysis($projectId, $symbol, $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, paths: $paths);
@@ -84,40 +86,27 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 'node' => $record['node'], 'distance' => $record['distance'], 'path_confidence' => $record['path_confidence'],
             ];
         }
-        $gitMetadata = ['available' => false, 'reason' => 'provider_unavailable', 'since_days' => $sinceDays, 'max_commits' => $maxCommits];
-        $history = ['files' => [], 'truncated' => false];
+        $history = HistoryCoverage::read($this->historyIndex, $projectId, $project['root_realpath'], $sinceDays, $maxCommits, $budget, $this->gitHistory);
+        $gitMetadata = $history->metadata;
         $warnings = $impact->warnings;
-        $gitMs = min($timeoutMs, $this->budget?->waitMs() ?? $timeoutMs);
-        if ($gitMs === 0) {
-            $gitMetadata['reason'] = 'time_limit';
-        } elseif ($this->gitHistory !== null) {
-            try {
-                $history = $this->gitHistory->history($project['root_realpath'], $sinceDays, $maxCommits, $gitMs);
-                $gitMetadata = [
-                    'available' => true, 'reason' => null, 'since_days' => $sinceDays, 'max_commits' => $maxCommits,
-                    'commits_examined' => $history['commits_examined'], 'truncated' => $history['truncated'],
-                ];
-            } catch (Throwable $error) {
-                $gitMetadata['reason'] = $error instanceof GitTimeout ? 'time_limit' : substr($error->getMessage(), 0, self::MAX_REASON_BYTES);
-            }
-        }
         if (!$gitMetadata['available']) {
-            $warnings[] = 'Git change signals were unavailable; static impact is returned with zero change scores: ' . $gitMetadata['reason'];
+            $warnings[] = 'Ranked by static impact only. Git history unavailable (' . $gitMetadata['reason'] . ').';
+        } elseif ($history->reasons() !== []) {
+            $warnings[] = sprintf('Limited Git history (%s). Change counts cover only the observed commits.', implode(', ', $history->reasons()));
         }
         $warnings[] = 'Change frequency and authorship are historical signals, not proof of risk or ownership.';
         $ranking = [];
         foreach ($components as $id => $component) {
             $path = $paths[$id] ?? null;
-            $signal = is_string($path) && isset($history['files'][$path])
-                ? $history['files'][$path]
-                : ['commit_count' => 0, 'authors' => [], 'last_changed_at' => null];
+            $signal = $history->signal($path);
+            $commitWeight = $signal['commit_count'] === null ? null : $signal['commit_count'] * 3;
             $staticWeight = $maxDepth + 1 - $component['distance'];
-            $score = ($signal['commit_count'] * 3) + count($signal['authors']) + $staticWeight;
+            $score = ($commitWeight ?? 0) + ($signal['author_count'] ?? 0) + $staticWeight;
             $ranking[] = [
                 'component' => $component['node'], 'relative_path' => $path, 'distance' => $component['distance'],
                 'path_confidence' => $component['path_confidence'], 'change_signals' => $signal,
                 'score' => $score,
-                'factors' => ['commit_weight' => $signal['commit_count'] * 3, 'author_weight' => count($signal['authors']), 'static_proximity_weight' => $staticWeight],
+                'factors' => ['commit_weight' => $commitWeight, 'author_weight' => $signal['author_count'], 'static_proximity_weight' => $staticWeight],
             ];
         }
         usort($ranking, static fn(array $a, array $b): int => ($b['score'] <=> $a['score'])
@@ -133,20 +122,22 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             }
         }
         $reasons = $impact->answer->reasons ?? throw new \LogicException();
-        if (!$gitMetadata['available']) {
-            $reasons[] = $gitMetadata['reason'] === 'time_limit' ? 'time_limit' : 'git_unavailable';
-        } elseif ($history['truncated']) {
-            $reasons[] = 'commit_limit';
-        }
-        $answer = QueryCoverage::search($reasons, true);
+        $answer = QueryCoverage::search([...$reasons, ...$history->reasons()], true);
+        $summary = sprintf('Ranked %d statically impacted component%s', count($ranking), count($ranking) === 1 ? '' : 's');
+        $summary .= match (true) {
+            !$gitMetadata['available'] => ' by static impact only. Git history ' . $gitMetadata['state'] . '.',
+            $history->reasons() !== [] => sprintf(' with limited Git history (%d of %d days, %s).', $gitMetadata['covered_days'], $sinceDays, implode(', ', $history->reasons())),
+            default => ' with recent Git change signals.',
+        };
         return new ResultEnvelope(
             $projectId,
             $project['active_scan_id'],
-            !$gitMetadata['available'] ? 'Git history unavailable. Ranked components by static impact only.' : sprintf('Ranked %d statically impacted component%s with recent Git change signals.', count($ranking), count($ranking) === 1 ? '' : 's'),
+            $summary,
             [...ChangeImpactReport::recovery($impact->data, $answer), 'target' => $target, 'git' => $gitMetadata, 'risk_ranking' => $ranking, 'static_impact' => $impact->data],
             $evidence,
             $warnings,
-            $impact->truncated || $history['truncated'],
+            $impact->truncated || ($gitMetadata['available'] && $history->reasons() !== []),
+            historyGeneration: $gitMetadata['generation'],
             answer: $answer,
             presentation: QueryCoverage::lists(['risk_ranking' => $ranking]) + QueryCoverage::lists($impact->data, array_map(static fn(array $counts): int => $counts['found'], $impact->presentation), 'static_impact.'),
             ranked: ['static_impact.dependants' => $impact->ranked['dependants'] ?? $impact->data['dependants']],

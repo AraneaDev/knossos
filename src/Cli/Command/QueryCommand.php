@@ -123,7 +123,8 @@ final class QueryCommand implements CliCommand
         $arguments = $this->arguments($tool, $positionals, $options, $context);
         $values = ToolBindings::read($tool, $arguments, $response);
         ToolArgumentPreflight::check($tool, $arguments);
-        $queries = $context->queries($command);
+        $path = in_array($command, ['change-impact', 'continue-result'], true) && $positionals[0] !== $arguments['project_id'] ? realpath($positionals[0]) : false;
+        $queries = $context->queries($command, $path ?: null);
         $budget = QueryAdmission::budget($tool, $queries, $values, $admitted);
         $result = ToolBindings::call($tool, $queries, $values, $budget, $response);
         if ($tool === 'continue_result') {

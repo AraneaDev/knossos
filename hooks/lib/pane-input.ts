@@ -106,9 +106,11 @@ export function paneInput(args: PaneInputArgs): PaneInput {
   const route = view.route ?? null
   const canRescan = rescan.phase !== 'scanning' && !scansElsewhere(live)
   const onTab = !view.showKeys && !view.finding && !detail && !route && !view.drift
+  const hotspots = churnInput(churn ?? null, d.project_root)
   const dashboardTab = onTab && !['branch', 'churn', 'notes', 'changes'].includes(view.tab)
   const { caption, answer, section } = dashboardTab ? paneCoverage(d, view.tab) : { caption: '', answer: undefined, section: undefined }
   let coverage = onTab && view.tab === 'changes' ? paneCaption(session, view.tab) || paneCaption(brief, view.tab) : caption
+  if (onTab && view.tab === 'churn') coverage = hotspots.limitation || (hotspots.said ? '' : paneCaption(churn?.answer, view.tab))
   const id = recoveryAction('dashboard', { freshness: d.freshness, answer }, refresh.failed)
   const recovery = !refresh.upgrade && !view.showKeys && id && (id !== 'refresh' || canRescan) ? id : undefined
   if (refresh.failed) coverage = ['dashboard · refresh failed', refresh.fetchedAt === null ? 'age unknown' : '', coverage].filter(Boolean).join(' · ')
@@ -175,7 +177,7 @@ export function paneInput(args: PaneInputArgs): PaneInput {
     finder: view.finding === true && search ? finderInput(search, d.project_root, view.picking?.label ?? null, (view.moving ?? null) !== null) : null,
     branch: branchInput(extras.branch ?? null, d.project_root, view.folds ?? []),
     peek,
-    churn: churnInput(churn ?? null, d.project_root),
+    churn: hotspots,
     notes: notesInput(extras.notes ?? null, view.notesFilter ?? 'all', view.notesText ?? '', view.tab === 'notes' && (view.filtering ?? false), view.notesAsk ?? null, view.folds ?? [], view.notesImport ?? null),
     route: route === null ? null : routeInput(extras.route ?? null, route.from, route.to, route.index, d.project_root),
   }

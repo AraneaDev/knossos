@@ -626,7 +626,7 @@ final class BriefCommandTest extends KnossosTestCase
         $root = $this->scannedFixtureOnDisk();
         try {
             [$status, $out] = $this->runJson('churn', [$root], []);
-            assertSame([0, 'no-git'], [$status, $out['status']]);
+            assertSame([0, 'unreadable', 'absent', null], [$status, $out['status'], $out['history']['state'], $out['commits']]);
             [$status, $out] = $this->runJson('blast-radius', [$root], ['component' => ['App\\Greeter::greet']]);
             assertSame([0, 'ok', 3], [$status, $out['status'], count($out['rings'])]);
             [$status, $out] = $this->runJson('path-between', [$root], ['from' => ['App\\Caller::run'], 'to' => ['App\\Greeter::greet']]);

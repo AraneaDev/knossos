@@ -8,6 +8,8 @@ use Closure;
 use InvalidArgumentException;
 use Knossos\Notes\NotesFile;
 use Knossos\Notes\NotesTransferService;
+use Knossos\Roots\AllowedRoots;
+use Knossos\Runtime\RuntimeFactory;
 use Knossos\Scan\ScanProgress;
 use PDO;
 
@@ -115,7 +117,7 @@ final readonly class PaneCommands
      *
      * @param Closure(string): ?string $single
      * @param Closure(string): bool $flag
-     * @param array{name?: string, values?: Closure(string): list<string>, integer?: Closure(string, int, int, int): int, policies?: Closure(string): list<array<string, mixed>>} $more
+     * @param array{name?: string, history_path?: string, values?: Closure(string): list<string>, integer?: Closure(string, int, int, int): int, policies?: Closure(string): list<array<string, mixed>>} $more
      * @return array<string, mixed>
      */
     public function answer(string $command, string $path, Closure $single, Closure $flag, array $more = []): array
@@ -221,7 +223,11 @@ final readonly class PaneCommands
     private static function paneReads(): array
     {
         return [
-            'churn' => ['options' => [], 'target' => self::PATH, 'answer' => static fn(self $p, string $path): array => (new ChurnService($p->pdo))->churn($path)],
+            'churn' => ['options' => [], 'target' => self::PATH, 'answer' => static function (self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array {
+                $grant = $more['history_path'] ?? (realpath($path) ?: '');
+                $roots = new AllowedRoots([...AllowedRoots::fromEnvironment(), $grant], $p->databasePath === '' ? null : AllowedRoots::defaultConfigPath($p->databasePath));
+                return (new ChurnService($p->pdo, RuntimeFactory::historyIndex($p->pdo, $roots)))->churn($path);
+            }],
             'blast-radius' => ['options' => ['component'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required): array => (new BlastRadiusService($p->pdo))->rings($path, $required('component'))],
             'path-between' => ['options' => ['from', 'to'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required): array => (new PathBetweenService($p->pdo))->routes($path, $required('from'), $required('to'))],
             'annotate' => ['options' => ['component', 'kind', 'value', 'remove', 'author', 'execute'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required): array => $p->annotate($path, $required('component'), $single('kind') ?? 'note', $single('value') ?? '', $flag('remove'), $flag('execute'), $single('author') ?? 'user')],

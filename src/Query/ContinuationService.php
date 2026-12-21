@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use Closure;
+use Knossos\Git\HistoryIndex;
 use Knossos\Mcp\NextStepPlanner;
 use Knossos\Mcp\ResponseOptions;
 use Knossos\Result\Answer;
@@ -23,7 +24,7 @@ final readonly class ContinuationService
     private const RERUN = 'Bounded rerun required. Repeat the original query with a larger display limit or narrower scope.';
 
     /** @param (Closure(string): bool)|null $admit The MCP server's live root check. */
-    public function __construct(private PDO $pdo, private ?Closure $admit = null) {}
+    public function __construct(private PDO $pdo, private ?Closure $admit = null, private ?HistoryIndex $historyIndex = null) {}
 
     /**
      * Reserve fixed-width actions before storing any suffix. Adding one can
@@ -162,7 +163,7 @@ final readonly class ContinuationService
             return true;
         }
         $root = $project['root_realpath'];
-        $index = RuntimeFactory::historyIndex($this->pdo, [$root]);
+        $index = $this->historyIndex ?? RuntimeFactory::historyIndex($this->pdo, [$root]);
         return $index->current($project['id'], $root, $budget)?->id === $generation;
     }
 

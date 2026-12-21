@@ -66,6 +66,8 @@ final class BriefCommand implements CliCommand
                 throw new \InvalidArgumentException('Invalid page cursor.');
             }
             [$path, $name] = PaneCommands::target($command, $positionals);
+            // Preserve explicit path authority before resolving an id through the graph.
+            $historyPath = $command === 'churn' ? (realpath($path) ?: '') : '';
             // A project id in place of the path: answer for that project's root.
             [$path, $databasePath] = (new ProjectDatabaseLocator())->target($path, $options, $context);
         } catch (Throwable) {
@@ -77,7 +79,7 @@ final class BriefCommand implements CliCommand
         }
         try {
             $result = is_file($databasePath) || ($command === 'rescan' && $this->isExactAllowedRoot($path, $databasePath))
-                ? $this->answer($command, $path, $name, $databasePath, $options, $context)
+                ? $this->answer($command, $path, $name, $databasePath, $options, $context, $historyPath)
                 : PaneCoverage::project($command, ['status' => 'unscanned', 'path' => realpath($path) ?: $path], null);
             $context->output($result, $json, (string) $result['status']);
         } catch (Throwable $failure) {
@@ -123,7 +125,7 @@ final class BriefCommand implements CliCommand
      * @param array<string, list<string>> $options
      * @return array<string, mixed>
      */
-    private function answer(string $command, string $path, string $name, string $databasePath, array $options, CliCommandContext $context): array
+    private function answer(string $command, string $path, string $name, string $databasePath, array $options, CliCommandContext $context, string $historyPath): array
     {
         $pdo = (new RuntimeFactory($context->installationRoot()))->database($databasePath);
         $read = $context->options;
@@ -135,6 +137,7 @@ final class BriefCommand implements CliCommand
             static fn(string $option): bool => $read->flag($options, $option),
             [
                 'name' => $name,
+                'history_path' => $historyPath,
                 'values' => static fn(string $option): array => $read->values($options, $option),
                 'integer' => static fn(string $option, int $default, int $minimum, int $maximum): int => $read->integer($options, $option, $default, $minimum, $maximum),
                 'policies' => static fn(string $file): array => $context->input->policies($file),

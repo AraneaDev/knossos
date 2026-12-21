@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use Closure;
+use Knossos\Git\HistoryIndex;
 use Knossos\Query\Drift\DriftOracle;
 use Knossos\Query\Drift\FirstAnsweringDriftOracle;
 use Knossos\Query\Drift\GitDriftOracle;
@@ -29,16 +30,16 @@ final readonly class StalenessProbe
      * @param Closure(string): bool|null $rootAdmitted whether a project root may be read; null (the
      *        CLI, the dashboard, the session brief: the user's own process) admits every root
      */
-    public function __construct(private PDO $pdo, ?Closure $wallClock = null, ?DriftOracle $oracle = null, private ?Closure $rootAdmitted = null)
+    public function __construct(private PDO $pdo, ?Closure $wallClock = null, ?DriftOracle $oracle = null, private ?Closure $rootAdmitted = null, private ?HistoryIndex $historyIndex = null)
     {
         $this->wallClock = $wallClock ?? static fn(): int => time();
         $this->oracle = $oracle;
     }
 
     /** Use the same graph and root authorization as this probe for retained results. */
-    public function continuations(): ContinuationService
+    public function continuations(?Closure $admit = null): ContinuationService
     {
-        return new ContinuationService($this->pdo, $this->rootAdmitted);
+        return new ContinuationService($this->pdo, $this->rootAdmitted ?? $admit, $this->historyIndex);
     }
 
     /**

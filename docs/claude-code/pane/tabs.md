@@ -416,7 +416,8 @@ file as the accent dot. The note says how many commits were read.
 (for the top nine), its boundary, a bar for its score, its commits and its
 dependents. `o` opens a file's detail.
 
-The tab reads one `git log`, at most 500 commits and three seconds. A log too
-large to read whole is read again over the last 50 commits and marked cut. It
-is read again when the checkout moves to another commit, not on every scan.
-Without git the tab says so.
+The tab reads up to 500 commits from the
+[local history index](../../operate/watch-mode.md#local-git-history). It
+explains when a shallow checkout, a short window or a limit leaves the
+ranking incomplete. Reopen the tab to see a newly published generation at
+the same commit.

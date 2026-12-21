@@ -323,24 +323,21 @@ depends on them.
 as `impact_analysis`, then reads recent Git history for the impacted components'
 indexed files.
 
-Inputs include `since_days`, `max_commits`, static `max_depth`/relationship
-filters, a result `limit`, and `timeout_ms`. Per-file signals are recent commit
-count, distinct author email identifiers, and latest author timestamp. The risk
-ranking exposes its simple factors: three points per commit, one per distinct
-author, and a bounded static-proximity weight.
+Inputs include `since_days`, `max_commits`, static `max_depth` and relationship
+filters, a result `limit`, and `timeout_ms`. The ranking gives three points per
+commit, one per distinct author and a bounded weight for proximity to the
+target. Each file carries counts and its latest observed commit time. The
+[local history index](../operate/watch-mode.md#local-git-history) follows
+unambiguous renames and separates deleted and recreated files. These signals
+help prioritize review. They cannot establish risk or ownership.
 
-These are prioritization heuristics. They prove nothing about risk, ownership, code quality,
-or future failure. Renames are not followed, and history outside the selected window is absent. If Git is unavailable or the
-scanned root is not a repository, the tool returns the static impact with zero
-change scores and a reason instead of failing the whole query.
+Read `data.git.state`, `generation`, `head`, `requested_days`, `covered_days`,
+`max_commits` and `reasons` alongside graph freshness. A current generation
+may still have limited coverage. Counts describe only the observed commits.
+A file with no observations has null change weights unless the query covered
+the entire window. When history is unavailable the ranking uses static
+proximity alone and retains the structural evidence.
 
-When history was read, `git.available` is true and `git.reason` is `null`.
-Otherwise `git.reason` says what stopped it, and the value distinguishes two
-different failures. `unmatched_target` and `ambiguous_target` mean the request
-never resolved to one component, so there is no blast radius to score and
-`risk_ranking` is empty: the first when `symbol` matched nothing, the second when
-it matched several. Every other value still carries the full static impact with
-zero change scores, either `provider_unavailable` when no Git provider is
-configured, or the Git error message itself, truncated to 500 characters. That
-last case is free-form, so read `reason` as a diagnostic string rather than a
-closed set of codes.
+If `git.reason` is `unmatched_target` or `ambiguous_target`, the symbol did
+not resolve to one component. The tool skips history and returns an empty
+`risk_ranking`.

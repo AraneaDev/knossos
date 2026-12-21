@@ -536,18 +536,26 @@ export type BranchDiff = Partial<PaneFacts> & {
 /** The Branch tab's comparison as last read, for the snapshot it was read at; loading until it lands. */
 export type BranchState = Evidence & { snapshot: string | null; phase: 'loading' | 'done'; answer: BranchDiff | null }
 
-/**
- * The `churn` subcommand's answer: the files changed most in the last `days`
- * days (by commits, at most `commits` read, ending at `head`) times the
- * files depending on each, the highest score first. `no-git` when git is not
- * there or did not answer; `unreadable` when git named the commit but could
- * not print its log, so nothing was read.
- */
+/** Local history availability and observed scope, independent of graph freshness. */
+export type HistoryCoverage = {
+  state: 'absent' | 'disabled' | 'unavailable' | 'stale' | 'building' | 'interrupted' | 'busy' | 'capped' | 'current'
+  generation: string | null
+  head: string | null
+  requested_days: number
+  covered_days: number | null
+  cutoff: number | null
+  max_commits: number
+  max_files: number
+  reasons: string[]
+}
+
+/** The `churn` command ranks indexed commits times dependents. Missing counts remain unknown. */
 export type Churn = Partial<PaneFacts> & {
   status: 'ok' | 'no-git' | 'unreadable' | 'unscanned' | 'error' | 'no-binary'
   days?: number
   head?: string | null
-  commits?: number
+  history?: HistoryCoverage
+  commits?: number | null
   truncated?: boolean
   files: { path: string; commits: number; dependents: number; score: number; boundary: string | null }[]
 }

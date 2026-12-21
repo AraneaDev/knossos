@@ -1031,7 +1031,7 @@ final class CommandsTest extends \Knossos\Tests\Phpunit\KnossosTestCase
     public function testQueryCommandChangeImpactWithPopulatedDatabase(): void
     {
         // M39 / QueryCommand::run() -- changeImpact() happy path.
-        // Uses ProcessGitHistoryProvider — requires the project root to be a git repo.
+        // A missing index still returns the static ranking.
         [$dbPath, $projectId, $cleanup] = $this->populatedTestDatabase();
         try {
             $context = new CliCommandContext(

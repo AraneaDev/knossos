@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Knossos\Cli;
 
 use Knossos\Cancellation\CancellationToken;
-use Knossos\Git\ProcessGitHistoryProvider;
 use Knossos\Git\ProcessGitWorkingTreeProvider;
 use Knossos\Maintenance\DatabaseMaintenanceService;
 use Knossos\Mcp\JsonRpc;
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\RequestBudget;
+use Knossos\Roots\AllowedRoots;
 use Knossos\Runtime\RuntimeFactory;
 use Knossos\Store\SqliteConnection;
 use PDO;
@@ -73,11 +73,14 @@ final class CliCommandContext
      * commands need: history for change-impact, the working tree for the
      * commands that read changed files.
      */
-    public function queries(string $command): ArchitectureQueryService
+    public function queries(string $command, ?string $projectPath = null): ArchitectureQueryService
     {
         return ArchitectureQueryService::forDatabase(
             $this->database(),
-            gitHistory: $command === 'change-impact' ? new ProcessGitHistoryProvider() : null,
+            historyIndex: in_array($command, ['change-impact', 'continue-result'], true) ? RuntimeFactory::historyIndex(
+                $this->database(),
+                new AllowedRoots([...AllowedRoots::fromEnvironment(), $projectPath ?? ''], AllowedRoots::defaultConfigPath($this->databasePath())),
+            ) : null,
             gitWorkingTree: in_array($command, ['changed-files-impact', 'test-impact', 'review-diff', 'audit-tests'], true) ? new ProcessGitWorkingTreeProvider() : null,
         );
     }

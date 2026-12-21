@@ -364,6 +364,8 @@ const CHURN = new Set(['ok', 'no-git', 'unreadable', 'unscanned', 'error', 'no-b
 /** The Churn tab's hotspots from the wrapper's stdout; null for silence or anything unexpected (a file without its figures). */
 export function parseChurn(stdout: string): Churn | null {
   const parsed = parse(stdout, CHURN, ['files'], []) as Churn | null
+  const history = parsed?.history
+  if (history !== undefined && (!history || typeof history.state !== 'string' || !Array.isArray(history.reasons) || !history.reasons.every(r => typeof r === 'string'))) return null
   if (parsed === null || parsed.status !== 'ok') return parsed === null ? null : { ...parsed, files: [] }
   const ok = parsed.files.every(f => typeof f.path === 'string' && typeof f.commits === 'number' && typeof f.dependents === 'number' && typeof f.score === 'number')
   return ok ? { ...parsed, files: parsed.files.map(f => ({ ...f, boundary: f.boundary ?? null })) } : null

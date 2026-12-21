@@ -71,11 +71,12 @@ final readonly class HistoryGeneration
      * its present spelling or a tombstone. Apply rename sources together
      * after the destinations, so a new file can reuse the old path.
      *
-     * @return array{commits:int, counts:array<string|int,int>}
+     * @return array{commits:int, counts:array<string|int,int>,authors:array<string|int,int>,latest:array<string|int,int>,limited:bool}
      */
-    public function activity(int $since, ?RequestBudget $budget = null): array
+    public function activity(int $since, ?RequestBudget $budget = null, int $maxCommits = PHP_INT_MAX): array
     {
-        $names = $counts = $renames = $seen = [];
+        $limited = false;
+        $authors = $latest = $names = $counts = $renames = $seen = [];
         $commit = null;
         $total = 0;
         foreach ($this->records($budget) as $row) {
@@ -86,6 +87,10 @@ final readonly class HistoryGeneration
                 $renames = $seen = [];
                 $commit = $row['commit_id'];
                 if ($row['timestamp'] >= $since) {
+                    if ($total === $maxCommits) {
+                        $limited = true;
+                        break;
+                    }
                     ++$total;
                 }
             }
@@ -97,6 +102,8 @@ final readonly class HistoryGeneration
             }
             if ($name !== false && $row['timestamp'] >= $since && !isset($seen[$name])) {
                 $counts[$name] = ($counts[$name] ?? 0) + 1;
+                $authors[$name][$row['author_key']] = true;
+                $latest[$name] = max($latest[$name] ?? $row['timestamp'], $row['timestamp']);
                 $seen[$name] = true;
             }
             if ($row['from_path'] !== null) {
@@ -107,8 +114,10 @@ final readonly class HistoryGeneration
                 if (!isset($names[$source]) && isset($counts[$source])) {
                     if ($name !== false) {
                         $counts[$name] = ($counts[$name] ?? 0) + $counts[$source];
+                        $authors[$name] = ($authors[$name] ?? []) + $authors[$source];
+                        $latest[$name] = max($latest[$name] ?? $latest[$source], $latest[$source]);
                     }
-                    unset($counts[$source]);
+                    unset($counts[$source], $authors[$source], $latest[$source]);
                 }
                 $renames[$source] = $name;
             }
@@ -116,6 +125,6 @@ final readonly class HistoryGeneration
                 $names[$path] = false;
             }
         }
-        return ['commits' => $total, 'counts' => $counts];
+        return ['commits' => $total, 'counts' => $counts, 'authors' => array_map('count', $authors), 'latest' => $latest, 'limited' => $limited];
     }
 }

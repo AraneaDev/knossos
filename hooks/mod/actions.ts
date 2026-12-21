@@ -78,6 +78,8 @@ async function pressPane(io: Port, id: string, surface?: RenderSurface, binding?
   await request(io, 'couplings')
   await request(io, 'branch')
   await request(io, 'peek')
+  // A refresh can publish or retire the index without moving HEAD.
+  if (id === 'tab:churn' || id === 'tabkey:churn') await io.state.churn.update(c => c?.phase === 'done' && c.answer?.history ? null : c)
   await request(io, 'churn')
   await request(io, 'notes')
 }

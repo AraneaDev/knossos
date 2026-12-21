@@ -74,7 +74,7 @@ final readonly class CreationBriefQueryService extends AbstractArchitectureQuery
         $conventions = $population === null ? [] : Conventions::shown($population['files'], $population['facts'], $role);
         $expected = self::expectedTest($relative, $basis, $role, $population);
         $test = $expected === null ? null : ['path' => $expected['path'], 'files' => $expected['files'], 'of' => $expected['of']];
-        $goesWith = $this->goesWith($facts, $projectId, $root, $relative, $basis, $directory, $test['path'] ?? null);
+        $goesWith = $readable && $configuration->historyEnabled ? $this->goesWith($facts, $projectId, $root, $relative, $basis, $directory, $test['path'] ?? null) : [];
         $gates = array_values(array_map(
             static fn(ProjectGate $gate): array => ['name' => $gate->name, 'command' => $gate->command],
             array_filter($configuration->gates, static fn(ProjectGate $gate): bool => $gate->appliesTo($relative)),

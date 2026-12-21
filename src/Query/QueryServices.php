@@ -6,6 +6,7 @@ namespace Knossos\Query;
 
 use Closure;
 use Knossos\Git\{GitHistoryProvider, GitWorkingTreeProvider};
+use Knossos\Git\HistoryIndex;
 use Knossos\Query\CreationBrief\CreationBriefQueryService;
 use Knossos\Query\Drift\DriftOracle;
 use Knossos\Query\TestFidelity\{DoublesOfSymbol, FixtureCheckService, MockSynthesisService, SymbolResolution};
@@ -63,7 +64,7 @@ final readonly class QueryServices
      * @param PDO $pdo a migrated graph database
      * @param Closure|null $clock the monotonic clock the query services time their budgets by; null reads hrtime()
      * @param SemanticRanker|null $semanticRanker the optional ranker `suggest_location` may consult
-     * @param GitHistoryProvider|null $gitHistory where change impact reads commit history; null reports none
+     * @param GitHistoryProvider|null $gitHistory optional override for indexed history
      * @param GitWorkingTreeProvider|null $gitWorkingTree where change impact and audit_tests scope git-diff read the working tree; null makes that unavailable
      * @param DriftOracle|null $driftOracle how the staleness probe measures drift; null uses the probe's default
      */
@@ -75,6 +76,7 @@ final readonly class QueryServices
         ?GitWorkingTreeProvider $gitWorkingTree = null,
         ?DriftOracle $driftOracle = null,
         ?RequestBudget $budget = null,
+        ?HistoryIndex $historyIndex = null,
     ): self {
         $refreshPolicy = new RefreshPolicy($pdo);
         $policyQueries = new ArchitecturePolicyQueryService($pdo, $clock, budget: $budget);
@@ -88,7 +90,7 @@ final readonly class QueryServices
         $catalogQueries = new ProjectCatalogQueryService($pdo, $clock);
         $diffQueries = new SnapshotDiffQuery($pdo, $clock);
         $gateQueries = new QualityGateQueryService($pdo, $clock, $policyQueries, $catalogQueries, $diffQueries, budget: $budget);
-        $changeQueries = new ChangeImpactQueryService($pdo, $clock, $impactQueries, $gitHistory, $gitWorkingTree, budget: $budget);
+        $changeQueries = new ChangeImpactQueryService($pdo, $clock, $impactQueries, $gitHistory, $gitWorkingTree, budget: $budget, historyIndex: $historyIndex);
         $fixtureChecks = new FixtureCheckService($pdo, $clock);
         $symbols = new SymbolResolution($pdo, $componentQueries);
 
@@ -111,7 +113,7 @@ final readonly class QueryServices
             diagramQueries: new DiagramExportService($pdo, $clock),
             fileMetricsQueries: new FileMetricsQueryService($pdo, $clock),
             untestedQueries: new UntestedQueryService($pdo, $clock, budget: $budget),
-            stalenessProbe: new StalenessProbe($pdo, oracle: $driftOracle),
+            stalenessProbe: new StalenessProbe($pdo, oracle: $driftOracle, historyIndex: $historyIndex),
             briefQueries: new AgentBriefService($pdo, $clock, $healthQueries),
             annotationQueries: new AnnotationService($pdo, $clock),
             fileContextQueries: new FileContextQueryService($pdo, $clock),
@@ -124,7 +126,7 @@ final readonly class QueryServices
             refreshPolicy: $refreshPolicy,
             clock: $clock ?? static fn(): int => hrtime(true),
             budget: $budget,
-            forRequest: static fn(RequestBudget $request): self => self::wire($pdo, $clock, $semanticRanker, $gitHistory, $gitWorkingTree, $driftOracle, $request),
+            forRequest: static fn(RequestBudget $request): self => self::wire($pdo, $clock, $semanticRanker, $gitHistory, $gitWorkingTree, $driftOracle, $request, $historyIndex),
         );
     }
 

@@ -234,6 +234,8 @@ TEXT;
   knossos file-context <file> [--db=FILE] [--json]
   knossos branch-diff [path] [--db=FILE] [--json]
   knossos churn [path] [--db=FILE] [--json]
+                (30 days of indexed activity, up to 500 commits. See history in
+                 JSON for coverage limits independent of graph freshness.)
   knossos blast-radius [path] --component=NAME [--db=FILE] [--json]
   knossos path-between [path] --from=NAME --to=NAME [--db=FILE] [--json]
   knossos annotate [path] --component=NAME [--kind=KIND] [--value=TEXT] [--remove]
@@ -290,7 +292,8 @@ TEXT;
                  killed, lock, worker, other, timed-out or brief-timeout)
   knossos history-refresh <project> [--foreground] [--db=FILE] [--json]
                 (schedule local Git indexing for an allowed project by id or root,
-                 or run a bounded batch here with --foreground)
+                 or run a bounded batch here with --foreground. In knossos.json,
+                 history.days defaults to 365 (1–3650), history.enabled to true.)
   knossos warm-metrics <project-id> [--foreground] [--db=FILE] [--json]
                 (every scan that publishes a snapshot starts this in the background:
                  it computes the trend and quality-gate figures the next dashboard

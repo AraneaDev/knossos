@@ -7,6 +7,7 @@ namespace Knossos\Query;
 use Closure;
 use Knossos\Git\GitHistoryProvider;
 use Knossos\Git\GitWorkingTreeProvider;
+use Knossos\Git\HistoryIndex;
 use Knossos\Query\CreationBrief\CreationBriefQueryService;
 use Knossos\Query\Drift\DriftOracle;
 use Knossos\Result\ResultEnvelope;
@@ -42,8 +43,9 @@ final readonly class ArchitectureQueryService
         ?GitHistoryProvider $gitHistory = null,
         ?GitWorkingTreeProvider $gitWorkingTree = null,
         ?DriftOracle $driftOracle = null,
+        ?HistoryIndex $historyIndex = null,
     ): self {
-        return new self(QueryServices::wire($pdo, $clock, $semanticRanker, $gitHistory, $gitWorkingTree, $driftOracle));
+        return new self(QueryServices::wire($pdo, $clock, $semanticRanker, $gitHistory, $gitWorkingTree, $driftOracle, historyIndex: $historyIndex));
     }
 
     /**
