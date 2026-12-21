@@ -165,10 +165,11 @@ final class ListUsagesTest extends KnossosTestCase
         assertSame(1, count($result->data['usages']));
         // Compact rows keep what a reader of the list uses; full keeps the bookkeeping too.
         $row = $result->data['usages'][0];
-        assertSame(['kind', 'confidence', 'source', 'path', 'start_line', 'end_line', 'test'], array_keys($row));
+        assertSame(['kind', 'confidence', 'source', 'path', 'start_line', 'end_line', 'test', 'reason_code', 'occurrence_id'], array_keys($row));
         $full = $tools->call('list_usages', ['project_id' => $ids['project'], 'symbol' => 'App\\InvoiceService', 'response_profile' => 'full'])->data['usages'][0];
         assertSame(true, isset($full['edge_id'], $full['origin']));
         assertSame([], $full['attributes']);
+        assertSame($full['edge_id'], $row['occurrence_id']);
         assertThrows(fn() => $tools->call('list_usages', ['project_id' => $ids['project'], 'symbol' => 'X', 'limit' => 0]), InvalidArgumentException::class);
     }
 }

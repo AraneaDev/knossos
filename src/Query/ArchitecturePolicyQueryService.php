@@ -361,7 +361,7 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
      * @param list<array{id: string, from: string, allow: list<string>, deny: list<string>, kinds: list<string>}> $shapes
      * @return list<array{id: string, from_id: string, allow: list<string>, deny: list<string>, edge_kinds: list<string>}>
      */
-    private function compilePolicies(string $projectId, array $shapes): array
+    public function compilePolicies(string $projectId, array $shapes): array
     {
         $references = $this->boundaryReferences($projectId);
         $resolve = static fn(string $value): string => in_array($value, self::RESERVED_TARGETS, true) ? $value : $references->resolve($value);

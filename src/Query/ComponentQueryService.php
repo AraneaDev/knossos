@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Knossos\Query;
 
+use Closure;
 use InvalidArgumentException;
+use Knossos\Git\HistoryIndex;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Scanner\Protocol\ConfidenceRank;
@@ -17,6 +19,11 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
 {
     /** The most notes on names the graph does not hold one search lists. */
     private const MAX_NOTES_WITHOUT_COMPONENT = 20;
+
+    public function __construct(PDO $pdo, ?Closure $clock = null, ?RequestBudget $budget = null, private ?HistoryIndex $historyIndex = null)
+    {
+        parent::__construct($pdo, $clock, $budget);
+    }
 
     /** Find components by name, reporting an ambiguous match rather than guessing. */
     public function findComponent(string $projectId, string $name, int $limit = 20): ResultEnvelope
@@ -311,41 +318,15 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
         $confidencePlaceholders = implode(',', array_fill(0, count($allowedConfidence), '?'));
         $targetPlaceholders = implode(',', array_fill(0, count($targetIds), '?'));
         $where = 'WHERE e.project_id = ? AND e.target_id IN (' . $targetPlaceholders . ') AND e.kind IN (' . $kindPlaceholders . ') '
-            . 'AND e.confidence IN (' . $confidencePlaceholders . ')' . ($excludeTests ? ' AND NOT ' . self::IN_TEST_SQL : '');
+            . 'AND ' . UsageRanking::CONFIDENCE . ' IN (' . $confidencePlaceholders . ')' . ($excludeTests ? ' AND NOT ' . self::IN_TEST_SQL : '');
         $whereParameters = [$projectId, ...$targetIds, ...$edgeKinds, ...$allowedConfidence, ...($excludeTests ? [ReportableComponent::TEST_ROLE] : [])];
-        $statement = $this->pdo->prepare(
-            'SELECT e.id AS edge_id, e.kind, e.confidence, e.origin, e.attributes_json, e.start_line, e.end_line, e.target_id, ' . EdgeEvidencePath::sql() . ' AS relative_path, ' .
-            's.id AS source_id, s.kind AS source_kind, s.canonical_name AS source_canonical, s.display_name AS source_display, ' .
-            self::IN_TEST_SQL . ' AS in_test ' .
-            'FROM edges e JOIN nodes s ON s.id = e.source_id LEFT JOIN files f ON f.id = e.file_id ' .
-            $where . ' ORDER BY relative_path, e.start_line, e.id LIMIT ?',
-        );
-        $statement->execute([ReportableComponent::TEST_ROLE, ...$whereParameters, $limit + 1]);
-        $observed = $statement->fetchAll();
-        // Dispatch via a supertype is at most probable, including the overflow row.
-        foreach ($observed as $i => $row) {
-            if (isset($supertypes[$row['target_id']])) {
-                $observed[$i]['via_supertype'] = $supertypes[$row['target_id']];
-                if ($row['confidence'] === 'certain') {
-                    $observed[$i]['confidence'] = 'probable';
-                }
-            }
-        }
+        $ranking = new UsageRanking($this->pdo, $this->historyIndex, $this->budget);
+        $context = $ranking->seed($projectId, $project['root_realpath'], $target['id']);
+        $observed = $ranking->rows($context, $target['id'], self::IN_TEST_SQL, $where, $whereParameters, $supertypes, $limit);
         [$rows, $truncated] = Page::cut($observed, $limit);
-        // Fetching limit + 1 rows proves there are more but not how many, and
-        // "Found 5 usage sites" for a symbol used 98 times understates the very
-        // thing the caller asked for. Count only when the page did not already
-        // hold every match.
-        $totalMatched = count($rows);
-        $outsideTests = count(array_filter($rows, static fn(array $row): bool => (int) $row['in_test'] === 0));
-        if ($truncated) {
-            $countStatement = $this->pdo->prepare(
-                'SELECT COUNT(*), COALESCE(SUM(CASE WHEN ' . self::IN_TEST_SQL . ' THEN 0 ELSE 1 END), 0) ' .
-                'FROM edges e JOIN nodes s ON s.id = e.source_id ' . $where,
-            );
-            $countStatement->execute([ReportableComponent::TEST_ROLE, ...$whereParameters]);
-            [$totalMatched, $outsideTests] = array_map('intval', $countStatement->fetch(PDO::FETCH_NUM));
-        }
+        [$totalMatched, $outsideTests] = $truncated
+            ? $ranking->totals(self::IN_TEST_SQL, $where, $whereParameters)
+            : [count($rows), count(array_filter($rows, static fn(array $row): bool => (int) $row['in_test'] === 0))];
         $usages = [];
         $evidence = [];
         foreach ($rows as $row) {
@@ -355,9 +336,10 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
                 'source' => ['id' => $row['source_id'], 'kind' => $row['source_kind'], 'canonical_name' => $row['source_canonical'], 'display_name' => $row['source_display']],
                 'path' => $row['relative_path'], 'start_line' => $row['start_line'], 'end_line' => $row['end_line'],
                 'test' => (int) $row['in_test'] === 1,
-            ] + array_intersect_key($row, ['via_supertype' => true]);
+                'reason_code' => $row['reason_code'], 'occurrence_id' => $row['occurrence_id'],
+            ] + array_intersect_key($row, ['via_supertype' => true]) + ($context->pairs[$row['relative_path']] ?? []);
             if ($row['relative_path'] !== null && count($evidence) < 100) {
-                $evidence[] = ['edge_id' => $row['edge_id'], 'path' => $row['relative_path'], 'start_line' => $row['start_line'], 'end_line' => $row['end_line']];
+                $evidence[] = ['edge_id' => $row['edge_id'], 'occurrence_id' => $row['occurrence_id'], 'path' => $row['relative_path'], 'start_line' => $row['start_line'], 'end_line' => $row['end_line']];
             }
         }
 
@@ -378,6 +360,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
             ['Usage sites are static occurrences; dynamic dispatch, reflection, and string-based references are not resolved.'],
             $truncated,
             answer: Answer::complete(),
+            historyGeneration: array_column($observed, 'shared_commits') === [] ? null : $context?->generation,
             ranked: ['usages' => $observed],
             presentation: QueryCoverage::lists(['usages' => $usages], ['usages' => $totalMatched]),
             bounds: ['limit' => $limit],

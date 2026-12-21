@@ -102,6 +102,10 @@ final class CollectedFacts
      */
     public function addEdge(string $kind, string $source, string $target, Node $evidence, string $confidence = 'certain', array $attributes = []): void
     {
+        // Nested calls can start at the same byte. Their closing tokens differ.
+        if ($kind === 'calls' && $evidence->getEndFilePos() >= 0) {
+            $attributes['_call_end'] = $evidence->getEndFilePos();
+        }
         $this->edges[] = [
             'kind' => $kind,
             'source' => $source,

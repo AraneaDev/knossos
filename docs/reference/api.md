@@ -41,7 +41,7 @@ This file is generated from enforced PHP interface docblocks and the isolated PH
 ### `Knossos\Query\SemanticRanker`
 
 - `id(): string`: Return the stable provider identifier included in ranking provenance
-- `rank(string $featureDescription, array $candidates, int $timeoutMs): array`: Score bounded candidate text without changing deterministic base factors
+- `rank(string $featureDescription, array $candidates, int $timeoutMs): array`: Score only eligible candidate text. History stays local and breaks ties after scoring
 
 ### `Knossos\Scan\ProjectScanner`
 

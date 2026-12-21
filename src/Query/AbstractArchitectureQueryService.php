@@ -523,7 +523,13 @@ abstract readonly class AbstractArchitectureQueryService
     protected static function decode(string $json): array
     {
         $decoded = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
-        return is_array($decoded) ? $decoded : [];
+        // Per-call coordinates are internal to list_usages. Graph traversals
+        // still describe one collapsed edge with the winning evidence.
+        if (is_array($decoded)) {
+            unset($decoded['_call_sites']);
+            return $decoded;
+        }
+        return [];
     }
 
     /**

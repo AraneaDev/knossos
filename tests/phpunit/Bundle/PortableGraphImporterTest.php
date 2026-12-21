@@ -29,8 +29,6 @@ final class PortableGraphImporterTest extends TestCase
         $this->importer = new PortableGraphImporter($this->pdo);
     }
 
-    // ----- shape -----
-
     public function testClassIsFinalAndReadonly(): void
     {
         $reflection = new \ReflectionClass(PortableGraphImporter::class);
@@ -55,8 +53,6 @@ final class PortableGraphImporterTest extends TestCase
         $this->assertTrue($method->isPublic());
         $this->assertFalse($method->isStatic());
     }
-
-    // ----- import(): happy path -----
 
     public function testImportPopulatesAllTablesAndUpdatesActiveScan(): void
     {
@@ -1218,6 +1214,12 @@ SQL,
         }
     }
 
+    public function testDuplicateOccurrenceCoordinatesAreRefused(): void
+    {
+        $edge = ['kind' => 'calls', 'attributes_json' => '{"_call_sites":[[1,1,"certain",5],[1,1,"certain",5]]}'] + $this->edgeRow('e1', 'n1', 'n1');
+        assertSame('Invalid call sites.', $this->expectImportError(['nodes' => [$this->nodeRow('n1')], 'edges' => [$edge]])->getMessage());
+    }
+
     /** Edge and classification attributes travel with them, and a classification keeps a mapped id. */
     public function testEdgeAndClassificationRowsKeepTheirAttributesAndIds(): void
     {
@@ -1232,8 +1234,6 @@ SQL,
         assertSame(BundleIdMapBuilder::mappedId(self::PROJECT_ID, 'classifications', 'c1'), $classification['id']);
         assertSame('{"rule":"suffix"}', $classification['attributes_json']);
     }
-
-    // ----- helpers -----
 
     private function callImport(array $payload, array $manifest): void
     {

@@ -136,7 +136,7 @@ final class TestRelevance
      * @param array<string,mixed> $a
      * @param array<string,mixed> $b
      */
-    private static function pair(array $a, array $b): int
+    public static function pair(array $a, array $b): int
     {
         $left = $a['shared_commits'] ?? 0;
         $right = $b['shared_commits'] ?? 0;

@@ -61,6 +61,15 @@ final readonly class HistoryIndex
         return ProjectConfigurationLoader::load($root, $this->roots)->historyDays;
     }
 
+    /** Load placement constraints under the same root grant, independently of history availability.
+     * @return list<array<string,mixed>>
+     */
+    public function placementPolicies(string $root): array
+    {
+        clearstatcache(true);
+        return ProjectConfigurationLoader::load($root, $this->roots)->policies;
+    }
+
     /** Only the matching published generation may supply ranking evidence. */
     public function current(string $projectId, string $root, ?RequestBudget $budget = null): ?HistoryGeneration
     {

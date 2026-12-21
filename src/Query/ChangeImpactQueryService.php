@@ -95,6 +95,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $warnings[] = sprintf('Limited Git history (%s). Change counts cover only the observed commits.', implode(', ', $history->reasons()));
         }
         $warnings[] = 'Change frequency and authorship are historical signals, not proof of risk or ownership.';
+        $fanIn = (new FileFanInQuery($this->pdo))->forPaths($projectId, array_values(array_unique(array_intersect_key($paths, $components))), 0);
         $ranking = [];
         foreach ($components as $id => $component) {
             $path = $paths[$id] ?? null;
@@ -105,7 +106,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $ranking[] = [
                 'component' => $component['node'], 'relative_path' => $path, 'distance' => $component['distance'],
                 'path_confidence' => $component['path_confidence'], 'change_signals' => $signal,
-                'score' => $score,
+                'score' => $score, 'reason_code' => 'risk', 'fan_in' => $fanIn[$path]['dependent_files'] ?? null,
                 'factors' => ['commit_weight' => $commitWeight, 'author_weight' => $signal['author_count'], 'static_proximity_weight' => $staticWeight],
             ];
         }
@@ -133,7 +134,12 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $projectId,
             $project['active_scan_id'],
             $summary,
-            [...ChangeImpactReport::recovery($impact->data, $answer), 'target' => $target, 'git' => $gitMetadata, 'risk_ranking' => $ranking, 'static_impact' => $impact->data],
+            [...ChangeImpactReport::recovery($impact->data, $answer), 'target' => $target, 'git' => $gitMetadata, 'risk_ranking' => $ranking, 'static_impact' => $impact->data,
+                'ordering' => [
+                    'mode' => 'risk', 'order' => 'score desc, distance asc, canonical_name asc',
+                    'formula' => '3 * commit_count + author_count + max_depth + 1 - distance',
+                    'context_only' => 'last_changed_at and fan_in (distinct dependent files). Missing counts contribute no points.',
+                ]],
             $evidence,
             $warnings,
             $impact->truncated || ($gitMetadata['available'] && $history->reasons() !== []),

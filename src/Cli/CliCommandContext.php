@@ -78,7 +78,7 @@ final class CliCommandContext
         return ArchitectureQueryService::forDatabase(
             $this->database(),
             continuationTarget: $projectPath,
-            historyIndex: in_array($command, ['file-history', 'change-impact', 'test-impact', 'continue-result'], true) ? RuntimeFactory::historyIndex(
+            historyIndex: in_array($command, ['file-history', 'change-impact', 'test-impact', 'list-usages', 'architecture-context', 'continue-result'], true) ? RuntimeFactory::historyIndex(
                 $this->database(),
                 new AllowedRoots([...AllowedRoots::fromEnvironment(), $projectPath === null ? '' : (realpath($projectPath) ?: '')], AllowedRoots::defaultConfigPath($this->databasePath())),
             ) : null,

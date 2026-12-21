@@ -62,7 +62,7 @@ final class PageRows
             if (isset($row['path'], $row['via'])) {
                 return ['path' => $row['path'], 'start_line' => null, 'end_line' => null];
             }
-            return array_intersect_key($row, array_flip(['path', 'start_line', 'end_line', 'line', 'component_id', 'edge_id', 'file_id', 'source_id', 'target_id', 'kind']));
+            return array_intersect_key($row, array_flip(['occurrence_id', 'path', 'start_line', 'end_line', 'line', 'component_id', 'edge_id', 'file_id', 'source_id', 'target_id', 'kind']));
         }
         if ($name === 'paths' && isset($row['nodes'], $row['hops'])) {
             return [
@@ -74,13 +74,15 @@ final class PageRows
             return ['size' => count($row), 'members' => $row];
         }
         if (isset($row['node']['id'])) {
-            return ['node' => self::descriptor($row['node'])] + array_intersect_key($row, array_flip(['distance', 'path_confidence', 'roles', 'boundaries']));
+            $ranking = $name === 'impacted_components' ? self::relevance($row) : [];
+            return ['node' => self::descriptor($row['node'])] + $ranking + array_intersect_key($row, array_flip(['distance', 'path_confidence', 'roles', 'boundaries']));
         }
         if (isset($row['boundary']['id'], $row['score'])) {
-            return ['boundary_id' => $row['boundary']['id'], 'name' => $row['boundary']['name'], 'score' => $row['score']];
+            return ['boundary_id' => $row['boundary']['id'], 'name' => $row['boundary']['name'], 'score' => $row['score']] + self::relevance($row);
         }
         if (isset($row['component']['id'])) {
-            return ['component' => self::descriptor($row['component'])] + array_intersect_key($row, array_flip(['id', 'kind', 'score', 'confidence', 'distance', 'relative_path', 'reachability', 'reason_code']));
+            $risk = $name === 'risk_ranking' ? array_intersect_key($row, array_flip(['path_confidence', 'fan_in', 'factors', 'change_signals'])) : [];
+            return $risk + ['component' => self::descriptor($row['component'])] + array_intersect_key($row, array_flip(['id', 'kind', 'score', 'confidence', 'distance', 'relative_path', 'reachability', 'reason_code']));
         }
         if (isset($row['relationship']['id'], $row['policy_id'])) {
             return ['edge_id' => $row['relationship']['id'], 'rule_id' => $row['policy_id']];
@@ -97,7 +99,8 @@ final class PageRows
     {
         unset($row['attributes'], $row['signature'], $row['declared_in']);
         if (array_key_exists('attributes_json', $row) || $name === 'related_members') {
-            return self::descriptor($row) + array_intersect_key($row, array_flip(['component_id', 'source_id', 'target_id', 'edge_id', 'relative_path', 'start_line', 'end_line', 'via_supertype']));
+            $ranking = $name === 'usages' ? self::relevance($row) + ['test' => (bool) ($row['in_test'] ?? false), 'path' => $row['relative_path']] : [];
+            return self::descriptor($row) + $ranking + array_intersect_key($row, array_flip(['component_id', 'source_id', 'target_id', 'edge_id', 'relative_path', 'start_line', 'end_line', 'via_supertype']));
         }
         if (isset($row['file']) && in_array($name, ['items', 'unmatched', 'unparsable', 'doubles', 'added', 'removed'], true)) {
             return ['path' => $row['file']] + array_intersect_key($row, array_flip(['id', 'line', 'rule_id', 'category', 'confidence']));
@@ -125,6 +128,19 @@ final class PageRows
             return ['source_id' => $row['from_id'], 'target_id' => $row['to_id']];
         }
         return $row;
+    }
+
+    /**
+     * Preserve the same ranking evidence on a retained row.
+     * @param array<array-key,mixed> $row
+     * @return array<array-key,mixed>
+     */
+    private static function relevance(array $row): array
+    {
+        return array_intersect_key($row, array_flip([
+            'occurrence_id', 'reason_code', 'confidence', 'path', 'score', 'coupling_score', 'seed_path', 'covered_days', 'history_reasons',
+            'seed_commits', 'related_commits', 'shared_commits', 'union_commits', 'bulk_commits', 'formatting_edits', 'unclassified_edits',
+        ]));
     }
 
     /**

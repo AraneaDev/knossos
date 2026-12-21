@@ -146,7 +146,44 @@ final class EdgeCollapse
             $attributes['type_only_variants'] = $variants;
         }
 
+        unset($attributes['_call_end'], $attributes['_call_sites']);
+        if ($winner->kind === 'calls' && count($edges) > 1) {
+            $sites = self::callSites($winner, $edges);
+            if (count($sites) > 1) {
+                $attributes['_call_sites'] = $sites;
+            }
+        }
+
         return $attributes;
+    }
+
+    /**
+     * Preserve byte-addressable call sites without multiplying graph edges.
+     * Workers without offsets retain the existing collapsed representation.
+     * Bound storage to one compact tuple per distinct emitted position.
+     * @param list<EdgeFact> $edges
+     * @return list<array{int,int,string,int,4?:array<mixed>}>
+     */
+    private static function callSites(EdgeFact $winner, array $edges): array
+    {
+        $sites = [];
+        foreach ($edges as $edge) {
+            $end = $edge->attributes['_call_end'] ?? null;
+            if (!is_int($end) || $end < 0 || $edge->evidence->relativePath !== $winner->evidence->relativePath) {
+                return [];
+            }
+            if (!isset($sites[$end]) || self::compareStrength($edge, $sites[$end]) > 0) {
+                $sites[$end] = $edge;
+            }
+        }
+        ksort($sites, SORT_NUMERIC);
+        $rows = [];
+        foreach ($sites as $end => $site) {
+            $attributes = $site->attributes;
+            unset($attributes['_call_end'], $attributes['_call_sites']);
+            $rows[] = [$site->evidence->startLine, $site->evidence->endLine, $site->confidence->value, $end, ...($attributes === [] ? [] : [$attributes])];
+        }
+        return $rows;
     }
 
     /** Positive when `$a` is the surer occurrence: confidence, then not speculative, then earlier evidence. */

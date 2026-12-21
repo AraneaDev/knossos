@@ -9,7 +9,6 @@
     "src/Git/GitProcessRunner.php": 635,
     "src/Mcp/ToolCatalog.php": 859,
     "src/Query/ArchitectureHealthQuery.php": 924,
-    "src/Query/ComponentQueryService.php": 619,
     "src/Query/FlowQuery.php": 628,
     "src/Scanner/Worker/NdjsonRpcChannel.php": 622,
     "tests/phpunit/Boundary/BoundaryInferenceTest.php": 837,

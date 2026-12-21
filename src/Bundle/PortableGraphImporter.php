@@ -132,7 +132,7 @@ final readonly class PortableGraphImporter
     {
         foreach ($rows as $row) {
             $item = GraphBundleDecoder::object($row, 'edge');
-            $this->insert('edges', ['id' => BundleIdMapBuilder::mappedId($projectId, 'edges', $this->text($item['id'] ?? null)), 'project_id' => $projectId, 'kind' => $this->text($item['kind'] ?? null), 'source_id' => $this->mappedRequired($maps['nodes'], $item['source_id'] ?? null), 'target_id' => $this->mappedRequired($maps['nodes'], $item['target_id'] ?? null), 'file_id' => $this->mappedNullable($maps['files'], $item['file_id'] ?? null), 'start_line' => $this->nullablePositiveInt($item['start_line'] ?? null), 'end_line' => $this->nullablePositiveInt($item['end_line'] ?? null), 'origin' => $this->text($item['origin'] ?? null), 'confidence' => $this->confidence($item['confidence'] ?? null), 'attributes_json' => $this->jsonObject($item['attributes_json'] ?? '{}'), 'owner_key' => $this->text($item['owner_key'] ?? null), 'last_scan_id' => $scanId]);
+            $this->insert('edges', ['id' => BundleIdMapBuilder::mappedId($projectId, 'edges', $this->text($item['id'] ?? null)), 'project_id' => $projectId, 'kind' => $this->text($item['kind'] ?? null), 'source_id' => $this->mappedRequired($maps['nodes'], $item['source_id'] ?? null), 'target_id' => $this->mappedRequired($maps['nodes'], $item['target_id'] ?? null), 'file_id' => $this->mappedNullable($maps['files'], $item['file_id'] ?? null), 'start_line' => $this->nullablePositiveInt($item['start_line'] ?? null), 'end_line' => $this->nullablePositiveInt($item['end_line'] ?? null), 'origin' => $this->text($item['origin'] ?? null), 'confidence' => $this->confidence($item['confidence'] ?? null), 'attributes_json' => $this->edgeAttributes($item), 'owner_key' => $this->text($item['owner_key'] ?? null), 'last_scan_id' => $scanId]);
         }
     }
 
@@ -337,6 +337,35 @@ final readonly class PortableGraphImporter
     private function confidence(mixed $value): string
     {
         return in_array($value, ['certain', 'probable', 'possible'], true) ? $value : throw new InvalidArgumentException('Bundle confidence is invalid.');
+    }
+
+    /**
+     * Usage expansion reads these tuples as typed data, so validate the
+     * order, coordinates, confidence and optional qualifications at import.
+     * @param array<string,mixed> $edge
+     */
+    private function edgeAttributes(array $edge): string
+    {
+        $json = $this->jsonObject($edge['attributes_json'] ?? '{}');
+        $sites = json_decode($json, false, 64, JSON_THROW_ON_ERROR)->_call_sites ?? null;
+        if ($sites === null) {
+            return $json;
+        }
+        if (($edge['kind'] ?? null) !== 'calls' || !is_array($sites) || count($sites) < 2) {
+            throw new InvalidArgumentException('Invalid call sites.');
+        }
+        $previous = -1;
+        foreach ($sites as $site) {
+            if (!is_array($site) || !in_array(count($site), [4, 5], true)
+                || !is_int($site[0]) || $site[0] < 1 || !is_int($site[1]) || $site[1] < $site[0]
+                || !is_int($site[3]) || $site[3] <= $previous
+                || (count($site) === 5 && !$site[4] instanceof stdClass && !is_array($site[4]))) {
+                throw new InvalidArgumentException('Invalid call sites.');
+            }
+            $this->confidence($site[2]);
+            $previous = $site[3];
+        }
+        return $json;
     }
 
     /** Re-encode an attributes object for storage, rejecting anything unencodable. */

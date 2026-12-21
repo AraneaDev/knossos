@@ -30,13 +30,13 @@ final readonly class PageStore
         'path', 'line', 'start_line', 'end_line', 'start_column', 'end_column', 'language',
         'component_id', 'source_id', 'target_id', 'edge_id', 'boundary_id', 'file_id', 'node_id',
         'source_component_id', 'target_component_id', 'edge_kind', 'relationship', 'direction',
-        'seed_path', 'declaration_count', 'covered_days', 'bulk_commits', 'formatting_edits', 'unclassified_edits', 'seed_commits', 'related_commits', 'shared_commits', 'union_commits',
+        'occurrence_id', 'coupling_score', 'seed_path', 'declaration_count', 'covered_days', 'bulk_commits', 'formatting_edits', 'unclassified_edits', 'seed_commits', 'related_commits', 'shared_commits', 'union_commits',
         'in_degree', 'out_degree', 'cross_boundary_degree', 'rank', 'score', 'distance', 'depth', 'count', 'size', 'weight', 'fan_in', 'fan_out',
         'total', 'changed', 'added', 'removed', 'severity', 'status', 'rule_id', 'category',
         'line_count', 'bytes', 'no_inbound_edge', 'path_confidence', 'test', 'reachability', 'reason_code', 'code', 'relative_path',
     ];
     private const DESCRIPTOR = ['id', 'kind', 'name', 'canonical_name', 'display_name', 'origin', 'confidence', 'type'];
-    private const CITATION = ['path', 'start_line', 'end_line', 'start_column', 'end_column', 'line', 'component_id', 'edge_id', 'file_id', 'source_id', 'target_id', 'kind'];
+    private const CITATION = ['occurrence_id', 'path', 'start_line', 'end_line', 'start_column', 'end_column', 'line', 'component_id', 'edge_id', 'file_id', 'source_id', 'target_id', 'kind'];
 
     /** @param (Closure(): int)|null $clock Unix seconds. A null path disables storage. */
     public function __construct(private ?string $path, private ?Closure $clock = null) {}
@@ -430,7 +430,13 @@ final readonly class PageStore
     /** Never treat string values as records or accept arbitrary text in numeric columns. */
     private static function scalar(string $key, mixed $value): bool
     {
-        if (in_array($key, ['declaration_count', 'covered_days', 'bulk_commits', 'formatting_edits', 'unclassified_edits', 'seed_commits', 'related_commits', 'shared_commits', 'union_commits', 'in_degree', 'out_degree', 'cross_boundary_degree', 'line', 'start_line', 'end_line', 'start_column', 'end_column', 'distance', 'depth', 'count', 'rank', 'size'], true)) {
+        if ($key === 'last_changed_at') {
+            return $value === null || (is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/D', $value) === 1);
+        }
+        if ($key === 'reason') {
+            return $value === 'history_excluded';
+        }
+        if (in_array($key, ['commit_count', 'author_count', 'commit_weight', 'author_weight', 'static_proximity_weight', 'declaration_count', 'covered_days', 'bulk_commits', 'formatting_edits', 'unclassified_edits', 'seed_commits', 'related_commits', 'shared_commits', 'union_commits', 'in_degree', 'out_degree', 'cross_boundary_degree', 'line', 'start_line', 'end_line', 'start_column', 'end_column', 'distance', 'depth', 'count', 'rank', 'size'], true)) {
             return $value === null || is_int($value);
         }
         return $value === null || is_bool($value) || is_int($value) || is_float($value) || self::label($value);
@@ -486,6 +492,8 @@ final readonly class PageStore
                 'component', 'node', 'target', 'from', 'to' => self::record($value, self::DESCRIPTOR),
                 'components' => is_int($value) || self::collection($key, $value),
                 'location' => self::citation($value),
+                'factors' => $section === 'risk_ranking' && self::record($value, ['commit_weight', 'author_weight', 'static_proximity_weight']),
+                'change_signals' => $section === 'risk_ranking' && self::record($value, ['commit_count', 'author_count', 'last_changed_at', 'reason']),
                 'via_supertype' => $section === 'usages' && self::label($value),
                 'source' => in_array($value, ['explicit', 'inferred'], true),
                 'history_reasons', 'roles', 'via', 'members', 'boundaries', 'files', 'evidence',

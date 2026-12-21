@@ -6,6 +6,7 @@ namespace Knossos\Query;
 
 use Closure;
 use InvalidArgumentException;
+use Knossos\Git\HistoryIndex;
 use Knossos\Result\Answer;
 use Knossos\Result\BudgetedResult;
 use Knossos\Result\ResultEnvelope;
@@ -21,7 +22,7 @@ use PDO;
  */
 final readonly class ArchitectureContextService extends AbstractArchitectureQueryService
 {
-    public function __construct(PDO $pdo, ?Closure $clock, private GraphSummaryQuery $summaryQueries, private ChangeImpactQueryService $changeQueries, private ComponentQueryService $componentQueries, private LocationSuggestionService $locationQueries, ?RequestBudget $budget = null)
+    public function __construct(PDO $pdo, ?Closure $clock, private GraphSummaryQuery $summaryQueries, private ChangeImpactQueryService $changeQueries, private ComponentQueryService $componentQueries, private LocationSuggestionService $locationQueries, ?RequestBudget $budget = null, private ?HistoryIndex $historyIndex = null)
     {
         parent::__construct($pdo, $clock, $budget);
     }
@@ -44,6 +45,18 @@ final readonly class ArchitectureContextService extends AbstractArchitectureQuer
         ];
         $deadline = $this->deadline($timeoutMs);
         $summary = $this->now() >= $deadline ? null : $this->summaryQueries->architectureSummary($projectId, 10);
+        $change = $files === [] || $this->now() >= $deadline ? null : $this->changeQueries->changedFilesImpact(
+            $projectId,
+            $files,
+            maxDepth: 3,
+            limit: 25,
+            timeoutMs: $timeoutMs,
+        );
+        $budget = $this->budget ?? RequestBudget::start(max(0, intdiv($deadline - $this->now(), 1_000_000)), $this->now(...));
+        $relevance = ContextRelevance::forTask($this->pdo, $this->historyIndex, $projectId, $project['root_realpath'], $change->data['direct_components'] ?? [], $budget);
+        if ($change !== null && $budget->stopReason() === null) {
+            $change = $relevance->impact($this->pdo, $change);
+        }
         $locations = $taskDescription === '' || $this->now() >= $deadline ? null : $this->locationQueries->suggestLocation(
             $projectId,
             $taskDescription,
@@ -51,13 +64,7 @@ final readonly class ArchitectureContextService extends AbstractArchitectureQuer
             5000,
             5000,
             $timeoutMs,
-        );
-        $change = $files === [] || $this->now() >= $deadline ? null : $this->changeQueries->changedFilesImpact(
-            $projectId,
-            $files,
-            maxDepth: 3,
-            limit: 25,
-            timeoutMs: $timeoutMs,
+            context: $relevance,
         );
         $dossierIds = self::dossierIds($change, $locations);
         $cut = false;
@@ -103,11 +110,31 @@ final readonly class ArchitectureContextService extends AbstractArchitectureQuer
                 $presentation["context.sections.$name.content.$path"] = $counts;
             }
         }
+        $history = [];
+        $ranked = [];
+        $reached = [];
+        if (isset($change->ranked['impacted_components'])) {
+            $ranked['context.sections.change_impact.content.data.impacted_components'] = $change->ranked['impacted_components'];
+            $reached = array_column($change->ranked['impacted_components'], 'path', 'path');
+        }
+        if (isset($locations->ranked['candidates'])) {
+            $ranked['context.sections.locations.content.data.candidates'] = $locations->ranked['candidates'];
+        }
+        $suggestions = array_diff_key($relevance->pairs, $reached);
+        if ($suggestions !== []) {
+            $leads = [];
+            foreach ($suggestions as $pair) {
+                $leads[] = ['reason_code' => 'co_change_only'] + $pair;
+            }
+            $history['historical_suggestions'] = array_slice($leads, 0, 5);
+            $ranked['historical_suggestions'] = $leads;
+            $presentation += QueryCoverage::lists($history, ['historical_suggestions' => count($leads)]);
+        }
         $result = new ResultEnvelope(
             $projectId,
             $project['active_scan_id'],
             $skipped !== [] || $cut ? 'The deadline expired before all architecture context sections could be read.' : sprintf('Built bounded architecture context for %s.', $taskDescription === '' ? implode(', ', $files) : $taskDescription),
-            ['context' => $context, 'sections' => array_map(static fn(Answer $section): array => $section->jsonSerialize(), $answers),
+            $history + ['context' => $context, 'sections' => array_map(static fn(Answer $section): array => $section->jsonSerialize(), $answers),
                 'unresolved_files' => $change->data['unresolved_files'] ?? [], 'budget' => [
                     'max_bytes' => $maxBytes, 'allocations' => $allocations,
                     'dossier_candidates' => count($dossierIds), 'dossiers_included' => count($dossiers),
@@ -117,6 +144,8 @@ final readonly class ArchitectureContextService extends AbstractArchitectureQuer
                 ? ['Context sections are bounded static evidence and may omit dynamic runtime behavior.', 'Source snippets are read from the working tree now and may differ from the scanned graph.']
                 : ['Context sections are bounded static evidence and may omit dynamic runtime behavior.'],
             $skipped !== [] || $cut,
+            historyGeneration: $relevance->generation,
+            ranked: $ranked,
             answer: Answer::aggregate($answers),
             presentation: $presentation,
             bounds: ['max_bytes' => $maxBytes, 'timeout_ms' => $timeoutMs],

@@ -88,7 +88,7 @@ final readonly class QueryServices
         $healthQueries = new ArchitectureHealthQuery($pdo, $clock, $cycleQueries, new DeadCodeCandidates($pdo, $clock), budget: $budget);
         $flowQueries = new FlowQuery($pdo, $clock, budget: $budget);
         $impactQueries = new ImpactAnalysisQuery($pdo, $clock, budget: $budget);
-        $componentQueries = new ComponentQueryService($pdo, $clock);
+        $componentQueries = new ComponentQueryService($pdo, $clock, $budget, $historyIndex);
         $catalogQueries = new ProjectCatalogQueryService($pdo, $clock);
         $diffQueries = new SnapshotDiffQuery($pdo, $clock);
         $gateQueries = new QualityGateQueryService($pdo, $clock, $policyQueries, $catalogQueries, $diffQueries, budget: $budget);
@@ -111,7 +111,7 @@ final readonly class QueryServices
             locationQueries: $locationQueries,
             fileHistoryQueries: new FileHistoryService($pdo, $historyIndex, $clock, $budget),
             changeQueries: $changeQueries,
-            contextQueries: new ArchitectureContextService($pdo, $clock, $summaryQueries, $changeQueries, $componentQueries, $locationQueries, budget: $budget),
+            contextQueries: new ArchitectureContextService($pdo, $clock, $summaryQueries, $changeQueries, $componentQueries, $locationQueries, budget: $budget, historyIndex: $historyIndex),
             reviewQueries: new ReviewDiffService($pdo, $clock, $changeQueries, $policyQueries, $gateQueries, $cycleQueries, budget: $budget),
             diagramQueries: new DiagramExportService($pdo, $clock),
             fileMetricsQueries: new FileMetricsQueryService($pdo, $clock),

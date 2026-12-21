@@ -123,7 +123,7 @@ final class QueryCommand implements CliCommand
         $arguments = $this->arguments($tool, $positionals, $options, $context);
         $values = ToolBindings::read($tool, $arguments, $response);
         ToolArgumentPreflight::check($tool, $arguments);
-        $path = in_array($command, ['file-history', 'change-impact', 'test-impact', 'continue-result'], true) && $positionals[0] !== $arguments['project_id'] ? $positionals[0] : null;
+        $path = in_array($command, ['file-history', 'change-impact', 'test-impact', 'list-usages', 'architecture-context', 'continue-result'], true) && $positionals[0] !== $arguments['project_id'] ? $positionals[0] : null;
         $queries = $context->queries($command, $path);
         $budget = QueryAdmission::budget($tool, $queries, $values, $admitted);
         $result = ToolBindings::call($tool, $queries, $values, $budget, $response);
@@ -235,6 +235,7 @@ final class QueryCommand implements CliCommand
             'list-projects' => self::projectLines($result),
             'file-history' => self::historyLines($result),
             'test-impact' => $json ? '' : self::testLines($result),
+            'list-usages', 'suggest-location', 'architecture-context', 'change-impact' => $json ? '' : self::relevanceLines($result),
             'untested-code' => self::untestedLines($result),
             'audit-tests' => self::auditLines($result),
             'list-test-rules' => self::ruleLines($result),
@@ -282,6 +283,66 @@ final class QueryCommand implements CliCommand
         return implode("\n", $lines);
     }
 
+    /** Explain structural observations, placement and the separate risk ordering. */
+    private static function relevanceLines(ResultEnvelope $result): string
+    {
+        $data = $result->data;
+        $lines = [$result->summary];
+        $quote = static fn(string $text): string => json_encode($text, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        foreach ($data['usages'] ?? [] as $row) {
+            $lines[] = sprintf('%s:%s  %s  %s  %s  %s', $quote($row['path'] ?? '?'), $row['start_line'] ?? '?', $row['reason_code'], $row['confidence'], $quote($row['source']['canonical_name']), $quote($row['occurrence_id'])) . self::pairText($row);
+        }
+        $locations = $data['context']['sections']['locations']['content']['data'] ?? $data;
+        foreach ($locations['candidates'] ?? [] as $row) {
+            if (isset($row['boundary']['name'])) {
+                $lines[] = sprintf('%s  %s  %s  score %s', $quote($row['boundary']['name']), $row['reason_code'], $row['confidence'], $row['score']) . self::pairText($row);
+            }
+        }
+        foreach ($data['context']['sections']['change_impact']['content']['data']['impacted_components'] ?? [] as $row) {
+            $lines[] = sprintf('%s  structural  %s  distance %d', $quote($row['node']['canonical_name']), $row['path_confidence'], $row['distance']) . self::pairText($row);
+        }
+        foreach ($data['historical_suggestions'] ?? [] as $row) {
+            $lines[] = 'Co-change only  ' . $quote($row['path']) . self::pairText($row);
+        }
+        if (isset($data['ordering']['formula'])) {
+            $lines[] = 'Risk score = ' . $data['ordering']['formula'] . '. ' . $data['ordering']['context_only'];
+        }
+        foreach ($data['risk_ranking'] ?? [] as $row) {
+            $signals = $row['change_signals'];
+            $lines[] = sprintf(
+                '%s  risk %d  %s  commits %s  authors %s  proximity %d  fan-in %s  latest %s',
+                $quote($row['component']['canonical_name']),
+                $row['score'],
+                $row['path_confidence'],
+                $signals['commit_count'] ?? '?',
+                $signals['author_count'] ?? '?',
+                $row['factors']['static_proximity_weight'],
+                $row['fan_in'] ?? '?',
+                $quote($signals['last_changed_at'] ?? '?'),
+            );
+        }
+        return implode(PHP_EOL, $lines);
+    }
+
+    /**
+     * The pair counts and limitations used by a structural tie-break.
+     * @param array<string,mixed> $row
+     */
+    private static function pairText(array $row): string
+    {
+        if (!isset($row['shared_commits'])) {
+            return '';
+        }
+        return sprintf(
+            '  %d/%d shared with %s over %d days%s',
+            $row['shared_commits'],
+            $row['union_commits'],
+            json_encode($row['seed_path'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
+            $row['covered_days'],
+            $row['history_reasons'] === [] ? '' : ' (' . implode(', ', $row['history_reasons']) . ')',
+        );
+    }
+
     /** Explain each recommendation at the same location used by the structured answer. */
     private static function testLines(ResultEnvelope $result): string
     {
@@ -298,17 +359,7 @@ final class QueryCommand implements CliCommand
                     $row['path_confidence'],
                     $row['distance'],
                 );
-                if (isset($row['shared_commits'])) {
-                    $line .= sprintf(
-                        '  %d/%d shared with %s over %d days%s',
-                        $row['shared_commits'],
-                        $row['union_commits'],
-                        $quote($row['seed_path']),
-                        $row['covered_days'],
-                        $row['history_reasons'] === [] ? '' : ' (' . implode(', ', $row['history_reasons']) . ')',
-                    );
-                }
-                $lines[] = $line;
+                $lines[] = $line . self::pairText($row);
             }
         }
         return implode(PHP_EOL, $lines);
