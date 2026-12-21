@@ -1075,7 +1075,7 @@ case ${1-} in
         notes-export | notes-import | session-changes | session-head | session-diff | boundary-couplings | active-scan | \
         list-snapshots | snapshot-diff | quality-gate | architecture-trends | find-component | inspect-component | \
         list-usages | architecture-summary | file-metrics | untested-code | explain-flow | impact-analysis | \
-        dependency-cycles | architecture-health | check-architecture | suggest-location | file-history | continue-result | change-impact | \
+        dependency-cycles | architecture-health | check-architecture | suggest-location | history-refresh | file-history | pane-page | continue-result | change-impact | \
         changed-files-impact | test-impact | review-diff | architecture-context | export-diagram | \
         export-agent-brief | list-boundaries | search-architecture | annotate-component | list-annotations | \
         creation-brief | audit-tests) takes_path=yes ;;
@@ -1938,6 +1938,8 @@ review-diff @2... project
 creation-brief @2 project
 file-context @1 project
 file-detail @1 project
+file-detail --history-file project
+file-history @2 project
 annotate-component --evidence project
 session-diff --file project
 turn-brief --files project

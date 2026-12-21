@@ -28,6 +28,7 @@ import type { TableSpec, Tier } from './table'
 import { hoodBlock, locIn } from './views'
 import type { DetailInput, FileView, HoodSide, Openable } from './views'
 import { busy } from './motion'
+import { historyBlocks } from './file-history'
 
 /** Paths longer than this are cut from the front in a table, as on Changes. */
 const PATH_MAX = 56
@@ -46,11 +47,17 @@ export function fileDetailInput(shown: Inspected, state: DetailState | null, roo
   if (state === null || state.name !== shown.name || state.file !== true || state.phase === 'loading') return { ...base, loading: true }
   const answer: FileDetail | null = state.fileDetail ?? null
   if (answer === null) return { ...base, messages: [`No details for ${shown.label}: knossos said nothing.`] }
+  const evidence = {
+    historical: answer.historical,
+    leadCounts: answer.presentation?.history,
+    historyFailure: answer.sections?.history?.reasons.join(', '),
+  }
   const f = answer.file
-  if (answer.status !== 'ok' || f === null) return { ...base, messages: fileDetailLines(answer, shown.label) }
+  if (answer.status !== 'ok' || f === null) return { ...base, ...evidence, messages: fileDetailLines(answer, shown.label) }
   const rank = rankIn(hues)
   return {
     ...base,
+    ...evidence,
     file: {
       path: f.path,
       language: f.language,
@@ -104,6 +111,7 @@ const LIST_MIN = 5
  */
 export function fileDetailArrangement(detail: DetailInput, tier: Tier, hues: Hues = NO_HUES, selected = -1, host?: 'web'): Arrangement {
   const f = detail.file ?? null
+  const history = historyBlocks(detail)
   const diff = detail.diff ? [diffBlock(detail.diff, detail.panel === true, host)] : []
   if (f === null) {
     const lines = detail.loading ? [busy(`Reading what depends on ${detail.label}…`)] : (detail.messages ?? [])
@@ -117,7 +125,7 @@ export function fileDetailArrangement(detail: DetailInput, tier: Tier, hues: Hue
       }),
     }
     // A deleted file is in no graph, yet its change is all there is to see.
-    return { left: [head, ...diff] }
+    return { left: [head, ...history, ...diff] }
   }
   const own: Segment[] = chip(f.boundary, hues)
   // Its facts under labels, as a component's head card has them: where it is (the page is the file, so it opens nothing), its language, its size.
@@ -127,6 +135,12 @@ export function fileDetailArrangement(detail: DetailInput, tier: Tier, hues: Hue
     ...(f.language === '' ? [] : [{ key: 'detail-language', label: 'language', lines: said(f.language.toUpperCase()) }]),
     ...(f.lines === null ? [] : [{ key: 'detail-size', label: 'size', lines: said(plural(f.lines, 'line', 'lines')) }]),
   ]
+  if (history.length) {
+    const marked = fileDetailList(f)[selected]
+    const graph = [`used by ${f.dependents.count}`, f.uses && `uses ${f.uses.count}`, `declares ${f.components.count}`].filter(Boolean)
+    facts.push({ key: 'detail-graph', label: 'graph', lines: said(graph.join(' · ')) })
+    if (marked) facts.push({ key: 'detail-selected', label: 'o opens', lines: said(marked.canonical) })
+  }
   const head: Block = { key: 'detail', make: columns => ({ key: 'detail', title: baseName(f.path), note: own, body: labelledRows(facts, columns) }) }
 
   // Who depends on it (what a change here reaches) and what it depends on, drawn round it.
@@ -189,7 +203,7 @@ export function fileDetailArrangement(detail: DetailInput, tier: Tier, hues: Hue
       return { key: 'comps', title: 'Declares', note: noteOf(plural(comps.count, 'component', 'components')), body: rows, window: listed.window }
     },
   }
-  return { top: [head], left: [reached, compBlock], bottom: diff, order: [head, reached, ...diff, compBlock] }
+  return { top: [head, ...history], left: [reached, compBlock], bottom: diff, order: [head, ...history, reached, ...diff, compBlock] }
 }
 
 /** The files drifted since the snapshot, from a dashboard that names them; null when it names none. */

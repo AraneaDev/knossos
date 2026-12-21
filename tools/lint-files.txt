@@ -1806,6 +1806,7 @@ js	hooks/lib/entry-place.spec.ts
 js	hooks/lib/envelopes.path.spec.ts
 js	hooks/lib/envelopes.spec.ts
 js	hooks/lib/envelopes.ts
+js	hooks/lib/file-history.ts
 js	hooks/lib/files.spec.ts
 js	hooks/lib/files.ts
 js	hooks/lib/fill.spec.ts

@@ -157,7 +157,10 @@ final class FileHistoryTest extends KnossosTestCase
             ]);
             self::assertSame(0, $exit, $stderr);
             $cli = json_decode($stdout, true, flags: JSON_THROW_ON_ERROR);
-            foreach ([$mcp->data, $cli['data']] as $data) {
+            $pane = $this->pane('file-detail', '--history-file=' . $name);
+            self::assertSame('not-found', $pane['status']);
+            self::assertSame('inconclusive', $pane['sections']['file']['state']);
+            foreach ([$mcp->data, $cli['data'], $pane['historical']] as $data) {
                 self::assertSame($name, $data['path']);
                 self::assertSame(3 + $index, $data['activity']['commit_count']);
                 self::assertSame(3 + $index, $data['history']['seed_commits']);
@@ -203,6 +206,33 @@ final class FileHistoryTest extends KnossosTestCase
         }
     }
 
+    /** @return array<string,mixed> */
+    private function pane(string $command, string ...$args): array
+    {
+        [$exit, $stdout, $stderr] = $this->runFixtureCommandOutput([
+            PHP_BINARY, self::repositoryRoot() . '/bin/knossos', $command, $this->root,
+            '--json', '--db=' . dirname($this->root) . '/graph.sqlite', ...$args,
+        ]);
+        self::assertSame(0, $exit, $stderr);
+        return json_decode($stdout, true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    public function testPaneHistoryStaysOutsideStructuralTotals(): void
+    {
+        $read = fn(): array => $this->pane('file-detail', '--history-file=core/A.php');
+        $before = $read();
+        self::assertSame('ok', $before['status']);
+        self::assertNull($before['historical']['activity']['commit_count']);
+        self::assertSame('inconclusive', $before['sections']['history']['state']);
+        $this->publish();
+        $after = $read();
+        self::assertSame($before['file'], $after['file']);
+        self::assertSame(0, $after['file']['dependents']['count']);
+        self::assertSame(0, $after['file']['uses']['count']);
+        self::assertSame(['edge/B.php', 'edge/C.txt'], array_column($after['historical']['related'], 'path'));
+        self::assertSame('error', $this->pane('file-detail', '--history-file=../outside')['status']);
+    }
+
     public function testPageThroughByteCutsAndPreviewLimits(): void
     {
         $paths = [];
@@ -218,6 +248,24 @@ final class FileHistoryTest extends KnossosTestCase
         }
         $this->publish();
         $expected = ['edge/B.php', 'edge/C.txt', ...array_values($paths)];
+        $detail = $this->pane('file-detail', '--history-file=core/A.php');
+        self::assertSame('ok', $detail['status']);
+        $seen = array_column($detail['historical']['related'], 'path');
+        $cursor = $detail['historical']['next'];
+        self::assertCount(5, $seen);
+        while ($cursor !== null && count($seen) < 30) {
+            $page = $this->pane('pane-page', '--history', '--cursor=' . $cursor);
+            self::assertSame('ok', $page['status']);
+            self::assertSame(count($seen), $page['offset']);
+            array_push($seen, ...array_column($page['rows'], 'path'));
+            $cursor = $page['next'];
+        }
+        self::assertSame($expected, $seen);
+        $first = '--cursor=' . $detail['historical']['next'];
+        self::assertSame('error', $this->pane('pane-page', $first)['status']);
+        $this->git('commit', '--allow-empty', '-qm', 'retire generation');
+        self::assertSame('error', $this->pane('pane-page', '--history', $first)['status']);
+        $this->publish();
         $full = $this->history(['response_profile' => 'full']);
         self::assertSame(20, $full->presentation['related']['shown']);
         $page = $this->history(['response_profile' => 'detailed', 'max_bytes' => 2000, 'limit' => 100]);

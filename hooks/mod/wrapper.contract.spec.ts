@@ -142,7 +142,8 @@ const CALLS: { name: string; ask: (io: Port) => Promise<Ask> | Ask; binary: stri
   { name: 'boundary-couplings', ask: io => LOADERS.couplings.ask(io, { from: 'namespace:App\\Core', to: 'module:hooks (+ts)', snapshot: 's1', root: project } as never), binary: 'boundary-couplings @ --from=namespace:App\\Core --to=module:hooks (+ts) --json' },
   { name: 'session-diff', ask: io => LOADERS.diff.ask(io, { rev: REV, name: 'src/a b.php', root: project } as never), binary: `session-diff @ --rev=${REV} --file=src/a b.php --json` },
   { name: 'component-detail', ask: io => LOADERS.detail.ask(io, { shown: { name: 'App\\Greeter', label: 'Greeter' }, snapshot: 's1' } as never), binary: 'component-detail @ App\\Greeter --json' },
-  { name: 'file-detail', ask: io => LOADERS.detail.ask(io, { shown: { name: 'src/A.php', label: 'A.php', file: true }, snapshot: 's1' } as never), binary: 'file-detail @/src/A.php --json' },
+  { name: 'file-detail', ask: io => LOADERS.detail.ask(io, { shown: { name: 'src/A.php', label: 'A.php', file: true }, snapshot: 's1' } as never), binary: 'file-detail @ --history-file=src/A.php --json' },
+  { name: 'history page', ask: () => asked('pane-page', [...pageArgs(CURSOR), '--history']), binary: `pane-page @ --cursor=${CURSOR} --history --json` },
   { name: 'peek of a file', ask: io => LOADERS.peek.ask(io, { shown: { name: 'src/A.php', label: 'A.php', file: true }, snapshot: 's1' } as never), binary: 'file-detail @/src/A.php --json' },
   { name: 'branch-diff', ask: io => LOADERS.branch.ask(io, { root: project } as never), binary: 'branch-diff @ --json' },
   { name: 'churn', ask: io => LOADERS.churn.ask(io, { root: project } as never), binary: 'churn @ --json' },
@@ -329,7 +330,18 @@ describe('the local and the container wrapper accept and refuse the same argumen
     expect(results.some(r => r.includes('refused'))).toBe(true)
   }, 60_000)
 
+  it('passes one literal project-relative history target', async () => {
+    const path = 'src/a b.php \n'
+    for (const variant of ['local', 'container'] as const) {
+      const result = JSON.parse(await outcome(variant, ['file-detail', project, path, '--history'], {})) as { binary: string[][] }
+      expect(result.binary).toEqual([['file-detail', project, '--history-file=' + path, '--json']])
+    }
+  })
+
   it.each([
+    ['file-detail', '../Other.php', '--history'],
+    ['file-detail', '/Other.php', '--history'],
+    ['file-detail', 'File.php', '--history', '--db=/x'],
     ['pane-page'],
     ['pane-page', '--cursor='],
     ['pane-page', `--cursor=${CURSOR.slice(1)}`],

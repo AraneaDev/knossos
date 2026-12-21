@@ -1,3 +1,4 @@
+import { topFiveRecall, testLabels } from "./workflows.mjs";
 import { Buffer } from "node:buffer";
 import { performance } from "node:perf_hooks";
 import { spawn } from "node:child_process";
@@ -265,6 +266,13 @@ async function execute(ctx) {
         )
             throw new Error("Invalid snapshot for " + caseId);
         if (!skipped) snapshot = envelope.snapshot_id;
+        const observed = observations(envelope);
+        if (observed.tests) {
+            observed.topFive = topFiveRecall(
+                observed.tests,
+                testLabels(ctx.fixtureId, args.files[0]),
+            );
+        }
         rows.push({
             id,
             caseId,
@@ -275,7 +283,7 @@ async function execute(ctx) {
             bytes,
             snapshot: skipped ? null : snapshot,
             ...(skipped ? { beforeDispatch: true } : {}),
-            observations: observations(envelope),
+            observations: observed,
         });
         return envelope;
     }

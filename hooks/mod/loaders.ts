@@ -203,7 +203,7 @@ export async function showComponent(io: Port, shown: Inspected): Promise<void> {
   // The detail's marker starts on its first row; the tab's is kept for `b` to put back.
   await io.state.view.update(v => ({ ...v, inspect: shown, selected: 0, opened: v.inspect === null ? v.selected : v.opened, route: null, picking: null }))
   if (before && viewKey(before) !== viewKey(await io.state.view.read())) mod.loads.selection++
-  // A detail opened anew shows its diff closed, even the same file's: what was opened is for the look that opened it.
+  if (shown.file) await io.state.detail.update(c => c?.fileDetail?.sections?.history ? null : c) // A publication can change between opens.
   await io.state.diffFold.update(() => null)
   await requestDetail(io, shown)
 }
@@ -249,9 +249,9 @@ export type Loader<S, W, P extends { status: string }> = {
 }
 
 /** A component's detail or a file's, as both the detail and the detail beside the tab look it up: a file by its path under the project root. */
-async function lookup(io: Port, shown: Inspected): Promise<Ask> {
+async function lookup(io: Port, shown: Inspected, history = false): Promise<Ask> {
   const root = shown.file === true ? ((await io.state.dashboard.read())?.project_root ?? undefined) : undefined
-  return { sub: shown.file === true ? 'file-detail' : 'component-detail', args: [shown.name], timeoutMs: DETAIL_TIMEOUT_MS, root }
+  return { sub: shown.file === true ? 'file-detail' : 'component-detail', args: history && shown.file ? [shown.name, '--history'] : [shown.name], timeoutMs: DETAIL_TIMEOUT_MS, root }
 }
 
 /** A lookup's answer as a detail holds it: a file's, or a component's. */
@@ -303,7 +303,7 @@ export const LOADERS = {
     want: async (io, shown) => (shown === undefined ? null : { shown, snapshot: (await io.state.dashboard.read())?.snapshot_id ?? null }),
     holds: (c, w) => sameDetail(c, w.shown, w.snapshot) && c?.phase === 'done' && (w.shown.file === true ? c.fileDetail : c.detail) != null,
     loading: (_, w): DetailState => ({ snapshot_id: w.snapshot, name: w.shown.name, ...(w.shown.file === true ? { file: true } : {}), detail: null, phase: 'loading' }),
-    ask: (io, w) => lookup(io, w.shown),
+    ask: (io, w) => lookup(io, w.shown, true),
     parse: (stdout, w) => looked(w.shown, stdout),
     landed: (c, w, parsed) => (sameDetail(c, w.shown, w.snapshot) ? { ...c!, ...answerOf(w.shown, parsed), phase: 'done' } : c),
     // A lookup for this name already in flight: when the detail has since moved to another name (A, then B, then A

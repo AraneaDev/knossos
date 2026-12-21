@@ -18,7 +18,7 @@ import { presentPythons, shownChanges } from './port'
 import type { Evidence, PaneFacts, RetrySource } from '../../types'
 import { paneCoverage } from '../lib/coverage'
 import { formatAge } from '../lib/band'
-import { recoveryAction } from '../lib/envelopes'
+import { validCursor, recoveryAction } from '../lib/envelopes'
 import { projectOf } from './recovery'
 import type { Port } from './port'
 import { mod } from './state'
@@ -105,7 +105,17 @@ export async function currentInput(io: Port, terminal: boolean): Promise<PaneInp
   } else if (v.inspect) {
     if (stored?.name === v.inspect.name && stored.snapshot_id === d.snapshot_id && !!stored.file === !!v.inspect.file) {
       const detail = v.inspect.file ? stored.fileDetail : stored.detail
-      if (!offer('detail', stored, detail) && shown?.component && rings?.name === v.inspect.name) offer('rings', rings)
+      const history = shown?.historical
+      if (history && !stored.failed && shown?.leadCounts?.more && validCursor(history.next) && stored.fileDetail?.project_id === d.project_id && stored.fileDetail.snapshot_id === d.snapshot_id) {
+        input.pageAction = 'page:history'
+        input.pageBinding = JSON.stringify([projectOf(d), d.snapshot_id, history.path, history.next])
+      }
+      // Replaced history pages show their exact range on the card. The
+      // generic preview caption would present the running offset as visible.
+      const facts = history && detail?.presentation
+        ? { ...detail, presentation: Object.fromEntries(Object.entries(detail.presentation).filter(([name]) => name !== 'history')) }
+        : detail
+      if (!offer('detail', stored, facts) && shown?.component && rings?.name === v.inspect.name) offer('rings', rings)
     }
   } else if (v.tab === 'branch') offer('branch', extras.branch)
   else if (v.tab === 'notes' && notes?.filter === (v.notesFilter ?? 'all') && notes.text === (v.notesText ?? '') && notes.version === mod.notes.version) offer('notes', notes)

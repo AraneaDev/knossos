@@ -242,7 +242,8 @@ final class PaneCommandsTest extends KnossosTestCase
     #[Group('query')]
     public function testEachCommandNamesItsOptions(): void
     {
-        assertSame(['cursor'], PaneCommands::options('pane-page'));
+        assertSame(['cursor', 'history'], PaneCommands::options('pane-page'));
+        assertSame(['history-file'], PaneCommands::options('file-detail'));
         assertSame(['component'], PaneCommands::options('blast-radius'));
         assertSame(['from', 'to'], PaneCommands::options('path-between'));
         assertSame(['component', 'kind', 'value', 'remove', 'author', 'execute'], PaneCommands::options('annotate'));

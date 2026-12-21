@@ -1,5 +1,5 @@
 import type { Dashboard } from '../../types'
-import { parsePage, validCursor } from '../lib/envelopes'
+import { parseHistoryPage, parsePage, validCursor } from '../lib/envelopes'
 import { currentInput, currentList } from './input'
 import { retryOnce, viewKey } from './recovery'
 import { wrapper, type Port } from './port'
@@ -9,6 +9,7 @@ export const pageArgs = (cursor: string): string[] => ['--cursor=' + cursor]
 
 /** Only a currently visible action can run. Capture the cursor before scheduling any work. */
 export async function readPage(io: Port, id: string, binding: string | undefined, restart: () => Promise<void>): Promise<void> {
+  if (id === 'page:history') return historyPage(io, binding)
   const section = id.split(':')[1]
   if (section !== 'hubs' && section !== 'hotspots') return
   const d = await io.state.dashboard.read()
@@ -40,5 +41,27 @@ export async function readPage(io: Port, id: string, binding: string | undefined
     if (selected >= 0 && selected !== view.selected && await current()) {
       await io.state.view.update(v => viewKey(v) === viewKey(view) ? { ...v, selected } : v)
     }
+  })
+}
+
+/** Recheck both the visible action and its file before accepting an asynchronous reply. */
+async function historyPage(io: Port, binding?: string): Promise<void> {
+  const input = await currentInput(io, true)
+  const d = await io.state.dashboard.read()
+  const old = input?.detail?.historical
+  const cursor = old?.next
+  if (!binding || input?.pageAction !== 'page:history' || input.pageBinding !== binding || !old || !validCursor(cursor) || !d?.project_root) return
+  const args = [...pageArgs(cursor), '--history']
+  const root = d.project_root
+  await retryOnce(io, 'detail', args, async current => {
+    const stdout = await wrapper(io, 'pane-page', args, 20_000, root)
+    if (!await current()) return
+    await io.state.detail.update(cell => {
+      const file = cell?.fileDetail
+      if (!cell || !file || file.historical?.next !== cursor || file.historical.path !== old.path ||
+        file.snapshot_id !== d.snapshot_id || file.project_id !== d.project_id) return cell
+      const next = parseHistoryPage(stdout, file, cursor)
+      return { ...cell, fileDetail: next ?? { ...file, historical: { ...file.historical, expired: true, next: null } } }
+    })
   })
 }

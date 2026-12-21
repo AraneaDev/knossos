@@ -67,7 +67,7 @@ final class BriefCommand implements CliCommand
             }
             [$path, $name] = PaneCommands::target($command, $positionals);
             // Preserve explicit path authority before resolving an id through the graph.
-            $historyPath = in_array($command, ['churn', 'session-changes'], true) ? (realpath($path) ?: '') : '';
+            $historyPath = in_array($command, ['churn', 'session-changes', 'file-detail', 'pane-page'], true) ? (realpath($path) ?: '') : '';
             // A project id in place of the path: answer for that project's root.
             [$path, $databasePath] = (new ProjectDatabaseLocator())->target($path, $options, $context);
         } catch (Throwable) {

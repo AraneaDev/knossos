@@ -227,7 +227,7 @@ describe('the loaders', () => {
 
   it('a file is looked up by its path under the project root, a component wherever the session is', async () => {
     const io = fakePort({ dashboard: dashboard('s1') }).io
-    expect(await LOADERS.detail.ask(io, { shown: { name: 'src/A.php', label: 'A.php', file: true }, snapshot: 's1' })).toEqual({ sub: 'file-detail', args: ['src/A.php'], timeoutMs: 20_000, root: ROOT })
+    expect(await LOADERS.detail.ask(io, { shown: { name: 'src/A.php', label: 'A.php', file: true }, snapshot: 's1' })).toEqual({ sub: 'file-detail', args: ['src/A.php', '--history'], timeoutMs: 20_000, root: ROOT })
     expect(await LOADERS.detail.ask(io, { shown: { name: 'App\\A', label: 'A' }, snapshot: 's1' })).toEqual({ sub: 'component-detail', args: ['App\\A'], timeoutMs: 20_000, root: undefined })
   })
 

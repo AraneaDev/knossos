@@ -2681,7 +2681,7 @@ describe('knossos mod', () => {
       await w.clock.settle()
       await ui.press({ key: 'row:1' })
       await w.clock.settle()
-      expect(w.fileRuns().at(-1)?.at(-1)).toBe('src/Query/DashboardService.php')
+      expect(w.fileRuns().at(-1)?.at(4)).toBe('src/Query/DashboardService.php')
       await ui.press({ key: 'back' })
       // x closes it; an empty Enter closes it too.
       await ui.press({ key: 'find' })
@@ -2741,7 +2741,7 @@ describe('knossos mod', () => {
       expect(drawn((await ui.find({ key: 'pane' }))?.text ?? '')).toMatch(/src\/Http\/Router\.php +\+30 +−2 +12(?![\d,])/)
       await ui.press({ key: 'row:3' })
       await w.clock.settle()
-      expect(w.fileRuns().at(-1)?.at(-1)).toBe('src/Http/Router.php')
+      expect(w.fileRuns().at(-1)?.at(4)).toBe('src/Http/Router.php')
       await ui.press({ key: 'back' })
       // o on the boundary again folds it: its file is gone from the tab.
       await ui.press({ key: 'row:2' })
@@ -3375,7 +3375,7 @@ describe('knossos mod', () => {
       await ui.unmount()
     }
     // Read once per snapshot, by its path under the project root.
-    expect(w.fileRuns()).toEqual([['sh', expect.stringMatching(/knossos-run\.sh$/), 'file-detail', ROOT, 'src/Router.php']])
+    expect(w.fileRuns()).toEqual([['sh', expect.stringMatching(/knossos-run\.sh$/), 'file-detail', ROOT, 'src/Router.php', '--history']])
     const ui = await mountPane($)
     await ui.press({ key: 'tab:changes' })
     await ui.press({ key: 'open' })
@@ -3383,7 +3383,7 @@ describe('knossos mod', () => {
     // From the detail, a dependent opens as its own file detail, a component as a component's.
     await ui.press({ key: 'row:1' })
     await w.clock.settle()
-    expect(w.fileRuns().at(-1)?.slice(2)).toEqual(['file-detail', ROOT, 'tests/Http/RouterTest.php'])
+    expect(w.fileRuns().at(-1)?.slice(2)).toEqual(['file-detail', ROOT, 'tests/Http/RouterTest.php', '--history'])
     await ui.press({ key: 'back' })
     await ui.press({ key: 'tab:changes' })
     await ui.press({ key: 'open' })
@@ -4653,7 +4653,7 @@ describe('round 13: churn, blast radius, routes, notifications and notes', () =>
     // The marked file opens as its detail.
     await ui.press({ key: 'row:0' })
     await w.clock.settle()
-    expect(w.fileRuns().at(-1)?.at(-1)).toBe('src/Http/Router.php')
+    expect(w.fileRuns().at(-1)?.at(4)).toBe('src/Http/Router.php')
     await ui.press({ key: 'back' })
     await $.turn.complete(TURN)
     await w.clock.settle()

@@ -173,7 +173,10 @@ final readonly class PaneCommands
                 );
             }],
             'rescan' => ['options' => ['progress'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag): array => (new RescanService($p->pdo, $p->databasePath, $p->installationRoot))->rescan($path, $flag('progress') ? ScanProgress::toStream(STDERR) : null)],
-            'pane-page' => ['options' => ['cursor'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required): array => (new PanePages($p->pdo, $p->databasePath))->resume($path, $required('cursor'))],
+            'pane-page' => ['options' => ['cursor', 'history'], 'target' => self::PATH, 'answer' => static function (self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array {
+                $grant = $flag('history') ? ($more['history_path'] ?? '') : null;
+                return (new PanePages($p->pdo, $p->databasePath, $grant))->resume($path, $required('cursor'));
+            }],
             'dashboard' => ['options' => ['fan-in-threshold', 'boundaries', 'progress'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array => ($flag('progress') ? DashboardService::patient($p->pdo, ReadProgress::toStream(STDERR)) : new DashboardService($p->pdo))->dashboard(
                 $path,
                 ...self::dashboardOptions($more),
@@ -184,7 +187,15 @@ final readonly class PaneCommands
                 ...self::dashboardOptions($more),
             )],
             'component-detail' => ['options' => [], 'target' => self::NAMED, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array => (new ComponentDetailService($p->pdo))->detail($path, (string) ($more['name'] ?? ''))],
-            'file-detail' => ['options' => [], 'target' => self::FILE, 'answer' => static fn(self $p, string $path): array => (new FileDetailService($p->pdo))->detail($path)],
+            'file-detail' => ['options' => ['history-file'], 'target' => self::FILE, 'answer' => static function (self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array {
+                $service = new FileDetailService($p->pdo);
+                $file = $single('history-file');
+                if ($file === null) {
+                    return $service->detail($path);
+                }
+                $grant = $more['history_path'] ?? '';
+                return $service->withHistory($path, $file, $p->testQueries($grant)->fileHistoryQueries, new PanePages($p->pdo, $p->databasePath, $grant));
+            }],
             'file-context' => ['options' => [], 'target' => self::FILE, 'answer' => static fn(self $p, string $path): array => (new FileContextService($p->pdo, services: $p->testQueries()))->pane($path)],
             'session-changes' => ['options' => ['since', 'working-tree'], 'target' => self::PATH, 'answer' => static function (self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array {
                 $since = $single('since');

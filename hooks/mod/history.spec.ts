@@ -39,3 +39,60 @@ test.each(['window_limit', 'shallow'])('the %s chart and coverage row disclose i
     }
   }
 })
+
+const cursor = 'a'.repeat(64)
+const lead = { path: 'Other.php', shared_commits: 3, seed_commits: 12, related_commits: 4, union_commits: 13, score: 3 / 13 }
+
+test.each([true, false])('history stays outside structural totals (available %s)', async available => {
+  const p = await failedDashboard()
+  const name = 'Seed.php'
+  const { project_id, snapshot_id } = p.graph
+  const side = { count: 0, items: [], boundaries: [] }
+  const answer = { state: 'partial', reasons: available ? ['window_limit'] : ['absent'] }
+  const facts = { status: 'ok', project_id, snapshot_id, answer, sections: { history: answer }, pane_format: 2 }
+  const fileDetail = {
+    ...facts, file: { path: name, language: 'php', lines: 5, boundary: null, uses: side, dependents: side, components: { count: 1, items: [{ canonical_name: 'MySeed', name: 'MySeed', line: 1, boundary: null, used_by: 0 }] } },
+    presentation: { history: { shown: 1, found: 2, more: true } },
+    historical: available ? {
+      path: name, activity: { commit_count: 13, author_count: 2, last_changed_at: '2026-10-10' },
+      history: { available, covered_days: 4, requested_days: 30, reasons: answer.reasons, exclusions: { bulk_commits: 1, formatting_edits: 2, unclassified_edits: 0 } },
+      related: [lead], next: cursor,
+    } : { path: name, activity: {}, history: { available, reasons: answer.reasons }, related: [] },
+  }
+  p.values.set('refresh', { fetchedAt: 0, failed: false })
+  p.values.set('view', { tab: 'churn', inspect: { name, label: name, file: true }, selected: 0 })
+  p.values.set('detail', { snapshot_id, name, file: true, phase: 'done', fileDetail })
+  const frame = async (terminal: boolean, width: number) => {
+    const input = (await currentInput(p.io, terminal))!
+    const rows = paneLayout(input, width, 32).body
+    expect(input.detail?.file?.dependents.count).toBe(0)
+    expect(input.detail?.file?.uses?.count).toBe(0)
+    return rows.map(r => r.segments.map(s => s.text).join('')).join('\n')
+  }
+  for (const terminal of [true, false]) for (const width of [60, 100]) {
+    const text = await frame(terminal, width)
+    const header = text.split('Historical leads')[0]!
+    expect(header).toContain('used by 0 · uses 0')
+    expect(header).toContain('MySeed')
+    expect(text).not.toContain('1 bulk commits')
+    expect(text).toContain('Historical leads')
+    expect(text).toContain(available ? '4 of 30 days' : 'absent')
+    if (!available) {
+      expect(text).not.toContain('0 commits')
+      continue
+    }
+    for (const phrase of ['13 commits', '1 bulk', '2 formatting', 'Other.php', '3 shared', 'seed 12', 'other 4', '3/13', '1 of 2']) expect(text).toContain(phrase)
+  }
+  if (!available) return
+  const input = (await currentInput(p.io, true))!
+  const key = paneLayout(input, 60, 32).body.flatMap(r => r.segments).find(s => s.press?.hotkey === 'g')
+  expect(key?.press?.id).toBe('page:history')
+  const run = p.io.process.run
+  p.io.process.run = async (...args) => ({
+    ...await run(...args),
+    stdout: JSON.stringify({ ...facts, section: 'history', cursor, offset: 1, total: 2, rows: [{ ...lead, path: 'Last.php' }], next: null, presentation: {} }),
+  })
+  await p.activate('page:history', input.pageBinding)
+  expect(await frame(true, 60)).toContain('Last.php')
+  expect((await currentInput(p.io, true))?.pageAction).toBeUndefined()
+})

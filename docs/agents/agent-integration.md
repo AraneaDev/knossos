@@ -139,6 +139,36 @@ After expiry or a snapshot change, **Restart** starts a fresh dashboard read.
 When storage is unavailable, **Bounded rerun** repeats the original read.
 Press **b** to activate either explicitly.
 
+## Reading file history
+
+Open a file with **o** in the pane, TUI or web dashboard. For example, use
+**8** for **Churn**, then **o** for the selected file. **Historical leads**
+shows activity and five co-edits per page. Press **g** for the next page.
+Reopen the file to restart after expiry or a new history publication.
+Dependency counts and the **o** target always come from the graph.
+
+For the same evidence use `file_history` or
+`knossos file-history <project-root> <file> --json`. Keep the exact path and
+project from the response when continuing. The activity count includes bulk
+commits. A pair needs at least three eligible shared commits. The seed and
+other counts are each file's eligible commits. Divide the shared count by
+their union to compare pairs. Check the observed window, exclusions and
+limitations before interpreting a quiet file. Missing history leaves activity
+unknown. Co-edits alone establish no dependency, test coverage or policy
+violation.
+
+If history is absent or stale and indexing is enabled, run
+`knossos history-refresh . --foreground --json` from the scanned project root.
+Repeat a bounded run marked `building`, then reopen **Churn**. When indexing
+is disabled or the checkout is shallow, rely on the graph and report that
+limitation. See [history settings](../operate/watch-mode.md).
+
+For test selection, read the structural reason and source location first.
+Keep wiring-only tests separate. The workflow probe reports top-five recall
+as distinct relevant tests among the first five structural rows divided by
+the number of labeled relevant tests. It reports empty labels separately from
+unlabeled queries and gives neither a numeric score.
+
 ## Refreshing a stale graph
 
 Most read tools accept `refresh_if_stale`, which defaults to `true`. A call that

@@ -376,8 +376,9 @@ export async function drawPane(io: Port, ui: Elements[RenderSurface], surface: R
     )
   }
   const { input, key } = source
-  // The key stays stable for focus. A native callback still belongs to the page it displayed.
-  if (input.pageAction) {
+  // Bind the displayed history or dashboard cursor to this callback only.
+  // Stable button IDs preserve focus across pages.
+  if (input.pageAction && input.pageBinding) {
     const { pageAction, pageBinding } = input
     const press = act.press
     act = { ...act, press: (id, from) => press(id, from, id === pageAction ? pageBinding : undefined) }

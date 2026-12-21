@@ -14,17 +14,20 @@ use Knossos\Runtime\RuntimeFactory;
 use Knossos\Store\ChunkedInQuery;
 use PDO;
 
-/** Retain dashboard ranks without keeping graph names, source or command arguments. */
+/** Retain dashboard ranks and bounded historical leads without retaining source or command arguments. */
 final class PanePages
 {
+    /** Historical rows per detail page. */
+    public const LEADS = 5;
+
     /** @var Closure(string, string): array<string, mixed> */
     private Closure $row;
     private readonly ContinuationService $pages;
 
     /** Use the pane's live root configuration for both issuance and redemption. */
-    public function __construct(private readonly PDO $pdo, string $databasePath)
+    public function __construct(private readonly PDO $pdo, string $databasePath, private readonly ?string $historyGrant = null)
     {
-        $roots = new RootGuard(new AllowedRoots(AllowedRoots::fromEnvironment(), AllowedRoots::defaultConfigPath($databasePath)));
+        $roots = new RootGuard(new AllowedRoots([...AllowedRoots::fromEnvironment(), $historyGrant ?? ''], AllowedRoots::defaultConfigPath($databasePath)));
         $this->pages = new ContinuationService($pdo, static fn(string $root): bool => !$roots->refuses($root));
     }
 
@@ -74,6 +77,34 @@ final class PanePages
         return $dashboard;
     }
 
+    /** Keep only observed co-edits, bound to the scan and the history publication. */
+    public function retainHistory(ResultEnvelope $result): ?string
+    {
+        if (!$result->presentation['related']['more'] || $result->historyGeneration === null || $result->answer === null) {
+            return null;
+        }
+        try {
+            $project = $this->pages->project($result->projectId, $result->historyGeneration);
+            if ($project === null || $project['active_scan_id'] !== $result->snapshotId) {
+                return null;
+            }
+            $scope = new PageScope(
+                $project['root_realpath'],
+                $result->projectId,
+                $result->snapshotId,
+                PageScope::digest('file_detail', [$result->data['path'], $result->data['history']['requested_days']]),
+                'history',
+                $result->answer,
+                $result->historyGeneration,
+                'file_detail',
+                archiveGeneration: $project['generation'],
+            );
+            return RuntimeFactory::pageStore($this->pdo)->put($scope, $result->ranked['related'], $result->presentation['related']['shown']);
+        } catch (\PDOException) {
+            return null;
+        }
+    }
+
     /**
      * Resolve the live project before reading and again after hydrating the page.
      * @return array<string, mixed>
@@ -82,18 +113,21 @@ final class PanePages
     {
         return PaneProject::answer($this->pdo, $path, [], function (array $project) use ($cursor): array {
             $id = $project['id'];
-            $miss = ['status' => 'error', 'reason' => 'continuation_unavailable', 'guidance' => 'Restart the dashboard query.'];
+            $history = $this->historyGrant !== null;
+            $miss = ['status' => 'error', 'reason' => 'continuation_unavailable', 'guidance' => $history ? 'Reopen the file.' : 'Restart the dashboard query.'];
             $before = $this->pages->project($id);
             $store = RuntimeFactory::pageStore($this->pdo);
             $scope = $before === null ? null : $this->pages->resolve($before, $cursor);
-            if ($scope?->operation !== 'dashboard' || !in_array($scope->section, ['hubs', 'hotspots'], true) || $scope->snapshotId !== $project['snapshot_id']) {
+            if ($scope?->operation !== ($history ? 'file_detail' : 'dashboard')
+                || !in_array($scope->section, $history ? ['history'] : ['hubs', 'hotspots'], true)
+                || $scope->snapshotId !== $project['snapshot_id']) {
                 return $miss;
             }
-            $page = $store->read($scope, $cursor, 50);
+            $page = $store->read($scope, $cursor, $history ? self::LEADS : 50);
             if ($page === []) {
                 return $miss;
             }
-            $rows = $this->hydrate($id, $page['rows']);
+            $rows = $history ? $page['rows'] : $this->hydrate($id, $page['rows']);
             if (count($rows) !== count($page['rows']) || $this->pages->project($id, $scope->historyGeneration) !== $before) {
                 return $miss;
             }

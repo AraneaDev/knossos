@@ -535,3 +535,49 @@ export async function applyWorkflowEdit(fixture) {
     await writeFile(file, source.replace(EDIT.before, EDIT.after));
     return verifyWorkflowState(fixture, { edited: true });
 }
+
+// Known direct constructor callers on dc88ad05. These labels make no
+// claim about indirect relevance or the assertions a test exercises.
+const runnerTests = [
+    "ConcurrentLanguageScan",
+    "InputHashVerification",
+    "InputHashesPartsScan",
+    "LanguageBatchLanes",
+    "LanguageParseProgress",
+    "LanguageScanRunner",
+    "ParsedContentVerification",
+    "ProjectUnitVerification",
+    "TypescriptNodeModulesVerification",
+    "UndiscoveredInputScan",
+].map((name) => `tests/phpunit/Scan/${name}Test.php`);
+
+export function testLabels(id, path) {
+    if (id === "self" && path === "src/Scan/LanguageScanRunner.php")
+        return { relevantTests: runnerTests };
+    if (id === "recover" && path === scenarios.recover.expected.leaf.path)
+        return scenarios.recover.expected.leaf;
+    if (path !== PRICE_PATH) return {};
+    if (["trace", "select", "rename", "review"].includes(id))
+        return scenarios.select.expected;
+    if (id === "recover")
+        return { relevantTests: scenarios.recover.expected.deeperTests };
+    return {};
+}
+
+/** Slice the actual result before deduplication. Wiring has its own probe list. */
+export function topFiveRecall(paths, { relevantTests, wiringTests = [] }) {
+    if (!relevantTests) return { status: "unlabeled", recall: null };
+    const labels = new Set(
+        relevantTests.filter((path) => !wiringTests.includes(path)),
+    );
+    if (!labels.size) return { status: "empty", labeled: 0, recall: null };
+    const hits = [...new Set(paths.slice(0, 5))].filter((path) =>
+        labels.has(path),
+    ).length;
+    return {
+        status: "scored",
+        hits,
+        labeled: labels.size,
+        recall: hits / labels.size,
+    };
+}

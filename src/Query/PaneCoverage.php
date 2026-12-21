@@ -29,7 +29,7 @@ final class PaneCoverage
         if ($status === 'ok' || $status === 'no-snapshot') {
             self::details($command, $data, $sections, $lists);
             $sections = $sections ?: [$command => Answer::complete()];
-        } elseif ($command !== 'churn' || $sections === []) {
+        } elseif (!in_array($command, ['churn', 'file-detail'], true) || $sections === []) {
             $sections = [$command => Answer::inconclusive($status === 'unscanned' ? 'missing_graph' : str_replace('-', '_', $status))];
         }
         if ($status === 'unscanned') {

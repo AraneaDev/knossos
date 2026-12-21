@@ -90,7 +90,7 @@ export type IssuesInput = {
 }
 
 export type Side = { title: string; count: string; items: (Openable & { boundary: string | null; edges: number })[] }
-export type DetailInput = {
+export type DetailInput = import('./file-history').HistoryInput & {
   label: string
   loading: boolean
   /** What to say instead of a component: not found, ambiguous, nothing answered. */

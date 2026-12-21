@@ -337,7 +337,7 @@ export function paneLayout(input: PaneInput, columns: number, height: number = D
   const page = input.pageAction
   if (page) {
     const next = page.startsWith('page:')
-    const label = next ? 'Show more' : page.startsWith('restart:') ? 'Restart' : 'Bounded rerun'
+    const label = page === 'page:history' ? 'Next page' : next ? 'Show more' : page.startsWith('restart:') ? 'Restart' : 'Bounded rerun'
     const segments = [button(page, label, next ? 'g' : 'b'), apart(), { text: page.split(':')[1]!, dim: true }]
     rows.push(padded({ key: 'page', segments: clip(segments, inner) }, pad, width))
   }

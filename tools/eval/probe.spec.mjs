@@ -50,6 +50,13 @@ it("replays actions verbatim", async () => {
         expect(
             rows.find((r) => r.caseId === "default").observations.wiring,
         ).toEqual(["tests/WiringTest.php"]);
+        expect(
+            rows.find((r) => r.caseId === "limit-five").observations.topFive,
+        ).toEqual({ status: "scored", hits: 3, labeled: 3, recall: 1 });
+        expect(
+            rows.find((r) => r.caseId === "unresolved").observations.topFive
+                .status,
+        ).toBe("unlabeled");
         if (transport === "cli") continue;
         const [impact, suggested, swapped] = rows.slice(-3);
         expect(impact.observations.action.kind).toBe("query");

@@ -147,7 +147,7 @@ export type DeadCodeMark = {
   line: number | null
 }
 export type PageSection = 'hubs' | 'hotspots'
-export type PageAction = `${'page' | 'restart' | 'rerun'}:${PageSection}`
+export type PageAction = `${'page' | 'restart' | 'rerun'}:${PageSection}` | 'page:history'
 export type Dashboard = Partial<PaneFacts> & {
   /** A retained dashboard rank, null when storage declined it. Never used as a command name. */
   pages?: Partial<Record<PageSection, string | null>>
@@ -383,6 +383,7 @@ export type Drifted = { path: string; change: 'changed' | 'added' | 'deleted'; b
  * list holds fewer than its count.
  */
 export type FileDetail = Partial<PaneFacts> & {
+  historical?: FileHistory & { next: string | null; expired?: boolean }
   status: 'ok' | 'unscanned' | 'not-found' | 'error' | 'no-binary'
   path: string
   project_id: string | null

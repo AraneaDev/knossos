@@ -196,7 +196,7 @@ export const PRESSES: ReadonlyMap<string, Press> = new Map<string, Press>([
  */
 const SAME_AS: Readonly<Record<string, string>> = { 'tabkey:': 'tab:', drifted: 'drift', 'prev:': 'next:', 'mark:': 'next:', 'fold:': 'unfold:', 'untested-row': 'untested', 'untested-none': 'untested', 'note-card': 'note', scan: 'rescan' }
 
-const pagePress = (id: string) => /^(page|restart|rerun):(hubs|hotspots)$/.test(id)
+const pagePress = (id: string) => /^(page|restart|rerun):(hubs|hotspots)$/.test(id) || id === 'page:history'
 
 /** Which entry of {@link PRESSES} a press on `id` runs, and what follows the colon; null for an id that does nothing. */
 export function pressOf(id: string): { key: string; rest: string } | null {

@@ -172,6 +172,21 @@ case $(grep '^call \[exec\]' "$FAKE_DOCKER_STATE/calls") in
     *) fail "scan exec: $(calls)" ;;
 esac
 
+# History targets the named project from another directory and keeps the literal file.
+for sub in history-refresh file-history; do
+    : > "$FAKE_DOCKER_STATE/calls"
+    if [ "$sub" = file-history ]; then
+        set -- "src/Pair.php "
+    else
+        set -- --foreground
+    fi
+    (cd "$PROJECT" && kn "$sub" "$OTHER" "$@" </dev/null >/dev/null 2>&1)
+    case $(grep '^call \[exec\]' "$FAKE_DOCKER_STATE/calls") in
+        *"[-w] [$OTHER] "*"[/opt/knossos/bin/knossos] [$sub] [$OTHER] [$1]") pass "$sub uses its own project and literal arguments" ;;
+        *) fail "$sub exec: $(calls)" ;;
+    esac
+done
+
 # A hook command passes the project as its first argument, from anywhere.
 : > "$FAKE_DOCKER_STATE/calls"
 (cd / && kn session-brief "$PROJECT/src" </dev/null >/dev/null 2>&1)

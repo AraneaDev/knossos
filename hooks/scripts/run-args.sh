@@ -143,7 +143,13 @@ fi
 # option such as `--db=...` would point the read at another graph, and an
 # absolute path or a `..` step would read outside the directory the call names.
 if [ "$SUBCOMMAND" = file-detail ] || [ "$SUBCOMMAND" = file-context ]; then
-    [ "$#" -eq 1 ] || refuse
+    # The wrapper supplies the project root and binds the history read to
+    # the same literal file. Never accept a caller-supplied second path.
+    if [ "$SUBCOMMAND" = file-detail ] && [ "$#" -eq 2 ] && [ "$2" = --history ]; then
+        set -- "$1" "--history-file=$1"
+    else
+        [ "$#" -eq 1 ] || refuse
+    fi
     case "$1" in -* | /* | '' | .. | ../* | */../* | */..) refuse ;; esac
 fi
 # Whether "$1" is one line of text of at most $2 characters: no control
@@ -165,9 +171,9 @@ if [ "$SUBCOMMAND" = graph-search ]; then
     case "$1" in --query=) refuse ;; --query=*) ;; *) refuse ;; esac
     is_text_line "$1" 208 || refuse
 fi
-# Only the fixed-width handle can cross the pane page boundary.
+# Accept a fixed-width handle and an optional history scope only.
 if [ "$SUBCOMMAND" = pane-page ]; then
-    [ "$#" -eq 1 ] || refuse
+    [ "$#" -eq 1 ] || { [ "$#" -eq 2 ] && [ "$2" = --history ]; } || refuse
     [ "${#1}" -eq 73 ] || refuse
     case "$1" in --cursor=*[!0123456789abcdef]*) refuse ;; --cursor=*) ;; *) refuse ;; esac
 fi
@@ -421,9 +427,11 @@ fi
 # file-detail and file-context read a file, not the project: it is checked
 # again once the wrapper is in the project directory, by run_target.
 FILE_ARG=
+HISTORY_FILE=
 if [ "$SUBCOMMAND" = file-detail ] || [ "$SUBCOMMAND" = file-context ]; then
     FILE_ARG=$1
     shift
+    if [ "$#" -eq 1 ]; then HISTORY_FILE=1; fi
 fi
 
 # Whether "$1", a path under the project directory, stays inside it once every
@@ -458,7 +466,7 @@ run_target() {
     PROJECT_DIR=$(pwd -P) || exit 0
     TARGET=$PROJECT_DIR
     if [ -n "$FILE_ARG" ]; then
-        TARGET="$PROJECT_DIR/$FILE_ARG"
-        inside_project "$TARGET" || refuse "$SUBCOMMAND reads nothing outside the project"
+        inside_project "$PROJECT_DIR/$FILE_ARG" || refuse "$SUBCOMMAND reads nothing outside the project"
+        if [ -z "$HISTORY_FILE" ]; then TARGET="$PROJECT_DIR/$FILE_ARG"; fi
     fi
 }

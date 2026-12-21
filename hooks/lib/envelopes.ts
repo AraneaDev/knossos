@@ -194,6 +194,10 @@ export function detailLines(detail: ComponentDetail, name: string): string[] {
 /** A file's detail from the wrapper's stdout; null for silence or anything unexpected. */
 export function parseFileDetail(stdout: string): FileDetail | null {
   const parsed = parse(stdout, FILE, [], FILE_OBJECTS) as FileDetail | null
+  const leads = parsed?.historical
+  if (leads && (!validLeads(leads.related) || !Array.isArray(leads.history?.reasons) ||
+    !leads.activity || (typeof leads.activity.last_changed_at !== 'string' && leads.activity.last_changed_at !== null) ||
+    leads.related.length !== parsed?.presentation?.history?.shown || (leads.next !== null && !validCursor(leads.next)))) return null
   // The lists are drawn as they come: an `ok` without them is as unexpected as one without the file.
   const file = parsed?.status === 'ok' ? parsed.file : null
   if (file !== null && file !== undefined && !(Array.isArray(file.dependents?.items) && Array.isArray(file.components?.items))) return null
@@ -553,4 +557,30 @@ export function recoveryAction(source: RetrySource, facts: (Partial<PaneFacts> &
   if (facts?.status === 'unscanned' || facts?.freshness?.state === 'stale') return 'refresh'
   if ([facts?.answer, ...Object.values(facts?.sections ?? {})].some(a => a?.reasons?.includes('time_limit'))) return `retry:${source}`
   return null
+}
+
+/** One bounded page replaces the previous leads. Keep the original graph and window. */
+export function parseHistoryPage(stdout: string, detail: FileDetail, cursor: string): FileDetail | null {
+  const page = parse(stdout, DASH, ['rows'], [])
+  const counts = detail.presentation?.history
+  const historical = detail.historical
+  if (!page || page.status !== 'ok' || !counts || !historical || page.section !== 'history' ||
+      page.cursor !== cursor || page.snapshot_id !== detail.snapshot_id || page.project_id !== detail.project_id ||
+      page.total !== counts.found || page.offset !== counts.shown) return null
+  const related = page.rows as typeof historical.related
+  const shown = counts.shown + related.length
+  const more = shown < counts.found
+  if (!related.length || shown > counts.found || !validLeads(related) ||
+    (more ? !validCursor(page.next) || page.next === cursor : page.next !== null)) return null
+  return {
+    ...detail, historical: { ...historical, related, next: page.next as string | null },
+    freshness: (page.freshness as PaneFacts['freshness'] | undefined) ?? detail.freshness,
+    presentation: { ...detail.presentation, history: { ...counts, shown, more } },
+  }
+}
+
+function validLeads(rows: NonNullable<FileDetail['historical']>['related']): boolean {
+  return Array.isArray(rows) && rows.every(r => r && typeof r.path === 'string' &&
+    [r.seed_commits, r.related_commits, r.union_commits, r.shared_commits].every(n => Number.isSafeInteger(n) && n >= 3) &&
+    r.shared_commits <= Math.min(r.seed_commits, r.related_commits) && r.union_commits === r.seed_commits + r.related_commits - r.shared_commits)
 }

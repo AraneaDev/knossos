@@ -189,3 +189,27 @@ describe("workflow fixtures", () => {
         expect(other.manifestDigest).not.toBe(fanIn.manifestDigest);
     });
 });
+
+it("scores the first five structural tests against distinct behavior labels", async () => {
+    const { topFiveRecall } = await import("./workflows.mjs");
+    const rows = ["a", "w", "a", "x", "y", "b"];
+    expect(
+        topFiveRecall(rows, {
+            relevantTests: ["a", "b", "c"],
+            wiringTests: ["w"],
+        }),
+    ).toEqual({
+        status: "scored",
+        hits: 1,
+        labeled: 3,
+        recall: 1 / 3,
+    });
+    expect(topFiveRecall(rows, {})).toMatchObject({
+        status: "unlabeled",
+        recall: null,
+    });
+    expect(topFiveRecall(rows, { relevantTests: [] })).toMatchObject({
+        status: "empty",
+        recall: null,
+    });
+});
