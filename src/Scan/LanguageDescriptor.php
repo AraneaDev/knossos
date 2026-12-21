@@ -87,20 +87,12 @@ final readonly class LanguageDescriptor
      * handled by halving the budget and retrying rather than by making every
      * scan pay for it — see WorkerExecutionPolicy::MAX_SCAN_BATCH_HALVINGS.
      *
-     * PHP and Python keep the defaults. Both were measured on real sources
-     * (2.24x and 1.88x respectively), and both pay per file rather than per
-     * program, so nothing is gained by widening their batches.
-     *
-     * Rust walks per file, like PHP and Python, and reads and indexes every
-     * Rust file of the project once per request, parsing only bytes its
-     * process has not indexed before, so nothing is gained by widening its
-     * file cap. Its source-byte budget is
-     * narrower than the 4 MB default, though: measured on real hand-written
-     * Rust (`serde-rs/serde`, 208 files / 1.2 MB) it expands 2.59x, and
-     * `WorkerLimits::maxOutputBytes` is 20 MB, so the 4 MB default would
-     * project 10.36 MB of output per batch — over the 10 MB half-cap every
-     * other language's budget is measured to stay under. A 3 MB budget projects
-     * 7.77 MB, back in the same margin as the others.
+     * On dense projects, requests for 4 MB of PHP or Python and 3 MB of
+     * Rust exceeded the 20 MB output cap. Retrying discarded hundreds of
+     * contributions. PHP and Python succeeded with budgets near 2 MB,
+     * while some Rust batches needed a second split to about 730 KB.
+     * Start just below those sizes. Rust indexes the project per request,
+     * so smaller batches also have a cost, even with cached parses.
      *
      * Rust is the only OPTIONAL language. Its worker is a compiled binary rather
      * than a script run by a runtime the installer already requires, so a native
@@ -113,7 +105,7 @@ final readonly class LanguageDescriptor
     public static function defaults(string $installationRoot): array
     {
         return [
-            new self('php', ['php'], [PHP_BINARY, '-d', 'memory_limit=512M', '-d', 'xdebug.mode=off', $installationRoot . '/workers/php/bin/worker'], 'scanner_php', workerMemoryMb: 512, analysisInputs: ['workers/php/src/**', 'workers/php/bin/worker', 'workers/php/composer.lock']),
+            new self('php', ['php'], [PHP_BINARY, '-d', 'memory_limit=512M', '-d', 'xdebug.mode=off', $installationRoot . '/workers/php/bin/worker'], 'scanner_php', scanBatchSourceBytes: 1_800_000, workerMemoryMb: 512, analysisInputs: ['workers/php/src/**', 'workers/php/bin/worker', 'workers/php/composer.lock']),
             new self(
                 'typescript',
                 ['typescript', 'javascript'],
@@ -148,6 +140,7 @@ final readonly class LanguageDescriptor
                 ['python'],
                 ['python3', '-I', '-B', '-W', 'ignore::SyntaxWarning', $installationRoot . '/workers/python/bin/worker.py'],
                 'scanner_python',
+                scanBatchSourceBytes: 1_800_000,
                 // The script keeps the protocol; the analysis lives in the
                 // package beside it, which it imports.
                 analysisInputs: ['workers/python/bin/worker.py', 'workers/python/bin/knossos_python/**'],
@@ -165,7 +158,7 @@ final readonly class LanguageDescriptor
                 ['rust'],
                 [$installationRoot . '/workers/rust/bin/knossos-rust-worker'],
                 'scanner_rust',
-                scanBatchSourceBytes: 3_000_000,
+                scanBatchSourceBytes: 720_000,
                 optional: true,
                 analysisInputs: ['workers/rust/bin/knossos-rust-worker'],
                 // A Rust file's facts follow the declaration index, whose

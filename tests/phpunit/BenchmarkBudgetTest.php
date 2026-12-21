@@ -4,8 +4,14 @@ declare(strict_types=1);
 
 namespace Knossos\Tests\Phpunit;
 
+use Knossos\Scan\LanguageDescriptor;
+use Knossos\Scan\ScanBatchQueue;
+use Knossos\Scanner\Worker\WorkerErrorCode;
+use Knossos\Scanner\Worker\WorkerException;
+use Knossos\Scanner\Worker\WorkerLimits;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /**
  * The benchmark refuses a run over its limits, a run that measured nothing, and
@@ -35,6 +41,31 @@ final class BenchmarkBudgetTest extends KnossosTestCase
         $this->directory = self::scratchPath('knossos-benchmark-budget');
         mkdir($this->directory . '/data', 0o700, true);
         mkdir($this->directory . '/tmp', 0o700);
+    }
+
+    /** Synthetic dense files fit individual frames but oversized requests discard their work. */
+    #[TestWith(['php', 60, 10])]
+    #[TestWith(['python', 60, 10])]
+    #[TestWith(['rust', 24, 25])]
+    public function testDenseScanSendsEachFileOnce(string $language, int $count, int $expansion): void
+    {
+        $descriptors = array_column(LanguageDescriptor::defaults(''), null, 'key');
+        $descriptor = $descriptors[$language];
+        $files = array_map(static fn(int $id) => (object) ['id' => $id, 'size' => 60_000], range(1, $count));
+        $budget = $descriptor->scanBatchSourceBytes;
+        $queue = new ScanBatchQueue($files, $descriptor, $budget);
+        $sent = 0;
+        $completed = [];
+        while (($batch = $queue->next()) !== null) {
+            $sent += count($batch['files']);
+            if (array_sum(array_column($batch['files'], 'size')) * $expansion > (new WorkerLimits())->maxOutputBytes) {
+                $queue->retry($batch, new WorkerException(WorkerErrorCode::OutputLimit->value, 'Synthetic overflow'));
+                continue;
+            }
+            array_push($completed, ...$batch['files']);
+        }
+        assertSame($files, $completed);
+        assertSame($count, $sent);
     }
 
     /** Worker CPU and writes survive reaping even if a worker fits between RSS samples. */

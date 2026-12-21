@@ -69,11 +69,10 @@ because they differ per language and the byte budget can differ per scan:
   at. Lower than `source_bytes` means at least one batch overflowed and was
   re-split; see below.
 
-The default is 400 files and 4 MB per request. TypeScript uses a much larger
-file cap (2,000), because it rebuilds and re-checks a whole `ts.Program` on every
-request (a cost set by the program, however many files the request named), so
-splitting its work repeats the expensive part. Its byte budget is 3 MB, and so is
-Rust's.
+PHP and Python start at 400 files and 1.8 MB per request. Rust starts at 400
+files and 720 KB. These budgets reduce retries on projects with dense output.
+TypeScript starts at 2,000 files and 3 MB because it rebuilds and re-checks a
+whole `ts.Program` on every request. Splitting its work repeats that cost.
 
 ### Adaptive budgets
 
