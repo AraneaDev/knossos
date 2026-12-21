@@ -327,4 +327,14 @@ final readonly class ProjectRepository
 
         return is_string($value) && $value !== '' ? $value : null;
     }
+
+    /** Strict imports have lost fact attributes even when exported again. */
+    public function isStrictBundle(string $id): bool
+    {
+        if (!str_starts_with($id, 'bundle:')) {
+            return false;
+        }
+        $config = $this->config($id);
+        return ($config['imported'] ?? false) === true && ($config['redaction'] ?? null) === 'strict';
+    }
 }

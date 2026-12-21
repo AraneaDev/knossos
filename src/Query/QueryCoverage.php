@@ -19,9 +19,12 @@ final class QueryCoverage
         $total = $bounds['total_matched'];
         $shown = $bounds['total_shown'];
         $observed = $bounds['observed'];
+        $limited = ($bounds['count_unit'] ?? null) === 'graph_edges';
         return sprintf(
-            'Found %d usage site%s of %s, %d outside tests%s.%s Static references only. Indirect calls through strings, reflection or dynamic dispatch are not resolved.',
+            '%sFound %d %s%s of %s, %d outside tests%s.%s Static references only. Indirect calls through strings, reflection or dynamic dispatch are not resolved.',
+            $limited ? 'Strict redaction removed site metadata, so repeated calls and constructions may share an edge. ' : '',
             $total,
+            $limited ? 'graph edge' : 'usage site',
             $total === 1 ? '' : 's',
             $target,
             $bounds['outside_tests'],

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Knossos\Tests\Phpunit\Query;
 
+use Knossos\Bundle\GraphBundleDecoder;
+use Knossos\Bundle\GraphBundleService;
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\RequestBudget;
 use Knossos\Reconciliation\EdgeCollapse;
@@ -88,6 +90,50 @@ final class RelevanceParityTest extends KnossosTestCase
         self::assertSame([1, 1], array_column($result->ranked['usages'], 'start_line'));
         self::assertCount(2, array_unique(array_column($result->ranked['usages'], 'occurrence_id')));
         self::assertCount(1, array_unique(array_column($result->ranked['usages'], 'edge_id')));
+    }
+
+    public function testOnlyStrictBundlesLimitUsageCountsToGraphEdges(): void
+    {
+        [$query, $id, , $pdo] = $this->fixture(static function (string $root): void {
+            file_put_contents("$root/Make.php", '<?php function make() { return [new Invoice(), new Invoice()]; }');
+        });
+        $bundles = new GraphBundleService($pdo);
+        foreach (['none', 'paths', 'strict'] as $mode) {
+            $import = $bundles->import($bundles->export($id, $mode))->projectId;
+            $strict = $mode === 'strict';
+            foreach ([['Invoice::total', 'calls', 3], ['Invoice', 'constructs', 2]] as [$symbol, $kind, $sites]) {
+                $result = $query->listUsages($import, $symbol, [$kind], limit: 1);
+                $count = $strict ? $sites - 1 : $sites;
+                self::assertSame($count, $result->data['bounds']['total_matched']);
+                self::assertSame($count, $result->data['bounds']['outside_tests']);
+                self::assertSame($count, $result->presentation['usages']['found']);
+                self::assertSame($strict ? 'partial' : 'complete', $result->answer->state);
+                if ($strict) {
+                    self::assertSame(['strict_bundle_site_redaction'], $result->answer->reasons);
+                    self::assertSame('graph_edges', $result->data['bounds']['count_unit']);
+                    self::assertStringContainsString('graph edge', $result->summary);
+                    self::assertStringContainsString('repeated', $result->summary);
+                    self::assertSame([], $result->data['usages'][0]['attributes']);
+                }
+            }
+            self::assertSame('complete', $query->listUsages($import, 'Invoice', ['extends'])->answer->state);
+        }
+    }
+
+    public function testStrictUsageLimitsSurviveReexportWithoutDisclosingImportName(): void
+    {
+        [$query, $id, , $pdo] = $this->fixture();
+        $bundles = new GraphBundleService($pdo);
+        $strict = $bundles->import($bundles->export($id, 'strict'), 'Private alias')->projectId;
+        self::assertSame($bundles->export($strict), $bundles->export($strict));
+        foreach (['none', 'paths'] as $mode) {
+            $bytes = $bundles->export($strict, $mode);
+            $bundle = (new GraphBundleDecoder())->decodeAndValidate($bytes);
+            self::assertSame('strict', $bundle['manifest']['redaction']);
+            self::assertSame('redacted', $bundle['payload']['project_name']);
+            $copy = $bundles->import($bytes)->projectId;
+            self::assertSame(['strict_bundle_site_redaction'], $query->listUsages($copy, 'Invoice::total')->answer->reasons);
+        }
     }
 
     public function testEachCallKeepsItsOwnIdentityBeforeTheCut(): void

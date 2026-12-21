@@ -343,7 +343,9 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
             }
         }
 
+        $limited = $ranking->missingSiteIdentity($projectId, $edgeKinds);
         $bounds = [
+            ...($limited ? ['count_unit' => 'graph_edges'] : []),
             'limit' => $limit, 'total_matched' => $totalMatched, 'outside_tests' => $outsideTests, 'total_shown' => count($usages),
             'observed' => count($observed), 'edge_kinds' => $edgeKinds, 'truncation_reasons' => $truncated ? ['result_limit'] : [],
         ];
@@ -357,9 +359,9 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
                 'bounds' => $bounds,
             ],
             $evidence,
-            ['Usage sites are static occurrences; dynamic dispatch, reflection, and string-based references are not resolved.'],
+            [$limited ? 'Strict redaction removed site metadata. Repeated calls and constructions may share one graph edge.' : 'Usage sites are static occurrences; dynamic dispatch, reflection, and string-based references are not resolved.'],
             $truncated,
-            answer: Answer::complete(),
+            answer: $limited ? Answer::partial('strict_bundle_site_redaction') : Answer::complete(),
             historyGeneration: array_column($observed, 'shared_commits') === [] ? null : $context?->generation,
             ranked: ['usages' => $observed],
             presentation: QueryCoverage::lists(['usages' => $usages], ['usages' => $totalMatched]),

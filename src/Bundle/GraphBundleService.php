@@ -52,7 +52,8 @@ final readonly class GraphBundleService
 
     private function readAndEncode(string $projectId, string $redaction): string
     {
-        $project = (new ProjectRepository($this->pdo))->find($projectId, ['id', 'name', 'active_scan_id', 'root_realpath']);
+        $projects = new ProjectRepository($this->pdo);
+        $project = $projects->find($projectId, ['id', 'name', 'active_scan_id', 'root_realpath']);
         if ($project === null || !is_string($project['active_scan_id'])) {
             throw new InvalidArgumentException('Project has no active snapshot to export.');
         }
@@ -74,6 +75,7 @@ final readonly class GraphBundleService
         if ($factCount > GraphBundleDecoder::MAX_FACTS) {
             throw new InvalidArgumentException('Bundle fact limit exceeded.');
         }
+        $strict = $redaction === 'strict' || $projects->isStrictBundle($projectId);
         if ($redaction !== 'none') {
             // A fresh salt per export, never written anywhere: with it a token
             // could be reversed by hashing guessed paths, and a fixed one would
@@ -82,14 +84,14 @@ final readonly class GraphBundleService
             // reported by its real path in some messages.
             $root = (string) $project['root_realpath'];
             $roots = $root === '' ? [] : [$root, (string) realpath($root)];
-            $tables = BundleRedactor::redact($tables, $redaction === 'strict', random_bytes(RedactionMap::MIN_SALT_BYTES), $roots);
+            $tables = BundleRedactor::redact($tables, $strict, random_bytes(RedactionMap::MIN_SALT_BYTES), $roots);
         }
-        $payload = ['project_name' => $redaction === 'strict' ? 'redacted' : $project['name'], 'scan' => ['scanner_set_hash' => $scan['scanner_set_hash'], 'finished_at' => $scan['finished_at']], ...$tables];
+        $payload = ['project_name' => $strict ? 'redacted' : $project['name'], 'scan' => ['scanner_set_hash' => $scan['scanner_set_hash'], 'finished_at' => $scan['finished_at']], ...$tables];
         $payloadJson = GraphBundleDecoder::encodeCanonical($payload);
         $manifest = [
             'format' => GraphBundleDecoder::FORMAT,
             'version' => GraphBundleDecoder::VERSION,
-            'redaction' => $redaction,
+            'redaction' => $strict ? 'strict' : $redaction,
             'checksum' => 'sha256:' . hash('sha256', $payloadJson),
             'uncompressed_bytes' => strlen($payloadJson),
             'fact_count' => $factCount,

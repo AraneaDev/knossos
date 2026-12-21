@@ -6,6 +6,7 @@ namespace Knossos\Query;
 
 use Knossos\Git\HistoryIndex;
 use Knossos\Scanner\Protocol\ConfidenceRank;
+use Knossos\Store\ProjectRepository;
 use Knossos\Store\SharedNodeKinds;
 use PDO;
 
@@ -17,6 +18,15 @@ final readonly class UsageRanking
     public const CONFIDENCE = "COALESCE(json_extract(site.value, '$[2]'), e.confidence)";
 
     public function __construct(private PDO $pdo, private ?HistoryIndex $history, private ?RequestBudget $budget) {}
+
+    /**
+     * Strict redaction removes site lists, including those outside the visible page.
+     * @param list<string> $kinds
+     */
+    public function missingSiteIdentity(string $project, array $kinds): bool
+    {
+        return array_intersect(['calls', 'constructs'], $kinds) !== [] && (new ProjectRepository($this->pdo))->isStrictBundle($project);
+    }
 
     /**
      * Resolve only the declared file. Shared external symbols can be filed
