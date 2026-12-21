@@ -57,6 +57,11 @@ Usage:
   knossos doctor [--db=PATH] [--json] [--clients]
                  --clients checks Claude Code and Codex user registrations only.
                  An isolated server_info probe leaves live connections unverified.
+  knossos repair-client <claude|codex> [--execute] [--json]
+                 Preview a missing checkout launcher replacement in user settings.
+                 Requires explicit data and roots paths. Close the client before
+                 --execute, which saves a private backup beside the settings file.
+                 Restart and confirm server_info in a fresh session.
   knossos list-projects [--path=DIR] [--limit=N] [--offset=N] [--include-roots]
                         [--db=PATH] [--json]
                         [--response-profile=PROFILE] [--max-bytes=N]

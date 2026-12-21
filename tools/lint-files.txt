@@ -114,6 +114,7 @@ php	src/Cli/Command/BriefCommand.php
 php	src/Cli/Command/BundleCommand.php
 php	src/Cli/Command/ClaimCommand.php
 php	src/Cli/Command/CliCommandSet.php
+php	src/Cli/Command/ClientRepairCommand.php
 php	src/Cli/Command/EmitTransaction.php
 php	src/Cli/Command/EnricherCommand.php
 php	src/Cli/Command/HistoryCommand.php
@@ -230,6 +231,7 @@ php	src/Git/HistoryRetention.php
 php	src/Git/NotAWorkTree.php
 php	src/Git/ProcessGitHistoryProvider.php
 php	src/Git/ProcessGitWorkingTreeProvider.php
+php	src/Install/ClientRepair.php
 php	src/Install/GitHubReleaseSource.php
 php	src/Install/InstallException.php
 php	src/Install/Installation.php
@@ -933,6 +935,7 @@ php	tests/phpunit/Git/ProcessGitProviderTest.php
 php	tests/phpunit/Git/RecordingGitRunner.php
 php	tests/phpunit/Git/WorkTreeCheckTest.php
 php	tests/phpunit/InfectionExclusionsTest.php
+php	tests/phpunit/Install/ClientRepairTest.php
 php	tests/phpunit/Install/FakeProbe.php
 php	tests/phpunit/Install/ForbiddenSource.php
 php	tests/phpunit/Install/GitHubReleaseSourceTest.php

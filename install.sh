@@ -451,9 +451,11 @@ choose_root() {
 # Register the MCP server with Claude Code, pointing at the launcher. Without a
 # claude on PATH, say how to do it later.
 register_mcp() {
+    log "For optional Codex or generic MCP setup, use $LAUNCHER with argument serve, KNOSSOS_DATA_DIR=$DATA_DIR and KNOSSOS_ROOTS_FILE=$ROOTS_FILE."
+    log 'Restart the client and confirm server_info in a fresh session.'
     if command -v claude >/dev/null 2>&1; then
         say 'Registering the MCP server with Claude Code...'
-        claude mcp remove "$NAME" -s "$SCOPE" >/dev/null 2>&1 </dev/null || true
+        # An existing registration may be custom. Never remove it to make room.
         # No --allow-root: the roots file governs. KNOSSOS_ROOTS_FILE is set
         # too, so the server reads the file named here.
         if claude mcp add "$NAME" -s "$SCOPE" \

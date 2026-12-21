@@ -49,6 +49,7 @@ final readonly class CliCommandSet
             new SelfUpdateCommand(),
             new EnricherCommand(),
             new PluginCommand($version),
+            new ClientRepairCommand(),
             new MaintenanceCommand(),
             new ServeCommand(),
             new WebCommand(),
