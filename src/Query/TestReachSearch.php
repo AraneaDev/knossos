@@ -47,7 +47,8 @@ use PDOStatement;
  * A start component is never taken as a composition root: a change to the
  * wiring itself is what its tests exercise.
  *
- * @phpstan-type Walk array{rank: array<string,int>, support: array<string,array>, maxVisited: int, maxEdges: int, beforeRecovery?: array<string, true>, seen: array<string, true>, passed: array<string, true>, wired: array<string, bool>, tests: array<string, int>, details: array<string, array{?string, string}>, examined: int}
+ * @phpstan-type Routes array<string,array<string,array{bool,int}>>
+ * @phpstan-type Walk array{rank: array<string,int>, support: array<string,array>, maxVisited: int, maxEdges: int, beforeRecovery?: array<string, true>, seen: array<string, true>, passed: array<string, string>, wired: array<string, bool>, tests: array<string, int>, details: array<string, array{?string, string}>, examined: int}
  */
 final readonly class TestReachSearch extends AbstractArchitectureQueryService
 {
@@ -180,7 +181,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
                 break;
             }
             $launched = [];
-            [$targets, $constructed, $standRanks] = $this->targets($projectId, $reading, $edgeKinds, $minimumRank, $walk, $launchesOnly, $budget);
+            [$targets, $constructed, $routes] = $this->targets($projectId, $reading, $edgeKinds, $minimumRank, $walk, $launchesOnly, $budget);
             $roots = array_diff_key(CompositionRoots::of($this->pdo, $projectId, [...$targets, ...$constructed], $budget), $starts);
             $reads = [...array_map(static fn(array $chunk): array => [$chunk, $edgeKinds], array_chunk($targets, self::CHUNK)), ...array_map(static fn(array $chunk): array => [$chunk, [ConstructedClasses::EDGE_KIND]], array_chunk($constructed, self::CHUNK))];
             foreach ($reads as [$chunk, $kinds]) {
@@ -204,8 +205,8 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
                     $budget?->charge('edges', 1);
                     $sourceId = (string) $sourceId;
                     $launch = $kind === self::LAUNCH;
-                    $viaWiring = isset($roots[(string) $targetId]) || ($walk['wired'][(string) $targetId] ?? false);
-                    self::observe($walk, $sourceId, (string) $targetId, (bool) $test, $viaWiring, $launch ? $level : $level + 1, isset($found[$sourceId]), $kind, $confidence, $line, self::standRank($standRanks[$targetId] ?? [], $kind));
+                    [$viaWiring, $standRank] = self::route($walk, $routes, (string) $targetId, $kind, isset($roots[(string) $targetId]));
+                    self::observe($walk, $sourceId, (string) $targetId, (bool) $test, $viaWiring, $launch ? $level : $level + 1, isset($found[$sourceId]), $kind, $confidence, $line, $standRank);
                     if (isset($walk['seen'][$sourceId])) {
                         // Met again on the level it was found at: any edge that is not wiring makes it direct.
                         if (isset($found[$sourceId]) && !$viaWiring) {
@@ -296,7 +297,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
      * @param list<string> $reading
      * @param list<string> $edgeKinds
      * @param Walk $walk
-     * @return array{list<string>, list<string>, array<string,array<string,int>>}
+     * @return array{list<string>, list<string>, Routes}
      */
     private function targets(string $projectId, array $reading, array $edgeKinds, int $minimumRank, array &$walk, bool $launchesOnly, ?RequestBudget $budget): array
     {
@@ -311,15 +312,15 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
         // A node read through stands in for the frontier node it was read for, wired as that one is.
         $standIns = $launchesOnly || isset($walk['beforeRecovery']) ? ['through' => [], 'constructed' => []] : $this->standIns($projectId, $reading, $edgeKinds, $minimumRank, $budget);
         // Keep inferred ranks local. The same id may later be reached as a real node.
-        $standRanks = [];
-        $through = self::passThrough($standIns['through'], $walk, $standRanks);
+        $routes = [];
+        $through = self::passThrough($standIns['through'], $walk, $routes);
         $targets = [...$reading, ...$through];
         sort($targets, SORT_STRING);
         // A constructor runs whenever its class is constructed, which the graph records against the class:
         // what constructs the class reaches the constructor, and nothing else that names the class does.
-        $constructed = self::passThrough($standIns['constructed'], $walk, $standRanks, ConstructedClasses::EDGE_KIND);
+        $constructed = self::passThrough($standIns['constructed'], $walk, $routes, ConstructedClasses::EDGE_KIND);
         sort($constructed, SORT_STRING);
-        return [$targets, $constructed, $standRanks];
+        return [$targets, $constructed, $routes];
     }
 
     /**
@@ -488,39 +489,46 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
      *
      * @param list<array{0: string, 1: string}> $standIns [stand-in id, id it stands in for]
      * @param Walk $walk
-     * @param array<string,array<string,int>> $standRanks
+     * @param Routes $routes
      * @return list<string>
      */
-    private static function passThrough(array $standIns, array &$walk, array &$standRanks, string $kind = '*'): array
+    private static function passThrough(array $standIns, array &$walk, array &$routes, string $kind = '*'): array
     {
         $read = [];
         foreach ($standIns as [$id, $for]) {
             if (isset($walk['seen'][$id])) {
                 continue;
             }
-            if (!isset($walk['passed'][$id])) {
-                $walk['passed'][$id] = true;
+            // Reading only construction leaves all other kinds unread for a later property.
+            $passed = $walk['passed'][$id] ?? null;
+            if ($passed === null || ($passed !== '*' && $kind === '*')) {
+                $walk['passed'][$id] = $kind;
                 $read[] = $id;
             }
             $rank = $walk['rank'][$for];
-            if (!isset($standRanks[$id][$kind]) || ($walk['wired'][$id] !== $walk['wired'][$for] ? !$walk['wired'][$for] : $rank > $standRanks[$id][$kind])) {
-                $standRanks[$id][$kind] = $rank;
-            }
-            $walk['wired'][$id] = ($walk['wired'][$id] ?? true) && $walk['wired'][$for];
+            $candidate = [!$walk['wired'][$for], $kind === '*' ? min(StandInExpansion::INFERRED_RANK, $rank) : $rank];
+            $routes[$id][$kind] = max($candidate, $routes[$id][$kind] ?? $candidate);
         }
 
         return $read;
     }
 
     /**
-     * A shared owner may stand in for both a property and a constructor.
-     * Only construction can inherit the constructor's uncapped rank.
-     * @param array<string,int> $ranks
+     * Prefer a structural route, then a stronger rank, keeping both facts together.
+     * Only construction may also use the constructor's uncapped route.
+     * @param Walk $walk
+     * @param Routes $routes
+     * @return array{bool, ?int} wiring status and stand-in rank
      */
-    private static function standRank(array $ranks, string $kind): ?int
+    private static function route(array $walk, array $routes, string $id, string $kind, bool $root): array
     {
-        $inferred = min(StandInExpansion::INFERRED_RANK, $ranks['*'] ?? 0);
-        return max($inferred, $ranks[$kind] ?? 0) ?: null;
+        if (!isset($routes[$id])) {
+            return [$root || ($walk['wired'][$id] ?? false), null];
+        }
+        [$structural, $rank] = $routes[$id]['*'] ?? [false, 0];
+        [$exact, $strength] = $routes[$id][$kind] ?? [false, 0];
+        [$direct, $best] = max([!$root && $structural, $rank], [!$root && $exact, $strength]);
+        return [!$direct, $best];
     }
 
     /**

@@ -161,16 +161,55 @@ final class RecoveryWalkTest extends KnossosTestCase
         self::assertSame(['certain'], array_column($result['support'], 'path_confidence'));
     }
 
-    public function testSharedOwnerOnlyPreservesCertaintyForConstruction(): void
+    /** @return array{PDO, string, string, string} */
+    private function sharedOwnerGraph(): array
     {
         [$pdo, $project, , $checkout, $property] = $this->propertyGraph();
         $constructor = StableId::symbol($project, 'php', 'class', 'Excluded');
         $pdo->prepare("UPDATE nodes SET kind='method', display_name='__construct' WHERE id=?")->execute([$constructor]);
         $pdo->prepare("UPDATE edges SET kind='contains', source_id=?, target_id=? WHERE source_id=? AND kind='references'")->execute([$checkout, $constructor, $constructor]);
         $pdo->prepare("UPDATE edges SET kind='constructs' WHERE source_id=? AND kind='launches'")->execute([StableId::symbol($project, 'php', 'class', 'Launch')]);
+        return [$pdo, $project, $property, $constructor];
+    }
+
+    public function testSharedOwnerOnlyPreservesCertaintyForConstruction(): void
+    {
+        [$pdo, $project, $property, $constructor] = $this->sharedOwnerGraph();
         $result = (new TestReachSearch($pdo, static fn(): int => 0))->search($project, [$property, $constructor], 1, ['constructs', 'calls'], 2, 100);
         self::assertSame('certain', $result['support'][StableId::symbol($project, 'php', 'class', 'Launch')]['path_confidence']);
         self::assertSame('probable', $result['support'][StableId::symbol($project, 'php', 'class', 'Direct')]['path_confidence']);
+    }
+
+    public function testStructuralPropertyDoesNotBorrowCertaintyFromAWiredConstructor(): void
+    {
+        [$pdo, $project, $property, $constructor] = $this->sharedOwnerGraph();
+        $id = static fn(string $name): string => StableId::symbol($project, 'php', 'class', $name);
+        // Direct is reached by Deep and the composition root. Each leads to one member.
+        $this->addCall($pdo, $property, $id('Deep'));
+        $this->addCall($pdo, $constructor, $id('Root'));
+        $result = (new TestReachSearch($pdo, static fn(): int => 0))->search($project, [$id('Direct')], 3, ['constructs', 'calls'], 2, 100);
+        self::assertSame('wiring', $result['support'][$constructor]['reason_code']);
+        self::assertSame('structural', $result['support'][$property]['reason_code']);
+        self::assertSame('structural', $result['support'][$id('Launch')]['reason_code']);
+        self::assertSame('probable', $result['support'][$id('Launch')]['path_confidence']);
+    }
+
+    public function testEarlierConstructionReadLeavesOrdinaryOwnerCallsAvailable(): void
+    {
+        [$pdo, $project, $property, $constructor] = $this->sharedOwnerGraph();
+        $this->addCall($pdo, $property, $constructor);
+        $result = (new TestReachSearch($pdo, static fn(): int => 0))->search($project, [$constructor], 2, ['constructs', 'calls'], 2, 100);
+        self::assertSame(1, $result['tests'][$property]);
+        $direct = StableId::symbol($project, 'php', 'class', 'Direct');
+        self::assertSame(2, $result['tests'][$direct] ?? null);
+        self::assertSame('probable', $result['support'][$direct]['path_confidence']);
+    }
+
+    private function addCall(PDO $pdo, string $source, string $target): void
+    {
+        $pdo->prepare("INSERT INTO edges (id, project_id, kind, source_id, target_id, origin, confidence, owner_key, last_scan_id)
+            SELECT ?, project_id, 'calls', ?, ?, origin, 'certain', owner_key, last_scan_id FROM edges LIMIT 1")
+            ->execute(["call-$source-$target", $source, $target]);
     }
 
     public function testLateRecoveryCannotReadThroughAPropertyOwner(): void
