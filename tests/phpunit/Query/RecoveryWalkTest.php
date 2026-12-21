@@ -114,18 +114,75 @@ final class RecoveryWalkTest extends KnossosTestCase
         self::assertSame(0, $budget->allowance('edges'));
     }
 
-    public function testLateRecoveryCannotReadThroughAPropertyOwner(): void
+    /** @return array{PDO, string, object, string, string} */
+    private function propertyGraph(): array
     {
         [$pdo, $project, $reads, $checkout] = $this->graph();
         $property = StableId::symbol($project, 'php', 'class', 'Weak');
         $pdo->prepare("UPDATE nodes SET kind='property' WHERE id=?")->execute([$property]);
         $pdo->prepare("UPDATE edges SET kind='contains', source_id=?, target_id=? WHERE source_id=? AND kind='calls'")->execute([$checkout, $property, $property]);
         $pdo->prepare("UPDATE edges SET confidence='certain' WHERE target_id=? AND kind='calls'")->execute([$checkout]);
-        $clock = static fn(): int => isset($reads->roots) ? 91_000_000 : 0;
-        $budget = RequestBudget::start(100, $clock);
-        $result = (new TestReachSearch($pdo, $clock))->search($project, [$property], 4, ['calls'], 3, $budget->deadline(100), budget: $budget);
-        self::assertSame('direct_only', $result['recovery']['strategy']);
-        self::assertSame([$property => 0], $result['tests']);
+        return [$pdo, $project, $reads, $checkout, $property];
+    }
+
+    public function testImpactFiltersInferredOwnerCallsAtTheirEffectiveConfidence(): void
+    {
+        [$pdo, $project, , $checkout, $property] = $this->propertyGraph();
+        $queries = ArchitectureQueryService::forDatabase($pdo);
+        foreach ([[$checkout, 'certain', ['certain', 'certain']], [$property, 'probable', ['probable', 'probable']], [$property, 'certain', []]] as [$target, $minimum, $expected]) {
+            $result = $queries->impactAnalysis($project, $target, edgeKinds: ['calls'], minConfidence: $minimum);
+            self::assertSame($expected, array_column($result->data['dependants'], 'path_confidence'));
+        }
+    }
+
+    public function testTestReachFiltersInferredOwnerCallsAndTheirHorizon(): void
+    {
+        [$pdo, $project, , $checkout, $property] = $this->propertyGraph();
+        $search = new TestReachSearch($pdo, static fn(): int => 0);
+        $direct = StableId::symbol($project, 'php', 'class', 'Direct');
+        $deep = StableId::symbol($project, 'php', 'class', 'Deep');
+        self::assertSame([$direct => 1, $deep => 2], $search->search($project, [$checkout], 4, ['calls'], 3, 100)['tests']);
+        self::assertSame([$property => 0], $search->search($project, [$property], 4, ['calls'], 3, 100)['tests']);
+        self::assertFalse($search->search($project, [$property], 0, ['calls'], 3, 100)['depth_horizon']);
+        $result = $search->search($project, [$property], 4, ['calls'], 2, 100);
+        self::assertSame([$property => 0, $direct => 1, $deep => 2], $result['tests']);
+        self::assertSame(['probable', 'probable'], array_column($result['support'], 'path_confidence'));
+    }
+
+    public function testCertainConstructionKeepsItsConfidenceThroughTheClass(): void
+    {
+        [$pdo, $project, , $checkout, $constructor] = $this->propertyGraph();
+        $pdo->prepare("UPDATE nodes SET kind='method', display_name='__construct' WHERE id=?")->execute([$constructor]);
+        $pdo->prepare("UPDATE edges SET kind='references' WHERE target_id=? AND kind='constructs'")->execute([$constructor]);
+        $pdo->prepare("UPDATE edges SET kind='constructs' WHERE target_id=? AND kind='calls'")->execute([$checkout]);
+        $impact = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($project, $constructor, maxDepth: 1, edgeKinds: ['constructs'], minConfidence: 'certain');
+        self::assertSame(['certain'], array_column($impact->data['dependants'], 'path_confidence'));
+        $result = (new TestReachSearch($pdo, static fn(): int => 0))->search($project, [$constructor], 4, ['constructs'], 3, 100);
+        self::assertSame(['certain'], array_column($result['support'], 'path_confidence'));
+    }
+
+    public function testSharedOwnerOnlyPreservesCertaintyForConstruction(): void
+    {
+        [$pdo, $project, , $checkout, $property] = $this->propertyGraph();
+        $constructor = StableId::symbol($project, 'php', 'class', 'Excluded');
+        $pdo->prepare("UPDATE nodes SET kind='method', display_name='__construct' WHERE id=?")->execute([$constructor]);
+        $pdo->prepare("UPDATE edges SET kind='contains', source_id=?, target_id=? WHERE source_id=? AND kind='references'")->execute([$checkout, $constructor, $constructor]);
+        $pdo->prepare("UPDATE edges SET kind='constructs' WHERE source_id=? AND kind='launches'")->execute([StableId::symbol($project, 'php', 'class', 'Launch')]);
+        $result = (new TestReachSearch($pdo, static fn(): int => 0))->search($project, [$property, $constructor], 1, ['constructs', 'calls'], 2, 100);
+        self::assertSame('certain', $result['support'][StableId::symbol($project, 'php', 'class', 'Launch')]['path_confidence']);
+        self::assertSame('probable', $result['support'][StableId::symbol($project, 'php', 'class', 'Direct')]['path_confidence']);
+    }
+
+    public function testLateRecoveryCannotReadThroughAPropertyOwner(): void
+    {
+        foreach ([2, 3] as $minimumRank) {
+            [$pdo, $project, $reads, , $property] = $this->propertyGraph();
+            $clock = static fn(): int => isset($reads->roots) ? 91_000_000 : 0;
+            $budget = RequestBudget::start(100, $clock);
+            $result = (new TestReachSearch($pdo, $clock))->search($project, [$property], 4, ['calls'], $minimumRank, $budget->deadline(100), budget: $budget);
+            self::assertSame('direct_only', $result['recovery']['strategy']);
+            self::assertSame([$property => 0], $result['tests']);
+        }
     }
 
     public function testRustTraitLookupCannotDisplaceTheDirectPage(): void

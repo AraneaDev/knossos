@@ -180,7 +180,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
                 break;
             }
             $launched = [];
-            [$targets, $constructed] = $this->targets($projectId, $reading, $edgeKinds, $walk, $launchesOnly, $budget);
+            [$targets, $constructed, $standRanks] = $this->targets($projectId, $reading, $edgeKinds, $minimumRank, $walk, $launchesOnly, $budget);
             $roots = array_diff_key(CompositionRoots::of($this->pdo, $projectId, [...$targets, ...$constructed], $budget), $starts);
             $reads = [...array_map(static fn(array $chunk): array => [$chunk, $edgeKinds], array_chunk($targets, self::CHUNK)), ...array_map(static fn(array $chunk): array => [$chunk, [ConstructedClasses::EDGE_KIND]], array_chunk($constructed, self::CHUNK))];
             foreach ($reads as [$chunk, $kinds]) {
@@ -205,7 +205,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
                     $sourceId = (string) $sourceId;
                     $launch = $kind === self::LAUNCH;
                     $viaWiring = isset($roots[(string) $targetId]) || ($walk['wired'][(string) $targetId] ?? false);
-                    self::observe($walk, $sourceId, (string) $targetId, (bool) $test, $viaWiring, $launch ? $level : $level + 1, isset($found[$sourceId]), $kind, $confidence, $line);
+                    self::observe($walk, $sourceId, (string) $targetId, (bool) $test, $viaWiring, $launch ? $level : $level + 1, isset($found[$sourceId]), $kind, $confidence, $line, self::standRank($standRanks[$targetId] ?? [], $kind));
                     if (isset($walk['seen'][$sourceId])) {
                         // Met again on the level it was found at: any edge that is not wiring makes it direct.
                         if (isset($found[$sourceId]) && !$viaWiring) {
@@ -268,9 +268,9 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
      * Harness observations have no recorded edge or coordinates.
      * @param Walk $walk
      */
-    private static function observe(array &$walk, string $source, string $target, bool $test, bool $wired, int $distance, bool $sameLevel, ?string $kind = null, string $confidence = 'possible', ?int $line = null): void
+    private static function observe(array &$walk, string $source, string $target, bool $test, bool $wired, int $distance, bool $sameLevel, ?string $kind = null, string $confidence = 'possible', ?int $line = null, ?int $standRank = null): void
     {
-        $rank = min($walk['rank'][$target] ?? 1, ConfidenceRank::NAMES[$confidence] ?? 1);
+        $rank = min($standRank ?? $walk['rank'][$target] ?? 1, ConfidenceRank::NAMES[$confidence] ?? 1);
         $previous = $walk['wired'][$source] ?? false;
         if (!isset($walk['seen'][$source]) || $sameLevel) {
             if (!isset($walk['rank'][$source]) || ($wired !== $previous ? !$wired : $rank > $walk['rank'][$source])) {
@@ -296,9 +296,9 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
      * @param list<string> $reading
      * @param list<string> $edgeKinds
      * @param Walk $walk
-     * @return array{list<string>, list<string>}
+     * @return array{list<string>, list<string>, array<string,array<string,int>>}
      */
-    private function targets(string $projectId, array $reading, array $edgeKinds, array &$walk, bool $launchesOnly, ?RequestBudget $budget): array
+    private function targets(string $projectId, array $reading, array $edgeKinds, int $minimumRank, array &$walk, bool $launchesOnly, ?RequestBudget $budget): array
     {
         if (isset($walk['beforeRecovery'])) {
             sort($reading, SORT_STRING);
@@ -309,15 +309,17 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
         // or uses the property's class may reach the frontier's own,
         // so their dependants are read too, the stand-in passed through ({@see StandInExpansion}).
         // A node read through stands in for the frontier node it was read for, wired as that one is.
-        $standIns = $launchesOnly || isset($walk['beforeRecovery']) ? ['through' => [], 'constructed' => []] : $this->standIns($projectId, $reading, $edgeKinds, $budget);
-        $through = self::passThrough($standIns['through'], $walk['seen'], $walk['passed'], $walk['wired']);
+        $standIns = $launchesOnly || isset($walk['beforeRecovery']) ? ['through' => [], 'constructed' => []] : $this->standIns($projectId, $reading, $edgeKinds, $minimumRank, $budget);
+        // Keep inferred ranks local. The same id may later be reached as a real node.
+        $standRanks = [];
+        $through = self::passThrough($standIns['through'], $walk, $standRanks);
         $targets = [...$reading, ...$through];
         sort($targets, SORT_STRING);
         // A constructor runs whenever its class is constructed, which the graph records against the class:
         // what constructs the class reaches the constructor, and nothing else that names the class does.
-        $constructed = self::passThrough($standIns['constructed'], $walk['seen'], $walk['passed'], $walk['wired']);
+        $constructed = self::passThrough($standIns['constructed'], $walk, $standRanks, ConstructedClasses::EDGE_KIND);
         sort($constructed, SORT_STRING);
-        return [$targets, $constructed];
+        return [$targets, $constructed, $standRanks];
     }
 
     /**
@@ -422,7 +424,7 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
                 return [true, null];
             }
         }
-        $standIns = $this->standIns($projectId, $frontier, $edgeKinds, $request);
+        $standIns = $this->standIns($projectId, $frontier, $edgeKinds, $minimumRank, $request);
         $budget = self::HORIZON_ROWS;
         $reads = [
             [[...$frontier, ...array_column($standIns['through'], 0)], $edgeKinds],
@@ -464,9 +466,13 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
      * @param list<string> $ids @param list<string> $edgeKinds
      * @return array{through: list<array{0: string, 1: string}>, constructed: list<array{0: string, 1: string}>}
      */
-    private function standIns(string $projectId, array $ids, array $edgeKinds, ?RequestBudget $budget): array
+    private function standIns(string $projectId, array $ids, array $edgeKinds, int $minimumRank, ?RequestBudget $budget): array
     {
-        $standIns = StandInExpansion::of($this->pdo, $projectId, $ids, $edgeKinds, $budget);
+        $infer = $minimumRank <= StandInExpansion::INFERRED_RANK;
+        $standIns = StandInExpansion::of($this->pdo, $projectId, $ids, $edgeKinds, $budget, $infer);
+        if (!$infer) {
+            return $standIns;
+        }
         foreach ($this->unseen->ofMethods($projectId, $ids, $budget) as $method => $stands) {
             foreach ($stands as $id) {
                 $standIns['through'][] = [$id, (string) $method];
@@ -481,26 +487,40 @@ final readonly class TestReachSearch extends AbstractArchitectureQueryService
      * wired as the node it stands in for.
      *
      * @param list<array{0: string, 1: string}> $standIns [stand-in id, id it stands in for]
-     * @param array<string, true> $seen
-     * @param array<string, true> $passed
-     * @param array<string, bool> $wired
+     * @param Walk $walk
+     * @param array<string,array<string,int>> $standRanks
      * @return list<string>
      */
-    private static function passThrough(array $standIns, array $seen, array &$passed, array &$wired): array
+    private static function passThrough(array $standIns, array &$walk, array &$standRanks, string $kind = '*'): array
     {
         $read = [];
         foreach ($standIns as [$id, $for]) {
-            if (isset($seen[$id])) {
+            if (isset($walk['seen'][$id])) {
                 continue;
             }
-            if (!isset($passed[$id])) {
-                $passed[$id] = true;
+            if (!isset($walk['passed'][$id])) {
+                $walk['passed'][$id] = true;
                 $read[] = $id;
             }
-            $wired[$id] = ($wired[$id] ?? true) && $wired[$for];
+            $rank = $walk['rank'][$for];
+            if (!isset($standRanks[$id][$kind]) || ($walk['wired'][$id] !== $walk['wired'][$for] ? !$walk['wired'][$for] : $rank > $standRanks[$id][$kind])) {
+                $standRanks[$id][$kind] = $rank;
+            }
+            $walk['wired'][$id] = ($walk['wired'][$id] ?? true) && $walk['wired'][$for];
         }
 
         return $read;
+    }
+
+    /**
+     * A shared owner may stand in for both a property and a constructor.
+     * Only construction can inherit the constructor's uncapped rank.
+     * @param array<string,int> $ranks
+     */
+    private static function standRank(array $ranks, string $kind): ?int
+    {
+        $inferred = min(StandInExpansion::INFERRED_RANK, $ranks['*'] ?? 0);
+        return max($inferred, $ranks[$kind] ?? 0) ?: null;
     }
 
     /**

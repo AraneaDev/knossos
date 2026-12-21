@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Query;
 
+use Knossos\Scanner\Protocol\ConfidenceRank;
 use PDO;
 
 /**
@@ -21,6 +22,9 @@ use PDO;
  */
 final class StandInExpansion
 {
+    /** Property ownership and dynamic dispatch can establish at most probable reach. */
+    public const INFERRED_RANK = ConfidenceRank::NAMES['probable'];
+
     /**
      * The stand-ins of a set of nodes, each paired with the node it stands in for.
      *
@@ -35,16 +39,18 @@ final class StandInExpansion
      * @return array{through: list<array{0: string, 1: string}>, constructed: list<array{0: string, 1: string}>}
      *         each entry is [stand-in id, id it stands in for]
      */
-    public static function of(PDO $pdo, string $projectId, array $ids, array $edgeKinds, ?RequestBudget $budget = null): array
+    public static function of(PDO $pdo, string $projectId, array $ids, array $edgeKinds, ?RequestBudget $budget = null, bool $infer = true): array
     {
         $through = [];
-        foreach (SupertypeMethods::of($pdo, $projectId, $ids, $budget) as $method => $supertypes) {
-            foreach ($supertypes as $supertype) {
-                $through[] = [$supertype, (string) $method];
+        if ($infer) {
+            foreach (SupertypeMethods::of($pdo, $projectId, $ids, $budget) as $method => $supertypes) {
+                foreach ($supertypes as $supertype) {
+                    $through[] = [$supertype, (string) $method];
+                }
             }
-        }
-        foreach (PropertyOwners::of($pdo, $projectId, $ids, $budget) as $property => $class) {
-            $through[] = [$class, (string) $property];
+            foreach (PropertyOwners::of($pdo, $projectId, $ids, $budget) as $property => $class) {
+                $through[] = [$class, (string) $property];
+            }
         }
         $constructed = [];
         if (in_array(ConstructedClasses::EDGE_KIND, $edgeKinds, true)) {

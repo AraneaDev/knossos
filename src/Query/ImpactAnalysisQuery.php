@@ -343,11 +343,12 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
             return;
         }
         // Save the direct page before looking up implicit calls from a trait's default methods.
-        $hookOf = in_array('calls', $edgeKinds, true) ? $this->hookOf($projectId, $current, $traitImpls) : [];
+        $infer = $minimumRank <= StandInExpansion::INFERRED_RANK;
+        $hookOf = $infer && in_array('calls', $edgeKinds, true) ? $this->hookOf($projectId, $current, $traitImpls) : [];
         if (!$this->canExpand($edgePageTruncation)) {
             return;
         }
-        $standIns = StandInExpansion::of($this->pdo, $projectId, [(string) $current['id']], $edgeKinds, $this->budget);
+        $standIns = StandInExpansion::of($this->pdo, $projectId, [(string) $current['id']], $edgeKinds, $this->budget, $infer);
         if (!$this->canExpand($edgePageTruncation)) {
             return;
         }
@@ -380,7 +381,7 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
         }
         // The framework calls a hook (`booted`, `newFactory`) whenever its class is used, so nothing names it:
         // what uses the class or one of its members depends on the hook. Which use runs it is a guess.
-        if ($this->canExpand($edgePageTruncation) && $frameworkHooks && $current['kind'] === 'method' && FrameworkHookMethods::isHookName((string) $current['display_name'])) {
+        if ($infer && $this->canExpand($edgePageTruncation) && $frameworkHooks && $current['kind'] === 'method' && FrameworkHookMethods::isHookName((string) $current['display_name'])) {
             $hooks = FrameworkHookMethods::among($this->pdo, $projectId, [(string) $current['id']], $this->budget);
             if (!$this->canExpand($edgePageTruncation)) {
                 return;
