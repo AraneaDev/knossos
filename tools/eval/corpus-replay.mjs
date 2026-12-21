@@ -38,6 +38,7 @@ export function compareReplay({ cases, rows, analyzer }) {
         groups.set(key, row);
     }
     const scans = new Map();
+    const projects = new Map();
     for (const { id, target, commit, query } of cases) {
         for (const mode of ["cold", "warm", "incremental"]) {
             for (const transport of ["cli", "mcp"]) {
@@ -49,6 +50,11 @@ export function compareReplay({ cases, rows, analyzer }) {
                         row.analyzer === analyzer &&
                         row.tool === query.tool,
                     "wrong schedule or revision",
+                );
+                if (!projects.has(target)) projects.set(target, row.project_id);
+                assert.ok(
+                    row.project_id && row.project_id === projects.get(target),
+                    "project identity changed",
                 );
                 if (row.status === "ok") {
                     verifyDispatch(row, query);
@@ -163,6 +169,7 @@ async function queryMode(ctx, mode, cases, rows) {
                 commit: ctx.commit,
                 analyzer: ctx.analyzer,
                 index: ctx.dataDir,
+                project_id: ctx.project_id,
                 snapshot: ctx.snapshot,
                 transport,
                 mode,
@@ -217,6 +224,12 @@ export async function replayTarget({
                     "full",
                     incremental ? target.parent : target.commit,
                 );
+                if (incremental)
+                    assert.equal(
+                        base.project_id,
+                        scans[0].project_id,
+                        "project identity changed",
+                    );
                 scans.push({ ...base, target: target.id, tree: snapshot.tree });
                 let active = base;
                 if (incremental) {
@@ -285,8 +298,9 @@ export async function main() {
     await mkdir(out, { mode: 0o700 }).catch((e) => {
         if (e.code !== "EEXIST") throw e;
     });
-    const scratch = await outsideGit(out);
-    assert.deepEqual(await readdir(scratch), [], "output must be empty");
+    const scratch = await outsideGit(path.dirname(file));
+    const output = await outsideGit(out);
+    assert.deepEqual(await readdir(output), [], "output must be empty");
     const report = {
         analyzer,
         keysSha256: manifest.keys.sha256,
@@ -295,7 +309,7 @@ export async function main() {
     };
     const save = async (name, data) =>
         writeFile(
-            path.join(scratch, name + ".json"),
+            path.join(output, name + ".json"),
             JSON.stringify(data) + "\n",
             { flag: "wx", mode: 0o600 },
         );

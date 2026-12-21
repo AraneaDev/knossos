@@ -1,4 +1,11 @@
-import { writeFile } from "node:fs/promises";
+import {
+    mkdir,
+    readFile,
+    readdir,
+    rename,
+    symlink,
+    writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { afterAll, it, expect } from "vitest";
 import { privateFixture } from "./fixtures/private.mjs";
@@ -60,6 +67,11 @@ it("compares CLI and stdio on full, reopened and parent-advanced scans", async (
     const { rows, scans } = report;
     expect(rows).toHaveLength(30);
     expect(scans).toHaveLength(3);
+    expect(new Set(scans.map((scan) => scan.project_id)).size).toBe(1);
+    expect(new Set(rows.map((row) => row.project_id))).toEqual(
+        new Set([scans[0].project_id]),
+    );
+    expect(new Set(scans.map((scan) => scan.index)).size).toBe(2);
     for (const transport of ["cli", "mcp"]) {
         for (const mode of ["cold", "warm", "incremental"]) {
             const [sites, impact, missing, history, ghost] = rows.filter(
@@ -211,7 +223,7 @@ it("retains pages, multiplicity and ambiguity without executing arbitrary sugges
     expect(recorded.facts).toEqual(["site:app:5", "site:app:5"]);
     const verify = () =>
         verifyDispatch(
-            { ...recorded, snapshot: "y", transport: "cli" },
+            { ...recorded, project_id: "x", snapshot: "y", transport: "cli" },
             lookup,
         );
     expect(verify).not.toThrow();
@@ -304,4 +316,72 @@ it("refuses to execute the target checkout as the analyzer", async () => {
             path.join(scratch, "results"),
         ]),
     ).rejects.toThrow(/separate analyzer/);
+});
+
+it("recreates one checkout location across builds and fails closed on concurrent use", async () => {
+    const { scratch, target } = await privateFixture();
+    const seen = [];
+    for (const incremental of [false, true, false, true]) {
+        await corpus.withSnapshot(
+            target,
+            scratch,
+            async ({ checkout, dataRoot }) => {
+                seen.push({ checkout, dataRoot });
+                await expect(
+                    corpus.withSnapshot(target, scratch, async () => {}),
+                ).rejects.toMatchObject({ code: "EEXIST" });
+                expect(await readdir(dataRoot)).toEqual([]);
+                await writeFile(path.join(dataRoot, "marker"), "private");
+            },
+            { incremental },
+        );
+    }
+    expect(new Set(seen.map((s) => s.checkout)).size).toBe(1);
+    expect(new Set(seen.map((s) => s.dataRoot)).size).toBe(4);
+    expect(await readdir(scratch)).toEqual(["source"]);
+});
+
+it("leaves preexisting directories and symlinks untouched", async () => {
+    const { scratch, target } = await privateFixture();
+    const root = await corpus.withSnapshot(
+        target,
+        scratch,
+        async ({ checkout }) => path.dirname(checkout),
+    );
+    await mkdir(root);
+    const marker = path.join(root, "existing");
+    await writeFile(marker, "keep");
+    const run = () => corpus.withSnapshot(target, scratch, async () => {});
+    await expect(run()).rejects.toMatchObject({ code: "EEXIST" });
+    expect(await readFile(marker, "utf8")).toBe("keep");
+    const moved = root + "-saved";
+    await rename(root, moved);
+    await symlink(moved, root);
+    await expect(run()).rejects.toMatchObject({ code: "EEXIST" });
+    expect(await readFile(marker, "utf8")).toBe("keep");
+});
+
+it("does not clean up a replacement directory at the original location", async () => {
+    const { scratch, target } = await privateFixture();
+    let marker;
+    await expect(
+        corpus.withSnapshot(target, scratch, async ({ checkout }) => {
+            const root = path.dirname(checkout);
+            await rename(root, root + "-moved");
+            await mkdir(root);
+            marker = path.join(root, "existing");
+            await writeFile(marker, "keep");
+        }),
+    ).rejects.toThrow(/ownership/);
+    expect(await readFile(marker, "utf8")).toBe("keep");
+});
+
+it("excludes unique index directory names from the semantic hash", async () => {
+    const { semanticHash } = await import("./corpus-query.mjs");
+    const hash = (index) =>
+        semanticHash({
+            index,
+            calls: [{ tool: "test_impact", envelope: { path: index + "/db" } }],
+        });
+    expect(hash("/private/data-first")).toBe(hash("/private/data-second"));
 });

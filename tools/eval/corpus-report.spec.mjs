@@ -22,7 +22,7 @@ function key(id, expected, extra = {}) {
 }
 
 /** Exercise the real transport recorder against a synthetic responder. */
-async function run(cases, analyzer, answer) {
+async function run(cases, analyzer, answer, prefix = "project") {
     const rows = [];
     for (const { id, query, commit, target } of cases)
         for (const mode of ["cold", "warm", "incremental"])
@@ -43,7 +43,8 @@ async function run(cases, analyzer, answer) {
                               ["find_component", schema],
                           ],
                 );
-                const ctx = { snapshot, project_id: "p", transport, tools };
+                const project_id = prefix + "-" + target;
+                const ctx = { snapshot, project_id, transport, tools };
                 const result = await replayCase(ctx, query, async (name) => {
                     if (data === null) throw Error("failed dispatch");
                     const payload =
@@ -66,7 +67,7 @@ async function run(cases, analyzer, answer) {
                     return {
                         bytes: 10,
                         envelope: {
-                            project_id: "p",
+                            project_id,
                             snapshot_id: snapshot,
                             schema_version: 2,
                             answer: { state: data.state ?? "complete" },
@@ -79,7 +80,8 @@ async function run(cases, analyzer, answer) {
                     caseId: id,
                     target,
                     commit,
-                    index: "/tmp/synthetic/" + target + snapshot,
+                    project_id,
+                    index: "/tmp/synthetic/" + analyzer + target + snapshot,
                     snapshot,
                     transport,
                     mode,
@@ -350,4 +352,44 @@ it("reports lost conclusive answers while permitting corrections of unsafe clean
     expect(regressions).toHaveLength(6);
     for (const loss of regressions)
         expect(loss).toMatchObject({ caseId: "none", reasons: ["unresolved"] });
+});
+
+it("rejects changing the project identity within a build or across builds", async () => {
+    const cases = [key("identity", ["test:a"])];
+    const answer = () => tests("a");
+    const input = await builds(cases, answer);
+    const changed = await run(
+        cases,
+        input.candidate.analyzer,
+        answer,
+        "changed",
+    );
+    input.candidate.rows.splice(4, 2, ...changed.rows.slice(4));
+    expect(() => scoreCorpus(input)).toThrow(/project/);
+    input.candidate = changed;
+    expect(() => scoreCorpus(input)).toThrow(/project/);
+});
+
+it("rejects indexes shared across builds", async () => {
+    const input = await builds([key("identity", ["test:a"])], () => tests("a"));
+    input.candidate.rows.forEach(
+        (row, i) => (row.index = input.original.rows[i].index),
+    );
+    expect(() => scoreCorpus(input)).toThrow(/index/);
+});
+
+it("requires a project identity even for unsupported and failed attempts", async () => {
+    const input = await builds(
+        [key("identity", [])],
+        () => undefined,
+        () => null,
+    );
+    expect(() => scoreCorpus(input)).not.toThrow();
+    for (const run of [input.original, input.candidate]) {
+        const row = run.rows[0];
+        const id = row.project_id;
+        delete row.project_id;
+        expect(() => scoreCorpus(input)).toThrow(/project/);
+        row.project_id = id;
+    }
 });

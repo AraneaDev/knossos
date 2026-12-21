@@ -87,7 +87,7 @@ function declarationIds({ name, path, line }, { data, evidence }) {
 export function verifyDispatch(row, query) {
     check(query);
     const { calls, transport, snapshot } = row;
-    const project_id = calls[0]?.envelope?.project_id;
+    const project_id = row.project_id;
     assert.ok(project_id, "missing dispatch project");
     let offset = 0;
     const read = (tool, input) => {
@@ -212,7 +212,8 @@ function observe(row, envelope, data) {
 }
 
 /** Preserve identifier references and occurrence offsets while removing generated values. */
-export function semanticHash(row, root = row.index && path.dirname(row.index)) {
+export function semanticHash(row, index = row.index) {
+    const root = index && path.dirname(index);
     const handles = new Map();
     const semantic = {
         status: row.status,
@@ -240,7 +241,11 @@ export function semanticHash(row, root = row.index && path.dirname(row.index)) {
             if (key === "refresh_if_stale" && value === false) return;
             if (key === "cursor") return "<cursor>";
             if (typeof value !== "string") return value;
-            const text = root ? value.replaceAll(root, "<checkout>") : value;
+            const text = root
+                ? value
+                      .replaceAll(index, "<data>")
+                      .replaceAll(root, "<checkout>")
+                : value;
             return text.replace(
                 /(?:symbol|project|scan|edge|node|file)_[a-f0-9]{64}/g,
                 (id) => {
@@ -315,9 +320,6 @@ export async function replayCase(ctx, query, send) {
         row.error = error.message;
     }
     row.elapsedMs = performance.now() - start;
-    row.semanticHash = semanticHash(
-        row,
-        ctx.dataDir && path.dirname(ctx.dataDir),
-    );
+    row.semanticHash = semanticHash(row, ctx.dataDir);
     return row;
 }

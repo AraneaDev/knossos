@@ -2,6 +2,7 @@
  * Dev-only. Loads and validates the eval corpus: the pinned repos and the
  * questions asked about them, each with a hand-verified answer key.
  */
+import { constants } from "node:fs";
 import { createHash } from "node:crypto";
 import {
     cp,
@@ -9,6 +10,7 @@ import {
     lstat,
     mkdir,
     mkdtemp,
+    open,
     readdir,
     readFile,
     readlink,
@@ -489,11 +491,24 @@ export async function withSnapshot(
     const source = { ...target, path: await realpath(target.path) };
     const pinned = await sourceTree(source);
     const scratch = await outsideGit(scratchDir);
-    const root = await mkdtemp(path.join(scratch, "snapshot-"));
+    // The analyzer derives project and symbol IDs from the canonical checkout path.
+    // Exclusive creation reserves it. A collision never enters cleanup.
+    const root = path.join(scratch, ".knossos-replay-" + target.id);
+    await mkdir(root, { mode: 0o700 });
+    const held = await open(root, constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    const checkOwnership = async () => {
+        const owned = await held.stat();
+        const current = await lstat(root).catch(missing);
+        if (
+            !current?.isDirectory() ||
+            current.dev !== owned.dev ||
+            current.ino !== owned.ino
+        )
+            throw Error("snapshot directory ownership changed");
+    };
     const checkout = path.join(root, "checkout");
-    const dataRoot = path.join(root, "data");
     try {
-        await mkdir(dataRoot);
+        const dataRoot = await mkdtemp(path.join(root, "data-"));
         await copyHistory(source.path, checkout);
         let commit = incremental ? source.parent : source.commit;
         let tree;
@@ -503,6 +518,7 @@ export async function withSnapshot(
             commit = pin;
         };
         const verify = async () => {
+            await checkOwnership();
             if (
                 (await inspect(source.path, source.commit)) !== pinned ||
                 (await inspect(checkout, commit)) !== tree
@@ -529,7 +545,12 @@ export async function withSnapshot(
             await verify();
         }
     } finally {
-        await rm(root, { recursive: true, force: true });
+        try {
+            await checkOwnership();
+            await rm(root, { recursive: true });
+        } finally {
+            await held.close();
+        }
     }
 }
 

@@ -203,6 +203,18 @@ export function scoreCorpus({ cases, keysSha256, original, candidate }) {
     );
     const before = scoreBuild(cases, keys, original, keysSha256);
     const after = scoreBuild(cases, keys, candidate, keysSha256);
+    const projects = new Map(
+        original.rows.map((row) => [row.target, row.project_id]),
+    );
+    const indexes = new Set(original.rows.map((row) => row.index));
+    for (const row of candidate.rows) {
+        assert.equal(
+            row.project_id,
+            projects.get(row.target),
+            "project identity changed across builds",
+        );
+        assert.ok(!indexes.has(row.index), "reused index across builds");
+    }
     return {
         keysSha256,
         original: before,
