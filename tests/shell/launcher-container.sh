@@ -218,6 +218,51 @@ else
     fail "explicit linked checkout: $(calls)"
 fi
 
+# The two signature checks and both hook forms must see the same boundary.
+ln -s "$linked/src" "$WORK/linked alias"
+mkdir "$linked$NL"
+for sub in verify-test-doubles audit-tests session-brief session-brief-cwd missing-path newline; do
+    : > "$FAKE_DOCKER_STATE/calls"
+    cwd=$PROJECT
+    expected=1
+    case $sub in
+        verify-test-doubles) set -- "$sub" "$WORK/linked alias" Greeter --json ;;
+        audit-tests) set -- "$sub" --json "$linked/src" ;;
+        session-brief) set -- "$sub" "$linked/src"; expected=0 ;;
+        missing-path) set -- audit-tests "$linked/src/gone" ;;
+        newline) set -- session-brief "$linked$NL"; expected=0 ;;
+        session-brief-cwd) cwd="$linked/src"; set -- session-brief --json; expected=0 ;;
+    esac
+    out=$(cd "$cwd" && kn "$@" </dev/null 2>"$WORK/hidden-error"); status=$?
+    if [ "$status" -eq "$expected" ] && [ -z "$out" ] && grep -q 'worktree root' "$WORK/hidden-error" &&
+        [ "$(count_calls run)" -eq 0 ] && [ "$(count_calls exec)" -eq 0 ]; then
+        pass "$sub skips a hidden linked checkout without widening the mount"
+    else
+        fail "$sub hidden linked checkout: $status, $out, $(cat "$WORK/hidden-error")"
+    fi
+done
+
+for sub in session-brief verify-test-doubles audit-tests; do
+    : > "$FAKE_DOCKER_STATE/calls"
+    set -- "$sub" "$linked"
+    if [ "$sub" = verify-test-doubles ]; then set -- "$@" Greeter; fi
+    (cd "$PROJECT" && kn "$@" </dev/null >/dev/null 2>&1)
+    if grep -qF "[-w] [$linked] " "$FAKE_DOCKER_STATE/calls" && [ "$(count_calls exec)" -eq 1 ]; then
+        pass "$sub accepts the explicit linked checkout"
+    else
+        fail "$sub explicit linked checkout: $(calls)"
+    fi
+done
+
+# An id does not ask for a path lookup, even inside a hidden checkout.
+: > "$FAKE_DOCKER_STATE/calls"
+(cd "$linked/src" && kn audit-tests project_example </dev/null >/dev/null 2>&1)
+if grep -qF '[audit-tests] [project_example]' "$FAKE_DOCKER_STATE/calls"; then
+    pass 'a project id still works from a nested checkout'
+else
+    fail "id from a nested checkout: $(calls)"
+fi
+
 # A hook command passes the project as its first argument, from anywhere.
 : > "$FAKE_DOCKER_STATE/calls"
 (cd / && kn session-brief "$PROJECT/src" </dev/null >/dev/null 2>&1)

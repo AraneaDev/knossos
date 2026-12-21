@@ -31,12 +31,14 @@ selects safe incremental work.
 ## Client repair
 
 For a missing or non-executable MCP launcher, run these checks as the
-profile owner from the intended installation. Substitute `claude` for
-`codex` to inspect a Claude Code repair.
+profile owner from the intended Knossos source checkout. Automatic repair
+requires its executable `tools/mcp-serve`. The packaged native release uses
+a different launcher layout and reports `manual` for a stale checkout command.
+Substitute `claude` for `codex` to inspect a Claude Code repair.
 
 ```sh
-knossos doctor --clients --json
-knossos repair-client codex --json
+./bin/knossos doctor --clients --json
+./bin/knossos repair-client codex --json
 ```
 
 The second command previews a single change. Automatic repair covers a
@@ -48,7 +50,7 @@ registrations and ambiguous settings manually. Diagnosis never runs a
 custom launcher.
 
 After reviewing the preview, close clients and settings editors. If you
-authorize the replacement, run `knossos repair-client codex --execute --json`.
+authorize the replacement, run `./bin/knossos repair-client codex --execute --json`.
 It saves a private backup beside the profile and checks the new command
 in isolation. Keep the reported backup name private. A `restored` result
 means verification failed and the original settings are back. On

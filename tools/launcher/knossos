@@ -1081,6 +1081,13 @@ esac
 # to tell where the home directory is. claim is the one exception: it mounts
 # nothing, and without a home folder it answers `ask`, as in native mode.
 [ -n "$HOME_REAL" ] || [ "${1-}" = claim ] || die 'container mode needs HOME to point at your home directory, to keep it out of every container; set HOME and try again.'
+# A session hook must never block startup or inject an error into stdout.
+refuse_checkout() {
+    printf '%s\n' "knossos: $2 Run $1 with the absolute worktree root." >&2
+    if [ "$1" = session-brief ]; then exit 0; fi
+    exit 1
+}
+
 # Where the call works from, and the directory that decides the project root:
 # the working directory, or the path argument of a command that takes a
 # project path first (scan <path>, allow-root <path>, session-brief <path>,
@@ -1093,8 +1100,9 @@ TARGET=$HERE
 # The directory as the caller spelled it, which the project root is walked from below.
 TARGET_GIVEN=''
 takes_path=no
+checkout_path=
 case ${1-} in
-    scan | rescan | allow-root | claim | autostart | session-brief | brief | watch | record-scan-failure | move-project | \
+    scan | rescan | allow-root | claim | autostart | brief | watch | record-scan-failure | move-project | \
         turn-brief | dashboard | component-detail | file-detail | file-context | graph-search | branch-diff | churn | \
         blast-radius | path-between | annotate | notes | note-adopt | note-move | note-check | note-confirm | \
         notes-export | notes-import | session-changes | session-head | session-diff | boundary-couplings | active-scan | \
@@ -1103,7 +1111,44 @@ case ${1-} in
         dependency-cycles | architecture-health | check-architecture | suggest-location | history-refresh | file-history | pane-page | continue-result | change-impact | \
         changed-files-impact | test-impact | review-diff | architecture-context | export-diagram | \
         export-agent-brief | list-boundaries | search-architecture | annotate-component | list-annotations | \
-        creation-brief | audit-tests) takes_path=yes ;;
+        creation-brief) takes_path=yes ;;
+    session-brief | verify-test-doubles | audit-tests)
+        # Find the first positional even after options or --. Preserve option
+        # order and leave ids alone. Only an omitted brief defaults to HERE.
+        command=$1
+        shift
+        if [ "$command" = session-brief ]; then checkout_path=$HERE; fi
+        position=options
+        for argument in "$@"; do
+            shift
+            case $position:$argument in
+                options:--) position=next ;;
+                options:--* | found:*) ;;
+                *)
+                    position=found
+                    if [ -d "$argument" ]; then
+                        # Preserve trailing newlines until we can reject an ambiguous mount.
+                        given=$(physical "$argument" && printf .) || refuse_checkout "$command" 'Cannot resolve the project directory.'
+                        TARGET=${given%"$NEWLINE".}
+                        case $TARGET in *"$NEWLINE"*) refuse_checkout "$command" 'Cannot mount a path containing a newline.' ;; esac
+                        TARGET_GIVEN=$(absolute "$argument")
+                        checkout_path=$TARGET
+                        argument=$TARGET
+                    else
+                        # PHP can also walk up a path that no longer exists.
+                        # Check its ancestors without mounting any more files.
+                        case $argument in
+                            */*) checkout_path=$(absolute "$argument") ;;
+                            project_*) checkout_path= ;;
+                            *) checkout_path=$HERE ;;
+                        esac
+                    fi
+                    ;;
+            esac
+            set -- "$@" "$argument"
+        done
+        set -- "$command" "$@"
+        ;;
 esac
 if [ "$takes_path" = yes ] && [ $# -ge 2 ]; then
     case $2 in
@@ -1132,6 +1177,7 @@ if [ "${1-}" = list-projects ]; then
                 # Keep any trailing newline visible until the path is checked.
                 given=$(physical "$TARGET_GIVEN" && printf .) || die 'Choose an existing worktree directory.'
                 TARGET=${given%"$NEWLINE".}
+                checkout_path=$TARGET
                 case $TARGET in *"$NEWLINE"* | *["$WHITE"]) die 'Supply the exact absolute worktree directory.' ;; esac
                 ;;
             --path | --path=*) die 'Supply the exact absolute worktree directory.' ;;
@@ -1763,11 +1809,13 @@ mount_problem "$ROOT" project
 # ProjectRepository stops the ancestor lookup at the nearest .git marker.
 # A mount below it would hide that boundary and could select an outer graph.
 # Never widen the project mount to make a host marker visible.
-if [ "${1-}" = list-projects ] && [ -n "$TARGET_GIVEN" ]; then
-    ancestor=$TARGET
+if [ -n "$checkout_path" ]; then
+    ancestor=$checkout_path
     while :; do
         if [ -L "$ancestor/.git" ] || [ -e "$ancestor/.git" ]; then
-            inside "$ancestor" "$ROOT" || die 'The project mount hides the checkout boundary. Run list-projects --path with the absolute worktree root.'
+            if ! inside "$ancestor" "$ROOT"; then
+                refuse_checkout "$1" 'The project mount hides the checkout boundary.'
+            fi
             break
         fi
         [ "$ancestor" != / ] || break
