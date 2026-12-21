@@ -35,7 +35,7 @@ it("compares CLI and stdio on full, reopened and parent-advanced scans", async (
             args: { max_depth: 2, limit: 100 },
             resolve,
         },
-        { tool: "test_impact", args: { files: ["absent.php"] } },
+        { tool: "test_impact", args: { files: ["one.php"] } },
         { tool: "file_history", args: { path: "App.php", days: 365 } },
         {
             tool: "list_usages",
@@ -76,7 +76,7 @@ it("compares CLI and stdio on full, reopened and parent-advanced scans", async (
                 "dependant:hello",
                 "dependant:run",
             ]);
-            expect(missing.facts).toEqual(["unresolved:absent.php"]);
+            expect(missing.facts).toEqual(["unresolved:one.php"]);
             expect(history.facts).toContain("commits:2");
             expect(ghost.status).toBe("unresolved");
             expect(ghost.calls.map((c) => c.args.name)).toEqual([
@@ -93,6 +93,38 @@ it("compares CLI and stdio on full, reopened and parent-advanced scans", async (
             .filter((c) => c.mode === "warm" && c.caseId === "case-0")
             .every((c) => c.matching),
     ).toBe(true);
+    // A duplicated first-file transcript cannot count as running a second case.
+    const other = {
+        ...cases[2],
+        id: "second",
+        query: { tool: "test_impact", args: { files: ["two.php"] } },
+    };
+    const duplicated = rows
+        .filter((r) => r.caseId === cases[2].id)
+        .map((r) => ({ ...r, caseId: other.id }));
+    expect(() =>
+        compareReplay({
+            cases: [...cases, other],
+            rows: [...rows, ...duplicated],
+            analyzer,
+        }),
+    ).toThrow(/dispatch/);
+
+    const { semanticHash } = await import("./corpus-query.mjs");
+    for (const tamper of [
+        (calls) => (calls[0].args.name = "elsewhere"),
+        (calls) => (calls[0].envelope.evidence[0].start_line = 2),
+        (calls) => (calls[1].args.symbol = "symbol_" + "f".repeat(64)),
+        (calls) => (calls[1].args.limit = 1),
+        (calls) => calls.shift(),
+    ]) {
+        const copy = globalThis.structuredClone(rows[0]);
+        tamper(copy.calls);
+        copy.semanticHash = semanticHash(copy);
+        expect(() =>
+            compareReplay({ cases, rows: [copy, ...rows.slice(1)], analyzer }),
+        ).toThrow(/dispatch/);
+    }
     const first = rows[0];
     const recorded = first.calls;
     first.calls = [];
@@ -128,7 +160,7 @@ it("rejects output below a Git checkout before creating it", async () => {
 });
 
 it("retains pages, multiplicity and ambiguity without executing arbitrary suggestions", async () => {
-    const { replayCase } = await import("./corpus-query.mjs");
+    const { replayCase, verifyDispatch } = await import("./corpus-query.mjs");
     const lookup = {
         tool: "list_usages",
         resolve: { path: "app", line: 2, name: "greet" },
@@ -175,7 +207,16 @@ it("retains pages, multiplicity and ambiguity without executing arbitrary sugges
         }));
     expect((await run()).status).toBe("ambiguous");
     evidence.pop();
-    expect((await run()).facts).toEqual(["site:app:5", "site:app:5"]);
+    const recorded = await run();
+    expect(recorded.facts).toEqual(["site:app:5", "site:app:5"]);
+    const verify = () =>
+        verifyDispatch(
+            { ...recorded, snapshot: "y", transport: "cli" },
+            lookup,
+        );
+    expect(verify).not.toThrow();
+    recorded.calls[2].args.cursor = "b".repeat(64);
+    expect(verify).toThrow(/dispatch/);
     envelopes.list_usages.actions[0].args.project_id = "z";
     expect((await run()).status).toBe("error");
 });
@@ -186,6 +227,13 @@ it("normalizes implicit CLI read scope, retaining order, completeness, evidence 
         semanticHash({
             calls: [{ tool: "test_impact", envelope: { ...changes } }],
         });
+    const request = (file) =>
+        semanticHash({
+            calls: [
+                { tool: "test_impact", args: { files: [file] }, envelope: {} },
+            ],
+        });
+    expect(request("one.php")).not.toBe(request("two.php"));
     expect(hash({ refresh_if_stale: false, result_bytes: 99 })).toBe(hash({}));
     expect(hash({ refresh_if_stale: true })).not.toBe(hash({}));
     for (const [field, a, b] of [

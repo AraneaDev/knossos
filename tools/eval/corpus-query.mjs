@@ -50,42 +50,94 @@ export function cliQuery(ctx, tool, args) {
 
 /** Match a component by its own declaration evidence, never by list position. */
 async function resolveSymbol(location, call) {
-    const { name, path, line } = location;
+    const { name, path } = location;
     for (const lookup of [name, path]) {
         const { data, evidence } = await call("find_component", {
             name: lookup,
             limit: 100,
         });
-        const found = data.components.filter(
-            (c) =>
-                c.id &&
-                [c.display_name, c.canonical_name].some(
-                    (n) => n && leaf(n) === leaf(name),
-                ),
-        );
-        const matches = evidence.filter(
-            (e) =>
-                e.path === path &&
-                e.start_line <= line &&
-                (e.end_line ?? e.start_line) >= line &&
-                found.some((c) => c.id === e.component_id),
-        );
-        const exact = matches.filter((e) => e.start_line === line);
-        const ids = new Set(
-            (exact.length ? exact : matches).map((e) => e.component_id),
-        );
+        const ids = declarationIds(location, { data, evidence });
         if (ids.size > 1) return { status: "ambiguous" };
         if (ids.size) return { symbol: [...ids][0] };
     }
     return { status: "unresolved" };
 }
 
+/** Return only identities supported by a matching name, declaration span and source path. */
+function declarationIds({ name, path, line }, { data, evidence }) {
+    const found = data.components.filter(
+        (c) =>
+            c.id &&
+            [c.display_name, c.canonical_name].some(
+                (n) => n && leaf(n) === leaf(name),
+            ),
+    );
+    const matches = evidence.filter(
+        (e) =>
+            e.path === path &&
+            e.start_line <= line &&
+            (e.end_line ?? e.start_line) >= line &&
+            found.some((c) => c.id === e.component_id),
+    );
+    const exact = matches.filter((e) => e.start_line === line);
+    return new Set((exact.length ? exact : matches).map((e) => e.component_id));
+}
+
+/** Check a recorded read sequence independently against the scheduled scope and source evidence. */
+export function verifyDispatch(row, query) {
+    check(query);
+    const { calls, transport, snapshot } = row;
+    const project_id = calls[0]?.envelope?.project_id;
+    assert.ok(project_id, "missing dispatch project");
+    let offset = 0;
+    const read = (tool, input) => {
+        const step = calls[offset++];
+        assert.equal(step?.tool, tool, "wrong dispatch sequence");
+        const { args, envelope } = step;
+        assert.ok(
+            envelope?.snapshot_id === snapshot &&
+                envelope.project_id === project_id &&
+                envelope.data &&
+                !envelope.error,
+            "wrong dispatch snapshot or project",
+        );
+        const expected = { project_id, ...input };
+        if (envelope.schema_version === 2) expected.response_profile = "full";
+        else if (transport === "mcp") expected.verbosity = "full";
+        if (transport === "mcp" && tool !== "continue_result")
+            expected.refresh_if_stale = false;
+        assert.deepEqual(args, expected, "wrong dispatch arguments");
+        return envelope;
+    };
+    const input = { ...query.args };
+    if (query.resolve) {
+        for (const name of [query.resolve.name, query.resolve.path]) {
+            const lookup = read("find_component", { name, limit: 100 });
+            const ids = declarationIds(query.resolve, lookup);
+            assert.ok(ids.size < 2, "ambiguous dispatch");
+            if (ids.size) {
+                input.symbol = [...ids][0];
+                break;
+            }
+        }
+        assert.ok(input.symbol, "unresolved dispatch");
+    }
+    const answer = read(query.tool, input);
+    const pending = continuations(answer, project_id);
+    let next = pending.next();
+    while (!next.done) next = pending.next(read("continue_result", next.value));
+    assert.equal(offset, calls.length, "unexpected extra dispatch");
+}
+
+/** Extract ordered continuation actions without following arbitrary suggestions. */
+function pages(answer) {
+    return (answer.actions ?? []).filter((a) => a.tool === "continue_result");
+}
+
 /** Follow only scoped continuation handles. Preserve each unmodified page in the transcript. */
-async function collect(envelope, call, project_id) {
+function* continuations(envelope, project_id) {
     const data = globalThis.structuredClone(envelope.data);
     const seen = new Set();
-    const pages = (answer) =>
-        (answer.actions ?? []).filter((a) => a.tool === "continue_result");
     const queue = pages(envelope);
     while (queue.length) {
         const { kind, args, section } = queue.shift();
@@ -97,7 +149,7 @@ async function collect(envelope, call, project_id) {
             "continuation cycle or budget",
         );
         seen.add(args.cursor);
-        const page = await call("continue_result", args);
+        const page = yield args;
         assert.equal(page.data.section, section);
         assert.ok(Array.isArray(data[section]));
         assert.equal(page.data.offset, data[section].length);
@@ -151,7 +203,11 @@ export function semanticHash(row, root = row.index && path.dirname(row.index)) {
     const handles = new Map();
     const semantic = {
         status: row.status,
-        answers: row.calls.map(({ tool, envelope }) => ({ tool, envelope })),
+        answers: row.calls.map(({ tool, args, envelope }) => ({
+            tool,
+            args,
+            envelope,
+        })),
     };
     const normalized = JSON.parse(
         JSON.stringify(JSON.parse(canonicalJson(semantic)), (key, value) => {
@@ -234,11 +290,13 @@ export async function replayCase(ctx, query, send) {
             if (resolution.status) row.status = resolution.status;
             else {
                 const envelope = await call(tool, { ...args, ...resolution });
-                observe(
-                    row,
-                    envelope,
-                    await collect(envelope, call, project_id),
-                );
+                const pending = continuations(envelope, project_id);
+                let next = pending.next();
+                while (!next.done)
+                    next = pending.next(
+                        await call("continue_result", next.value),
+                    );
+                observe(row, envelope, next.value);
                 row.status = "ok";
             }
         }

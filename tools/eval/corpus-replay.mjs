@@ -13,7 +13,12 @@ import {
 } from "./corpus.mjs";
 import { cli } from "./probe-client.mjs";
 import { corpusSession } from "./probe.mjs";
-import { cliQuery, replayCase, semanticHash } from "./corpus-query.mjs";
+import {
+    cliQuery,
+    replayCase,
+    semanticHash,
+    verifyDispatch,
+} from "./corpus-query.mjs";
 
 /** Reconstruct the expected workload independently of the observed sessions. */
 export function compareReplay({ cases, rows, analyzer }) {
@@ -28,16 +33,6 @@ export function compareReplay({ cases, rows, analyzer }) {
             ),
             "invalid status",
         );
-        if (row.status === "ok") {
-            assert.ok(
-                row.calls.some((c) => c.tool === row.tool) &&
-                    row.calls.every(
-                        (c) => c.envelope?.snapshot_id === row.snapshot,
-                    ),
-                "missing or mismatched dispatch",
-            );
-            assert.equal(semanticHash(row), row.semanticHash, "answer changed");
-        }
         const key = row.caseId + "/" + row.transport + "/" + row.mode;
         assert.ok(!groups.has(key), "duplicate schedule");
         groups.set(key, row);
@@ -55,6 +50,14 @@ export function compareReplay({ cases, rows, analyzer }) {
                         row.tool === query.tool,
                     "wrong schedule or revision",
                 );
+                if (row.status === "ok") {
+                    verifyDispatch(row, query);
+                    assert.equal(
+                        semanticHash(row),
+                        row.semanticHash,
+                        "answer or request changed",
+                    );
+                }
                 const scan =
                     target +
                     "/" +
