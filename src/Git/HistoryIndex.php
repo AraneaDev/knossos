@@ -80,15 +80,26 @@ final readonly class HistoryIndex
                 return new HistoryGeneration('disabled', ['disabled']);
             }
             $path = $this->path($project);
-            $files = $this->files($project, $root);
+            $preflight = min($parent?->waitMs() ?? PHP_INT_MAX, ProjectConfiguration::historyLimits(0)['chunk_ms']);
+            $files = $this->files($project, $root, RequestBudget::start($preflight, static fn(): int => hrtime(true), $start));
             $limits = ProjectConfiguration::historyLimits($files);
             $budget = RequestBudget::start(min($parent?->waitMs() ?? PHP_INT_MAX, $limits['chunk_ms']), static fn(): int => hrtime(true), $start);
             if (!$write && !is_file($path)) {
                 return new HistoryGeneration('absent', ['absent']);
             }
+            if ($write) {
+                $lock = $this->writerLock($path);
+                if (!flock($lock, LOCK_EX | LOCK_NB)) {
+                    return new HistoryGeneration('busy', ['busy']);
+                }
+                $changed = $this->changed($project, $root, $config, $files, $budget);
+                if ($changed !== null) {
+                    return $changed;
+                }
+            }
             $db = $this->database($path, $write, $limits['retained_bytes']);
             $target = $this->capture($project, $root, $config, $files, $budget);
-            $changed = $this->changed($project, $root, $config, $files);
+            $changed = $this->changed($project, $root, $config, $files, $budget);
             if ($changed !== null) {
                 return $changed;
             }
@@ -111,7 +122,7 @@ final readonly class HistoryIndex
             }
             try {
                 $result = $this->advance($db, $project, $root, $config, $files, $target, $published, $stage, $budget);
-                $db->exec('COMMIT');
+                $db->exec(in_array($result->state, ['disabled', 'stale'], true) ? 'ROLLBACK' : 'COMMIT');
             } catch (PDOException $error) {
                 if (($error->errorInfo[1] ?? null) === 13) {
                     $this->recordFull($db, $target, $published, $stage);
@@ -168,11 +179,11 @@ final readonly class HistoryIndex
     }
 
     /** A project may disappear, move or disable history during a Git command. */
-    private function changed(string $project, string $root, ProjectConfiguration $config, int $files): ?HistoryGeneration
+    private function changed(string $project, string $root, ProjectConfiguration $config, int $files, RequestBudget $budget): ?HistoryGeneration
     {
         clearstatcache(true);
         $guard = new RootGuard($this->roots);
-        if ($guard->resolve($root) !== $root || $this->files($project, $root) !== $files) {
+        if ($guard->resolve($root) !== $root || $this->files($project, $root, $budget) !== $files) {
             return new HistoryGeneration('stale', ['stale']);
         }
         $live = ProjectConfigurationLoader::load($root, $this->roots);
@@ -186,18 +197,44 @@ final readonly class HistoryIndex
     }
 
     /** Resolve the live project again before publication, including its budget tier. */
-    private function files(string $project, string $root): int
+    private function files(string $project, string $root, RequestBudget $budget): int
     {
+        if ($budget->waitMs() === 0) {
+            throw new GitTimeout('History budget spent.');
+        }
         if ($this->graph === null) {
             return $this->sourceFiles;
         }
-        $stmt = $this->graph->prepare('SELECT (SELECT count(*) FROM files WHERE project_id=p.id) FROM projects p WHERE id=? AND root_realpath=?');
-        $stmt->execute([$project, $root]);
-        $files = $stmt->fetchColumn();
+        $previous = (int) $this->graph->query('PRAGMA busy_timeout')->fetchColumn();
+        try {
+            $budget->clampWait($this->graph, $previous);
+            $stmt = $this->graph->prepare('SELECT (SELECT count(*) FROM files WHERE project_id=p.id) FROM projects p WHERE id=? AND root_realpath=?');
+            $budget->clampWait($this->graph, $previous);
+            $stmt->execute([$project, $root]);
+            $files = $stmt->fetchColumn();
+        } finally {
+            $this->graph->exec('PRAGMA busy_timeout = ' . $previous);
+        }
         if ($files === false) {
             throw new RuntimeException('No local project.');
         }
         return (int) $files;
+    }
+
+    /**
+     * Serialize even replacement of an oversized database across processes.
+     *
+     * @return resource
+     */
+    private function writerLock(string $path)
+    {
+        if (is_link(dirname($path)) || is_link($path . '.lock')) {
+            throw new RuntimeException('Invalid history lock.');
+        }
+        if (!is_dir(dirname($path)) && !@mkdir(dirname($path), 0700, true) && !is_dir(dirname($path))) {
+            throw new RuntimeException('Cannot create history directory.');
+        }
+        return @fopen($path . '.lock', 'c') ?: throw new RuntimeException('Cannot open history lock.');
     }
 
     /**
@@ -209,9 +246,6 @@ final readonly class HistoryIndex
         if (is_link($path) || is_link(dirname($path))) {
             throw new RuntimeException('Invalid history location.');
         }
-        if ($write && !is_dir(dirname($path)) && !@mkdir(dirname($path), 0700, true) && !is_dir(dirname($path))) {
-            throw new RuntimeException('Cannot create history directory.');
-        }
         $flags = $write ? PDO::SQLITE_OPEN_READWRITE | PDO::SQLITE_OPEN_CREATE : PDO::SQLITE_OPEN_READONLY;
         $db = new PDO('sqlite:' . $path, options: [PDO::SQLITE_ATTR_OPEN_FLAGS => $flags, PDO::ATTR_TIMEOUT => 0]);
         $db->exec('PRAGMA trusted_schema = OFF; PRAGMA foreign_keys = ON');
@@ -219,7 +253,16 @@ final readonly class HistoryIndex
             return $db;
         }
         $pages = intdiv($bytes, (int) $db->query('PRAGMA page_size')->fetchColumn());
-        $db->exec('PRAGMA max_page_count = ' . $pages);
+        if ((int) $db->query('PRAGMA max_page_count = ' . $pages)->fetchColumn() > $pages) {
+            // A smaller tier can never use this generation. Require an
+            // idle database before replacing it under the project lock.
+            $db->exec('BEGIN EXCLUSIVE; ROLLBACK');
+            unset($db);
+            if (!@unlink($path)) {
+                throw new RuntimeException('Cannot retire oversized history.');
+            }
+            return $this->database($path, true, $bytes);
+        }
         $db->exec('BEGIN IMMEDIATE');
         if ((int) $db->query('PRAGMA user_version')->fetchColumn() === 1) {
             return $db;
@@ -333,18 +376,13 @@ final readonly class HistoryIndex
                 'state' => 'building',
             ];
         }
-        $retry = $stage['state'] === 'ready';
-        if (!$retry && $stage['base'] !== $stage['head']) {
-            $this->ingest($db, $stage, $root, $config, $files, $budget);
+        if ($stage['base'] !== $stage['head']) {
+            // Reserve a quarter of remaining work for verifying the inputs
+            // even when a read times out in the middle of a traversal.
+            $read = RequestBudget::start(intdiv(3 * $budget->waitMs(), 4), static fn(): int => hrtime(true));
+            $this->ingest($db, $stage, $root, $config, $files, $read);
         } else {
             $stage['state'] = 'ready';
-        }
-        $this->save($db, $stage);
-        if ($retry && $budget->waitMs() === 0) {
-            throw new GitTimeout('History verification stalled.');
-        }
-        if ($stage['state'] !== 'ready' || $budget->waitMs() === 0) {
-            return $this->progress($stage);
         }
 
         clearstatcache(true);
@@ -352,18 +390,14 @@ final readonly class HistoryIndex
         if (!$live->historyEnabled) {
             return new HistoryGeneration('disabled', ['disabled']);
         }
-        try {
-            $verified = $this->capture($project, $root, $live, $this->files($project, $root), $budget);
-        } catch (GitTimeout $error) {
-            if ($retry) {
-                throw $error;
-            }
-            return $this->progress($stage);
-        }
-        $changed = $this->changed($project, $root, $live, $files);
+        $verified = $this->capture($project, $root, $live, $this->files($project, $root, $budget), $budget);
+        $changed = $this->changed($project, $root, $live, $files, $budget);
         if ($changed !== null || !$this->matches($stage, $verified)) {
-            $db->exec("DELETE FROM generations WHERE slot='stage'");
             return $changed ?? new HistoryGeneration('stale', ['stale']);
+        }
+        $this->save($db, $stage);
+        if ($stage['state'] !== 'ready') {
+            return $this->progress($stage);
         }
         $first = $stage['base'] === null ? $stage['batch'] : $published['first_batch'];
         $db->exec("DELETE FROM generations WHERE slot='published'");
@@ -518,7 +552,7 @@ final readonly class HistoryIndex
      */
     private function progress(array $stage): HistoryGeneration
     {
-        $state = $stage['state'] === 'ready' ? 'building' : $stage['state'];
+        $state = $stage['state'];
         $reasons = [$state === 'unavailable' ? 'unreadable' : 'capped'];
         if ($stage['shallow']) {
             $reasons[] = 'shallow';

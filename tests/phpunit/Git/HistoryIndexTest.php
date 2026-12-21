@@ -144,6 +144,83 @@ final class HistoryIndexTest extends KnossosTestCase
         $this->compare();
     }
 
+    public function testInterruptedBatchRechecksFiltersBeforeCheckpoint(): void
+    {
+        $this->commit('b');
+        $runner = $this->runner(function (array $command): void {
+            if (in_array('check-attr', $command, true)) {
+                file_put_contents($this->repo . '/.gitattributes', "b generated\n");
+            }
+            if (in_array('log', $command, true)) {
+                if (!in_array('--max-count=1', $command, true)) {
+                    throw new GitOutputLimitExceeded('small page');
+                }
+                if (!in_array('--skip=0', $command, true)) {
+                    throw new GitTimeout('interrupt');
+                }
+            }
+        });
+        $result = $this->refresh($this->index($runner));
+        unlink($this->repo . '/.gitattributes');
+        self::assertCount(2, iterator_to_array($this->compare()->records()));
+        self::assertSame('stale', $result->state);
+    }
+
+    public function testVerificationTimeoutCannotSaveUnverifiedProgress(): void
+    {
+        $read = false;
+        $runner = $this->runner(function (array $command) use (&$read): void {
+            if (in_array('check-attr', $command, true)) {
+                file_put_contents($this->repo . '/.gitattributes', "a generated\n");
+                $read = true;
+            } elseif ($read && in_array('rev-parse', $command, true)) {
+                throw new GitTimeout('verification');
+            }
+        });
+        $result = $this->refresh($this->index($runner));
+        unlink($this->repo . '/.gitattributes');
+        self::assertCount(1, iterator_to_array($this->compare()->records()));
+        self::assertSame('capped', $result->state);
+    }
+
+    public function testGraphWaitIsBoundedAndOriginalTimeoutRestored(): void
+    {
+        $path = $this->data . '/graph.sqlite';
+        $graph = (new RuntimeFactory(dirname(__DIR__, 3)))->database($path, 800);
+        $graph->exec('PRAGMA journal_mode=DELETE');
+        $index = RuntimeFactory::historyIndex($graph, [$this->repo]);
+        $writer = new PDO('sqlite:' . $path);
+        $writer->exec('BEGIN EXCLUSIVE');
+        $start = hrtime(true);
+        $result = $index->refresh('p', $this->repo, RequestBudget::start(30, static fn(): int => hrtime(true)));
+        self::assertLessThan(250_000_000, hrtime(true) - $start);
+        self::assertSame('busy', $result->state);
+        self::assertSame(800, $graph->query('PRAGMA busy_timeout')->fetchColumn());
+        $writer->exec('ROLLBACK');
+    }
+
+    public function testTierDowngradeReclaimsOversizedSidecar(): void
+    {
+        $large = new HistoryIndex($this->data, [$this->repo], 300);
+        self::assertSame('current', $this->refresh($large)->state);
+        $path = $large->path('p');
+        $db = new PDO('sqlite:' . $path);
+        $db->exec('CREATE TABLE ballast(data BLOB); INSERT INTO ballast VALUES (zeroblob(10000000)); DROP TABLE ballast');
+        unset($db);
+        clearstatcache(true);
+        self::assertGreaterThan(8388608, filesize($path));
+        $reader = new PDO('sqlite:' . $path);
+        $reader->beginTransaction();
+        $reader->query('SELECT * FROM generations')->fetchAll();
+        self::assertSame('busy', $this->refresh()->state);
+        self::assertGreaterThan(8388608, filesize($path));
+        $reader->rollBack();
+        unset($reader);
+        $this->compare();
+        clearstatcache(true);
+        self::assertLessThanOrEqual(8388608, filesize($path));
+    }
+
     public function testMergeFromEitherParentPreservesRenameOrder(): void
     {
         file_put_contents($this->repo . '/a', "first\nsecond\nthird\nfourth\n");
