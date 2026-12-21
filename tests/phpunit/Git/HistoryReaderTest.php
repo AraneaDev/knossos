@@ -6,6 +6,9 @@ namespace Knossos\Tests\Phpunit\Git;
 
 use Knossos\Configuration\ProjectConfiguration;
 use Knossos\Git\GitOutputLimitExceeded;
+use Knossos\Git\GitProcessRunner;
+use Knossos\Git\GitTimeout;
+use Knossos\Git\HistoryIndex;
 use Knossos\Git\HistoryReader;
 use Knossos\Query\RequestBudget;
 use Knossos\Tests\Phpunit\KnossosTestCase;
@@ -168,6 +171,43 @@ final class HistoryReaderTest extends KnossosTestCase
         self::assertSame([['path' => 'copy', 'kind' => 'C', 'from' => null]], $changes[$copy]);
         self::assertSame([['path' => 'copy', 'kind' => 'D', 'from' => null]], $changes[$out]);
         self::assertSame([['path' => 'visible', 'kind' => 'A', 'from' => null]], $changes[$head]);
+    }
+
+    public function testRenameVerificationResumesAtTheFirstUncheckedCommit(): void
+    {
+        file_put_contents($this->root . '/initial', str_repeat("stable line\n", 50));
+        $ids = [$this->commit()];
+        $previous = 'initial';
+        foreach (['first', 'second', 'third'] as $name) {
+            rename($this->root . '/' . $previous, $this->root . '/' . $name);
+            file_put_contents($this->root . '/' . $name, "$name\n", FILE_APPEND);
+            $ids[] = $this->commit();
+            $previous = $name;
+        }
+
+        $remaining = 40;
+        $runner = new RecordingGitRunner(static function (array $command) use (&$remaining): string {
+            // Each simulated check takes 25 ms of a 40 ms verification allowance.
+            if (in_array('--find-copies-harder', $command, true) && ($remaining -= 25) < 0) {
+                throw new GitTimeout('combined cost exceeds the batch');
+            }
+            return (new GitProcessRunner(262144))->run($command, 500, 'history');
+        });
+        $index = new HistoryIndex(self::scratchPath('rename-resume'), [$this->root], runner: $runner);
+        foreach ([1, 2, 4] as $batch => $offset) {
+            $remaining = 40;
+            $view = $index->refresh('p', $this->root, self::budget());
+            self::assertSame($offset, $view->offset);
+            self::assertContains('--skip=' . $batch, $runner->commandsWith('log')[$batch]);
+            self::assertContains($ids[3 - $batch], $runner->commandsWith('--find-copies-harder')[2 * $batch]);
+            if ($offset < 4) {
+                self::assertSame('building', $view->state);
+                self::assertNull($index->current('p', $this->root));
+            }
+        }
+        self::assertSame('current', $view->state);
+        self::assertSame(['third' => 4], $view->activity(0)['counts']);
+        self::assertSame(array_reverse($ids), array_column(iterator_to_array($view->records()), 'commit_id'));
     }
 
     public function testTimeLimitResumesAfterLastYieldIncludingHiddenCommits(): void

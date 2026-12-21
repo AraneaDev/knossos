@@ -15,12 +15,16 @@ use RuntimeException;
  */
 final readonly class HistoryRecord
 {
-    /** @param list<Change> $changes */
+    /**
+     * @param list<Change> $changes
+     * @param array<string|int,true> $editedMoves Destinations awaiting copy checks
+     */
     private function __construct(
         public string $commitId,
         public int $timestamp,
         public string $authorKey,
         public array $changes,
+        private array $editedMoves = [],
     ) {}
 
     /**
@@ -30,13 +34,23 @@ final readonly class HistoryRecord
      *
      * @param list<string> $fields
      * @param list<string> $tokens
-     * @param null|callable(string):string $verify Full copy search for one commit
      */
-    public static function decode(string $root, array $fields, array $tokens, ?callable $verify = null): self
+    public static function decode(string $root, array $fields, array $tokens): self
     {
         if (count($fields) !== 3 || !self::validId($fields[0]) || !ctype_digit($fields[1]) || (string) (int) $fields[1] !== $fields[1]) {
             throw new RuntimeException('Invalid history header.');
         }
+        [$changes, $editedMoves] = self::rawChanges($tokens);
+        return new self($fields[0], (int) $fields[1], hash('sha256', $root . "\0" . $fields[2]), $changes, $editedMoves);
+    }
+
+    /**
+     * Decode the same raw diff format for either copy search.
+     * @param list<string> $tokens
+     * @return array{list<Change>,array<string|int,true>}
+     */
+    private static function rawChanges(array $tokens): array
+    {
         $entries = [];
         $sources = $before = $after = [];
         for ($i = 0; $i < count($tokens); ++$i) {
@@ -57,39 +71,48 @@ final readonly class HistoryRecord
             $entries[] = [$path, $kind, $from, $old, $new];
         }
 
-        $confirmed = null;
-        $changes = [];
+        $changes = $editedMoves = [];
         foreach ($entries as [$path, $kind, $from, $old, $new]) {
-            // An unchanged template can be a better match than a deleted
-            // file. Follow an edited move only when both searches agree.
-            $disputed = false;
-            if ($kind === 'R' && $old !== $new && $verify !== null) {
-                $confirmed ??= self::renameSources($root, $fields, $verify($fields[0]));
-                $disputed = ($confirmed[$path] ?? null) !== $from;
-            }
-            if ($kind === 'R' && $from !== null && ($disputed || $sources[$from] !== 1 || $before[$old] !== 1 || $after[$new] !== 1)) {
+            if ($kind === 'R' && $from !== null && ($sources[$from] !== 1 || $before[$old] !== 1 || $after[$new] !== 1)) {
                 $changes[$from] = ['path' => $from, 'kind' => 'D', 'from' => null];
                 $kind = 'A';
+            } elseif ($kind === 'R' && $old !== $new) {
+                $editedMoves[$path] = true;
             }
             $changes[$path] = ['path' => $path, 'kind' => $kind, 'from' => $kind === 'R' ? $from : null];
         }
 
-        return new self($fields[0], (int) $fields[1], hash('sha256', $root . "\0" . $fields[2]), array_values($changes));
+        return [array_values($changes), $editedMoves];
     }
 
     /**
-     * Validate the single-commit response and apply the same ambiguity rules.
-     * @param list<string> $fields
-     * @return array<string|int,?string>
+     * An unchanged template can be a better match than a deleted file.
+     * Follow an edited move only when both searches agree.
+     * @param callable(string):string $verify Full copy search for one commit
      */
-    private static function renameSources(string $root, array $fields, string $output): array
+    public function verified(callable $verify): self
     {
-        $prefix = $fields[0] . "\0\n";
+        if (!$this->editedMoves) {
+            return $this;
+        }
+        $output = $verify($this->commitId);
+        $prefix = $this->commitId . "\0\n";
         if (!str_starts_with($output, $prefix) || !str_ends_with($output, "\0")) {
             throw new RuntimeException('Invalid rename comparison.');
         }
-        $record = self::decode($root, $fields, explode("\0", substr($output, strlen($prefix), -1)));
-        return array_column($record->changes, 'from', 'path');
+        [$full] = self::rawChanges(explode("\0", substr($output, strlen($prefix), -1)));
+        $confirmed = array_column($full, 'from', 'path');
+        $changes = [];
+        foreach ($this->changes as $change) {
+            $path = $change['path'];
+            $from = $change['from'];
+            if (isset($this->editedMoves[$path]) && $from !== null && ($confirmed[$path] ?? null) !== $from) {
+                $changes[] = ['path' => $from, 'kind' => 'D', 'from' => null];
+                $change = ['path' => $path, 'kind' => 'A', 'from' => null];
+            }
+            $changes[] = $change;
+        }
+        return new self($this->commitId, $this->timestamp, $this->authorKey, $changes);
     }
 
     /**

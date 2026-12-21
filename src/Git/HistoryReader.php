@@ -103,6 +103,10 @@ final class HistoryReader
                 return;
             }
             $window = $this->preserveContinuity ? [] : ['--since-as-filter=' . gmdate('Y-m-d\TH:i:s\Z', $since)];
+            $verify = fn(string $id): string => $this->git($root, $budget, [
+                'show', '--relative', '--no-ext-diff', '--no-textconv', '--no-notes', '--no-color', '--no-decorate',
+                '--format=%H', '-z', '--raw', '--no-abbrev', '--find-renames', '--find-copies-harder', '--find-copies', $id, '--', '.',
+            ]);
             // Index pages must also fit a whitespace comparison and writes.
             $limit = $this->preserveContinuity ? 64 : 128;
             while (true) {
@@ -126,6 +130,10 @@ final class HistoryReader
                 }
                 foreach ($page as $record) {
                     $this->remaining($budget);
+                    // Verify only the next record so earlier writes survive a timeout.
+                    if ($this->preserveContinuity) {
+                        $record = $record->verified($verify);
+                    }
                     ++$this->next;
                     // Git emits a synthetic add for every file at a shallow root.
                     if (isset($boundaries[$record->commitId])) {
@@ -338,14 +346,10 @@ final class HistoryReader
         if ($output !== '' && (!str_starts_with($output, "\0" . self::MARKER) || !str_ends_with($output, "\0"))) {
             throw new RuntimeException('Incomplete Git history.');
         }
-        $verify = $this->preserveContinuity ? fn(string $id): string => $this->git($root, $budget, [
-            'show', '--relative', '--no-ext-diff', '--no-textconv', '--no-notes', '--no-color', '--no-decorate',
-            '--format=%H', '-z', '--raw', '--no-abbrev', '--find-renames', '--find-copies-harder', '--find-copies', $id, '--', '.',
-        ]) : null;
         $records = [];
         foreach (GitLogRecords::parse($output, self::MARKER) as $entry) {
             $this->remaining($budget);
-            $records[] = HistoryRecord::decode($root, $entry['fields'], $entry['paths'], $verify);
+            $records[] = HistoryRecord::decode($root, $entry['fields'], $entry['paths']);
         }
         return $records;
     }
