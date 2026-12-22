@@ -294,15 +294,17 @@ it("recomputes paired results, rejecting missing RSS, stale pins and unresolved 
         candidate,
         seededBudget,
     );
-    const verify = (r = reviews) =>
+    const verify = (r = reviews, cost = seededBudget()) =>
         performanceEvidence(
             (file) => data.get(file),
             control,
             candidate,
             r,
             benchmark,
+            benchmark(cost),
         );
-    const digests = {};
+    repo.save("cost.json", seededBudget());
+    const digests = { "cost.json": hash(repo.input("cost.json")) };
     for (const name of ["frozen", "final"])
         for (const report of ["workload", "comparison"]) {
             const file = name + "/" + report + ".json";
@@ -327,6 +329,7 @@ it("recomputes paired results, rejecting missing RSS, stale pins and unresolved 
         "repository validation",
         "paired performance",
         "evidence revision",
+        "benchmark",
     ])
         expect(result.blockers).not.toContain(blocker);
     // Other gates, including the live client trials, remain independently mandatory.
@@ -342,6 +345,9 @@ it("recomputes paired results, rejecting missing RSS, stale pins and unresolved 
             verify([{ ...reviews[0], ...change }, reviews[1]]),
         ).toThrow();
     expect(() => verify([])).toThrow();
+    const other = seededBudget();
+    other.scenarios.check_fixtures_medium.actual.corpus_sha256 = "e".repeat(64);
+    expect(() => verify(reviews, other)).toThrow(/seeded corpus/);
     for (const [file, mutate] of [
         [
             "resources/baseline-1/target-repo0.json",
@@ -380,5 +386,51 @@ it("recomputes paired results, rejecting missing RSS, stale pins and unresolved 
         );
         expect(() => verify(current), file).toThrow();
         data.set(file, old);
+    }
+}, 30000);
+
+it("rejects a regenerated block with different seeded corpora and a mismatched standalone benchmark", async () => {
+    const { performanceEvidence } = await import("./readiness-performance.mjs");
+    const { benchmark } = await import("./readiness.mjs");
+    const repo = await repositories(baseline, candidate);
+    const change = (seeded, kind) => {
+        const other = "1".repeat(64);
+        if (kind === "size") {
+            seeded.results.medium.actual.corpus_sha256 = other;
+            seeded.costs.medium.corpus_sha256 = other;
+        } else
+            seeded.scenarios.check_fixtures_medium.actual.corpus_sha256 = other;
+        return seeded;
+    };
+    for (const kind of ["size", "scenario"]) {
+        const phaseZero = seededBudget();
+        delete phaseZero.costs;
+        expect(() => benchmark(seededBudget(), phaseZero)).not.toThrow();
+        expect(() =>
+            benchmark(change(seededBudget(), kind), phaseZero),
+        ).toThrow(/phase 0 seeded corpus/);
+        // Recreate every resource sample, summary and review digest on the other corpus.
+        const { control, data, reviews } = await paired(
+            repo,
+            baseline,
+            candidate,
+            (block) =>
+                block === "resources"
+                    ? change(seededBudget(), kind)
+                    : seededBudget(),
+        );
+        const verify = (cost) =>
+            performanceEvidence(
+                (file) => data.get(file),
+                control,
+                candidate,
+                reviews,
+                benchmark,
+                benchmark(cost),
+            );
+        expect(() => verify(seededBudget())).toThrow(/seeded corpus/);
+        expect(() => verify(change(seededBudget(), kind))).toThrow(
+            /seeded corpus/,
+        );
     }
 }, 30000);

@@ -275,7 +275,7 @@ export async function paired(repo, baseline, candidate, seededBudget) {
                       }
                     : {}),
             };
-            const seeded = seededBudget();
+            const seeded = seededBudget(block);
             put(base + "pagination.json", pages);
             put(base + "seeded.json", seeded);
             const batch = samplesFor({

@@ -108,7 +108,35 @@ function within(actual, limits, control = false) {
         );
     }
 }
-export function benchmark(data) {
+/** Phase 0 predates history costs but records all seeded sizes and scenarios. */
+function seededDigests(data) {
+    const pins = {};
+    for (const [section, names] of [
+        ["results", budgets.sizes],
+        ["scenarios", budgets.scenarios],
+    ]) {
+        pins[section] = {};
+        for (const name of Object.keys(names)) {
+            const digest = data[section][name].actual.corpus_sha256;
+            assert.match(
+                digest,
+                /^[a-f0-9]{64}$/,
+                "missing seeded corpus digest",
+            );
+            pins[section][name] = digest;
+        }
+    }
+    return pins;
+}
+
+export function benchmark(data, phaseZero) {
+    const pins = seededDigests(data);
+    if (phaseZero !== undefined)
+        assert.deepEqual(
+            pins,
+            seededDigests(phaseZero),
+            "phase 0 seeded corpus changed",
+        );
     assert.equal(data.schema_version, 1);
     assert.equal(data.passed, true);
     assert.deepEqual(data.violations, []);
@@ -124,7 +152,6 @@ export function benchmark(data) {
         assert.equal(actual.source_files, 3 * files_per_language);
         within(actual, metrics);
         const sample = data.costs[name];
-        assert(/^[a-f0-9]{64}$/.test(actual.corpus_sha256));
         assert.equal(sample.corpus_sha256, actual.corpus_sha256);
         assert.deepEqual(sample.limits, costs[name]);
         for (const phase of ["cold", "warm", "incremental"]) {
@@ -136,6 +163,7 @@ export function benchmark(data) {
             within(history, costs[name].history);
         }
     }
+    return pins;
 }
 
 function revision(meta, runner, target) {
@@ -215,6 +243,7 @@ export function deterministic(candidate, meta, summary, rows) {
 function archive(phases, read, candidate, original) {
     assert.equal(phases.length, 7);
     let previous = ORIGINAL;
+    let phaseZero;
     for (const [i, p] of phases.entries()) {
         assert.equal(p.phase, i);
         assert.equal(p.rollback, previous);
@@ -239,7 +268,9 @@ function archive(phases, read, candidate, original) {
         assert.deepEqual(p.workflows, counts);
         if (i) assert.equal(counts.pass, 196);
         else assert.deepEqual(counts, { pass: 137, "known-failure": 59 });
-        assert.equal(JSON.parse(input(dir + "benchmark.json")).passed, true);
+        const report = JSON.parse(input(dir + "benchmark.json"));
+        assert.equal(report.passed, true);
+        if (!i) phaseZero = report;
         input("sdd/phase-" + i + "/progress.md");
         if (i) {
             const junit = input("agent-first/" + id + ".junit.xml").toString();
@@ -253,6 +284,7 @@ function archive(phases, read, candidate, original) {
         }
     }
     git(root, "merge-base", "--is-ancestor", previous, candidate);
+    return phaseZero;
 }
 
 export function comparison(report, checks, digest, candidate) {
@@ -354,7 +386,7 @@ export async function readiness(run, candidate) {
     const meta = attempt("candidate manifest", () =>
         json("candidate/manifest.json"),
     );
-    attempt("phase acceptance", () =>
+    const phaseZero = attempt("phase acceptance", () =>
         archive(json("phases.json"), read, candidate, original),
     );
     attempt("strict workflows", () =>
@@ -365,11 +397,11 @@ export async function readiness(run, candidate) {
             lines(input("candidate/rows.jsonl")),
         ),
     );
-    attempt("benchmark", () => {
+    const seeded = attempt("benchmark", () => {
         const cost = json("cost.json");
         for (const key of ["candidate", "commit", "revision"])
             if (Object.hasOwn(cost, key)) assert.equal(cost[key], candidate);
-        benchmark(cost);
+        return benchmark(cost, phaseZero);
     });
     const baseline = checks.digests?.["baseline/trials.json"]
         ? attempt("baseline trials", () => json("baseline/trials.json"))
@@ -414,6 +446,7 @@ export async function readiness(run, candidate) {
             candidate,
             checks.performanceReviews,
             benchmark,
+            seeded,
         ),
     );
     if (checks.pathsReviewed !== true) blockers.push("file list review");

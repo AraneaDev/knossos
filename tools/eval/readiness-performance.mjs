@@ -156,7 +156,7 @@ function resources({ resources, scans, repeated }) {
 }
 
 /** Recreate every scheduled sample, including memory and control measurements. */
-function reproduce(input, block, control, plan, benchmark) {
+function reproduce(input, block, control, plan, benchmark, pins) {
     const { workload, frozen } = control;
     const { environment, builds } = plan;
     const instrumented = block === "resources";
@@ -169,7 +169,7 @@ function reproduce(input, block, control, plan, benchmark) {
                 ),
             );
         const seeded = read("seeded");
-        benchmark(seeded);
+        assert.deepEqual(benchmark(seeded), pins, "seeded corpus changed");
         const pages = read("pagination");
         if (instrumented) {
             reads(pages.resources);
@@ -217,7 +217,9 @@ export function performanceEvidence(
     candidate,
     reviews,
     benchmark,
+    pins,
 ) {
+    assert(pins, "missing standalone seeded corpus");
     const counts = {};
     const builds = { baseline: optimizationBaseline, candidate };
     let machine;
@@ -240,7 +242,14 @@ export function performanceEvidence(
         assert.deepEqual(current, machine);
         const report = hash(bytes);
         counts[block] = 0;
-        for (const row of reproduce(input, block, control, plan, benchmark)) {
+        for (const row of reproduce(
+            input,
+            block,
+            control,
+            plan,
+            benchmark,
+            pins,
+        )) {
             if (row.semanticHash) {
                 if (answers.has(row.scenario))
                     assert.equal(answers.get(row.scenario), row.semanticHash);
