@@ -23,7 +23,7 @@ final class HistoryIndexTest extends KnossosTestCase
     private string $repo;
     private string $data;
     private int $now;
-    private int $sourceFiles = 0;
+    private int $sourceFiles;
     private HistoryIndex $index;
 
     protected function setUp(): void
@@ -38,6 +38,12 @@ final class HistoryIndexTest extends KnossosTestCase
         $this->git('init', '-q', '-b', 'main');
         $this->commit('a');
         $this->now = time();
+        $this->useProjectSize(300); // Allow a full Git traversal under coverage. Storage tests select the small tier.
+    }
+
+    private function useProjectSize(int $sourceFiles): void
+    {
+        $this->sourceFiles = $sourceFiles;
         $this->index = $this->index();
     }
 
@@ -177,10 +183,6 @@ final class HistoryIndexTest extends KnossosTestCase
 
     public function testInterruptedPublicationAndRacingWriter(): void
     {
-        // Nested Git reads must reach the injected interruption even under coverage.
-        // Use the same large-project tier for the publisher, contender and rebuild.
-        $this->sourceFiles = 300;
-        $this->index = $this->index();
         $first = $this->refresh();
         self::assertSame('current', $first->state);
         self::assertSame($this->git('rev-parse', 'HEAD'), $first->head);
@@ -211,6 +213,7 @@ final class HistoryIndexTest extends KnossosTestCase
 
     public function testRechecksFiltersBeforePublicationAndPersistsOnlyProjection(): void
     {
+        $this->useProjectSize(0);
         $runner = $this->runner(function (array $command): void {
             if (in_array('check-attr', $command, true)) {
                 file_put_contents($this->repo . '/.gitignore', "a\n");
@@ -318,14 +321,14 @@ final class HistoryIndexTest extends KnossosTestCase
 
     public function testTierDowngradeReclaimsOversizedSidecar(): void
     {
-        $large = new HistoryIndex($this->data, [$this->repo], 300);
-        self::assertSame('current', $this->refresh($large)->state);
-        $path = $large->path('p');
+        self::assertSame('current', $this->refresh()->state);
+        $path = $this->index->path('p');
         $db = new PDO('sqlite:' . $path);
         $db->exec('CREATE TABLE ballast(data BLOB); INSERT INTO ballast VALUES (zeroblob(10000000)); DROP TABLE ballast');
         unset($db);
         clearstatcache(true);
         self::assertGreaterThan(8388608, filesize($path));
+        $this->useProjectSize(0);
         $reader = new PDO('sqlite:' . $path);
         $reader->beginTransaction();
         $reader->query('SELECT * FROM generations')->fetchAll();
@@ -357,7 +360,7 @@ final class HistoryIndexTest extends KnossosTestCase
         foreach ([$merged, $reverse] as $tip) {
             foreach (['^1', '^2'] as $suffix) {
                 $this->git('switch', '--detach', $tip . $suffix);
-                $this->refresh();
+                self::assertSame('current', $this->refresh()->state);
                 $this->git('switch', '--detach', $tip);
                 self::assertSame(['b' => 4], $this->compare()->activity(0)['counts']);
             }
@@ -479,6 +482,7 @@ final class HistoryIndexTest extends KnossosTestCase
 
     public function testStorageExhaustionLeavesPreviousGenerationIntact(): void
     {
+        $this->useProjectSize(0);
         $first = $this->refresh();
         $path = $this->index->path('p');
         $db = new PDO('sqlite:' . $path);
@@ -564,12 +568,10 @@ final class HistoryIndexTest extends KnossosTestCase
         return ($index ?? $this->index)->refresh('p', $this->repo, self::budget());
     }
 
-    private function runner(?callable $before = null): RecordingGitRunner
+    private function runner(?\Closure $before = null): RecordingGitRunner
     {
         return new RecordingGitRunner(static function (array $command) use ($before): string {
-            if ($before !== null) {
-                $before($command);
-            }
+            $before?->__invoke($command);
             return (new GitProcessRunner(262144))->run($command, 500, 'history');
         });
     }
@@ -592,9 +594,7 @@ final class HistoryIndexTest extends KnossosTestCase
         [$exit, $stdout, $stderr] = $this->runFixtureCommandOutput([
             'git', '-C', $this->repo, '-c', 'user.name=Raw Author', '-c', 'user.email=private@example.test', '-c', 'commit.gpgsign=false', ...$args,
         ]);
-        if ($exit !== 0) {
-            self::fail($stderr);
-        }
+        self::assertSame(0, $exit, $stderr);
         return trim($stdout);
     }
 }

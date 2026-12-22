@@ -28,7 +28,8 @@ final class CouplingIndexTest extends KnossosTestCase
         $this->repo = self::scratchPath('coupling');
         mkdir($this->repo);
         $this->git('init', '-q', '-b', 'main');
-        $this->index = new HistoryIndex(self::scratchPath('history'), [$this->repo]);
+        // Publish multi-commit fixtures with the large-project chunk before testing pair eligibility.
+        $this->index = new HistoryIndex(self::scratchPath('history'), [$this->repo], sourceFiles: 300);
     }
 
     public function testPairEligibleDenominators(): void
