@@ -8,6 +8,12 @@ use Knossos\Git\GitWorkingTreeProvider;
 use Knossos\Query\QueryServices;
 use Knossos\Store\StableId;
 use Knossos\Tests\Phpunit\KnossosTestCase;
+use PhpParser\Node;
+use PhpParser\NodeFinder;
+use PhpParser\NodeTraverser;
+use PhpParser\NodeVisitor\NameResolver;
+use PhpParser\ParserFactory;
+use PhpParser\PrettyPrinter\Standard;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -214,32 +220,87 @@ final class AnalyticalCoverageTest extends KnossosTestCase
 
     public function testAllAnalyticalConstructorsSupplyExplicitCoverage(): void
     {
+        $checked = 0;
         $root = self::repositoryRoot() . '/src/Query';
         foreach ([...glob("$root/*.php") ?: [], ...glob("$root/*/*.php") ?: []] as $path) {
             if (in_array(basename($path), ['AgentBriefService.php', 'DiagramExportService.php'], true)) {
                 continue;
             }
             $source = (string) file_get_contents($path);
-            if (basename($path) === 'AnnotationService.php') {
-                $source = substr($source, (int) strpos($source, 'public function listAnnotations'));
+            if (!str_contains($source, 'ResultEnvelope') && !str_contains($source, 'ResultFactory')) {
+                continue;
             }
-            foreach (array_slice(explode('new ResultEnvelope(', $source), 1) as $constructor) {
-                $arguments = '';
-                $depth = 1;
-                foreach (token_get_all('<?php ' . $constructor) as $token) {
-                    if ($token === '(') {
-                        ++$depth;
-                    } elseif ($token === ')' && --$depth === 0) {
-                        break;
-                    }
-                    $arguments .= is_array($token) ? $token[1] : $token;
-                }
-                self::assertStringContainsString('answer:', $arguments, $path);
-                self::assertDoesNotMatchRegularExpression('/answer:\s*[^,\n]*(?:truncated|->any\(\))\s*\?/i', $arguments, $path);
-            }
+            [$count, $problems] = self::checkCoverage($source, basename($path) === 'AnnotationService.php');
+            $checked += $count;
+            self::assertSame([], $problems, $path);
         }
+        self::assertGreaterThan(0, $checked);
     }
 
+    public function testCoverageCheckRejectsBypassesAndDisplayDependentVerdicts(): void
+    {
+        $source = <<<'PHP'
+            <?php
+            use Knossos\Result\ResultEnvelope;
+            use Knossos\Result\ResultFactory as Factory;
+            new ResultEnvelope('p', 's', 'sum', []);
+            Factory::operation('p', 's', 'sum', []);
+            Factory::analysis('p', 's', 'sum', [], answer:
+                $truncated ? Answer::partial('limit') : Answer::complete());
+            new ResultEnvelope('p', 's', 'sum', [], answer: $preview->any() ? $a : $b);
+            Factory::analysis('p', 's', 'sum', [], truncated: $truncated, answer: $answer);
+            PHP;
+        self::assertSame([5, [
+            4 => 'Missing explicit answer',
+            5 => 'Operation in analytical query',
+            6 => 'Display-dependent answer',
+            8 => 'Display-dependent answer',
+        ]], self::checkCoverage($source));
+    }
+
+    /** @return array{int, array<int, string>} Number of result producers and problems by source line. */
+    private static function checkCoverage(string $source, bool $annotations = false): array
+    {
+        $nodes = (new ParserFactory())->createForHostVersion()->parse($source) ?? [];
+        $nodes = (new NodeTraverser(new NameResolver()))->traverse($nodes);
+        $finder = new NodeFinder();
+        $start = 0;
+        if ($annotations) {
+            $listing = $finder->findFirst($nodes, static fn(Node $node): bool => $node instanceof Node\Stmt\ClassMethod && $node->name->toString() === 'listAnnotations');
+            self::assertNotNull($listing);
+            $start = $listing->getStartLine();
+        }
+        $checked = 0;
+        $problems = [];
+        foreach ($finder->findInstanceOf($nodes, Node\Expr\CallLike::class) as $call) {
+            if ($call->getStartLine() < $start) {
+                continue;
+            }
+            if ($call instanceof Node\Expr\StaticCall && $call->class instanceof Node\Name && $call->class->toString() === 'Knossos\Result\ResultFactory') {
+                ++$checked;
+                if (!$call->name instanceof Node\Identifier || $call->name->toString() !== 'analysis') {
+                    $problems[$call->getStartLine()] = 'Operation in analytical query';
+                    continue;
+                }
+            } elseif ($call instanceof Node\Expr\New_ && $call->class instanceof Node\Name && $call->class->toString() === 'Knossos\Result\ResultEnvelope') {
+                ++$checked;
+            } else {
+                continue;
+            }
+            $answer = null;
+            foreach ($call->getArgs() as $argument) {
+                if ($argument->name?->toString() === 'answer') {
+                    $answer = (new Standard())->prettyPrintExpr($argument->value);
+                }
+            }
+            if ($answer === null || $answer === 'null') {
+                $problems[$call->getStartLine()] = 'Missing explicit answer';
+            } elseif (preg_match('/truncated\b|->any\(\)/i', $answer)) {
+                $problems[$call->getStartLine()] = 'Display-dependent answer';
+            }
+        }
+        return [$checked, $problems];
+    }
 
     public function testAmbiguityAndTraversalLimitsSurviveOneRowPreviews(): void
     {
