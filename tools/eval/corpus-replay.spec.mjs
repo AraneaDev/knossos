@@ -165,10 +165,12 @@ it("compares CLI and stdio on full, reopened and parent-advanced scans", async (
     expect(compare).toThrow(/index/);
 }, 30000);
 
-it("rejects output below a Git checkout before creating it", async () => {
-    await expect(corpus.outsideGit(process.cwd())).rejects.toThrow(
-        /outside Git/,
-    );
+it("rejects scratch directories at and below a Git checkout", async () => {
+    const { target } = await privateFixture();
+    const nested = path.join(target.path, "scratch");
+    await mkdir(nested);
+    await expect(corpus.outsideGit(target.path)).rejects.toThrow(/outside Git/);
+    await expect(corpus.outsideGit(nested)).rejects.toThrow(/outside Git/);
 });
 
 it("retains pages, multiplicity and ambiguity without executing arbitrary suggestions", async () => {

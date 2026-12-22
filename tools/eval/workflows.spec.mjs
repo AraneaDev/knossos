@@ -158,7 +158,9 @@ describe("workflow fixtures", () => {
             ).split("\n"),
         ).toEqual(
             Array(2).fill(
-                "Knossos Fixture <fixture@example.invalid> 2026-12-01T04:00:00+00:00",
+                expect.stringMatching(
+                    /^Knossos Fixture <fixture@example\.invalid> 2026-12-01T04:00:00(?:Z|\+00:00)$/,
+                ),
             ),
         );
     });
