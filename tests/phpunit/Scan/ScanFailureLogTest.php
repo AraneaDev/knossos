@@ -90,6 +90,8 @@ final class ScanFailureLogTest extends KnossosTestCase
         }
         foreach ($children as $pid) {
             pcntl_waitpid($pid, $status);
+            self::assertTrue(pcntl_wifexited($status));
+            self::assertSame(0, pcntl_wexitstatus($status));
         }
 
         $messages = array_column((new ScanFailureLog($path))->recent(200), 'message');

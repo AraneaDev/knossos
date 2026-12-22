@@ -40,6 +40,22 @@ final class HistoryIndexTest extends KnossosTestCase
         $this->index = $this->index();
     }
 
+    public function testHistoryWriterAndReaderOpenWithoutDeprecations(): void
+    {
+        $deprecations = [];
+        set_error_handler(static function (int $level, string $message) use (&$deprecations): bool {
+            $deprecations[] = $message;
+            return true;
+        }, E_DEPRECATED);
+        try {
+            self::assertSame('current', $this->refresh()->state);
+            self::assertNotNull($this->index->current('p', $this->repo));
+        } finally {
+            restore_error_handler();
+        }
+        self::assertSame([], $deprecations);
+    }
+
     public function testIncrementalEqualsCleanRebuild(): void
     {
         $base = $this->compare()->head;

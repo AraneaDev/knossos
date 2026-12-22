@@ -12,6 +12,7 @@ use Knossos\Configuration\ProjectConfigurationLoader;
 use Knossos\Roots\AllowedRoots;
 use Knossos\Roots\RootGuard;
 use PDO;
+use Pdo\Sqlite;
 use PDOException;
 use RuntimeException;
 
@@ -267,8 +268,15 @@ final readonly class HistoryIndex
         if (is_link($path) || is_link(dirname($path))) {
             throw new RuntimeException('Invalid history location.');
         }
-        $flags = $write ? PDO::SQLITE_OPEN_READWRITE | PDO::SQLITE_OPEN_CREATE : PDO::SQLITE_OPEN_READONLY;
-        $db = new PDO('sqlite:' . $path, options: [PDO::SQLITE_ATTR_OPEN_FLAGS => $flags, PDO::ATTR_TIMEOUT => 0]);
+        if (class_exists(Sqlite::class)) {
+            $attribute = Sqlite::ATTR_OPEN_FLAGS;
+            $flags = $write ? Sqlite::OPEN_READWRITE | Sqlite::OPEN_CREATE : Sqlite::OPEN_READONLY;
+        } else {
+            // PHP 8.3 predates the driver-specific PDO subclasses.
+            $attribute = PDO::SQLITE_ATTR_OPEN_FLAGS;
+            $flags = $write ? PDO::SQLITE_OPEN_READWRITE | PDO::SQLITE_OPEN_CREATE : PDO::SQLITE_OPEN_READONLY;
+        }
+        $db = new PDO('sqlite:' . $path, options: [$attribute => $flags, PDO::ATTR_TIMEOUT => 0]);
         $db->exec('PRAGMA trusted_schema = OFF; PRAGMA foreign_keys = ON');
         if (!$write) {
             return $db;

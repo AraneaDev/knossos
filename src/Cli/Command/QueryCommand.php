@@ -97,6 +97,12 @@ final class QueryCommand implements CliCommand
         $response = $context->options->response($command, $options);
         $timeout = isset($options['timeout-ms']) ? $this->option(ToolArgumentSpec::for($tool), 'timeout_ms', 'timeout-ms', $options, $context) : null;
         $early = QueryAdmission::early($tool, $timeout, $admitted, static fn(): int => hrtime(true));
+        // Report incomplete invocations before locating or migrating a graph.
+        foreach (ToolBindings::positionals($tool) as $at => ['missing' => $missing]) {
+            if ($missing !== null && !isset($positionals[$at])) {
+                throw new InvalidArgumentException($missing);
+            }
+        }
         try {
             if (isset(ToolBindings::arguments($tool)['project_id'], $positionals[0])) {
                 $context = $context->forTarget($positionals[0], $options, $early);
@@ -163,15 +169,13 @@ final class QueryCommand implements CliCommand
     private function arguments(string $tool, array $positionals, array $options, CliCommandContext $context): array
     {
         $arguments = [];
-        foreach (ToolBindings::positionals($tool) as $at => ['argument' => $argument, 'missing' => $missing, 'rest' => $rest]) {
+        foreach (ToolBindings::positionals($tool) as $at => ['argument' => $argument, 'rest' => $rest]) {
             if ($rest) {
                 $arguments[$argument] = array_slice($positionals, $at);
             } elseif (isset($positionals[$at])) {
                 $arguments[$argument] = $argument === 'project_id'
                     ? (new ProjectReference($context->database(), $context->databasePath()))->resolve($positionals[$at])['id']
                     : $positionals[$at];
-            } elseif ($missing !== null) {
-                throw new InvalidArgumentException($missing);
             }
         }
         $spec = ToolArgumentSpec::for($tool);
