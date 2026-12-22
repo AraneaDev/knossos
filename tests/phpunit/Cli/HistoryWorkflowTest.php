@@ -23,12 +23,34 @@ final class HistoryWorkflowTest extends KnossosTestCase
     private string $root;
     private string $db;
 
+    /** @var array<string,string> */
+    private array $gitEnvironment = [];
+
     protected function setUp(): void
     {
         $base = self::scratchDirectory();
         $this->root = $base . '/app';
         $this->db = $base . '/graph.sqlite';
         mkdir($this->root . '/tests', 0700, true);
+
+        // A hook can export repository paths that override even git -C.
+        foreach (getenv() as $name => $value) {
+            if (str_starts_with($name, 'GIT_')) {
+                $this->gitEnvironment[$name] = $value;
+                self::assertTrue(putenv($name));
+            }
+        }
+        self::assertTrue(putenv('GIT_CONFIG_NOSYSTEM=1'));
+        self::assertTrue(putenv('GIT_CONFIG_GLOBAL=/dev/null'));
+    }
+
+    protected function tearDown(): void
+    {
+        putenv('GIT_CONFIG_NOSYSTEM');
+        putenv('GIT_CONFIG_GLOBAL');
+        foreach ($this->gitEnvironment as $name => $value) {
+            putenv("$name=$value");
+        }
     }
 
     private function git(string ...$args): void
