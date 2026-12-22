@@ -88,8 +88,15 @@ final class ScanFailureLogTest extends KnossosTestCase
             }
             $children[] = $pid;
         }
+        $results = [];
         foreach ($children as $pid) {
-            pcntl_waitpid($pid, $status);
+            $status = 0;
+            $waited = pcntl_waitpid($pid, $status);
+            $results[] = [$pid, $waited, $status];
+        }
+        foreach ($results as [$pid, $waited, $status]) {
+            self::assertGreaterThan(0, $pid);
+            self::assertSame($pid, $waited);
             self::assertTrue(pcntl_wifexited($status));
             self::assertSame(0, pcntl_wexitstatus($status));
         }
