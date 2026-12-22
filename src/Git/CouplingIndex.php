@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Git;
 
 use InvalidArgumentException;
-use Knossos\Query\QueryBounds;
-use Knossos\Query\RequestBudget;
+use Knossos\Cancellation\WorkBudget;
 use RuntimeException;
 
 /**
@@ -29,7 +28,7 @@ final class CouplingIndex
      *
      * @return array{available:bool,state:string,generation:?string,requested_days:int,covered_days:?int,cutoff:?int,commits_examined:?int,seed_commits:?int,related:list<Pair>,exclusions:?array{bulk_commits:int,formatting_edits:int,unclassified_edits:int},reasons:list<string>}
      */
-    public function related(HistoryGeneration $generation, string $path, int $days, RequestBudget $budget): array
+    public function related(HistoryGeneration $generation, string $path, int $days, WorkBudget $budget): array
     {
         if ($days < 1 || $days > 3650) {
             throw new InvalidArgumentException('History window must be between 1 and 3650 days.');
@@ -82,7 +81,7 @@ final class CouplingIndex
      *
      * @return array{array<string|int,array<int,true>>,int,array{bulk_commits:int,formatting_edits:int,unclassified_edits:int}}
      */
-    private function contributions(HistoryGeneration $generation, int $since, RequestBudget $budget): array
+    private function contributions(HistoryGeneration $generation, int $since, WorkBudget $budget): array
     {
         $sets = [];
         $commit = null;
@@ -90,7 +89,7 @@ final class CouplingIndex
         $exclusions = ['bulk_commits' => 0, 'formatting_edits' => 0, 'unclassified_edits' => 0];
         foreach ($generation->lifetimes($budget) as [$row, $name, $source]) {
             $bytes += strlen($row['path']) + strlen($row['from_path'] ?? '');
-            if (++$rows > QueryBounds::MAX_NODES || $bytes > 16_777_216) {
+            if (++$rows > WorkBudget::MAX_NODES || $bytes > 16_777_216) {
                 throw new GitOutputLimitExceeded('Coupling work limit.');
             }
             if ($row['timestamp'] >= $since) {
@@ -127,7 +126,7 @@ final class CouplingIndex
      * @param array<string|int,array<int,true>> $sets
      * @return list<Pair>
      */
-    private function pairs(array $seed, array $sets, RequestBudget $budget): array
+    private function pairs(array $seed, array $sets, WorkBudget $budget): array
     {
         $pairs = [];
         if (count($seed) < 3) {
@@ -155,7 +154,7 @@ final class CouplingIndex
     }
 
     /** Abandon the entire result when the parent runs out of work time. */
-    private static function check(RequestBudget $budget): void
+    private static function check(WorkBudget $budget): void
     {
         if ($budget->spent()) {
             throw new GitTimeout('Coupling request timed out.');

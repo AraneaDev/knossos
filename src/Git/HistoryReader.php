@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Knossos\Git;
 
 use InvalidArgumentException;
+use Knossos\Cancellation\WorkBudget;
 use Knossos\Configuration\ProjectConfiguration;
 use Knossos\Discovery\FilesystemContentReader;
 use Knossos\Discovery\GitIgnoreRules;
 use Knossos\Discovery\IgnoreMatcher;
 use Knossos\Discovery\SourceClassifier;
-use Knossos\Query\RequestBudget;
 use RuntimeException;
 
 /** A single bounded traversal of a captured revision, in child-before-parent order. */
@@ -69,7 +69,7 @@ final class HistoryReader
      *
      * @return iterable<HistoryRecord>
      */
-    public function read(string $root, string $head, ?string $base, int $since, RequestBudget $budget): iterable
+    public function read(string $root, string $head, ?string $base, int $since, WorkBudget $budget): iterable
     {
         $this->reasons = [];
         $this->next = $this->offset;
@@ -183,7 +183,7 @@ final class HistoryReader
      * @param array<string|int,true> $included
      * @return array<string,array<string|int,int>>
      */
-    private function compare(string $root, array $page, array $included, int $since, RequestBudget $budget): array
+    private function compare(string $root, array $page, array $included, int $since, WorkBudget $budget): array
     {
         $ids = [];
         foreach ($page as $record) {
@@ -201,7 +201,7 @@ final class HistoryReader
             // Give the first page two thirds of the remaining read budget.
             // Later pages can resume with that allowance in a new chunk.
             $share = $this->next === $this->offset ? 2 : 1;
-            $comparison = RequestBudget::start(intdiv($share * $this->remaining($budget), 3), static fn(): int => hrtime(true));
+            $comparison = WorkBudget::start(intdiv($share * $this->remaining($budget), 3), static fn(): int => hrtime(true));
             $out = $this->git($root, $comparison, [
                 'show', '--relative', '--no-ext-diff', '--no-textconv', '--no-notes', '--no-color', '--no-decorate',
                 '--format=%x00H%x1f%H', '-z', '--numstat', '-w', '--no-renames', ...array_keys($ids), '--', '.',
@@ -268,7 +268,7 @@ final class HistoryReader
      * Ask for a count and one id so neither output grows with history.
      * Keep the same path simplification and traversal order as the raw log.
      */
-    private function lastInWindow(string $root, string $head, int $since, RequestBudget $budget): string
+    private function lastInWindow(string $root, string $head, int $since, WorkBudget $budget): string
     {
         $range = ['--no-merges', '--full-history', '--topo-order', '--since-as-filter=' . gmdate('Y-m-d\TH:i:s\Z', $since), $head, '--', '.'];
         $count = trim($this->git($root, $budget, ['rev-list', '--count', ...$range]));
@@ -292,7 +292,7 @@ final class HistoryReader
      * @param array<string,true> $boundaries
      * @return array{int,bool} raw page size and whether it ends the walk
      */
-    private function pageLimit(string $root, string $range, array $window, array $boundaries, ?string $last, int $limit, RequestBudget $budget): array
+    private function pageLimit(string $root, string $range, array $window, array $boundaries, ?string $last, int $limit, WorkBudget $budget): array
     {
         if ($boundaries === [] && $last === null) {
             return [$limit, false];
@@ -320,7 +320,7 @@ final class HistoryReader
      * @param list<string> $window
      * @return list<HistoryRecord>
      */
-    private function page(string $root, string $range, array $window, int &$size, RequestBudget $budget): array
+    private function page(string $root, string $range, array $window, int &$size, WorkBudget $budget): array
     {
         while (true) {
             try {
@@ -358,7 +358,7 @@ final class HistoryReader
      * @param list<string> $paths
      * @return array<string|int,true>
      */
-    public function excluded(string $root, array $paths, RequestBudget $budget): array
+    public function excluded(string $root, array $paths, WorkBudget $budget): array
     {
         if (!$this->configuration->historyEnabled || $paths === []) {
             return array_fill_keys($paths, true);
@@ -376,7 +376,7 @@ final class HistoryReader
     /** Build the project and directory-specific matchers for one authorized read.
      * @return array{IgnoreMatcher, GitIgnoreRules}
      */
-    private function filters(string $root, RequestBudget $budget): array
+    private function filters(string $root, WorkBudget $budget): array
     {
         [$roots] = $this->listing($root, $budget);
         $matcher = new IgnoreMatcher($this->configuration->ignores, static fn(string $dir): bool => isset($roots[$dir]));
@@ -391,7 +391,7 @@ final class HistoryReader
      * @param list<HistoryRecord> $page
      * @return array<string|int, true>
      */
-    private function included(string $root, array $page, IgnoreMatcher $matcher, GitIgnoreRules $ignores, RequestBudget $budget): array
+    private function included(string $root, array $page, IgnoreMatcher $matcher, GitIgnoreRules $ignores, WorkBudget $budget): array
     {
         $paths = [];
         foreach ($page as $record) {
@@ -410,7 +410,7 @@ final class HistoryReader
      * @param array<string|int,string> $paths
      * @return array<string|int,true>
      */
-    private function eligible(string $root, array $paths, IgnoreMatcher $matcher, GitIgnoreRules $ignores, RequestBudget $budget): array
+    private function eligible(string $root, array $paths, IgnoreMatcher $matcher, GitIgnoreRules $ignores, WorkBudget $budget): array
     {
         $included = $batch = [];
         $bytes = 0;
@@ -436,7 +436,7 @@ final class HistoryReader
      * @param list<string> $paths
      * @return array<string|int, true>
      */
-    private function attributes(string $root, array $paths, RequestBudget $budget): array
+    private function attributes(string $root, array $paths, WorkBudget $budget): array
     {
         $tokens = explode("\0", $this->git($root, $budget, ['check-attr', '-z', ...self::ATTRIBUTES, '--', ...$paths]));
         $included = [];
@@ -467,7 +467,7 @@ final class HistoryReader
      * for absent worktree attributes, so include stage ids as well as local
      * edits and untracked rule files. Propagate failures to prevent reuse.
      */
-    public function fingerprint(string $root, RequestBudget $budget): string
+    public function fingerprint(string $root, WorkBudget $budget): string
     {
         return $this->configuration->historyFingerprint(function () use ($root, $budget): string {
             $this->deadline = hrtime(true) + $this->chunkMs * 1_000_000;
@@ -511,7 +511,7 @@ final class HistoryReader
      * @param list<string> $patterns
      * @return array{array<string|int, true>, array<string, string>}
      */
-    private function listing(string $root, RequestBudget $budget, array $patterns = []): array
+    private function listing(string $root, WorkBudget $budget, array $patterns = []): array
     {
         $rules = (new IgnoreMatcher([]))->workerRules();
         $args = [
@@ -570,7 +570,7 @@ final class HistoryReader
      *
      * @param non-empty-list<string> $args
      */
-    private function git(string $root, RequestBudget $budget, array $args): string
+    private function git(string $root, WorkBudget $budget, array $args): string
     {
         $ms = $this->remaining($budget);
         $git = GitCommand::checked($root, $ms);
@@ -584,7 +584,7 @@ final class HistoryReader
     }
 
     /** Bound every subprocess by both the caller and the tier's chunk. */
-    private function remaining(RequestBudget $budget): int
+    private function remaining(WorkBudget $budget): int
     {
         $ms = min($budget->waitMs(), GitTimeout::remaining($this->deadline, hrtime(true)));
         if ($ms < 1) {

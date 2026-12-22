@@ -8,15 +8,15 @@ use Closure;
 use InvalidArgumentException;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Store\CountedSnapshotFigures;
 use Knossos\Store\SnapshotPayload;
 use Knossos\TestFidelity\{ActiveTestFindings, SnapshotFindingsView};
 use PDO;
 
 /**
- * The CI quality gate, the branch comparison, and the trend across snapshots.
- *
- * Reduce one graph at a time to {@see SnapshotMetrics} to keep memory bounded.
+ * The CI gate, branch comparison and trends process one graph at a time
+ * with {@see SnapshotMetrics} to keep memory bounded.
  */
 final readonly class QualityGateQueryService extends AbstractArchitectureQueryService
 {
@@ -179,7 +179,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
                 $data['sarif']['runs'][0]['properties']['policy_check'] = $data['policy_check'];
             }
         }
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'] ?? '',
             $answer->state !== 'complete' ? QueryCoverage::cause($answer)
@@ -211,7 +211,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
     /** Aborted metrics support neither a pass nor a failure. */
     private static function stoppedGate(string $projectId, string $activeScan, string $baselineScan, string $currentScan, string $reason = 'time_limit'): ResultEnvelope
     {
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $activeScan,
             "Architecture quality budgets not evaluated ($reason).",
@@ -542,7 +542,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
             $point['answer'] = $answers[array_key_last($answers)]->jsonSerialize();
         }
         unset($point);
-        return [new ResultEnvelope(
+        return [ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'] ?? '',
             sprintf('Reported architecture trends across %d snapshot%s.', count($series), count($series) === 1 ? '' : 's'),

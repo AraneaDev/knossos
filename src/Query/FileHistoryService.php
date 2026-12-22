@@ -12,6 +12,7 @@ use Knossos\Git\HistoryGeneration;
 use Knossos\Git\HistoryIndex;
 use Knossos\Git\HistoryRecord;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use PDO;
 use RuntimeException;
 
@@ -77,7 +78,7 @@ final readonly class FileHistoryService extends AbstractArchitectureQueryService
                 count($rows),
                 count($rows) === 1 ? '' : 's',
             );
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             $summary,

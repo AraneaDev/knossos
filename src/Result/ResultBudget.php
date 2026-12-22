@@ -2,13 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Knossos\Mcp;
+namespace Knossos\Result;
 
 use Closure;
-use Knossos\Query\QueryCoverage;
-use Knossos\Query\RequestBudget;
-use Knossos\Result\BudgetedResult;
-use Knossos\Result\ResultEnvelope;
+use Knossos\Cancellation\Deadline;
 
 /** Fit an enriched result to the wire budget and account for omitted rows. */
 final readonly class ResultBudget
@@ -22,7 +19,7 @@ final readonly class ResultBudget
         private string $profile,
         private int $evidenceTotal,
         private ?int $maxBytes,
-        private ?RequestBudget $budget,
+        private ?Deadline $budget,
         private ?Closure $measurer = null,
     ) {}
 
@@ -80,7 +77,7 @@ final readonly class ResultBudget
                 }
             }
             if ($victim === null) {
-                return BudgetedResult::error($enriched, $maxBytes, $this->profile);
+                return ResultWire::error($enriched, $maxBytes, $this->profile);
             }
             // Drop in proportion to the overage rather than one element per
             // full re-encode. One element per pass made this O(n^2) in
@@ -169,7 +166,7 @@ final readonly class ResultBudget
         self::resumeAfterTrim($data, array_keys($dropped));
         self::pruneLegends($data, [], $dropped);
         $final = $this->candidate($enriched, $data, [], $dropped);
-        return $final->meta['result_bytes'] <= $maxBytes ? $final : BudgetedResult::error($enriched, $maxBytes, $this->profile);
+        return $final->meta['result_bytes'] <= $maxBytes ? $final : ResultWire::error($enriched, $maxBytes, $this->profile);
     }
 
     /**
@@ -211,7 +208,7 @@ final readonly class ResultBudget
             if (empty($data[$key])) {
                 continue;
             }
-            $shown = strlen(json_encode($data[$key][0], JsonRpc::WIRE_FLAGS)) <= 256 ? 1 : 0;
+            $shown = strlen(json_encode($data[$key][0], ResultWire::FLAGS)) <= 256 ? 1 : 0;
             $cut = count($data[$key]) - $shown;
             if ($cut > 0) {
                 $dropped[$key] = ($dropped[$key] ?? 0) + $cut;
@@ -235,7 +232,7 @@ final readonly class ResultBudget
     private static function compactActions(ResultEnvelope $envelope, string $toolName, ?int $overage, int $maxBytes = PHP_INT_MAX): array
     {
         $steps = $envelope->nextSteps;
-        $before = strlen(json_encode($steps, JsonRpc::WIRE_FLAGS));
+        $before = strlen(json_encode($steps, ResultWire::FLAGS));
         $retry = null;
         $keep = ['project_id' => true, 'refresh_if_stale' => true];
         foreach ($steps as $index => $step) {
@@ -245,14 +242,14 @@ final readonly class ResultBudget
                 $steps[$index]['args'] = array_intersect_key($step['args'], $keep);
             }
         }
-        $after = strlen(json_encode($steps, JsonRpc::WIRE_FLAGS));
+        $after = strlen(json_encode($steps, ResultWire::FLAGS));
         if ($retry !== null && ($after >= $maxBytes || ($overage !== null && $before - $after < $overage))) {
             $steps[$retry] = [
                 'kind' => 'guidance',
                 'args' => array_intersect_key($steps[$retry]['args'], $keep),
                 'why' => 'Use the original request because the full retry does not fit the response budget. ' . $steps[$retry]['why'],
             ];
-            $after = strlen(json_encode($steps, JsonRpc::WIRE_FLAGS));
+            $after = strlen(json_encode($steps, ResultWire::FLAGS));
         }
         return $after < $before ? [$envelope->with(nextSteps: $steps), $before - $after] : [$envelope, 0];
     }
@@ -279,7 +276,7 @@ final readonly class ResultBudget
         $summary = $dropped === [] ? $enriched->summary : ($enriched->searchSummary ?? $enriched->summary);
         if (isset($data['usages'], $data['bounds']['total_shown'])) {
             $data['bounds']['total_shown'] = count($data['usages']);
-            $summary = QueryCoverage::usageSummary($data['target']['canonical_name'] ?? $data['target'], $data['bounds']);
+            $summary = UsagePresentation::summary($data['target']['canonical_name'] ?? $data['target'], $data['bounds']);
         }
         $candidate = new ResultEnvelope(
             $enriched->projectId,
@@ -297,7 +294,7 @@ final readonly class ResultBudget
             bounds: $enriched->bounds,
         );
         if ($this->measurer === null) {
-            return BudgetedResult::measured($candidate);
+            return ResultWire::measured($candidate);
         }
         return $candidate->with(meta: ['result_bytes' => ($this->measurer)($candidate)] + $meta);
     }

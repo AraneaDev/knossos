@@ -9,6 +9,8 @@ use InvalidArgumentException;
 use Knossos\Git\HistoryIndex;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
+use Knossos\Result\UsagePresentation;
 use Knossos\Scanner\Protocol\ConfidenceRank;
 use Knossos\Store\ChunkedInQuery;
 use Knossos\Store\NodeQueries;
@@ -79,7 +81,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
         }
         $count = count($components) + (int) $truncated;
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             match (true) {
@@ -90,9 +92,9 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
             // What one file declares is a list, not a choice between candidates.
             ['query' => $name, 'components' => $components, 'ambiguous' => $declaredIn === null && $count > 1]
                 + ($declaredIn !== null && $count > 0 ? ['declared_in' => $declaredIn] : []),
-            $evidence,
-            [],
-            $truncated,
+            evidence: $evidence,
+            warnings: [],
+            truncated: $truncated,
             answer: Answer::complete(),
             ranked: ['components' => $observed],
             presentation: QueryCoverage::lists(['components' => $components], ['components' => $count]),
@@ -101,9 +103,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
     }
 
     /**
-     * The components `$path` declares, its module first, then in the order
-     * they are written, at most `$limit`.
-     *
+     * Return up to `$limit` declarations from `$path` in source order, module first.
      * @return list<array<string, mixed>>
      */
     private function declaredRows(string $projectId, string $path, int $limit): array
@@ -173,7 +173,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
         ConfidenceRank::rank($minConfidence);
         $matches = $this->resolve($projectId, $component);
         if (count($matches) !== 1) {
-            return new ResultEnvelope(
+            return ResultFactory::analysis(
                 $projectId,
                 $project['active_scan_id'],
                 $matches === [] ? sprintf('No component matched "%s".', $component) : sprintf('Component "%s" is ambiguous.', $component),
@@ -249,7 +249,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
         }
 
         $declaredIn = $this->declaredApart([$nodeId])[$nodeId] ?? null;
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             sprintf('Inspected %s.', $node['canonical_name']),
@@ -262,9 +262,9 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
                 'parent' => $node['parent_component_id'] === null ? null : ['id' => $node['parent_component_id'], 'kind' => $node['parent_kind'], 'canonical_name' => $node['parent_canonical_name']],
                 'children' => $children, 'outgoing' => $outgoing, 'incoming' => $incoming,
             ] + ($declaredIn === null ? [] : ['declared_in' => $declaredIn]), 'limits' => ['max_relationships_per_direction' => $maxRelationships, 'max_children' => $maxChildren, 'min_confidence' => $minConfidence, 'truncation_reasons' => $truncationReasons]],
-            $evidence,
-            [],
-            $truncationReasons !== [],
+            evidence: $evidence,
+            warnings: [],
+            truncated: $truncationReasons !== [],
             answer: Answer::complete(),
             presentation: QueryCoverage::lists($data['component'], [
                 'children' => count($children) + (int) $childrenTruncated,
@@ -298,7 +298,7 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
         $project = $this->project($projectId);
         $matches = $this->resolve($projectId, $symbol);
         if (count($matches) !== 1) {
-            return new ResultEnvelope(
+            return ResultFactory::analysis(
                 $projectId,
                 $project['active_scan_id'],
                 $matches === [] ? sprintf('No component matched "%s".', $symbol) : sprintf('Component "%s" is ambiguous.', $symbol),
@@ -349,18 +349,18 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
             'limit' => $limit, 'total_matched' => $totalMatched, 'outside_tests' => $outsideTests, 'total_shown' => count($usages),
             'observed' => count($observed), 'edge_kinds' => $edgeKinds, 'truncation_reasons' => $truncated ? ['result_limit'] : [],
         ];
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
-            QueryCoverage::usageSummary($target['canonical_name'], $bounds),
+            UsagePresentation::summary($target['canonical_name'], $bounds),
             [
                 'target' => ['id' => $target['id'], 'kind' => $target['kind'], 'canonical_name' => $target['canonical_name'], 'display_name' => $target['display_name']],
                 'usages' => $usages,
                 'bounds' => $bounds,
             ],
-            $evidence,
-            [QueryCoverage::usageWarning($bounds)],
-            $truncated,
+            evidence: $evidence,
+            warnings: [UsagePresentation::warning($bounds)],
+            truncated: $truncated,
             answer: $reason === null ? Answer::complete() : Answer::partial($reason),
             historyGeneration: array_column($observed, 'shared_commits') === [] ? null : $context?->generation,
             ranked: ['usages' => $observed],
@@ -442,16 +442,16 @@ final readonly class ComponentQueryService extends AbstractArchitectureQueryServ
         if ($apart !== []) {
             $summary .= sprintf(' %d note%s on names the graph does not hold match too (notes_without_component).', count($apart), count($apart) === 1 ? '' : 's');
         }
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             $summary,
             $data = ['query' => $query, 'match' => $match, 'results' => $results, 'notes_without_component' => $apart, 'pagination' => ['offset' => $offset, 'next_offset' => $truncated ? $offset + $limit : null, 'truncation_reason' => $truncated ? 'result_limit' : null]]
                 + ($declaredIn !== null ? ['declared_in' => $declaredIn] : [])
                 + ($includeFiles ? ['files' => $files, 'files_truncated' => $filesCut] : []),
-            $evidence,
-            [],
-            $truncated || $filesCut,
+            evidence: $evidence,
+            warnings: [],
+            truncated: $truncated || $filesCut,
             answer: Answer::complete(),
             ranked: ['results' => $observed, 'files' => $allFiles],
             presentation: QueryCoverage::lists($data, ['results' => count($results) + (int) $truncated, 'files' => count($files) + (int) $filesCut]),

@@ -8,6 +8,7 @@ use Closure;
 use InvalidArgumentException;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Store\EdgeQueries;
 use PDO;
 use Throwable;
@@ -490,7 +491,7 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
         if ($candidates === [] || count($candidates[0]['matched_tokens']) < 2) {
             $warnings[] = 'The top candidate has weak lexical evidence; treat the ranking as exploratory.';
         }
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             ($answer->state === 'inconclusive' ? QueryCoverage::cause($answer) . ' ' : '') . sprintf('Ranked %d existing architecture location candidate%s.', count($candidates), count($candidates) === 1 ? '' : 's')
@@ -503,9 +504,9 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
                     'edges_examined' => $edgesExamined, 'truncation_reasons' => $truncationReasons,
                 ],
             ],
-            $evidence,
-            $warnings,
-            $truncation->any(),
+            evidence: $evidence,
+            warnings: $warnings,
+            truncated: $truncation->any(),
             historyGeneration: $generation,
             answer: $answer,
             presentation: $presentation,
@@ -517,7 +518,7 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
     /** The answer when a project has no boundaries to rank between yet. */
     private function noBoundariesResult(string $projectId, array $project, string $featureDescription, array $tokens, string $rankingMode, int $limit, int $maxMembers, int $maxEdges, int $timeoutMs): ResultEnvelope
     {
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             'No architecture boundaries are available for location ranking.',
@@ -531,8 +532,8 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
                 'timeout_ms' => $timeoutMs, 'members_examined' => 0, 'edges_examined' => 0,
                 'truncation_reasons' => [],
             ]],
-            [],
-            ['Scan or configure boundaries before requesting a location suggestion.'],
+            evidence: [],
+            warnings: ['Scan or configure boundaries before requesting a location suggestion.'],
             answer: Answer::inconclusive('no_boundaries'),
             presentation: QueryCoverage::lists(['tokens' => $tokens, 'candidates' => []]),
             bounds: ['limit' => $limit, 'max_members' => $maxMembers, 'max_edges' => $maxEdges, 'timeout_ms' => $timeoutMs],

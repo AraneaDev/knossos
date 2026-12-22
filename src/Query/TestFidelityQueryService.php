@@ -11,6 +11,7 @@ use Knossos\Git\GitWorkingTreeProvider;
 use Knossos\Query\TestFidelity\{FixtureCheckService, OnRequestFindings, ScanTierItems};
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Scanner\PackagedLanguages;
 use Knossos\TestFidelity\{ActiveTestFindings, OnRequestCategory, TestFindingSuppressions, TestRuleCatalog};
 use Knossos\TestFidelity\OnRequest\{OnRequestFinding, OnRequestInput, OverMocking, StaleSince};
@@ -94,7 +95,7 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
         try {
             [$changed, $born] = $scope === 'git-diff' ? $this->changed((string) $project['root_realpath'], $baseRef, $deadline) : [null, true];
         } catch (GitTimeout) {
-            return new ResultEnvelope($projectId, $project['active_scan_id'], 'Git timed out before the changed files could be determined.', [], truncated: true, answer: Answer::inconclusive('time_limit'));
+            return ResultFactory::analysis($projectId, $project['active_scan_id'], 'Git timed out before the changed files could be determined.', [], truncated: true, answer: Answer::inconclusive('time_limit'));
         }
         $suppressions = ActiveTestFindings::suppressionsOf((string) $project['root_realpath']);
         $filters = ['path_prefix' => $pathPrefix, 'confidence' => $confidence, 'category' => $category];
@@ -134,14 +135,14 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
             'pagination' => ['offset' => $offset, 'next_offset' => $next],
         ];
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             $answer->state === 'complete' ? sprintf('%d test-fidelity finding%s.', $total, $total === 1 ? '' : 's') : QueryCoverage::cause($answer) . sprintf(' Findings observed so far: %d.', $total),
             $changed === null ? $data : $data + ['git' => ['base_ref' => $ref, 'changed_files' => count($changed)]],
-            [],
-            [...self::warnings($input, $tier !== TestRuleCatalog::SCAN, $timeoutMs, $category, $changed), ...($fixtures['partial'] ? [sprintf('FIXTURE_DRIFT was cut short by timeout_ms %d or a bound on the walk; the list holds what was checked by then.', $timeoutMs)] : [])],
-            $next !== null,
+            evidence: [],
+            warnings: [...self::warnings($input, $tier !== TestRuleCatalog::SCAN, $timeoutMs, $category, $changed), ...($fixtures['partial'] ? [sprintf('FIXTURE_DRIFT was cut short by timeout_ms %d or a bound on the walk; the list holds what was checked by then.', $timeoutMs)] : [])],
+            truncated: $next !== null,
             answer: $answer,
             ranked: ['items' => $ranked],
             presentation: QueryCoverage::lists($data, ['items' => $total]),
@@ -154,7 +155,7 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
     {
         $rules = TestRuleCatalog::all();
 
-        return new ResultEnvelope('catalog', '', sprintf('%d test-fidelity rules.', count($rules)), [
+        return ResultFactory::analysis('catalog', '', sprintf('%d test-fidelity rules.', count($rules)), [
             'rules' => $rules,
             'suppression' => 'knossos.json test_finding_suppressions',
         ], answer: Answer::complete(), presentation: QueryCoverage::lists(['rules' => $rules]));

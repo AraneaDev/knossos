@@ -8,6 +8,7 @@ use Closure;
 use InvalidArgumentException;
 use Knossos\Configuration\ProjectConfigurationLoader;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Scanner\Protocol\ConfidenceRank;
 use Knossos\Store\ChunkedInQuery;
 use Knossos\Store\EdgeQueries;
@@ -120,7 +121,7 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
         $edgesExamined = $walk['edges_examined'];
         $this->budget?->charge('edges', $edgesExamined);
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             self::summaryText($violationCount, count($violations), $truncation->reasons(), $edgesExamined, fn(): ?int => $sourceFiles === [] && $touchingIds === []
@@ -138,9 +139,9 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
                     'truncation_reasons' => $truncation->reasons(),
                 ],
             ],
-            $evidence,
-            ['Policy violations are static graph findings; runtime behavior and dynamic dependencies may differ.'],
-            $truncation->any(),
+            evidence: $evidence,
+            warnings: ['Policy violations are static graph findings; runtime behavior and dynamic dependencies may differ.'],
+            truncated: $truncation->any(),
             answer: QueryCoverage::search(array_values(array_diff($truncation->reasons(), ['result_limit'])), $violationCount > 0),
             ranked: ['violations' => $walk['observed'] ?? $violations],
             presentation: QueryCoverage::lists($data, ['violations' => $violationCount]),

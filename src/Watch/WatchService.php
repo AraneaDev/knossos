@@ -6,6 +6,7 @@ namespace Knossos\Watch;
 
 use Knossos\Cancellation\CancellationToken;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Roots\AllowedRoots;
 use Knossos\Scan\HistorySpawner;
 use Knossos\Scan\ProjectScanner;
@@ -141,7 +142,7 @@ final readonly class WatchService
         };
         $emit(['event' => 'stopped', 'reason' => $reason]);
         // Empty ids when no scan succeeded and no other writer's snapshot was known.
-        return new ResultEnvelope((string) $state->projectId, (string) $state->snapshotId, sprintf('Watch stopped after %d polls and %d scans.', $state->polls, $state->scans), [
+        return ResultFactory::operation((string) $state->projectId, (string) $state->snapshotId, sprintf('Watch stopped after %d polls and %d scans.', $state->polls, $state->scans), [
             'polls' => $state->polls,
             'scans' => $state->scans,
             'incremental_scans' => $state->incrementalScans,

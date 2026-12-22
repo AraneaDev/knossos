@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Git;
 
 use Closure;
-use Knossos\Query\RequestBudget;
+use Knossos\Cancellation\WorkBudget;
 use PDO;
 use RuntimeException;
 
@@ -21,7 +21,7 @@ final readonly class HistoryGeneration
     /**
      * @param list<string> $reasons
      * @param array<string|int,true> $excluded
-     * @param null|Closure(?RequestBudget):PDO $open revalidate before a new read
+     * @param null|Closure(?WorkBudget):PDO $open revalidate before a new read
      */
     public function __construct(
         public string $state,
@@ -40,7 +40,7 @@ final readonly class HistoryGeneration
      *
      * @return iterable<Membership>
      */
-    public function records(?RequestBudget $budget = null): iterable
+    public function records(?WorkBudget $budget = null): iterable
     {
         foreach ($this->walk($budget) as $row) {
             if ($row['timestamp'] >= $this->cutoff) {
@@ -55,7 +55,7 @@ final readonly class HistoryGeneration
      * transitions have no Git identity, only a unique traversal position.
      * @return iterable<Contribution>
      */
-    private function walk(?RequestBudget $budget): iterable
+    private function walk(?WorkBudget $budget): iterable
     {
         if ($this->open === null || $this->id === null) {
             throw new RuntimeException('History unavailable.');
@@ -96,7 +96,7 @@ final readonly class HistoryGeneration
      *
      * @return iterable<array{Contribution,string|false,?string}>
      */
-    public function lifetimes(?RequestBudget $budget = null): iterable
+    public function lifetimes(?WorkBudget $budget = null): iterable
     {
         $names = $renames = [];
         $commit = null;
@@ -136,7 +136,7 @@ final readonly class HistoryGeneration
      * Report churn over current file lifetimes, independent of coupling exclusions.
      * @return array{commits:int, counts:array<string|int,int>,authors:array<string|int,int>,latest:array<string|int,int>,limited:bool}
      */
-    public function activity(int $since, ?RequestBudget $budget = null, int $maxCommits = PHP_INT_MAX): array
+    public function activity(int $since, ?WorkBudget $budget = null, int $maxCommits = PHP_INT_MAX): array
     {
         $limited = false;
         $authors = $latest = $counts = $seen = [];

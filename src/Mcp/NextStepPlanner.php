@@ -19,14 +19,6 @@ use Knossos\Result\ResultEnvelope;
  */
 final readonly class NextStepPlanner
 {
-    /** A cursor reads only the named section. Search recovery remains a separate action.
-     * @return array<string, mixed>
-     */
-    public static function page(string $project, string $section, string $cursor): array
-    {
-        return ['kind' => 'query', 'tool' => 'continue_result', 'section' => $section, 'args' => ['project_id' => $project, 'cursor' => $cursor]];
-    }
-
     /**
      * Suggest the calls that usually follow this result, so an agent is not left guessing.
      *

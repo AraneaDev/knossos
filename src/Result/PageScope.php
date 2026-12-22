@@ -7,6 +7,14 @@ namespace Knossos\Result;
 /** Immutable identity and original search verdicts shared by every offset in a ranked list. */
 final readonly class PageScope
 {
+    /** A cursor reads only the named section. Search recovery remains a separate action.
+     * @return array<string, mixed>
+     */
+    public static function action(string $project, string $section, string $cursor): array
+    {
+        return ['kind' => 'query', 'tool' => 'continue_result', 'section' => $section, 'args' => ['project_id' => $project, 'cursor' => $cursor]];
+    }
+
     /** Use the authorized canonical root and the active scan that produced the rows. */
     public function __construct(
         public string $root,

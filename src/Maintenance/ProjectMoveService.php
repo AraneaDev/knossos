@@ -6,6 +6,7 @@ namespace Knossos\Maintenance;
 
 use InvalidArgumentException;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Roots\{AllowedRoots, RootsFile};
 use Knossos\Scan\{ProjectScanService, ProjectScanner};
 use Knossos\Scan\ScanOptions;
@@ -69,7 +70,7 @@ final readonly class ProjectMoveService
         ];
         $warnings = self::parentWarning($source['root']);
         if (!$execute) {
-            return new ResultEnvelope($source['id'], '', sprintf('Dry run: %s would move from %s to %s.', self::annotations($data['moved']), $source['root'], $target), $data, warnings: [
+            return ResultFactory::operation($source['id'], '', sprintf('Dry run: %s would move from %s to %s.', self::annotations($data['moved']), $source['root'], $target), $data, warnings: [
                 ...$warnings,
                 sprintf('Set execute=true to move %s and remove the old project.', self::annotations($data['moved'])),
             ]);
@@ -90,7 +91,7 @@ final readonly class ProjectMoveService
         );
         $data['removed_project'] = $source['id'];
 
-        return new ResultEnvelope($targetId, '', sprintf('Moved %s from %s to %s.', self::annotations($data['moved']), $source['root'], $target), $data, warnings: $warnings);
+        return ResultFactory::operation($targetId, '', sprintf('Moved %s from %s to %s.', self::annotations($data['moved']), $source['root'], $target), $data, warnings: $warnings);
     }
 
     /** "1 annotation", "3 annotations". */

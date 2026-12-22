@@ -6,9 +6,9 @@ namespace Knossos\Git;
 
 use Closure;
 use InvalidArgumentException;
+use Knossos\Cancellation\WorkBudget;
 use Knossos\Configuration\ProjectConfiguration;
 use Knossos\Configuration\ProjectConfigurationLoader;
-use Knossos\Query\RequestBudget;
 use Knossos\Roots\AllowedRoots;
 use Knossos\Roots\RootGuard;
 use PDO;
@@ -49,7 +49,7 @@ final readonly class HistoryIndex
     }
 
     /** Read one bounded batch. Continue only on building, never on a stalled cap. */
-    public function refresh(string $projectId, string $root, RequestBudget $budget): HistoryGeneration
+    public function refresh(string $projectId, string $root, WorkBudget $budget): HistoryGeneration
     {
         return $this->access($projectId, $root, $budget, true);
     }
@@ -71,7 +71,7 @@ final readonly class HistoryIndex
     }
 
     /** Only the matching published generation may supply ranking evidence. */
-    public function current(string $projectId, string $root, ?RequestBudget $budget = null): ?HistoryGeneration
+    public function current(string $projectId, string $root, ?WorkBudget $budget = null): ?HistoryGeneration
     {
         $result = $this->status($projectId, $root, $budget);
         return $result->state === 'current' ? $result : null;
@@ -80,7 +80,7 @@ final readonly class HistoryIndex
     /** Return a reason instead of treating absent or incomplete evidence as zero.
      * @param list<string> $paths Ranked graph paths whose eligibility must be verified.
      */
-    public function status(string $projectId, string $root, ?RequestBudget $budget = null, array $paths = []): HistoryGeneration
+    public function status(string $projectId, string $root, ?WorkBudget $budget = null, array $paths = []): HistoryGeneration
     {
         return $this->access($projectId, $root, $budget, false, $paths);
     }
@@ -88,7 +88,7 @@ final readonly class HistoryIndex
     /** Resolve admission and configuration before starting any Git operation.
      * @param list<string> $paths
      */
-    private function access(string $project, string $root, ?RequestBudget $parent, bool $write, array $paths = []): HistoryGeneration
+    private function access(string $project, string $root, ?WorkBudget $parent, bool $write, array $paths = []): HistoryGeneration
     {
         $start = hrtime(true);
         try {
@@ -100,9 +100,9 @@ final readonly class HistoryIndex
             }
             $path = $this->path($project);
             $preflight = min($parent?->waitMs() ?? PHP_INT_MAX, ProjectConfiguration::historyLimits(0)['chunk_ms']);
-            $files = $this->files($project, $root, RequestBudget::start($preflight, static fn(): int => hrtime(true), $start));
+            $files = $this->files($project, $root, WorkBudget::start($preflight, static fn(): int => hrtime(true), $start));
             $limits = ProjectConfiguration::historyLimits($files);
-            $budget = RequestBudget::start(min($parent?->waitMs() ?? PHP_INT_MAX, $limits['chunk_ms']), static fn(): int => hrtime(true), $start);
+            $budget = WorkBudget::start(min($parent?->waitMs() ?? PHP_INT_MAX, $limits['chunk_ms']), static fn(): int => hrtime(true), $start);
             if (!$write && !is_file($path)) {
                 return new HistoryGeneration('absent', ['absent']);
             }
@@ -199,7 +199,7 @@ final readonly class HistoryIndex
     }
 
     /** A project may disappear, move or disable history during a Git command. */
-    private function changed(string $project, string $root, ProjectConfiguration $config, int $files, RequestBudget $budget): ?HistoryGeneration
+    private function changed(string $project, string $root, ProjectConfiguration $config, int $files, WorkBudget $budget): ?HistoryGeneration
     {
         clearstatcache(true);
         $guard = new RootGuard($this->roots);
@@ -217,7 +217,7 @@ final readonly class HistoryIndex
     }
 
     /** Resolve the live project again before publication, including its budget tier. */
-    private function files(string $project, string $root, RequestBudget $budget): int
+    private function files(string $project, string $root, WorkBudget $budget): int
     {
         if ($budget->waitMs() === 0) {
             throw new GitTimeout('History budget spent.');
@@ -333,7 +333,7 @@ final readonly class HistoryIndex
      *
      * @return array<string,mixed>
      */
-    private function capture(string $project, string $root, ProjectConfiguration $config, int $files, RequestBudget $budget): array
+    private function capture(string $project, string $root, ProjectConfiguration $config, int $files, WorkBudget $budget): array
     {
         $limits = ProjectConfiguration::historyLimits($files);
         $fingerprint = (new HistoryReader($config, $files, $this->runner))->fingerprint($root, $budget);
@@ -356,7 +356,7 @@ final readonly class HistoryIndex
      *
      * @param non-empty-list<string> $args
      */
-    private function git(string $root, int $files, RequestBudget $budget, array $args): string
+    private function git(string $root, int $files, WorkBudget $budget, array $args): string
     {
         $ms = $budget->waitMs();
         if ($ms === 0) {
@@ -374,7 +374,7 @@ final readonly class HistoryIndex
      * @param array<string,mixed>|null $published
      * @param array<string,mixed>|null $stage
      */
-    private function advance(PDO $db, string $project, string $root, ProjectConfiguration $config, int $files, array $target, ?array $published, ?array $stage, RequestBudget $budget): HistoryGeneration
+    private function advance(PDO $db, string $project, string $root, ProjectConfiguration $config, int $files, array $target, ?array $published, ?array $stage, WorkBudget $budget): HistoryGeneration
     {
         $resume = $this->matches($stage, $target) && $stage['id'] !== '';
         if (!$resume) {
@@ -394,7 +394,7 @@ final readonly class HistoryIndex
         if ($stage['base'] !== $stage['head']) {
             // Reserve a quarter of remaining work for verifying the inputs
             // even when a read times out in the middle of a traversal.
-            $read = RequestBudget::start(intdiv(3 * $budget->waitMs(), 4), static fn(): int => hrtime(true));
+            $read = WorkBudget::start(intdiv(3 * $budget->waitMs(), 4), static fn(): int => hrtime(true));
             $this->ingest($db, $stage, $root, $config, $files, $read);
         } else {
             $stage['state'] = 'ready';
@@ -429,7 +429,7 @@ final readonly class HistoryIndex
      * their pages separately so cleanup never delays the pointer swap.
      * Another writer may already have advanced the watermark.
      */
-    private function retire(PDO $db, RequestBudget $budget): void
+    private function retire(PDO $db, WorkBudget $budget): void
     {
         try {
             $db->exec('BEGIN IMMEDIATE');
@@ -450,7 +450,7 @@ final readonly class HistoryIndex
      * @param array<string,mixed>|null $published
      * @param array<string,mixed> $target
      */
-    private function base(?array $published, array $target, string $root, int $files, RequestBudget $budget): ?string
+    private function base(?array $published, array $target, string $root, int $files, WorkBudget $budget): ?string
     {
         if (!$published || $published['scope'] !== $target['scope'] || $published['cutoff'] > $target['cutoff']) {
             return null;
@@ -477,7 +477,7 @@ final readonly class HistoryIndex
      *
      * @param array<string,mixed> $stage
      */
-    private function ingest(PDO $db, array &$stage, string $root, ProjectConfiguration $config, int $files, RequestBudget $budget): void
+    private function ingest(PDO $db, array &$stage, string $root, ProjectConfiguration $config, int $files, WorkBudget $budget): void
     {
         $reader = new HistoryReader($config, $files, $this->runner, $stage['offset'], preserveContinuity: true);
         $commit = $db->prepare('INSERT INTO commits VALUES (?,?,?,?,?)');
@@ -558,7 +558,7 @@ final readonly class HistoryIndex
             $published['head'],
             $cutoff,
             $published['offset'],
-            function (?RequestBudget $budget) use ($project, $root, $id): PDO {
+            function (?WorkBudget $budget) use ($project, $root, $id): PDO {
                 if ($this->current($project, $root, $budget)?->id !== $id) {
                     throw new RuntimeException('History no longer current.');
                 }

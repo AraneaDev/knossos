@@ -5,10 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Result;
 
 use Closure;
-use Knossos\Mcp\JsonRpc;
-use Knossos\Mcp\NextStepPlanner;
-use Knossos\Mcp\ResultBudget;
-use Knossos\Query\RequestBudget;
+use Knossos\Cancellation\Deadline;
 
 /** Fit one final wire result, including all qualifications and any continuation metadata. */
 final class BudgetedResult
@@ -19,7 +16,7 @@ final class BudgetedResult
      * @param array<string, mixed> $arguments
      * @param (Closure(ResultEnvelope): int)|null $measurer
      */
-    public static function fit(ResultEnvelope $result, int $bytes, string $profile, ?RequestBudget $budget = null, string $tool = '', array $arguments = [], ?Closure $measurer = null): ResultEnvelope
+    public static function fit(ResultEnvelope $result, int $bytes, string $profile, ?Deadline $budget = null, string $tool = '', array $arguments = [], ?Closure $measurer = null): ResultEnvelope
     {
         $encoder = new ResultBudget($profile, $result->evidenceTotal(), $bytes, $budget, $measurer);
         if (isset($result->data['brief_sections'])) {
@@ -37,7 +34,7 @@ final class BudgetedResult
      * fit a primary result cursor even when auxiliary citations cannot fit.
      * @param Closure(ResultEnvelope): ResultEnvelope $fit
      */
-    public static function reserve(ResultEnvelope $original, ResultEnvelope $preview, ResultEnvelope $first, Closure $fit, int $bytes, ?RequestBudget $budget = null, ?string $target = null): ?ResultEnvelope
+    public static function reserve(ResultEnvelope $original, ResultEnvelope $preview, ResultEnvelope $first, Closure $fit, int $bytes, ?Deadline $budget = null, ?string $target = null): ?ResultEnvelope
     {
         $reserved = [];
         $candidate = $first;
@@ -65,7 +62,7 @@ final class BudgetedResult
                 }
                 if ($count['more'] && !isset($attempted[$name]) && count(PageRows::list($original, $name)) > $count['shown']) {
                     $attempted[$name] = true;
-                    $reserved[$name] = NextStepPlanner::page($target ?? $original->projectId, $name, str_repeat('0', 64));
+                    $reserved[$name] = PageScope::action($target ?? $original->projectId, $name, str_repeat('0', 64));
                 }
             }
             if (count($reserved) === $before) {
@@ -93,7 +90,7 @@ final class BudgetedResult
      * @param array<string, array<string, mixed>> $reserved
      * @param Closure(ResultEnvelope): ResultEnvelope $fit
      */
-    private static function reachable(ResultEnvelope $preview, array &$reserved, Closure $fit, ?RequestBudget $budget): ResultEnvelope
+    private static function reachable(ResultEnvelope $preview, array &$reserved, Closure $fit, ?Deadline $budget): ResultEnvelope
     {
         do {
             $count = count($reserved);
@@ -138,7 +135,7 @@ final class BudgetedResult
      * Treat a nested analytical result as one unit. Try sections within their
      * preferred shares first, then offer the spare space in task order.
      */
-    private static function context(ResultEnvelope $result, ResultBudget $encoder, int $bytes, ?RequestBudget $budget): ResultEnvelope
+    private static function context(ResultEnvelope $result, ResultBudget $encoder, int $bytes, ?Deadline $budget): ResultEnvelope
     {
         $data = $result->data;
         $available = [];
@@ -147,7 +144,7 @@ final class BudgetedResult
             if (!isset($section['content'])) {
                 continue;
             }
-            $length = strlen(json_encode($section['content'], JsonRpc::WIRE_FLAGS));
+            $length = strlen(json_encode($section['content'], ResultWire::FLAGS));
             $available[$name] = $section + ['bytes' => $length];
             $data['context']['sections'][$name] = ['status' => 'truncated', 'reason' => 'total_budget', 'original_bytes' => $length];
         }
@@ -187,42 +184,5 @@ final class BudgetedResult
             $result->presentation,
             $result->bounds,
         );
-    }
-
-    /** Replace a claim whose mandatory fields cannot fit with a bounded retry instruction. */
-    public static function error(ResultEnvelope $result, int $bytes, string $profile): ResultEnvelope
-    {
-        $why = 'Retry with response_profile=full and max_bytes=100000, or narrow the request.';
-        $identity = strlen(json_encode([$result->projectId, $result->snapshotId], JsonRpc::WIRE_FLAGS)) <= 1000;
-        $error = new ResultEnvelope(
-            $identity ? $result->projectId : '',
-            $identity ? $result->snapshotId : '',
-            'Required fields exceed the response budget. ' . $why,
-            [],
-            truncated: true,
-            staleness: ['state' => $result->staleness['state'] ?? 'not_applicable'],
-            nextSteps: [['kind' => 'guidance', 'args' => [], 'why' => $why]],
-            answer: Answer::inconclusive('response_budget'),
-        );
-        $meta = ['max_bytes' => $bytes, 'response_profile' => $profile];
-        if (($result->meta['omitted_artifacts'] ?? null) === ['sarif']) {
-            $meta['omitted_artifacts'] = ['sarif'];
-            $export = self::measured($error->with(nextSteps: [...$result->nextSteps, ...$error->nextSteps], meta: $meta));
-            if ($export->meta['result_bytes'] <= $bytes) {
-                return $export;
-            }
-        }
-        return self::measured($error->with(meta: $meta));
-    }
-
-    /** Measure once with a single digit, then account for the width of the count itself. */
-    public static function measured(ResultEnvelope $result): ResultEnvelope
-    {
-        $meta = ['result_bytes' => 0] + ($result->meta ?? []);
-        $wire = $result->with(meta: $meta)->jsonSerialize();
-        $base = strlen(json_encode($wire, JsonRpc::WIRE_FLAGS)) - 1;
-        $length = $base + strlen((string) $base);
-        $meta['result_bytes'] = $base + strlen((string) $length);
-        return $result->with(meta: $meta, presentation: $wire['presentation'] ?? null);
     }
 }

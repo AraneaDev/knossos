@@ -75,7 +75,9 @@ php	src/Bundle/GraphBundleService.php
 php	src/Bundle/PortableGraphImporter.php
 php	src/Bundle/RedactionMap.php
 php	src/Cancellation/CancellationToken.php
+php	src/Cancellation/Deadline.php
 php	src/Cancellation/ScanCancelledException.php
+php	src/Cancellation/WorkBudget.php
 php	src/Classification/AbstractFrameworkRoleRule.php
 php	src/Classification/CertainConfidence.php
 php	src/Classification/ClassificationEngine.php
@@ -274,7 +276,6 @@ php	src/Mcp/QualityBudgetsSchema.php
 php	src/Mcp/QueryAdmission.php
 php	src/Mcp/ResourceService.php
 php	src/Mcp/ResponseOptions.php
-php	src/Mcp/ResultBudget.php
 php	src/Mcp/ResultEnricher.php
 php	src/Mcp/StaleScanRefresher.php
 php	src/Mcp/StdioServer.php
@@ -498,7 +499,12 @@ php	src/Result/PageScope.php
 php	src/Result/PageStore.php
 php	src/Result/PaneStatus.php
 php	src/Result/Presentation.php
+php	src/Result/ResponseLimits.php
+php	src/Result/ResultBudget.php
 php	src/Result/ResultEnvelope.php
+php	src/Result/ResultFactory.php
+php	src/Result/ResultWire.php
+php	src/Result/UsagePresentation.php
 php	src/Roots/AllowedRoots.php
 php	src/Roots/RootException.php
 php	src/Roots/RootGuard.php
@@ -1281,6 +1287,7 @@ php	tests/phpunit/Result/OperationKindsTest.php
 php	tests/phpunit/Result/PageStoreTest.php
 php	tests/phpunit/Result/PaneStatusContractTest.php
 php	tests/phpunit/Result/ResultEnvelopeTest.php
+php	tests/phpunit/Result/ResultFactoryTest.php
 php	tests/phpunit/Result/SurfaceParityTest.php
 php	tests/phpunit/Result/WorkflowParityTest.php
 php	tests/phpunit/Roots/AllowedRootsTest.php

@@ -7,6 +7,7 @@ namespace Knossos\Query;
 use InvalidArgumentException;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Roots\RootException;
 use Knossos\Store\ProjectRepository;
 use PDO;
@@ -96,7 +97,7 @@ final readonly class ProjectCatalogQueryService extends AbstractArchitectureQuer
         }
         $count = count($projects);
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             'catalog',
             '',
             $selection === 'ambiguous' ? 'Choose the active worktree and retry list_projects with its absolute path.' : sprintf('Found %d persisted project%s.', $count, $count === 1 ? '' : 's'),
@@ -110,9 +111,9 @@ final readonly class ProjectCatalogQueryService extends AbstractArchitectureQuer
                     'truncation_reason' => $truncated ? 'result_limit' : null,
                 ],
             ],
-            [],
-            [],
-            $truncated,
+            evidence: [],
+            warnings: [],
+            truncated: $truncated,
             answer: Answer::complete(),
             presentation: QueryCoverage::lists(['projects' => $projects], ['projects' => count($projects) + (int) $truncated]),
             bounds: ['limit' => $limit, 'offset' => $offset],
@@ -176,7 +177,7 @@ final readonly class ProjectCatalogQueryService extends AbstractArchitectureQuer
         ], $rows);
         [$snapshots, $truncated] = Page::cut($observed = $snapshots, $limit);
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'] ?? '',
             sprintf('Listed %d active or retained snapshot%s.', count($snapshots), count($snapshots) === 1 ? '' : 's'),

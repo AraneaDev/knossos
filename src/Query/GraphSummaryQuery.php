@@ -7,6 +7,7 @@ namespace Knossos\Query;
 use InvalidArgumentException;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Store\EnrichedFacts;
 use Knossos\Store\SnapshotFacts;
 use PDO;
@@ -41,7 +42,7 @@ final readonly class GraphSummaryQuery extends AbstractArchitectureQueryService
         $totalEdges = $this->scalar('SELECT COUNT(*) FROM edges WHERE project_id = :project' . SnapshotFacts::condition('edges'), $projectId);
 
         $found = array_map('count', $ranked);
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             sprintf('%s contains %d nodes and %d relationships.', $project['name'], $totalNodes, $totalEdges),
@@ -50,9 +51,9 @@ final readonly class GraphSummaryQuery extends AbstractArchitectureQueryService
                 ...array_map(static fn(array $rows): array => array_slice($rows, 0, $limit), $ranked),
                 'diagnostics' => $diagnostics,
             ],
-            [],
-            [],
-            max($found) > $limit,
+            evidence: [],
+            warnings: [],
+            truncated: max($found) > $limit,
             answer: Answer::complete(),
             presentation: QueryCoverage::lists($data, $found),
             bounds: ['limit' => $limit],
@@ -110,14 +111,14 @@ final readonly class GraphSummaryQuery extends AbstractArchitectureQueryService
                 }
             }
         }
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             sprintf('Listed %d architecture boundar%s.', count($boundaries), count($boundaries) === 1 ? 'y' : 'ies'),
             ['boundaries' => $boundaries, 'pagination' => ['offset' => $offset, 'next_offset' => $truncated ? $offset + $limit : null, 'truncation_reason' => $truncated ? 'result_limit' : null]],
-            $evidence,
-            [],
-            $truncated,
+            evidence: $evidence,
+            warnings: [],
+            truncated: $truncated,
             answer: Answer::complete(),
             ranked: ['boundaries' => $observed],
             presentation: QueryCoverage::lists(['boundaries' => $boundaries], ['boundaries' => count($boundaries) + (int) $truncated]) + $samples,

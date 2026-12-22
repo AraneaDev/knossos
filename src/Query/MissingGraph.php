@@ -7,6 +7,7 @@ namespace Knossos\Query;
 use InvalidArgumentException;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 
 /** A known project has no active snapshot to query. */
 final class MissingGraph extends InvalidArgumentException
@@ -20,7 +21,7 @@ final class MissingGraph extends InvalidArgumentException
     /** Explain how to acquire the graph without implying a successful empty search. */
     public function result(): ResultEnvelope
     {
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $this->projectId,
             '',
             'No active snapshot. Run knossos scan <project-path> or scan_project on an allowed root first.',

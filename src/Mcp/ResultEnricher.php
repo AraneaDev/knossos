@@ -10,6 +10,7 @@ use Knossos\Query\StalenessProbe;
 use Knossos\Query\StalenessSnapshot;
 use Knossos\Query\TestRelevance;
 use Knossos\Result\BudgetedResult;
+use Knossos\Result\ResultBudget;
 use Knossos\Result\ResultEnvelope;
 
 /**

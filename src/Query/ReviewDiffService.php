@@ -10,6 +10,7 @@ use Knossos\Configuration\ProjectConfigurationLoader;
 use Knossos\Result\Answer;
 use Knossos\Result\Presentation;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use PDO;
 use Throwable;
 
@@ -141,7 +142,7 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
         $answer = Answer::aggregate([$scope, $policyAnswer, $qualityGate->answer, $cycleAnswer]);
         $sectionEvidence = array_merge(...array_map(static fn(ReviewSection $section): array => $section->evidence, $sections));
         $evidence = [...$change->ranked['evidence'], ...$sectionEvidence];
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             self::summaryLine($change, count($impactedIds), $policyData, $qualityGate),
@@ -160,9 +161,9 @@ final readonly class ReviewDiffService extends AbstractArchitectureQueryService
                 // not the change's truncation reasons, which its section carries.
                 'bounds' => ['timeout_ms' => $timeoutMs] + array_diff_key($change->data['bounds'], ['truncation_reasons' => true]) + ['cycle_scan_limit' => 100],
             ],
-            array_slice($evidence, 0, 100),
-            array_values(array_unique([...$change->warnings, ...array_merge(...array_map(static fn(ReviewSection $section): array => $section->warnings, $sections))])),
-            $changeReasons !== [] || $policyCheck->truncated || $qualityGate->truncated || $cycles->truncated,
+            evidence: array_slice($evidence, 0, 100),
+            warnings: array_values(array_unique([...$change->warnings, ...array_merge(...array_map(static fn(ReviewSection $section): array => $section->warnings, $sections))])),
+            truncated: $changeReasons !== [] || $policyCheck->truncated || $qualityGate->truncated || $cycles->truncated,
             answer: $answer,
             presentation: QueryCoverage::lists($data['change'], ['impacted_components' => count($impactedIds), 'direct_components' => $change->presentation['direct_components']['found']], 'change.')
                 + QueryCoverage::lists($policyCheck->data, ['violations_touching_change' => $policyCheck->data['touching_violation_count'] ?? 0], 'policy_check.')

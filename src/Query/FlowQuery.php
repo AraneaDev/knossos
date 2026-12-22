@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use Knossos\Enrichment\Profiles;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Store\ChunkedInQuery;
 
 /**
@@ -153,7 +154,7 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
             $warnings[] = self::AMBIGUOUS_ADVICE;
         }
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $project['id'],
             $project['active_scan_id'],
             $unmatched === []
@@ -165,8 +166,8 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
                 'paths' => [],
                 'profile_filter' => ['requested' => $profile, 'pruned_branches' => 0],
             ],
-            [],
-            $warnings,
+            evidence: [],
+            warnings: $warnings,
             answer: Answer::inconclusive($unmatched === [] ? 'ambiguous_target' : 'unmatched_target'),
             presentation: QueryCoverage::lists(['from.candidates' => $fromCandidates, 'to.candidates' => $toCandidates, 'paths' => []]),
         );
@@ -457,7 +458,7 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
         $summary .= self::prunedSentence($profileFilter['forward_pruned_branches'] ?? 0, ' in the forward search');
 
         $shown = count($flow['paths']);
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $project['id'],
             $project['active_scan_id'],
             $summary . ($shown < $found ? sprintf(' Showing %d of %d paths.', $shown, $found) : ''),
@@ -465,9 +466,9 @@ final readonly class FlowQuery extends AbstractArchitectureQueryService
                 'bounds' => $bounds + ['truncation_reason' => $truncationReasons[0] ?? null, 'truncation_reasons' => $truncationReasons],
                 'profile_filter' => $profileFilter,
             ],
-            $evidence,
-            ['Flows are plausible statically supported paths, not proof of runtime execution.'],
-            $truncation->any(),
+            evidence: $evidence,
+            warnings: ['Flows are plausible statically supported paths, not proof of runtime execution.'],
+            truncated: $truncation->any(),
             answer: $answer,
             presentation: QueryCoverage::lists($flow, ['paths' => $found]),
             bounds: $bounds,

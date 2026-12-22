@@ -11,6 +11,7 @@ use Knossos\Result\Answer;
 use Knossos\Result\BudgetedResult;
 use Knossos\Result\Presentation;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use PDO;
 
 /**
@@ -140,7 +141,7 @@ final readonly class ArchitectureContextService extends AbstractArchitectureQuer
             $ranked['historical_suggestions'] = $leads;
             $presentation += QueryCoverage::lists($history, ['historical_suggestions' => count($leads)]);
         }
-        $result = new ResultEnvelope(
+        $result = ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             $skipped !== [] || $cut ? 'The deadline expired before all architecture context sections could be read.' : sprintf('Built bounded architecture context for %s.', $taskDescription === '' ? implode(', ', $files) : $taskDescription),
@@ -149,11 +150,11 @@ final readonly class ArchitectureContextService extends AbstractArchitectureQuer
                     'max_bytes' => $maxBytes, 'allocations' => $allocations,
                     'dossier_candidates' => count($dossierIds), 'dossiers_included' => count($dossiers),
                 ]],
-            [],
-            $includeSource
+            evidence: [],
+            warnings: $includeSource
                 ? ['Context sections are bounded static evidence and may omit dynamic runtime behavior.', 'Source snippets are read from the working tree now and may differ from the scanned graph.']
                 : ['Context sections are bounded static evidence and may omit dynamic runtime behavior.'],
-            $skipped !== [] || $cut,
+            truncated: $skipped !== [] || $cut,
             historyGeneration: $relevance->generation,
             ranked: $ranked,
             answer: Answer::aggregate($answers),

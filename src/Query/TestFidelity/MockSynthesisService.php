@@ -11,6 +11,7 @@ use Knossos\Query\QueryCoverage;
 use Knossos\Query\SignatureLine;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Scanner\PackagedLanguages;
 use Knossos\Scanner\Protocol\NodeFact;
 use Knossos\TestFidelity\Synthesis\{FrameworkChoice, MockMember, MockMembers, MockTemplate, PhpTemplate, PythonTemplate, RustTemplate, TypeScriptTemplate};
@@ -81,7 +82,7 @@ final readonly class MockSynthesisService extends AbstractArchitectureQueryServi
         }, $members->members);
         $omitted = count($members->omitted);
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             sprintf('%s mock of %s (%s): %d member%s%s, %s.', $choice['framework'], $target->canonicalName, $choice['source'], count($rendered), count($rendered) === 1 ? '' : 's', $omitted === 0 ? '' : sprintf(', %d omitted', $omitted), $complete ? 'complete' : 'incomplete'),

@@ -13,6 +13,7 @@ use Knossos\Git\HistoryIndex;
 use Knossos\Result\Answer;
 use Knossos\Result\Presentation;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Scanner\Protocol\RelativePath;
 use Knossos\Store\SharedNodeKinds;
 use PDO;
@@ -69,14 +70,14 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         $target = $impact->data['target'] ?? null;
         if (!is_array($target)) {
             $unmatched = ($impact->data['candidates'] ?? null) === [];
-            return new ResultEnvelope(
+            return ResultFactory::analysis(
                 $projectId,
                 $project['active_scan_id'],
                 $unmatched ? sprintf('No component matched "%s".', $symbol) : 'Change-aware impact requires one unambiguous component.',
                 ['impact' => $impact->data, 'git' => ['available' => false, 'reason' => $unmatched ? 'unmatched_target' : 'ambiguous_target'], 'risk_ranking' => []],
-                $impact->evidence,
-                $impact->warnings,
-                $impact->truncated,
+                evidence: $impact->evidence,
+                warnings: $impact->warnings,
+                truncated: $impact->truncated,
                 answer: $impact->answer,
                 presentation: QueryCoverage::lists($impact->data, prefix: 'impact.') + QueryCoverage::lists(['risk_ranking' => []]),
             );
@@ -133,7 +134,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $history->reasons() !== [] => sprintf(' with limited Git history (%d of %d days, %s).', $gitMetadata['covered_days'], $sinceDays, implode(', ', $history->reasons())),
             default => ' with recent Git change signals.',
         };
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             $summary,
@@ -143,9 +144,9 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                     'formula' => '3 * commit_count + author_count + max_depth + 1 - distance',
                     'context_only' => 'last_changed_at and fan_in (distinct dependent files). Missing counts contribute no points.',
                 ]],
-            $evidence,
-            $warnings,
-            $impact->truncated || ($gitMetadata['available'] && $history->reasons() !== []),
+            evidence: $evidence,
+            warnings: $warnings,
+            truncated: $impact->truncated || ($gitMetadata['available'] && $history->reasons() !== []),
             historyGeneration: $gitMetadata['generation'],
             answer: $answer,
             presentation: QueryCoverage::lists(['risk_ranking' => $ranking]) + QueryCoverage::lists($impact->data, array_map(static fn(array $counts): int => $counts['found'], $impact->presentation), 'static_impact.'),
@@ -249,7 +250,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         ksort($entryPoints, SORT_STRING);
         $evidence = self::citations($changeSet['observed']);
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             ChangeImpactReport::summary($answer, count($files), count($direct), $found)
@@ -258,9 +259,9 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 'impacted_components' => $impacted, 'entry_points' => array_values($entryPoints), 'git' => $git,
                 'bounds' => ['max_files' => self::MAX_FILES, 'max_direct_components' => self::MAX_DIRECT_COMPONENTS, 'limit' => $limit, 'max_depth' => $maxDepth, 'timeout_ms' => $timeoutMs,
                     'truncation_reasons' => array_values(array_unique(array_filter($reasons, static fn(?string $reason): bool => $reason !== null)))]],
-            array_slice($evidence, 0, self::MAX_EVIDENCE),
-            array_values(array_unique($warnings)),
-            $truncated,
+            evidence: array_slice($evidence, 0, self::MAX_EVIDENCE),
+            warnings: array_values(array_unique($warnings)),
+            truncated: $truncated,
             answer: $answer,
             presentation: QueryCoverage::lists($data, ['impacted_components' => $found, 'direct_components' => $changeSet['direct_found']])
                 + ['evidence' => Presentation::list($changeSet['direct_found'], min(count($direct), self::MAX_EVIDENCE))],
@@ -311,16 +312,16 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
 
         $answer = ChangeImpactReport::answer($reasons, $changeSet['unresolved'], $impacted !== [] || ($direct !== [] && $reach['truncation_reasons'] === []));
         $evidence = self::citations($changeSet['observed']);
-        return [new ResultEnvelope(
+        return [ResultFactory::analysis(
             $projectId,
             $changeSet['project']['active_scan_id'],
             ChangeImpactReport::summary($answer, count($changeSet['files']), count($direct), count($impacted)),
             $data = [...ChangeImpactReport::recovery($reach, $answer), 'changed_files' => $changeSet['files'], 'unresolved_files' => $changeSet['unresolved'], 'direct_components' => $direct,
                 'impacted_components' => array_slice($impacted, 0, $limit), 'git' => $changeSet['git'],
                 'bounds' => ['max_files' => self::MAX_FILES, 'max_direct_components' => self::MAX_DIRECT_COMPONENTS, 'limit' => $limit, 'max_depth' => $maxDepth, 'timeout_ms' => $timeoutMs, 'truncation_reasons' => $reasons]],
-            array_slice($evidence, 0, self::MAX_EVIDENCE),
-            $warnings,
-            $reasons !== [],
+            evidence: array_slice($evidence, 0, self::MAX_EVIDENCE),
+            warnings: $warnings,
+            truncated: $reasons !== [],
             answer: $answer,
             presentation: QueryCoverage::lists($data, ['impacted_components' => count($impacted), 'direct_components' => $changeSet['direct_found']])
                 + ['evidence' => Presentation::list($changeSet['direct_found'], min(count($direct), self::MAX_EVIDENCE))],
@@ -428,7 +429,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         }
 
         $routes = QueryCoverage::routePreviews($testFiles, 'test_files') + QueryCoverage::routePreviews($wiredFiles, 'test_files_via_wiring');
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $changeSet['project']['active_scan_id'],
             $summary,
@@ -445,9 +446,9 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                     'test_files_found' => $found, 'test_files_via_wiring_found' => $foundWired, 'truncation_reasons' => $reasons,
                 ],
             ],
-            array_slice($evidence, 0, min(count($testFiles), self::MAX_EVIDENCE)),
-            [TestRelevance::LIMITATION],
-            $reasons !== [],
+            evidence: array_slice($evidence, 0, min(count($testFiles), self::MAX_EVIDENCE)),
+            warnings: [TestRelevance::LIMITATION],
+            truncated: $reasons !== [],
             answer: $answer,
             presentation: QueryCoverage::lists($data, ['test_files' => $found, 'test_files_via_wiring' => $foundWired]) + $routes
                 + ['evidence' => Presentation::list($found, min(count($testFiles), self::MAX_EVIDENCE))],

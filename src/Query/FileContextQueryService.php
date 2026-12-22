@@ -7,6 +7,7 @@ namespace Knossos\Query;
 use Closure;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use PDO;
 
 /**
@@ -38,7 +39,7 @@ final readonly class FileContextQueryService extends AbstractArchitectureQuerySe
         if ($context['status'] !== 'ok' && ProjectFile::exists($root, $relative)) {
             // A CI script, a workflow, a config file: part of the project, never
             // scanned. What git knows about it still answers "what changed here".
-            return new ResultEnvelope(
+            return ResultFactory::analysis(
                 $projectId,
                 $project['active_scan_id'],
                 sprintf('%s is a project file Knossos does not scan, so it has no components or dependents; its latest commits are listed. A note on it makes it a file component on the next scan.', $relative),
@@ -50,7 +51,7 @@ final readonly class FileContextQueryService extends AbstractArchitectureQuerySe
         if ($context['status'] !== 'ok' || !is_array($file) || $context['project_id'] !== $projectId) {
             $status = $context['status'] === 'ok' ? 'not-found' : $context['status'];
 
-            return new ResultEnvelope(
+            return ResultFactory::analysis(
                 $projectId,
                 $project['active_scan_id'],
                 sprintf('%s is not in the graph: not a source file Knossos scans, or not scanned yet.', $relative),
@@ -73,17 +74,17 @@ final readonly class FileContextQueryService extends AbstractArchitectureQuerySe
         $testAnswer = $tests->answer ?? throw new \LogicException();
         $policyAnswer = $error === null ? Answer::complete() : Answer::inconclusive('configuration_unavailable');
         $found = $tests->presentation['test_files']['found'] + $tests->presentation['test_files_via_wiring']['found'];
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             sprintf('%s%s: %d dependent file%s, %d declared rule%s.', $relative, $boundary === null ? '' : ' (' . $boundary . ')', $file['dependents']['count'], $file['dependents']['count'] === 1 ? '' : 's', count($policies), count($policies) === 1 ? '' : 's')
             // A file nothing imports may be one a workflow or a manifest runs.
             . ($file['entered_by'] === [] ? '' : sprintf(' Run by %s.', implode(', ', $file['entered_by']))),
             ['status' => 'ok', 'path' => $relative, 'file' => $file, 'policies' => $policies, 'sections' => ['tests' => $testAnswer->jsonSerialize(), 'policies' => $policyAnswer->jsonSerialize()]],
-            [],
+            evidence: [],
             // No rules listed because none could be read is not no rules: the warning says which.
-            $error === null ? [] : [sprintf('The project\'s knossos.json could not be read, so no declared rules are listed: %s', $error)],
-            $file['tests']['more'],
+            warnings: $error === null ? [] : [sprintf('The project\'s knossos.json could not be read, so no declared rules are listed: %s', $error)],
+            truncated: $file['tests']['more'],
             answer: Answer::aggregate([Answer::complete(), $testAnswer, $policyAnswer]),
             ranked: $ranked,
             historyGeneration: $tests->historyGeneration,

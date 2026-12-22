@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Knossos\Runtime;
 
-use Knossos\Mcp\Protocol\Profile20251125;
 use Knossos\Roots\AllowedRoots;
 use Knossos\Scanner\Worker\NdjsonRpcChannel;
 use Knossos\Scanner\Worker\WorkerErrorCode;
@@ -16,6 +15,9 @@ use Throwable;
 /** Compare user registrations to the CLI without opening any configured graph or starting a client. */
 final readonly class ClientDiagnostics
 {
+    /** Probe the legacy handshake supported by older installations, independent of server negotiation. */
+    private const PROBE_VERSION = '2025-11-25';
+
     public function __construct(private string $installationRoot, private string $databasePath, private int $timeoutMs = 4000) {}
 
     /**
@@ -171,11 +173,11 @@ final readonly class ClientDiagnostics
     {
         $deadline = $channel->beginRequest();
         $channel->send(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'initialize', 'params' => [
-            'protocolVersion' => Profile20251125::VERSION, 'capabilities' => (object) [],
+            'protocolVersion' => self::PROBE_VERSION, 'capabilities' => (object) [],
             'clientInfo' => ['name' => 'knossos-doctor', 'version' => Version::CURRENT],
         ]]);
         $hello = $channel->readMessage($deadline);
-        if (isset($hello['error']) || ($hello['id'] ?? null) !== 1 || ($hello['result']['protocolVersion'] ?? null) !== Profile20251125::VERSION
+        if (isset($hello['error']) || ($hello['id'] ?? null) !== 1 || ($hello['result']['protocolVersion'] ?? null) !== self::PROBE_VERSION
             || ($hello['result']['serverInfo']['name'] ?? null) !== 'knossos') {
             return null;
         }

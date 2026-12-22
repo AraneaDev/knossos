@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Git;
 
-use Knossos\Query\RequestBudget;
+use Knossos\Cancellation\WorkBudget;
 use PDO;
 
 /** Bounded reclamation of unpublished batches and expired activity. */
@@ -16,7 +16,7 @@ final class HistoryRetention
      *
      * @param array<string,mixed>|null $published
      */
-    public static function clean(PDO $db, ?array $published, RequestBudget $budget, bool $abandon): bool
+    public static function clean(PDO $db, ?array $published, WorkBudget $budget, bool $abandon): bool
     {
         $high = $published['batch'] ?? 0;
         $removed = false;
@@ -56,7 +56,7 @@ final class HistoryRetention
     }
 
     /** Retain only path transitions needed to trace older in-window activity. */
-    private static function compact(PDO $db, int $high, int $cutoff, RequestBudget $budget): bool
+    private static function compact(PDO $db, int $high, int $cutoff, WorkBudget $budget): bool
     {
         $next = $db->prepare('SELECT batch,position FROM commits WHERE timestamp < ? AND batch <= ? LIMIT 1');
         $drop = $db->prepare("DELETE FROM memberships WHERE batch=? AND position=? AND kind NOT IN ('A','D','C','R')");

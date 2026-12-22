@@ -8,14 +8,13 @@ use Closure;
 use InvalidArgumentException;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Store\SnapshotBounds;
 use Knossos\Store\SnapshotFacts;
 use Knossos\Store\SqliteValues;
 use PDO;
 
-/**
- * Stream snapshot changes for snapshot_diff and architecture_trends release notes.
- */
+/** Stream snapshot changes for snapshot_diff and architecture_trends release notes. */
 final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
 {
     private SnapshotResolver $snapshots;
@@ -119,7 +118,7 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
         $testFindings = $findings['section'];
         $testAnswer = isset($testFindings['counts']) ? Answer::complete() : Answer::notEvaluated('findings_not_recorded');
         $presentation += QueryCoverage::lists($testFindings, $testFindings['counts'] ?? [], 'test_findings.');
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $to['metadata']['scan_id'],
             sprintf('Compared snapshots with %d added, removed, changed, or moved fact%s.', $total, $total === 1 ? '' : 's'),

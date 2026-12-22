@@ -6,6 +6,7 @@ namespace Knossos\Bundle;
 
 use InvalidArgumentException;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Store\ProjectRepository;
 use PDO;
 use Throwable;
@@ -139,7 +140,7 @@ final readonly class GraphBundleService
             $this->pdo->exec('ROLLBACK');
             throw $error;
         }
-        return new ResultEnvelope($projectId, $scanId, sprintf('Imported %d portable graph facts.', $factCount), ['fact_count' => $factCount, 'redaction' => $manifest['redaction'] ?? 'unknown', 'root_imported' => false]);
+        return ResultFactory::operation($projectId, $scanId, sprintf('Imported %d portable graph facts.', $factCount), ['fact_count' => $factCount, 'redaction' => $manifest['redaction'] ?? 'unknown', 'root_imported' => false]);
     }
 
     /**

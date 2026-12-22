@@ -13,8 +13,8 @@ use Knossos\Query\AbstractArchitectureQueryService;
 use Knossos\Query\ProjectFile;
 use Knossos\Query\ProjectRelativePath;
 use Knossos\Query\QueryCoverage;
-use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Scan\Conventions\PathParts;
 use Knossos\Scan\Conventions\SupportThreshold;
 use Knossos\Scan\Conventions\TestPathPattern;
@@ -97,14 +97,14 @@ final readonly class CreationBriefQueryService extends AbstractArchitectureQuery
             'signature' => $this->signature($placement, $conventions, $gates, $expected['pattern'] ?? null, $goesWith),
         ];
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             sprintf('New file in %s: %d conventions, %d gates.', $placement['boundary'] ?? ($directory === '' ? '.' : $directory), count($conventions), count($gates)),
             $data,
-            [],
-            $warnings,
-            answer: $readable ? Answer::complete() : Answer::partial('configuration_unavailable'),
+            evidence: [],
+            warnings: $warnings,
+            answer: QueryCoverage::search($readable ? [] : ['configuration_unavailable'], true),
             ranked: ['neighbours' => $ranked],
             presentation: QueryCoverage::lists($data, ['neighbours' => count($candidates)]) + QueryCoverage::lists($placement, prefix: 'placement.'),
         );

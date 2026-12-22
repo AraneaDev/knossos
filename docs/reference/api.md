@@ -4,6 +4,11 @@ This file is generated from enforced PHP interface docblocks and the isolated PH
 
 ## PHP extension interfaces
 
+### `Knossos\Cancellation\Deadline`
+
+- `spent(): bool`: Report whether work time has expired, leaving only the formatting reserve
+- `remainingMs(): int`: Return whole milliseconds remaining, including the formatting reserve
+
 ### `Knossos\Classification\ClassificationRule`
 
 - `id(): string`: Return the stable identifier recorded as classification provenance

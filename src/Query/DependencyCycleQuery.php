@@ -7,6 +7,7 @@ namespace Knossos\Query;
 use InvalidArgumentException;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Store\ChunkedInQuery;
 use Knossos\Store\EnrichedFacts;
 use Knossos\Store\NodeQueries;
@@ -14,11 +15,9 @@ use Knossos\Store\NodeQueries;
 /**
  * Dependency cycles: the strongly connected components of the selected dependency graph.
  *
- * Its own class because three answers lean on it: `dependency_cycles` itself,
- * the cycle signal `architecture_health` folds into its hotspots, and the
- * cycles `review_diff` reports. Each reaches the same search with the same
- * bounds, so none of them can come to count a cycle the others do not. A
- * cycle is a fact about native code, so enriched edges never close one
+ * `dependency_cycles`, `architecture_health` and `review_diff` use the same
+ * bounded search to keep cycle counts consistent. Only native edges
+ * can close cycles. The search therefore excludes enriched facts
  * ({@see EnrichedFacts}). The graph is built by {@see CycleGraphBuilder},
  * from rows this class reads or from rows `architecture_health` read for its
  * degrees and handed on ({@see self::listing()}).
@@ -219,7 +218,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
         }
 
         [$summary, $searchSummary] = $this->cyclesSummary($project['id'], $search, $read, $answer);
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $project['id'],
             $project['active_scan_id'],
             $summary,
@@ -237,14 +236,14 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
                 ] + ($withinType ? ['within_type_total' => $search['within_type_total'], 'within_type_truncated' => $search['within_type_truncated']] : [])
                     + ($search['touching_total'] === null ? [] : ['touching_total' => $search['touching_total']]),
             ],
-            $search['evidence'],
-            [
+            evidence: $search['evidence'],
+            warnings: [
                 'Cycles are derived from the selected static dependency relationships and confidence threshold.',
                 'Imports and re-exports that carry only types are erased at compile time and are not treated as dependencies, so a loop closed by nothing but `import type` is not reported.',
                 ...($search['include_deferred_imports'] ? [] : ['Imports that run only when the code around them is called (a Python import inside a function body) close no cycle when the modules load and are left out. Pass include_deferred_imports to keep them.']),
                 ...($includeFacades ? [] : ['Re-export facades are left out: `re_exports` edges and imports between a module and its own ancestor (a parent re-exporting its children while they import shared items back through it). Pass include_facades to keep them.']),
             ],
-            $truncationReasons !== [],
+            truncated: $truncationReasons !== [],
             answer: $answer,
             presentation: $presentation,
             bounds: $bounds + ['offset' => $offset],

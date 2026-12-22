@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use Knossos\Classification\ToolConfigModuleRule;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Store\ChunkedInQuery;
 use PDO;
 
@@ -104,7 +105,7 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
             $summary = sprintf('The walk from the tests was truncated (%s). %d of %d %s remain unreached so far.', implode(', ', $reasons), $total, $scope, $noun);
         }
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             $summary,
@@ -117,11 +118,11 @@ final readonly class UntestedQueryService extends AbstractArchitectureQueryServi
                 'offset' => $offset,
                 'bounds' => ['visited' => count($walk['reached']), 'max_nodes' => $maxNodes, 'truncation_reasons' => $reasons],
             ],
-            [],
-            [
+            evidence: [],
+            warnings: [
                 'A program a test runs as a process is reached only when the test names its file or, in Rust, the binary through env!("CARGO_BIN_EXE_<name>"); one whose path comes from an environment variable or a script cannot be seen, so its entry point and what only it calls are listed here although the tests run them.',
             ],
-            $reasons !== [] || $offset + count($page) < $total,
+            truncated: $reasons !== [] || $offset + count($page) < $total,
             answer: QueryCoverage::search($reasons, $walk['reached'] !== []),
             presentation: QueryCoverage::lists([$granularity => $page], [$granularity => $total]),
             ranked: [$granularity => $offset === 0 ? $entries : array_slice($entries, $offset)],

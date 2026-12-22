@@ -5,9 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Result;
 
 use Closure;
-use Knossos\Mcp\JsonRpc;
-use Knossos\Mcp\ResponseOptions;
-use Knossos\Query\RequestBudget;
+use Knossos\Cancellation\Deadline;
 use PDO;
 use Throwable;
 
@@ -49,7 +47,7 @@ final readonly class PageStore
      * @param list<mixed> $rows
      * @param array<string, array<string, array<string, mixed>>> $legends
      */
-    public function put(PageScope $scope, array $rows, int $offset, array $legends = [], ?Closure $projectRow = null, ?RequestBudget $budget = null): ?string
+    public function put(PageScope $scope, array $rows, int $offset, array $legends = [], ?Closure $projectRow = null, ?Deadline $budget = null): ?string
     {
         $total = count($rows);
         if ($this->path === null || !array_is_list($rows) || $offset < 0 || $offset >= $total || $total - $offset > self::MAX_ROWS) {
@@ -65,7 +63,7 @@ final readonly class PageStore
                 return null;
             }
             // Rows are indivisible. Reserve space for the qualified envelope and next action.
-            $rowLimit = ResponseOptions::CEILINGS['full'] - strlen($identity) - 4096;
+            $rowLimit = ResponseLimits::CEILINGS['full'] - strlen($identity) - 4096;
             $bytes = strlen($identity);
             $refs = [];
             $parts = explode('.', $scope->section);
@@ -285,7 +283,7 @@ final readonly class PageStore
     /** Encode once for both byte accounting and storage. */
     private static function json(mixed $value): string
     {
-        return json_encode($value, JsonRpc::WIRE_FLAGS | JSON_PRESERVE_ZERO_FRACTION, 32);
+        return json_encode($value, ResultWire::FLAGS | JSON_PRESERVE_ZERO_FRACTION, 32);
     }
 
     /**

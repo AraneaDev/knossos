@@ -8,6 +8,7 @@ use Closure;
 use InvalidArgumentException;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Scanner\Protocol\ConfidenceRank;
 use Knossos\Store\EdgeQueries;
 use Knossos\Store\EnrichedFacts;
@@ -328,7 +329,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         ];
         $answer = Answer::aggregate($sections);
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $project['id'],
             $project['active_scan_id'],
             ($answer->state === 'complete' ? '' : QueryCoverage::cause($answer) . ' ') . self::healthSummary(count($hubs), count($hotspots), $candidatesTotal, count($deadCandidates), $testOnlyCandidates, $probableCandidates, $truncationReasons, $candidateTruncationReasons) . self::untypedSummary($found['untyped_receiver'], $bounds['include_untyped_receiver']),
@@ -367,13 +368,13 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
                     'cycle_scan_truncated' => $result['cycle_scan_truncated'], 'truncation_reasons' => $truncationReasons,
                 ],
             ],
-            $evidence,
-            [
+            evidence: $evidence,
+            warnings: [
                 'Hotspots are static structural signals, not change-frequency or defect predictions.',
                 'Dead-code results are candidates only; reflection, configuration, templates, registry arrays, callbacks, dispatch tables, and framework conventions may reference a component without a visible static edge.',
                 'Each candidate carries a reachability class: `unreferenced` means nothing references it at all, `test_only` means the only references come from test code. Components reached by convention — controllers, commands, entry points, config — are excluded rather than reported, and counted in bounds.excluded_convention_discovered.',
             ],
-            $truncation->any(),
+            truncated: $truncation->any(),
             answer: $answer,
             ranked: ['hubs' => $ranked['hub_ids'], 'static_hotspots' => $ranked['hotspot_ids']],
             presentation: QueryCoverage::lists($data, ['hubs' => $ranked['hub_total'], 'static_hotspots' => $ranked['hotspot_total'], 'dead_code_candidates' => $candidatesTotal]),
@@ -441,7 +442,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         }
         $excluded = $found['excluded'];
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $project['id'],
             $project['active_scan_id'],
             $summary,
@@ -466,12 +467,12 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
                     'annotated_intentional' => $excluded['annotated_intentional'] ?? 0,
                 ],
             ],
-            [],
-            [
+            evidence: [],
+            warnings: [
                 'Dead-code results are candidates only; reflection, configuration, templates, registry arrays, callbacks, dispatch tables, and framework conventions may reference a component without a visible static edge.',
                 'reason_code names why a candidate is only possible: `framework_role` (a framework role may reach it by convention), `dynamic_origin` (it was found by a fallback, not the syntax tree), `untyped_receiver`, `shape_contract`, `uncontracted_literal`, `external_ancestor`, `macro_items` (a module invoking a macro among its items, whose expansion is not seen) or `implicit_protocol`; `unreferenced` or `test_only` when nothing qualifies it. inspect_component or the full answer gives the reason in words.',
             ],
-            $found['truncated'] || $candidateTruncationReasons !== [],
+            truncated: $found['truncated'] || $candidateTruncationReasons !== [],
             answer: QueryCoverage::search(array_values(array_diff($candidateTruncationReasons, ['result_limit'])), $found['total'] > 0),
             presentation: QueryCoverage::lists(['dead_code_candidates' => $compact], ['dead_code_candidates' => $found['total']]),
             bounds: $bounds,

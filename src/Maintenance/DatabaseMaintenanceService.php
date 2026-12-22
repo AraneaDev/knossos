@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use InvalidArgumentException;
 use Knossos\Notes\{NotesFile, NotesTransferService};
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Scan\{ProjectScanService, ProjectScanner, ScanOptions};
 use Knossos\Scan\ProjectWriterLease;
 use Knossos\Scan\ProjectWriterLock;
@@ -53,7 +54,7 @@ final readonly class DatabaseMaintenanceService
         }
         $result = (new NotesTransferService($this->pdo))->export($projectId, $real, $file ?? self::defaultFile($real));
 
-        return new ResultEnvelope(
+        return ResultFactory::operation(
             $projectId,
             '',
             sprintf('Exported %d %s to %s.', $result['total'], $result['total'] === 1 ? 'note' : 'notes', $result['file']) . ($result['replaced'] ? ' (replaced the previous file)' : ''),
@@ -99,7 +100,7 @@ final readonly class DatabaseMaintenanceService
             $summary = sprintf('Imported %d %s into %s (%s).', $done, $done === 1 ? 'note' : 'notes', $real, $counts);
         }
 
-        return new ResultEnvelope(
+        return ResultFactory::operation(
             $projectId,
             '',
             $summary,
@@ -131,14 +132,14 @@ final readonly class DatabaseMaintenanceService
         $project = $this->project($projectId);
         $counts = $this->projectCounts($projectId);
         if (!$execute) {
-            return new ResultEnvelope($projectId, $project['active_scan_id'] ?? '', 'Dry run: project would be removed.', [
+            return ResultFactory::operation($projectId, $project['active_scan_id'] ?? '', 'Dry run: project would be removed.', [
                 'executed' => false, 'project' => ['id' => $projectId, 'name' => $project['name']], 'counts' => $counts,
             ], warnings: ['Set execute=true to permanently remove this project and its stored graph.']);
         }
 
         (new HistoryRetirement($this->pdo))->remove($projectId);
 
-        return new ResultEnvelope($projectId, $project['active_scan_id'] ?? '', 'Project and stored graph removed.', [
+        return ResultFactory::operation($projectId, $project['active_scan_id'] ?? '', 'Project and stored graph removed.', [
             'executed' => true, 'project' => ['id' => $projectId, 'name' => $project['name']], 'removed' => $counts,
         ]);
     }
@@ -210,7 +211,7 @@ final readonly class DatabaseMaintenanceService
             }
         }
 
-        return new ResultEnvelope(
+        return ResultFactory::operation(
             $projectId,
             $project['active_scan_id'] ?? '',
             sprintf('%s %d stale scan%s.', $execute ? 'Removed' : 'Dry run: would remove', count($removable), count($removable) === 1 ? '' : 's'),
@@ -229,7 +230,7 @@ final readonly class DatabaseMaintenanceService
         if ($action === 'integrity') {
             $rows = $this->pdo->query('PRAGMA integrity_check(100)')->fetchAll(PDO::FETCH_COLUMN);
             $ok = $rows === ['ok'];
-            return new ResultEnvelope('database', '', $ok ? 'Database integrity check passed.' : 'Database integrity check reported problems.', [
+            return ResultFactory::operation('database', '', $ok ? 'Database integrity check passed.' : 'Database integrity check reported problems.', [
                 'action' => $action, 'executed' => true, 'ok' => $ok, 'results' => $rows,
             ], warnings: $ok ? [] : ['Restore from a verified backup before attempting manual repair.']);
         }
@@ -239,7 +240,7 @@ final readonly class DatabaseMaintenanceService
             if ($action === 'backup') {
                 $data['target'] = $this->backupTarget($backupName);
             }
-            return new ResultEnvelope('database', '', sprintf('Dry run: database %s would run.', $action), $data, warnings: ['Set execute=true to perform this maintenance action.']);
+            return ResultFactory::operation('database', '', sprintf('Dry run: database %s would run.', $action), $data, warnings: ['Set execute=true to perform this maintenance action.']);
         }
 
         $leases = $this->acquireAllProjectLeases();
@@ -260,7 +261,7 @@ final readonly class DatabaseMaintenanceService
             }
         }
 
-        return new ResultEnvelope('database', '', sprintf('Database %s completed.', $action), $data);
+        return ResultFactory::operation('database', '', sprintf('Database %s completed.', $action), $data);
     }
 
     /**

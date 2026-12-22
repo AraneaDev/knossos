@@ -8,6 +8,7 @@ use Closure;
 use Knossos\Cancellation\CancellationToken;
 use Knossos\Cancellation\ScanCancelledException;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Roots\AllowedRoots;
 use Knossos\Scan\HistorySpawner;
 use Knossos\Scan\ScanProcessException;
@@ -125,7 +126,7 @@ final readonly class ProcessScanner
         if ($status['exitcode'] !== 0 || !is_array($result) || !is_string($result['project_id'] ?? null) || !is_string($result['snapshot_id'] ?? null)) {
             throw $status['signaled'] ? ScanProcessException::killed($status['termsig']) : ScanProcessException::fromOutput($stderr, $status['exitcode']);
         }
-        return new ResultEnvelope(
+        return ResultFactory::operation(
             $result['project_id'],
             $result['snapshot_id'],
             (string) ($result['summary'] ?? ''),

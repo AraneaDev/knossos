@@ -7,6 +7,7 @@ namespace Knossos\Query;
 use Closure;
 use Knossos\Result\BudgetedResult;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Store\SnapshotFacts;
 use PDO;
 
@@ -52,7 +53,7 @@ final readonly class AgentBriefService extends AbstractArchitectureQueryService
             'key_hubs' => $this->hubsSection($projectId),
             'framework_signals' => $this->frameworksSection($projectId),
         ];
-        $result = new ResultEnvelope(
+        $result = ResultFactory::operation(
             $projectId,
             (string) $project['active_scan_id'],
             'Generated an agent brief.',

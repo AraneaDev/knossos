@@ -6,6 +6,7 @@ namespace Knossos\Query;
 
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Store\ChunkedInQuery;
 
 /** Enrich a completed impact walk and present its evidence within the remaining budget. */
@@ -47,13 +48,13 @@ final readonly class ImpactReport extends AbstractArchitectureQueryService
      */
     public static function unresolved(array $project, string $symbol, array $candidates): ResultEnvelope
     {
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $project['id'],
             $project['active_scan_id'],
             $candidates === [] ? sprintf('No component matched "%s".', $symbol) : 'Impact analysis requires one unambiguous component.',
             ['query' => $symbol, 'candidates' => $candidates, 'dependants' => [], 'counts' => ['by_distance' => [], 'by_confidence' => ['certain' => 0, 'probable' => 0, 'possible' => 0]], 'entry_points' => []],
-            [],
-            [$candidates === [] ? self::UNMATCHED_ADVICE : self::AMBIGUOUS_ADVICE],
+            evidence: [],
+            warnings: [$candidates === [] ? self::UNMATCHED_ADVICE : self::AMBIGUOUS_ADVICE],
             answer: Answer::inconclusive($candidates === [] ? 'unmatched_target' : 'ambiguous_target'),
             presentation: QueryCoverage::lists(['candidates' => $candidates, 'dependants' => [], 'entry_points' => []]),
         );
@@ -117,7 +118,7 @@ final readonly class ImpactReport extends AbstractArchitectureQueryService
         $legacyCuts = array_values(array_diff($reasons, ['depth_horizon']));
         $found = count($dependants) + (int) in_array('result_limit', $reasons, true);
         $answer = QueryCoverage::search($reasons, $found > 0);
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $project['id'],
             $project['active_scan_id'],
             $answer->state === 'inconclusive' ? QueryCoverage::cause($answer)
@@ -136,9 +137,9 @@ final readonly class ImpactReport extends AbstractArchitectureQueryService
                 'entry_points' => $entryPoints,
                 'bounds' => $bounds + ['truncation_reason' => $legacyCuts[0] ?? null],
             ],
-            $evidence,
-            ['Impact is a conservative static blast radius; it does not guarantee that a dependant will break.'],
-            $legacyCuts !== [],
+            evidence: $evidence,
+            warnings: ['Impact is a conservative static blast radius; it does not guarantee that a dependant will break.'],
+            truncated: $legacyCuts !== [],
             answer: $answer,
             presentation: QueryCoverage::lists(['dependants' => $dependants, 'entry_points' => $entryPoints], ['dependants' => $found]),
             bounds: $bounds,

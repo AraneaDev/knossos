@@ -12,6 +12,7 @@ use Knossos\Query\ProjectFile;
 use Knossos\Query\ProjectRelativePath;
 use Knossos\Query\QueryCoverage;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Scanner\PackagedLanguages;
 use Knossos\TestFidelity\ActiveTestFindings;
 use Knossos\TestFidelity\Fixtures\{DtoMatch, FixtureDrift, FixtureFiles, FixturePaths, JsonDocument, YamlDocument};
@@ -63,7 +64,7 @@ final readonly class FixtureCheckService extends AbstractArchitectureQueryServic
         $next = $offset + count($page) < $total ? $offset + count($page) : null;
 
         $answer = QueryCoverage::search($run['reasons'], $run['scanned'] > 0);
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             (string) $project['active_scan_id'],
             ($answer->state === 'complete' ? '' : QueryCoverage::cause($answer) . ' ') . sprintf('%d fixture drift finding%s in %d fixture file%s.', $total, $total === 1 ? '' : 's', $run['scanned'], $run['scanned'] === 1 ? '' : 's'),
@@ -79,9 +80,9 @@ final readonly class FixtureCheckService extends AbstractArchitectureQueryServic
                 'suppressions_invalid' => $suppressions->invalid(),
                 'pagination' => ['offset' => $offset, 'next_offset' => $next],
             ],
-            [],
-            self::warnings($run),
-            $next !== null,
+            evidence: [],
+            warnings: self::warnings($run),
+            truncated: $next !== null,
             answer: $answer,
             presentation: QueryCoverage::lists($data, ['items' => $total, 'unmatched' => count($run['unmatched']), 'unparsable' => count($run['unparsable'])]),
             ranked: ['items' => array_slice($items, $offset), 'unmatched' => $run['unmatched'], 'unparsable' => $run['unparsable']],

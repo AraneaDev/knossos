@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Knossos\Query;
 
+use Knossos\Cancellation\WorkBudget;
+
 /**
  * The ceilings every whole-graph query shares: dependency_cycles,
  * architecture_health, check_architecture, suggest_location and the test
@@ -13,7 +15,7 @@ namespace Knossos\Query;
  */
 final class QueryBounds
 {
-    public const MAX_EDGES = 500_000;
+    public const MAX_EDGES = WorkBudget::MAX_EDGES;
 
-    public const MAX_NODES = 200_000;
+    public const MAX_NODES = WorkBudget::MAX_NODES;
 }

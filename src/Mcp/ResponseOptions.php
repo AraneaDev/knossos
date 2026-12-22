@@ -5,21 +5,20 @@ declare(strict_types=1);
 namespace Knossos\Mcp;
 
 use Knossos\Result\BudgetedResult;
+use Knossos\Result\ResponseLimits;
 use Knossos\Result\ResultEnvelope;
 
 /** Presentation options are separate from filters such as explain_flow.profile. */
-final readonly class ResponseOptions
+final readonly class ResponseOptions extends ResponseLimits
 {
-    public const CEILINGS = ['minimal' => 2000, 'standard' => 6000, 'detailed' => 16000, 'full' => 100000];
-    public const DEFAULT_PROFILE = 'standard';
-    public const DEFAULT_BYTES = self::CEILINGS[self::DEFAULT_PROFILE];
-
     /** @param array<string, mixed> $explicit Normalized options to preserve on same-tool retries. */
     private function __construct(
-        public string $profile,
-        public ?int $maxBytes,
+        string $profile,
+        ?int $maxBytes,
         public array $explicit,
-    ) {}
+    ) {
+        parent::__construct($profile, $maxBytes);
+    }
 
     /** Fit an already qualified result such as a CLI-only list. */
     public function fit(ResultEnvelope $result): ResultEnvelope

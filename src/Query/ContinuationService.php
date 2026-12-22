@@ -6,14 +6,15 @@ namespace Knossos\Query;
 
 use Closure;
 use Knossos\Git\HistoryIndex;
-use Knossos\Mcp\NextStepPlanner;
-use Knossos\Mcp\ResponseOptions;
 use Knossos\Result\Answer;
 use Knossos\Result\BudgetedResult;
 use Knossos\Result\PageRows;
 use Knossos\Result\PageScope;
 use Knossos\Result\Presentation;
+use Knossos\Result\ResponseLimits;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
+use Knossos\Result\ResultWire;
 use Knossos\Runtime\RuntimeFactory;
 use PDO;
 
@@ -79,7 +80,7 @@ final readonly class ContinuationService
                     continue;
                 }
                 $stored = true;
-                $actions[] = NextStepPlanner::page($target, $name, $cursor);
+                $actions[] = PageScope::action($target, $name, $cursor);
             }
             if (!$stored) {
                 return $this->fallback($first, $preview, $fit);
@@ -87,7 +88,7 @@ final readonly class ContinuationService
             if ($rerun) {
                 $actions[] = self::guidance(self::RERUN);
             }
-            return BudgetedResult::measured($candidate->with(nextSteps: $actions));
+            return ResultWire::measured($candidate->with(nextSteps: $actions));
         } catch (\PDOException) {
             return $this->fallback($first, $preview, $fit);
         }
@@ -103,10 +104,10 @@ final readonly class ContinuationService
     }
 
     /** Read a cursor on its original authorized scan and independently recheck drift. */
-    public function resume(string $projectId, string $cursor, ?ResponseOptions $response = null, ?RequestBudget $budget = null): ResultEnvelope
+    public function resume(string $projectId, string $cursor, ?ResponseLimits $response = null, ?RequestBudget $budget = null): ResultEnvelope
     {
-        $profile = $response->profile ?? ResponseOptions::DEFAULT_PROFILE;
-        $bytes = $response->maxBytes ?? ResponseOptions::DEFAULT_BYTES;
+        $profile = $response->profile ?? ResponseLimits::DEFAULT_PROFILE;
+        $bytes = $response->maxBytes ?? ResponseLimits::DEFAULT_BYTES;
         $project = $this->project($projectId);
         $store = RuntimeFactory::pageStore($this->pdo);
         $scope = $project === null ? null : $this->resolve($project, $cursor, $budget);
@@ -118,7 +119,7 @@ final readonly class ContinuationService
             return self::restart($projectId, $profile, $bytes);
         }
         $remaining = $page['total'] - $page['offset'];
-        $base = new ResultEnvelope(
+        $base = ResultFactory::analysis(
             $projectId,
             $scope->snapshotId,
             "Retained {$scope->section} from {$scope->operation}. A deeper search requires a new query.",
@@ -133,17 +134,17 @@ final readonly class ContinuationService
             return $result;
         }
         $target = $scope->historyGeneration === null ? $projectId : ($this->continuationTarget ?? $projectId);
-        $action = NextStepPlanner::page($target, $scope->section, self::PLACEHOLDER);
+        $action = PageScope::action($target, $scope->section, self::PLACEHOLDER);
         $result = BudgetedResult::fit($base->with(nextSteps: [$action]), $bytes, $profile, $budget);
         $shown = count($result->data['rows'] ?? []);
         if ($shown === 0) {
-            return BudgetedResult::error($base, $bytes, $profile);
+            return ResultWire::error($base, $bytes, $profile);
         }
         $next = $store->advance($scope, $cursor, $shown);
         if ($next === null) {
             return self::restart($projectId, $profile, $bytes);
         }
-        return BudgetedResult::measured($result->with(nextSteps: [NextStepPlanner::page($target, $scope->section, $next)]));
+        return ResultWire::measured($result->with(nextSteps: [PageScope::action($target, $scope->section, $next)]));
     }
 
     /**
@@ -195,7 +196,7 @@ final readonly class ContinuationService
     private static function restart(string $id, string $profile, int $bytes): ResultEnvelope
     {
         $why = 'Restart the original query. The cursor is unavailable for this project and snapshot.';
-        return BudgetedResult::fit(new ResultEnvelope(
+        return BudgetedResult::fit(ResultFactory::analysis(
             $id,
             '',
             $why,

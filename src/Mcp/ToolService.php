@@ -12,6 +12,7 @@ use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\RequestBudget;
 use Knossos\Query\StalenessSnapshot;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Roots\RootGuard;
 use Knossos\Runtime\ServerEnvironment;
 use Knossos\Scan\ProjectScanner;
@@ -296,7 +297,7 @@ final readonly class ToolService
             $warnings[] = 'These configured roots do not exist on this server: ' . implode(', ', $unreachable);
         }
 
-        return new ResultEnvelope(
+        return ResultFactory::operation(
             'server',
             '',
             sprintf('Knossos %s with %d allowed root(s).', (string) $info['version'], count($roots)),
@@ -315,7 +316,7 @@ final readonly class ToolService
         $result = $this->requireEnvironment('diagnose_runtime')->doctor()->run();
         $failed = array_values(array_filter($result['checks'], static fn(array $check): bool => $check['status'] !== 'ok'));
 
-        return new ResultEnvelope(
+        return ResultFactory::operation(
             'server',
             '',
             $result['ok']
