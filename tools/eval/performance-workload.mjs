@@ -226,7 +226,23 @@ export async function measureTarget(options, frozen) {
         },
     };
     const result = await replayTarget({ ...options, workers, observe });
+    validateTarget(result, { target, cases, analyzer }, frozen);
+    return { ...result, firstUsefulMs, reopenedMs, repeated, resources };
+}
+
+/** Recheck recorded dispatches, answer digests, scan coverage and history completeness. */
+export function validateTarget(result, { target, cases, analyzer }, frozen) {
+    const references = frozen.rows.filter((row) => row.target === target.id);
     const comparisons = compareReplay({ ...result, cases, analyzer });
+    assert.equal(result.scans.length, 3);
+    assert.deepEqual(
+        result.scans.map((s) => [s.target, s.mode, s.commit]),
+        [
+            [target.id, "full", target.commit],
+            [target.id, "full", target.parent],
+            [target.id, "incremental", target.commit],
+        ],
+    );
     for (const row of result.rows) {
         checkAnswer(
             row,
@@ -274,7 +290,6 @@ export async function measureTarget(options, frozen) {
             "incomplete history",
         );
     }
-    return { ...result, firstUsefulMs, reopenedMs, repeated, resources };
 }
 
 /** Common retained-page control even for workloads without a naturally paginated list. */

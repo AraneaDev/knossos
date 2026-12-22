@@ -185,6 +185,7 @@ export function samplesFor({
     seeded,
     pages,
     limits,
+    instrumented = true,
 }) {
     const samples = [];
     const add = (corpus, scenario, cache, value, unit = "ms", semanticHash) => {
@@ -243,15 +244,21 @@ export function samplesFor({
         }
     };
     const control = digest({ fixture: "pagination", driver: environment });
-    loops(control, "control/pagination", pages, pages.resources);
-    for (let i = 0; i < 4; i++)
-        add(
-            control,
-            "control/switch/" + i,
-            "warm",
-            pages.switches.idle[i],
-            "bytes",
-        );
+    loops(
+        control,
+        "control/pagination",
+        pages,
+        instrumented ? pages.resources : null,
+    );
+    if (instrumented)
+        for (let i = 0; i < 4; i++)
+            add(
+                control,
+                "control/switch/" + i,
+                "warm",
+                pages.switches.idle[i],
+                "bytes",
+            );
     for (const target of workload.targets) {
         const { scans, firstUsefulMs, reopenedMs, repeated, rows, resources } =
             targets.get(target.id);
@@ -264,7 +271,7 @@ export function samplesFor({
                 value,
                 unit,
             );
-        resourceSamples(resources, emit);
+        if (instrumented) resourceSamples(resources, emit);
         emit("firstUseful", "cold", firstUsefulMs);
         emit("reopen", "warm", reopenedMs);
         for (const [i, mode] of ["cold", "parent", "incremental"].entries()) {
@@ -302,7 +309,7 @@ export function samplesFor({
                 corpus,
                 "private/" + target.id + "/repeat/" + loop.scenario,
                 loop,
-                loop.scenario.startsWith("mcp/")
+                !instrumented || loop.scenario.startsWith("mcp/")
                     ? null
                     : resources[loop.scenario],
             );

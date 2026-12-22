@@ -458,6 +458,15 @@ function reviewed(reviews, report, reviewable) {
 export async function freezeCorpus(run) {
     const dir = await outsideGit(run);
     await publish(dir, "workload", json({ validated: false }));
+    const { workload, comparison } = await inspectCorpus(dir);
+    await publish(dir, "comparison", comparison);
+    await publish(dir, "workload", json(workload));
+    return workload.validated;
+}
+
+/** Rebuild both reports from the private inputs without publishing or modifying files. */
+export async function inspectCorpus(run) {
+    const dir = await outsideGit(run);
     const inputs = {};
     const config = await input(dir, "run.json", inputs, "run");
     const { environment, commands, limitations } = config;
@@ -510,7 +519,6 @@ export async function freezeCorpus(run) {
     );
     const comparison = json({ ...score, inputs, blockers, reviewable });
     const report = digest(comparison);
-    await publish(dir, "comparison", comparison);
     const reviews = await input(dir, "reviews.json", {}, "reviews").catch(
         (error) => {
             if (error.code === "ENOENT") return [];
@@ -535,8 +543,7 @@ export async function freezeCorpus(run) {
         cases,
         costs: costsByBuild,
     };
-    await publish(dir, "workload", json(workload));
-    return validated;
+    return { workload, comparison, candidate };
 }
 
 if (import.meta.main) {

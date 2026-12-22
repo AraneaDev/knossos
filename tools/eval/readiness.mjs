@@ -5,6 +5,11 @@ import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import {
+    optimizationBaseline,
+    repositoryEvidence,
+    performanceEvidence,
+} from "./readiness-performance.mjs";
 import { ORIGINAL } from "./workflow-ledger.mjs";
 import { pairedReport } from "./workflow-report.mjs";
 import { verdict } from "./workflow-run.mjs";
@@ -297,7 +302,7 @@ const gates = {
     cache: "",
 };
 
-export function readiness(run, candidate) {
+export async function readiness(run, candidate) {
     const inputs = {},
         blockers = [];
     const attempt = (label, fn) => {
@@ -324,6 +329,7 @@ export function readiness(run, candidate) {
     if (
         !sha(candidate) ||
         candidate === ORIGINAL ||
+        checks.optimizationBaseline !== optimizationBaseline ||
         checks.candidate !== candidate ||
         checks.baseline !== ORIGINAL
     )
@@ -395,14 +401,31 @@ export function readiness(run, candidate) {
             ),
         ),
     );
+    let control;
+    try {
+        control = await repositoryEvidence(input, candidate);
+    } catch {
+        blockers.push("repository validation");
+    }
+    const regressions = attempt("paired performance", () =>
+        performanceEvidence(
+            input,
+            control,
+            candidate,
+            checks.performanceReviews,
+            benchmark,
+        ),
+    );
     if (checks.pathsReviewed !== true) blockers.push("file list review");
     const refs = attempt("branch isolation or freshness", () =>
         branches(root, candidate),
     );
     return {
-        status: blockers.length ? "blocked" : "ready-for-repository-validation",
+        status: blockers.length ? "blocked" : "ready-for-owner-review",
         candidate,
         baseline: ORIGINAL,
+        optimizationBaseline,
+        reviewedRegressions: regressions ?? null,
         blockers,
         inputs,
         refs,
@@ -410,12 +433,12 @@ export function readiness(run, candidate) {
         planned: report?.planned ?? null,
         declines: report?.blockers.filter((x) => x.startsWith("investigate ")),
         limitations:
-            "Three repeats on fixtures cannot establish superiority. Logs and live operation require trusted local attestations.",
+            "Three pairs cannot establish superiority. Resource timings include collector overhead. Logs and live operation require trusted local attestations.",
         rollback:
             "Revert affected implementation commits in reverse order to the recorded checkpoint. Preserve independent edits, scans and notes.",
         migration:
             "Upgrade CLI, server, skills and pane hosts together for major version 2. Restart and reconnect clients. See docs/operate/updating.md.",
-        risks: "Real repositories and final performance validation remain outstanding. Repeat ancestry and path checks before a PR and before merge. No permission to merge or release.",
+        risks: "Repeat ancestry and path checks before a PR and before merge. No permission to merge or release.",
     };
 }
 
@@ -430,7 +453,7 @@ if (
     });
     if (!run || !sha(candidate))
         throw Error("Expected --run DIR --candidate FULL_SHA");
-    const result = readiness(run, candidate);
+    const result = await readiness(run, candidate);
     console.log(JSON.stringify(result, null, 2));
     process.exitCode = Number(result.status === "blocked");
 }

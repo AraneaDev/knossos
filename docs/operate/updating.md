@@ -21,9 +21,9 @@ matching skills and hosts together. Restart them and reconnect both clients.
 Rollback leaves database migrations in place. Keep the backup until you have
 checked the previous version against your data.
 
-An interim [workflow comparison](../../tools/eval/WORKFLOWS.md#interim-readiness)
-only checks whether repository validation can begin. A missing live client
-leaves validation incomplete. Merge and release each require owner approval.
+The [final readiness check](../../tools/eval/WORKFLOWS.md#final-readiness)
+requires live client trials, repository validation and paired performance
+measurements on the final revision. Merge and release each require owner approval.
 
 ## Update to the latest release
 

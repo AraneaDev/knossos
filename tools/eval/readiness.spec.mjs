@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+import { repositories, paired } from "./fixtures/readiness.mjs";
 import { expect, it, onTestFinished } from "vitest";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -111,6 +113,7 @@ it.each([
     "docs/superpowers",
     ".superpowers",
     "merged planning history",
+    "planning includes product",
     "wrong candidate",
     "stale refs",
 ])("blocks on missing validation with %s", async (scenario) => {
@@ -118,7 +121,11 @@ it.each([
     const { cwd, git, commit, refresh } = repository();
     const first = refresh();
     expect(branches(cwd, first).paths).toContain("product");
-    if (scenario.startsWith("merged"))
+    if (scenario === "planning includes product") {
+        git("switch", "codex/agent-first-knossos");
+        git("merge", "--no-edit", "codex/agent-first-implementation");
+        git("switch", "codex/agent-first-implementation");
+    } else if (scenario.startsWith("merged"))
         git("merge", "--no-edit", "codex/agent-first-knossos");
     else if (scenario.startsWith("docs") || scenario.startsWith(".")) {
         mkdirSync(path.join(cwd, scenario), { recursive: true });
@@ -134,8 +141,7 @@ it.each([
     ).toThrow();
 });
 
-it("checks actual measurements and each disabled control independently of passed", async () => {
-    const { benchmark } = await import("./readiness.mjs");
+function seededBudget() {
     const config = (name) =>
         JSON.parse(
             readFileSync(
@@ -178,6 +184,14 @@ it("checks actual measurements and each disabled control independently of passed
                 history: { ...costs[name].history },
             };
     }
+    for (const { actual } of Object.values(data.scenarios))
+        Object.assign(actual, { cold_scan_seconds: 1, corpus_sha256: digest });
+    return data;
+}
+
+it("checks actual measurements and each disabled control independently of passed", async () => {
+    const { benchmark } = await import("./readiness.mjs");
+    const data = seededBudget();
     expect(() => benchmark(data)).not.toThrow();
     for (const mutate of [
         (d) => delete d.costs.medium.warm.disabled.peak_rss_bytes,
@@ -223,11 +237,13 @@ it("blocks missing reports, changed log bytes, incomplete gates and stale compar
     writeFileSync(path.join(run, junit), "green");
     writeFileSync(path.join(run, log), "green");
     // A deliberately different local revision stops before any remote lookup.
-    const result = readiness(run, candidate);
+    const result = await readiness(run, candidate);
     expect(result.status).toBe("blocked");
     expect(result.blockers).toEqual(
         expect.arrayContaining([
             "benchmark",
+            "repository validation",
+            "paired performance",
             "phase acceptance",
             "live claude",
             "live codex",
@@ -240,7 +256,129 @@ it("blocks missing reports, changed log bytes, incomplete gates and stale compar
     expect(result.blockers).not.toContain("gate phpunit");
     data.gates.phpunit.command += " --filter SingleTest";
     writeFileSync(path.join(run, "checks.json"), JSON.stringify(data));
-    expect(readiness(run, candidate).blockers).toContain("gate phpunit");
+    expect((await readiness(run, candidate)).blockers).toContain(
+        "gate phpunit",
+    );
     writeFileSync(path.join(run, log), "changed");
-    expect(readiness(run, candidate).blockers).toContain("gate cache");
+    expect((await readiness(run, candidate)).blockers).toContain("gate cache");
 });
+
+const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const baseline = "5dd769446ef2c6aba4e6700184be249b9d26375d";
+
+it("revalidates both workloads, rejecting old tips, altered inputs and absent repositories", async () => {
+    const { repositoryEvidence } = await import("./readiness-performance.mjs");
+    const { input, targets, save, json } = await repositories(
+        baseline,
+        candidate,
+    );
+    const check = (tip) => repositoryEvidence(input, tip);
+    expect((await check(candidate)).workload.targets).toHaveLength(5);
+    await expect(check("b".repeat(40))).rejects.toThrow();
+    const workload = json("final/workload.json");
+    save("final/workload.json", { ...workload, report: digest });
+    await expect(check(candidate)).rejects.toThrow();
+    save("final/workload.json", workload);
+    rmSync(targets[0].path, { recursive: true });
+    await expect(check(candidate)).rejects.toThrow();
+}, 30000);
+
+it("recomputes paired results, rejecting missing RSS, stale pins and unresolved regressions", async () => {
+    const { performanceEvidence } = await import("./readiness-performance.mjs");
+    const { benchmark, readiness } = await import("./readiness.mjs");
+    const { ORIGINAL } = await import("./workflow-ledger.mjs");
+    const repo = await repositories(baseline, candidate);
+    const { control, data, reviews } = await paired(
+        repo,
+        baseline,
+        candidate,
+        seededBudget,
+    );
+    const verify = (r = reviews) =>
+        performanceEvidence(
+            (file) => data.get(file),
+            control,
+            candidate,
+            r,
+            benchmark,
+        );
+    const digests = {};
+    for (const name of ["frozen", "final"])
+        for (const report of ["workload", "comparison"]) {
+            const file = name + "/" + report + ".json";
+            digests[file] = hash(repo.input(file));
+        }
+    for (const [file, bytes] of data) {
+        const absolute = path.join(repo.dir, file);
+        mkdirSync(path.dirname(absolute), { recursive: true });
+        writeFileSync(absolute, bytes);
+        digests[file] = hash(bytes);
+    }
+    repo.save("checks.json", {
+        candidate,
+        baseline: ORIGINAL,
+        optimizationBaseline: baseline,
+        performanceReviews: reviews,
+        digests,
+    });
+    const result = await readiness(repo.dir, candidate);
+    expect(result.reviewedRegressions).toEqual({ timing: 1, resources: 1 });
+    for (const blocker of [
+        "repository validation",
+        "paired performance",
+        "evidence revision",
+    ])
+        expect(result.blockers).not.toContain(blocker);
+    // Other gates, including the live client trials, remain independently mandatory.
+    expect(result.status).toBe("blocked");
+    expect(result.blockers).toContain("live codex");
+    for (const change of [
+        { disposition: "pending" },
+        { reason: " " },
+        { investigation: "" },
+        { report: digest },
+    ])
+        expect(() =>
+            verify([{ ...reviews[0], ...change }, reviews[1]]),
+        ).toThrow();
+    expect(() => verify([])).toThrow();
+    for (const [file, mutate] of [
+        [
+            "resources/baseline-1/target-repo0.json",
+            (d) => delete d.resources.dashboard[0].peakRssBytes,
+        ],
+        [
+            "resources/candidate-1/target-repo0.json",
+            (d) => delete d.resources.cold.commands,
+        ],
+        ["timing/summary.json", (d) => (d.builds.candidate = baseline)],
+        ["timing/summary.json", (d) => (d.sha256 = digest)],
+        ["resources/summary.json", (d) => (d.settings.driver = baseline)],
+        ["resources/summary.json", (d) => (d.summary[0].flag = "regression")],
+        [
+            "resources/baseline-1/target-repo0.json",
+            (d) => delete d.resources.mcp.idle[0],
+        ],
+        [
+            "resources/candidate-2/target-repo0.json",
+            (d) => (d.resources.cold.scan.peakRssBytes = null),
+        ],
+        [
+            "timing/baseline-1/seeded.json",
+            (d) => d.results.small.actual.sqlite_mb++,
+        ],
+        ["timing/baseline-1/samples.json", (d) => d.pop()],
+    ]) {
+        const old = data.get(file),
+            value = JSON.parse(old);
+        mutate(value);
+        data.set(file, Buffer.from(JSON.stringify(value)));
+        const current = reviews.map((r) =>
+            file === r.block + "/summary.json"
+                ? { ...r, report: hash(data.get(file)) }
+                : r,
+        );
+        expect(() => verify(current), file).toThrow();
+        data.set(file, old);
+    }
+}, 30000);
