@@ -60,9 +60,7 @@ CVE-2026-116591	github.com/klauspost/compress
 # are the latest releases of each, and none is built with the fixed versions yet.
 # Prune these lines once a release of each tool is, and the image installs it.
 CVE-2026-97044	golang.org/x/net
-CVE-2026-97047	golang.org/x/net
 CVE-2026-97044	stdlib
-CVE-2026-97047	stdlib
 CVE-2026-97048	stdlib
 CVE-2026-97049	stdlib
 CVE-2026-97053	stdlib

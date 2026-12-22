@@ -1,25 +1,27 @@
 FROM node:26-trixie-slim@sha256:e556a144463cc8dc53afe8de6d2fa0db5c132fd39ffa232c17641bd40df2bf11 AS node_runtime
 
-# npm 12.2.0 bundles brace-expansion 5.0.9, undici 6.28.0 and tar 7.5.22, all
-# with HIGH findings fixed in later releases inside the ranges npm declares
+# npm 12.2.0 bundles brace-expansion 5.0.9, undici 6.28.0, tar 7.5.22 and
+# http-cache-semantics 4.2.0 (CVE-2026-93750). All have HIGH findings fixed
+# in later releases inside the ranges npm and its dependencies declare
 # (tar 7.5.24 fixes CVE-2026-140242). Until an npm release bundles them, the
 # fixed tarballs replace the bundled copies, and an install afterwards proves
 # npm still extracts packages. tar's findings fixed only in tar 8, outside
 # npm's range, are in tools/quality-image-vulnerabilities.txt.
 RUN npm install --global npm@12.2.0 --ignore-scripts --no-audit --no-fund \
-    && npm pack brace-expansion@5.0.12 undici@6.29.1 tar@7.5.24 --pack-destination /tmp --silent \
+    && npm pack brace-expansion@5.0.12 undici@6.29.1 tar@7.5.24 http-cache-semantics@4.3.0 --pack-destination /tmp --silent \
     && printf '%s  %s\n' \
         ef8448ec78f20b692f04fa6d01f39b5ab34c66404bea3429f5a39c6c9e0be8b4 /tmp/brace-expansion-5.0.12.tgz \
         29c4b8e0b2d86cb8795571c1959012ce057a14ecfd34858335f47c31e770a04f /tmp/undici-6.29.1.tgz \
         c6720e7bb10839d1bc01261741b12ec0e5f46d16f15f5e5691ce6bae561d85f6 /tmp/tar-7.5.24.tgz \
+        d75e1e6a11587954da5e2f0e2b5c4b397a16d28cc2f7bdf64e9027fc2fe593ee /tmp/http-cache-semantics-4.3.0.tgz \
         > /tmp/npm-bundle.sha256 \
     && sha256sum --check --strict /tmp/npm-bundle.sha256 \
-    && for package in brace-expansion-5.0.12 undici-6.29.1 tar-7.5.24; do \
+    && for package in brace-expansion-5.0.12 undici-6.29.1 tar-7.5.24 http-cache-semantics-4.3.0; do \
         target="/usr/local/lib/node_modules/npm/node_modules/${package%-*}"; \
         rm -rf "$target" && mkdir "$target" \
         && tar -xzf "/tmp/$package.tgz" -C "$target" --strip-components=1 || exit 1; \
     done \
-    && rm -f /tmp/brace-expansion-5.0.12.tgz /tmp/undici-6.29.1.tgz /tmp/tar-7.5.24.tgz /tmp/npm-bundle.sha256 \
+    && rm -f /tmp/brace-expansion-5.0.12.tgz /tmp/undici-6.29.1.tgz /tmp/tar-7.5.24.tgz /tmp/http-cache-semantics-4.3.0.tgz /tmp/npm-bundle.sha256 \
     && npm --version \
     && mkdir /tmp/npm-extracts && cd /tmp/npm-extracts \
     && npm install is-number@7.0.0 --ignore-scripts --no-audit --no-fund \
