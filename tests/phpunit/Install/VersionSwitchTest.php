@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Tests\Phpunit\Install;
 
+use Knossos\Install\VersionLease;
 use Knossos\Install\VersionSwitch;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PHPUnit\Framework\Attributes\Group;
@@ -12,6 +13,28 @@ use PHPUnit\Framework\Attributes\Group;
 final class VersionSwitchTest extends KnossosTestCase
 {
     use InstallFixtures;
+
+    #[Group('install')]
+    public function testProcessLeaseStaysWithTheFirstInstalledVersion(): void
+    {
+        $data = $this->installed('d', '2.0.0', '1.0.0');
+        $first = $data . '/versions/1.0.0';
+        $next = $data . '/versions/2.0.0';
+        // Release this process-lifetime lock before PHPUnit moves to the next fixture.
+        $held = new \ReflectionProperty(VersionLease::class, 'held');
+        $previous = $held->getValue();
+        try {
+            VersionLease::hold($data);
+            self::assertFileDoesNotExist($data . '/.in-use');
+            VersionLease::hold($first);
+            VersionLease::hold($next);
+            self::assertTrue(VersionLease::isHeld($first));
+            self::assertFalse(VersionLease::isHeld($next));
+        } finally {
+            $held->setValue(null, $previous);
+        }
+        self::assertFalse(VersionLease::isHeld($first));
+    }
 
     #[Group('install')]
     public function testItReadsWhatIsInstalled(): void

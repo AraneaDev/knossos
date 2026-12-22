@@ -42,6 +42,23 @@ final class NotesFileTest extends KnossosTestCase
         assertSame($rows, $decoded['rows']);
     }
 
+    #[Group('notes')]
+    public function testRejectsMalformedContainersAtEachLevel(): void
+    {
+        $file = $this->validFile();
+        $row = $file['notes'][0];
+        foreach ([
+            'origin is missing' => ['origin' => null],
+            'notes must be a list' => ['notes' => ['first' => $row]],
+            'notes[0] must be an object' => ['notes' => [false]],
+            'notes[0].basis must be an array' => ['notes' => [['basis' => '[]'] + $row]],
+        ] as $message => $change) {
+            $input = json_encode($change + $file, JSON_THROW_ON_ERROR);
+            $error = self::captureThrown(static fn() => NotesFile::decode($input), \InvalidArgumentException::class);
+            self::assertSame("NOTES_FILE_INVALID: $message.", $error->getMessage());
+        }
+    }
+
     /** Two notes on one key are refused, naming the key. */
     #[Group('notes')]
     public function testRefusesDuplicateKeys(): void

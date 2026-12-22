@@ -820,6 +820,7 @@ php	tests/phpunit/Cli/EnricherCommandTest.php
 php	tests/phpunit/Cli/GateReportTest.php
 php	tests/phpunit/Cli/GitIgnoreTest.php
 php	tests/phpunit/Cli/GraphSummaryTest.php
+php	tests/phpunit/Cli/HistoryWorkflowTest.php
 php	tests/phpunit/Cli/LauncherFileRolesTest.php
 php	tests/phpunit/Cli/MockGoldensTest.php
 php	tests/phpunit/Cli/MoveProjectCommandTest.php
@@ -838,6 +839,7 @@ php	tests/phpunit/Cli/QualityImageLinksTest.php
 php	tests/phpunit/Cli/QueryCommandContractTest.php
 php	tests/phpunit/Cli/ReadmeSiteLinksTest.php
 php	tests/phpunit/Cli/RecordScanFailureCommandTest.php
+php	tests/phpunit/Cli/RegistrationWorkflowTest.php
 php	tests/phpunit/Cli/ReleaseAssetsWorkflowTest.php
 php	tests/phpunit/Cli/ReleaseWorkflowTest.php
 php	tests/phpunit/Cli/RepositoryCheckTest.php
