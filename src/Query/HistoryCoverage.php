@@ -109,10 +109,13 @@ final readonly class HistoryCoverage
      */
     public function signal(?string $path): array
     {
+        if ($path === null) {
+            return ['commit_count' => null, 'author_count' => null, 'last_changed_at' => null];
+        }
         if (isset($this->excluded[$path])) {
             return ['commit_count' => null, 'author_count' => null, 'last_changed_at' => null, 'reason' => 'history_excluded'];
         }
-        $empty = $path !== null && array_diff($this->metadata['reasons'], ['history_excluded']) === [] ? 0 : null;
+        $empty = array_diff($this->metadata['reasons'], ['history_excluded']) === [] ? 0 : null;
         return ['commit_count' => $this->counts[$path] ?? $empty, 'author_count' => $this->authors[$path] ?? $empty, 'last_changed_at' => $this->latest[$path] ?? null];
     }
 

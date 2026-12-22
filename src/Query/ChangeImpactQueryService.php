@@ -110,7 +110,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $ranking[] = [
                 'component' => $component['node'], 'relative_path' => $path, 'distance' => $component['distance'],
                 'path_confidence' => $component['path_confidence'], 'change_signals' => $signal,
-                'score' => $score, 'reason_code' => 'risk', 'fan_in' => $fanIn[$path] ?? null,
+                'score' => $score, 'reason_code' => 'risk', 'fan_in' => $path === null ? null : ($fanIn[$path] ?? null),
                 'factors' => ['commit_weight' => $commitWeight, 'author_weight' => $signal['author_count'], 'static_proximity_weight' => $staticWeight],
             ];
         }

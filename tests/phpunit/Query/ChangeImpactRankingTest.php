@@ -112,6 +112,24 @@ final class ChangeImpactRankingTest extends KnossosTestCase
     }
 
     #[Group('query')]
+    public function testUnfiledComponentCannotInheritAnEmptyPathHistoryEntry(): void
+    {
+        $this->graph();
+        $target = $this->node('App\\Unfiled', null);
+        $this->done();
+        $queries = $this->queries(self::history([
+            '' => ['commit_count' => 3, 'authors' => ['a@example.test'], 'last_changed_at' => '2026-09-01T00:00:00+00:00'],
+        ]));
+        $result = $queries->services()->changeQueries->changeImpact($this->ids['project'], $target, 90, 500, 2, 100, [], 'possible', 1000);
+        $row = $result->data['risk_ranking'][0];
+        self::assertNull($row['relative_path']);
+        self::assertNull($row['fan_in']);
+        self::assertSame(['commit_count' => null, 'author_count' => null, 'last_changed_at' => null], $row['change_signals']);
+        self::assertSame(['commit_weight' => null, 'author_weight' => null, 'static_proximity_weight' => 3], $row['factors']);
+        self::assertSame(3, $row['score']);
+    }
+
+    #[Group('query')]
     public function testALoneTargetIsOneComponentAndHistoryTruncationIsReported(): void
     {
         $this->graph();
