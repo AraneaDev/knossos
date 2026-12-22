@@ -113,6 +113,36 @@ final class QualitySkipsTest extends KnossosTestCase
         assertContains("quality_opted_out 'the external link check'", $quality);
     }
 
+    /** Cargo creates target before the shell suite builds its release in that directory. */
+    public function testRustAndReleaseSuitesShareTheTestUser(): void
+    {
+        $root = $this->directory;
+        mkdir("$root/tools/lib", 0o700, true);
+        mkdir("$root/workers/rust/bin", 0o700, true);
+        foreach (['quality', 'lib/quality-skips.sh'] as $file) {
+            copy(self::guardTool($file), "$root/tools/$file");
+        }
+        foreach ([
+            'id' => 'echo "$FAKE_UID"',
+            'runuser' => 'test "$1 $2 $3" = "-u knossos --" || exit 2; shift 3; export OWNER=knossos; exec "$@"',
+            'cargo' => 'echo "$OWNER $HOME $1"',
+            'composer' => 'echo "$OWNER $HOME $1"',
+            'workers/rust/bin/knossos-rust-worker' => 'exit 0',
+            'tools/scanner-conformance' => 'exit 0',
+        ] as $file => $body) {
+            file_put_contents("$root/$file", "#!/bin/sh\n$body\n");
+            chmod("$root/$file", 0o700);
+        }
+        foreach ([['1', '0', 'knossos /home/knossos'], ['1', '1000', 'caller /local'], ['0', '0', 'caller /local']] as [$container, $uid, $owner]) {
+            [$exit, $output, $errors] = $this->runFixtureCommandOutput([
+                'env', '-i', "PATH=$root:/usr/bin:/bin", "KNOSSOS_QUALITY_CONTAINER=$container", "FAKE_UID=$uid", 'HOME=/local', 'OWNER=caller',
+                'sh', '-ec', 'cd "$1"; sh tools/quality fast rust; sh tools/quality fast tests-shell', 'sh', $root,
+            ]);
+            self::assertSame(0, $exit, $errors);
+            self::assertSame("$owner fmt\n$owner clippy\n$owner test\n$owner test\n", $output);
+        }
+    }
+
     /** CI's PHPUnit hand-off is only meaningful where the coverage lane runs, so `fast` refuses it. */
     public function testThePhpunitHandOffIsRefusedOutsideTheFullProfile(): void
     {
