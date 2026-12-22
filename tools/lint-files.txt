@@ -752,6 +752,7 @@ php	src/Watch/WatchScanAttempt.php
 php	src/Watch/WatchService.php
 php	src/Watch/WatchState.php
 php	tests/Fixtures/workers/fake-worker.php
+php	tests/Fixtures/workers/typescript-coverage.php
 php	tests/phpunit/Application/ApplicationTest.php
 php	tests/phpunit/BenchmarkBudgetTest.php
 php	tests/phpunit/Boundary/BoundaryAliasesTest.php
@@ -1488,6 +1489,7 @@ php	tests/phpunit/Scanner/TypescriptSupertypeMemberTest.php
 php	tests/phpunit/Scanner/TypescriptTableLookupTest.php
 php	tests/phpunit/Scanner/TypescriptUnresolvedImportNamesTest.php
 php	tests/phpunit/Scanner/TypescriptVirtualSourceTest.php
+php	tests/phpunit/Scanner/TypescriptWorkerCoverageTest.php
 php	tests/phpunit/Scanner/TypescriptWorkerEdgeCasesTest.php
 php	tests/phpunit/Scanner/TypescriptWorkerReadsCoverageTest.php
 php	tests/phpunit/Scanner/UnscannableFileTest.php
