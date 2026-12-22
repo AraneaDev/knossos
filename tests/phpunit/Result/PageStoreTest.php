@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Tests\Phpunit\Result;
 
+use Knossos\Cancellation\WorkBudget;
 use Knossos\Result\Answer;
 use Knossos\Result\PageScope;
 use Knossos\Result\PageStore;
@@ -222,6 +223,77 @@ final class PageStoreTest extends KnossosTestCase
         $lock->exec('ROLLBACK');
         self::assertNotEmpty($store->read($scope, $cursor, 2));
         self::assertNull((new PageStore(self::scratchDirectory()))->put($scope, self::ROWS, 1));
+    }
+
+    public function testNonPrivateOrLinkedSidecarCannotIssueOrRedeemHandles(): void
+    {
+        $path = self::scratchPath();
+        $scope = $this->scope();
+        $owner = new PageStore($path);
+        $cursor = $owner->put($scope, self::ROWS, 0);
+        self::assertNotNull($cursor);
+        $link = self::scratchPath();
+        symlink($path, $link);
+        $before = file_get_contents($path);
+        foreach ([$link, $path] as $location) {
+            if ($location === $path) {
+                chmod($path, 0640);
+            }
+            $store = new PageStore($location);
+            self::assertNull($store->put($scope, self::ROWS, 1));
+            self::assertNull($store->resolve(self::PROJECT, $cursor));
+            self::assertSame([], $store->read($scope, $cursor, 1));
+            self::assertNull($store->advance($scope, $cursor, 1));
+            self::assertSame($before, file_get_contents($path));
+        }
+        chmod($path, 0600);
+        self::assertSame(self::ROWS, $owner->read($scope, $cursor, 3)['rows']);
+    }
+
+    public function testMissingRankDoesNotReturnAReorderedPartialPage(): void
+    {
+        $path = self::scratchPath();
+        $store = new PageStore($path);
+        $scope = $this->scope();
+        $cursor = $store->put($scope, self::ROWS, 0);
+        self::assertNotNull($cursor);
+        (new PDO('sqlite:' . $path))->exec('DELETE FROM ranked WHERE position = 1');
+        self::assertSame([], $store->read($scope, $cursor, 3));
+    }
+
+    public function testDeadlineReachedDuringFinalProjectionDoesNotCreateStorage(): void
+    {
+        $path = self::scratchPath();
+        $now = 0;
+        $budget = WorkBudget::start(10, static function () use (&$now): int {
+            return $now;
+        });
+        $project = static function (array $row) use (&$now): array {
+            $now = 10_000_000;
+            return $row;
+        };
+        $store = new PageStore($path);
+        self::assertNull($store->put($this->scope(), self::ROWS, 2, projectRow: $project, budget: $budget));
+        self::assertSame(10_000_000, $now);
+        self::assertFileDoesNotExist($path);
+    }
+
+    public function testHistoryFieldsAndComponentDescriptorsRejectUnrecognizedText(): void
+    {
+        $path = self::scratchPath();
+        $store = new PageStore($path);
+        $scope = new PageScope(...(['section' => 'risk_ranking'] + get_object_vars($this->scope())));
+        $row = ['change_signals' => ['reason' => 'history_excluded'], 'history_reasons' => ['shallow', 'window_limit'], 'components' => [['id' => 'A'], 'B']];
+        $cursor = $store->put($scope, [$row, ['components' => 2]], 0);
+        self::assertNotNull($cursor);
+        self::assertSame([$row, ['components' => 2]], $store->read($scope, $cursor, 2)['rows']);
+        foreach ([['change_signals' => ['reason' => 'PRIVATE']], ['history_reasons' => ['PRIVATE']], ['components' => [['signature' => 'PRIVATE']]]] as $bad) {
+            self::assertNull($store->put($scope, [$bad + $row], 0));
+        }
+        foreach (["bad\nkey" => ['kind' => 'class'], 'A' => ['kind' => str_repeat('x', 350000)]] as $key => $legend) {
+            self::assertNull($store->put($scope, [$row], 0, ['component_legend' => [$key => $legend]]));
+        }
+        self::assertStringNotContainsString('PRIVATE', file_get_contents($path));
     }
 
     public function testFactoryUsesGraphLocationAndDisablesEphemeralStores(): void

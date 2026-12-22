@@ -8,6 +8,7 @@ use Knossos\Query\ArchitectureQueryService;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -33,6 +34,31 @@ final class UntestedQueryTest extends KnossosTestCase
         'src/types.d.ts' => "export interface Money { amount: number }\n",
         'tests/CartTest.php' => "<?php\nnamespace App\\Tests;\nuse App\\Cart;\nuse App\\Kernel;\nuse App\\PostNL;\nuse App\\Quote;\nuse PHPUnit\\Framework\\TestCase;\nfinal class CartTest extends TestCase\n{\n    public function testTotal(): void { self::assertSame(23, (new Cart())->total()); }\n    public function testShipping(): void { self::assertSame(7, (new Quote())->shipping(new PostNL())); }\n    public function testBoot(): void { self::assertCount(6, (new Kernel())->boot()); }\n}\n",
     ];
+
+    /** @return iterable<array{string,int|string,string}> */
+    public static function invalidBounds(): iterable
+    {
+        yield ['granularity', 'file', 'granularity must be files or components.'];
+        foreach ([
+            'offset' => [[-1, 100001], 'Offset must be between 0 and 100000.'],
+            'maxNodes' => [[0, 200001], 'max_nodes must be between 1 and 200000.'],
+            'timeoutMs' => [[0, 60001], 'timeout_ms must be between 1 and 60000.'],
+        ] as $option => [$values, $message]) {
+            foreach ($values as $value) {
+                yield [$option, $value, $message];
+            }
+        }
+    }
+
+    #[Group('query')]
+    #[DataProvider('invalidBounds')]
+    public function testInvalidWalkBoundsAreRejectedBeforeResolvingAProject(string $option, int|string $value, string $message): void
+    {
+        $queries = $this->queries($this->freshTestDatabase());
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage($message);
+        $queries->untested('missing', ...[$option => $value]);
+    }
 
     /**
      * A file is untested when no test reaches any of its components, through

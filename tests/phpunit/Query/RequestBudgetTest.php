@@ -66,6 +66,39 @@ final class RequestBudgetTest extends KnossosTestCase
         $tools->call('impact_analysis', $args, $token);
     }
 
+    public function testOnlyLockContentionBecomesAnUnverifiedDeadlineAnswer(): void
+    {
+        $database = 'sqlite:' . self::scratchPath();
+        $writer = new \PDO($database);
+        $reader = new \PDO($database);
+        $reader->exec('PRAGMA busy_timeout = 150');
+        $writer->exec('CREATE TABLE records (id INTEGER PRIMARY KEY)');
+        $writer->exec('BEGIN EXCLUSIVE');
+        $budget = RequestBudget::start(10, static fn(): int => 0);
+        try {
+            $result = $budget->run($reader, static function () use ($reader): never {
+                $reader->query('SELECT * FROM records');
+                self::fail('An exclusive writer should block the query.');
+            }, 'project');
+        } finally {
+            $writer->exec('ROLLBACK');
+        }
+        self::assertSame('project', $result->projectId);
+        self::assertSame('', $result->snapshotId);
+        self::assertSame('inconclusive', $result->answer?->state);
+        self::assertSame(['time_limit'], $result->answer->reasons);
+        self::assertSame('unverified', $result->staleness['state']);
+        self::assertSame(10, $result->bounds['timeout_ms']);
+        self::assertSame(150, (int) $reader->query('PRAGMA busy_timeout')->fetchColumn());
+
+        $error = self::captureThrown(static fn() => $budget->run($reader, static function () use ($reader): never {
+            $reader->query('SELECT * FROM missing_table');
+            self::fail('Missing tables must cause a SQL error.');
+        }), \PDOException::class);
+        self::assertStringContainsString('missing_table', $error->getMessage());
+        self::assertSame(150, (int) $reader->query('PRAGMA busy_timeout')->fetchColumn());
+    }
+
     public function testFallbackAndWorkAllowancesAreShared(): void
     {
         $clock = static fn(): int => 0;

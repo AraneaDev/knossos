@@ -1286,6 +1286,7 @@ php	tests/phpunit/ReleaseChecksTest.php
 php	tests/phpunit/ResetCoverageTest.php
 php	tests/phpunit/Result/AnswerTest.php
 php	tests/phpunit/Result/OperationKindsTest.php
+php	tests/phpunit/Result/PageRowsTest.php
 php	tests/phpunit/Result/PageStoreTest.php
 php	tests/phpunit/Result/PaneStatusContractTest.php
 php	tests/phpunit/Result/ResultEnvelopeTest.php
