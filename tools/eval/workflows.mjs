@@ -13,7 +13,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { canonicalJson } from "./corpus.mjs";
+import { canonicalJson } from "./corpus-data.mjs";
 import { assertCleanAncestors, evalPaths } from "./env.mjs";
 
 const exec = promisify(execFile);

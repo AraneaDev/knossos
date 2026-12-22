@@ -470,3 +470,22 @@ it("replays and verifies evidence pages independently from test ranks and declar
     expect(verify).toThrow(/wrong offset for evidence/);
     expect((await run()).status).toBe("error");
 });
+
+it("loads replay and its dependencies without loading the corpus CLI", async () => {
+    const { execFileSync } = await import("node:child_process");
+    execFileSync(process.execPath, [
+        "--input-type=module",
+        "--eval",
+        `
+        import { registerHooks } from "node:module";
+        const entry = import.meta.resolve("./tools/eval/corpus.mjs");
+        registerHooks({
+            load(url, context, next) {
+                if (url === entry) throw Error("replay loaded its own entry point");
+                return next(url, context);
+            },
+        });
+        await import("./tools/eval/corpus-replay.mjs");
+        `,
+    ]);
+});

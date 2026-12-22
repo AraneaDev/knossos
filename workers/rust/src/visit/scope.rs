@@ -4,8 +4,6 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-use super::state::Walk;
-
 /// The root used for name resolution, with a record of whether the
 /// declaring module mattered to this walk or the later test-fact pass.
 #[derive(Debug, Default)]
@@ -64,16 +62,4 @@ pub struct FileScope {
     /// `crate::visit::declaration_paths`): a name a module declares
     /// itself beats one a glob brings in.
     pub(crate) declared: std::collections::BTreeSet<String>,
-}
-
-impl Walk<'_> {
-    /// Move the finished walk's resolution state out (see [`FileScope`]).
-    pub(super) fn take_scope(&mut self) -> FileScope {
-        FileScope {
-            module_aliases: std::mem::take(&mut self.module_aliases),
-            globs: std::mem::take(&mut self.globs),
-            crate_module: std::mem::take(&mut self.crate_module),
-            declared: self.own_declarations.clone(),
-        }
-    }
 }

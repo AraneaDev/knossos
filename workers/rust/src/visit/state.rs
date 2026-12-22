@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::declarations::{Declarations, FieldType};
+use super::scope::{CrateModule, FileScope};
 use crate::facts::Facts;
 use crate::layout::Layout;
 use crate::resolve::Aliases;
@@ -106,7 +107,7 @@ pub(super) struct Walk<'a> {
     /// `crate::bin::tool::own`. Its `mod helper;` loads `src/bin/helper.rs`,
     /// and `crate::helper` reaches that through the renamed declaration (see
     /// [`Declarations::renamed`]).
-    pub(super) crate_module: super::scope::CrateModule,
+    pub(super) crate_module: CrateModule,
     /// The files this file's `mod` declarations load, whose own placement
     /// decided the module each declaration names.
     pub(super) placed: BTreeSet<String>,
@@ -238,4 +239,16 @@ pub(super) enum Pushed {
     Holds(String),
     /// The `push` states no type, or a replay of it another.
     Unknown,
+}
+
+impl Walk<'_> {
+    /// Move the finished walk's resolution state out (see [`FileScope`]).
+    pub(super) fn take_scope(&mut self) -> FileScope {
+        FileScope {
+            module_aliases: std::mem::take(&mut self.module_aliases),
+            globs: std::mem::take(&mut self.globs),
+            crate_module: std::mem::take(&mut self.crate_module),
+            declared: self.own_declarations.clone(),
+        }
+    }
 }

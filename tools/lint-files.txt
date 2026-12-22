@@ -2025,6 +2025,7 @@ js	tools/eval/calibrate.spec.mjs
 js	tools/eval/clients.mjs
 js	tools/eval/clients.spec.mjs
 js	tools/eval/config.mjs
+js	tools/eval/corpus-data.mjs
 js	tools/eval/corpus-keys.mjs
 js	tools/eval/corpus-query.mjs
 js	tools/eval/corpus-replay.mjs

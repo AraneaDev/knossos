@@ -10,7 +10,7 @@ import {
     loadPrivateKeys,
     outsideGit,
     withSnapshot,
-} from "./corpus.mjs";
+} from "./corpus-data.mjs";
 import { cli } from "./probe-client.mjs";
 import { corpusSession } from "./probe.mjs";
 import {

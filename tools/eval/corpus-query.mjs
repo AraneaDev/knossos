@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
-import { canonicalJson } from "./corpus.mjs";
+import { canonicalJson } from "./corpus-data.mjs";
 import { cli } from "./probe-client.mjs";
 
 const fields = {
