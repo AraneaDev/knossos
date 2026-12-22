@@ -198,6 +198,24 @@ final class HistoryLifecycleTest extends KnossosTestCase
         }
     }
 
+    public function testHistoryWriterAndReaderOpenWithoutDeprecations(): void
+    {
+        $this->initRepo();
+        $id = $this->scanner->scan($this->repo)->projectId;
+        $deprecations = [];
+        set_error_handler(static function (int $level, string $message) use (&$deprecations): bool {
+            $deprecations[] = $message;
+            return true;
+        }, E_DEPRECATED);
+        try {
+            $generation = $this->refresh($id, $this->repo);
+            self::assertSame($generation, $this->index->current($id, $this->repo)?->id);
+        } finally {
+            restore_error_handler();
+        }
+        self::assertSame([], $deprecations);
+    }
+
     public function testHistoryPagesRejectHeadDriftBeforeNewPublication(): void
     {
         $this->initRepo();
