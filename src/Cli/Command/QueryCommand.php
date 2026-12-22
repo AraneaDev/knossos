@@ -15,6 +15,7 @@ use Knossos\Mcp\ToolArgumentPreflight;
 use Knossos\Mcp\ToolArgumentSpec;
 use Knossos\Mcp\ToolBindings;
 use Knossos\Query\CreationBrief\CreationBriefRenderer;
+use Knossos\Query\TestRelevance;
 use Knossos\Result\AnalyticalProjection;
 use Knossos\Result\BudgetedResult;
 use Knossos\Result\ResultEnvelope;
@@ -356,7 +357,7 @@ final class QueryCommand implements CliCommand
     /** Explain each recommendation at the same location used by the structured answer. */
     private static function testLines(ResultEnvelope $result): string
     {
-        $lines = [$result->summary];
+        $lines = [$result->summary, ...TestRelevance::rankingWarnings($result)];
         $quote = static fn(string $text): string => json_encode($text, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
         foreach (['test_files', 'test_files_via_wiring'] as $list) {
             foreach ($result->data[$list] ?? [] as $row) {

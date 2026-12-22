@@ -383,7 +383,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         $budget = $this->budget ?? RequestBudget::start($timeoutMs, static fn(): int => hrtime(true));
         ['changeSet' => $changeSet, 'search' => $search, 'candidates' => $candidates, 'reasons' => $reasons, 'answer' => $answer]
             = $this->testReach($projectId, $files, $maxDepth, $timeoutMs, $workingTree, $baseRef, $edgeKinds, $minConfidence);
-        [$rows, $generation] = $this->rankTests($projectId, $candidates, $changeSet['files'], $budget);
+        [$rows, $generation, $warning] = $this->rankTests($projectId, $candidates, $changeSet['files'], $budget);
         $testFiles = $wiredFiles = [];
         foreach ($rows as $row) {
             if ($row['reason_code'] === 'wiring') {
@@ -447,7 +447,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 ],
             ],
             evidence: array_slice($evidence, 0, min(count($testFiles), self::MAX_EVIDENCE)),
-            warnings: [TestRelevance::LIMITATION],
+            warnings: $warning === null ? [TestRelevance::LIMITATION] : [TestRelevance::LIMITATION, $warning],
             truncated: $reasons !== [],
             answer: $answer,
             presentation: QueryCoverage::lists($data, ['test_files' => $found, 'test_files_via_wiring' => $foundWired]) + $routes
@@ -462,17 +462,17 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
      * Rank a complete search or a union of bounded searches before any display cuts.
      * @param list<array<string,mixed>> $candidates
      * @param list<string> $seeds
-     * @return array{list<array<string,mixed>>,?string}
+     * @return array{list<array<string,mixed>>,?string,?string} rows, generation and optional ranking warning
      */
     public function rankTests(string $projectId, array $candidates, array $seeds, RequestBudget $budget): array
     {
-        $pairs = [];
-        $generation = null;
-        if ($this->historyIndex !== null && $candidates !== [] && ($this->budget ?? $budget)->stopReason() === null) {
-            $root = $this->project($projectId)['root_realpath'];
-            [$pairs, $generation] = TestRelevance::history($this->historyIndex, $projectId, $root, $candidates, $seeds, $this->budget ?? $budget);
+        $budget = $this->budget ?? $budget;
+        [$pairs, $generation, $reason] = [[], null, $this->historyIndex === null ? 'unavailable' : $budget->stopReason()];
+        if ($candidates !== [] && $reason === null) {
+            [$pairs, $generation, $reason] = TestRelevance::history($this->historyIndex, $projectId, $this->project($projectId)['root_realpath'], $candidates, $seeds, $budget);
         }
-        return [TestRelevance::rank($candidates, $seeds, $pairs), $generation];
+        $rows = TestRelevance::rank($candidates, $seeds, $pairs);
+        return [$rows, $generation, TestRelevance::fallbackWarning($rows, $seeds === [] ? null : $reason)];
     }
 
     /**

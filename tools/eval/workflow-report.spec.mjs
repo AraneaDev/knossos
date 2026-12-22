@@ -127,40 +127,9 @@ import {
 } from "./workflow-subscription.mjs";
 import { writeFile, symlink } from "node:fs/promises";
 
-function block() {
-    const plan = { ...makePlan(), profile: "0".repeat(64) };
-    const rows = plan.units.map((unit, i) => {
-        const n = unit.task === "rename" ? 2 : 1;
-        return {
-            ...unit,
-            status: "ok",
-            settings: { ...plan.budgets[unit.client] },
-            clientVersion: "1.2",
-            graphVersion: unit.build ? "1.0" : null,
-            sessions: Array.from({ length: n }, (_, j) =>
-                String(i * 2 + j).padStart(64, "0"),
-            ),
-            metrics: {
-                costUsd: 0.1,
-                inputTokens: 10,
-                outputTokens: 20,
-                wallMs: 50,
-                toolCalls: n,
-                graphCalls: unit.build ? n : 0,
-            },
-            outcomes: {
-                success: 1,
-                missed: 0,
-                falseClaims: 0,
-                recovery: unit.task === "recover" ? 1 : null,
-                recall: unit.task === "trace" ? null : 1,
-                unsupportedClean: false,
-                unverified: false,
-            },
-        };
-    });
-    return { plan, rows };
-}
+import { successfulTrials } from "./fixtures/readiness-workflows.mjs";
+const block = () => successfulTrials(makePlan());
+
 it("scores 90 distinct sessions and computes repeat-matched deltas", () => {
     const ledger = block();
     const report = () => pairedReport(ledger, runner, runner);

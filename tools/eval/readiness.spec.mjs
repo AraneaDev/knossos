@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { repositories, paired } from "./fixtures/readiness.mjs";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { fileURLToPath } from "node:url";
 
 const candidate = "a".repeat(40);
 const digest = "d".repeat(64);
@@ -303,26 +304,10 @@ it("recomputes paired results, rejecting missing RSS, stale pins and unresolved 
             benchmark,
             benchmark(cost),
         );
-    repo.save("cost.json", seededBudget());
-    const digests = { "cost.json": hash(repo.input("cost.json")) };
-    for (const name of ["frozen", "final"])
-        for (const report of ["workload", "comparison"]) {
-            const file = name + "/" + report + ".json";
-            digests[file] = hash(repo.input(file));
-        }
-    for (const [file, bytes] of data) {
-        const absolute = path.join(repo.dir, file);
-        mkdirSync(path.dirname(absolute), { recursive: true });
-        writeFileSync(absolute, bytes);
-        digests[file] = hash(bytes);
-    }
-    repo.save("checks.json", {
-        candidate,
-        baseline: ORIGINAL,
-        optimizationBaseline: baseline,
-        performanceReviews: reviews,
-        digests,
-    });
+    repo.save(
+        "checks.json",
+        performanceChecks(repo, data, reviews, candidate, ORIGINAL),
+    );
     const result = await readiness(repo.dir, candidate);
     expect(result.reviewedRegressions).toEqual({ timing: 1, resources: 1 });
     for (const blocker of [
@@ -433,4 +418,75 @@ it("rejects a regenerated block with different seeded corpora and a mismatched s
             /seeded corpus/,
         );
     }
+}, 30000);
+
+function performanceChecks(repo, data, reviews, candidate, ORIGINAL) {
+    repo.save("cost.json", seededBudget());
+    const digests = { "cost.json": hash(repo.input("cost.json")) };
+    for (const name of ["frozen", "final"])
+        for (const report of ["workload", "comparison"]) {
+            const file = name + "/" + report + ".json";
+            digests[file] = hash(repo.input(file));
+        }
+    for (const [file, bytes] of data) {
+        const absolute = path.join(repo.dir, file);
+        mkdirSync(path.dirname(absolute), { recursive: true });
+        writeFileSync(absolute, bytes);
+        digests[file] = hash(bytes);
+    }
+    return {
+        candidate,
+        baseline: ORIGINAL,
+        optimizationBaseline: baseline,
+        performanceReviews: reviews,
+        digests,
+    };
+}
+
+vi.mock("node:child_process", async (original) => {
+    const actual = await original();
+    return { ...actual, execFileSync: vi.fn(actual.execFileSync) };
+});
+
+it("joins synthetic evidence into a ready owner review without contacting a remote or client", async () => {
+    const { readiness } = await import("./readiness.mjs");
+    const { ORIGINAL } = await import("./workflow-ledger.mjs");
+    const { cwd, git, commit, refresh } = repository();
+    const base = git("rev-parse", "main");
+    const revisions = Array.from({ length: 7 }, (_, i) => {
+        commit("phase-" + i);
+        return git("rev-parse", "HEAD");
+    });
+    commit("final");
+    const tip = refresh();
+    const repo = await repositories(baseline, tip);
+    const { data, reviews } = await paired(repo, baseline, tip, seededBudget);
+    const checks = performanceChecks(repo, data, reviews, tip, ORIGINAL);
+    const { addWorkflows } = await import("./fixtures/readiness-workflows.mjs");
+    addWorkflows(repo, checks, revisions, seededBudget());
+    repo.save("checks.json", checks);
+    // Keep every Git check, substituting only the synthetic clone and original commit.
+    const real = await vi.importActual("node:child_process");
+    const root = fileURLToPath(new URL("../../", import.meta.url));
+    execFileSync.mockImplementation((file, args, options) => {
+        if (file === "git" && options?.cwd === root) {
+            return real.execFileSync(
+                file,
+                args.map((arg) => (arg === ORIGINAL ? base : arg)),
+                { ...options, cwd },
+            );
+        }
+        return real.execFileSync(file, args, options);
+    });
+    onTestFinished(() => execFileSync.mockReset());
+    const result = await readiness(repo.dir, tip);
+    expect(result.blockers).toEqual([]);
+    expect(result).toMatchObject({
+        status: "ready-for-owner-review",
+        candidate: tip,
+        scored: 90,
+        planned: 90,
+        refs: { base, implementation: tip },
+        reviewedRegressions: { timing: 1, resources: 1 },
+    });
 }, 30000);

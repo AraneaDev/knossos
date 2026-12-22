@@ -265,6 +265,7 @@ final readonly class SessionChangesService
             'files' => (object) array_slice($files, 0, self::MAX_FILES, true),
             'files_truncated' => $cut || count($files) > self::MAX_FILES || count($live) > self::MAX_TEST_SOURCES,
             'tests' => JsTestRunner::annotate($root, $tests['tests']),
+            ...array_intersect_key($tests, ['test_ranking_warning' => true]),
             'tests_truncated' => $tests['truncated'],
             'unresolved_files' => $tests['unresolved_files'] ?? [],
             'sections' => [

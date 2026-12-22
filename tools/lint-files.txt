@@ -2046,6 +2046,7 @@ js	tools/eval/fixtures/fake-claude.mjs
 js	tools/eval/fixtures/fake-notes.mjs
 js	tools/eval/fixtures/fake-rg.mjs
 js	tools/eval/fixtures/private.mjs
+js	tools/eval/fixtures/readiness-workflows.mjs
 js	tools/eval/fixtures/readiness.mjs
 js	tools/eval/fixtures/tmp.mjs
 js	tools/eval/keygen.mjs

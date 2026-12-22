@@ -72,6 +72,10 @@ final readonly class FileContextQueryService extends AbstractArchitectureQuerySe
         ));
 
         $testAnswer = $tests->answer ?? throw new \LogicException();
+        $warnings = TestRelevance::rankingWarnings($tests);
+        if ($error !== null) {
+            $warnings[] = sprintf('The project\'s knossos.json could not be read, so no declared rules are listed: %s', $error);
+        }
         $policyAnswer = $error === null ? Answer::complete() : Answer::inconclusive('configuration_unavailable');
         $found = $tests->presentation['test_files']['found'] + $tests->presentation['test_files_via_wiring']['found'];
         return ResultFactory::analysis(
@@ -82,8 +86,7 @@ final readonly class FileContextQueryService extends AbstractArchitectureQuerySe
             . ($file['entered_by'] === [] ? '' : sprintf(' Run by %s.', implode(', ', $file['entered_by']))),
             ['status' => 'ok', 'path' => $relative, 'file' => $file, 'policies' => $policies, 'sections' => ['tests' => $testAnswer->jsonSerialize(), 'policies' => $policyAnswer->jsonSerialize()]],
             evidence: [],
-            // No rules listed because none could be read is not no rules: the warning says which.
-            warnings: $error === null ? [] : [sprintf('The project\'s knossos.json could not be read, so no declared rules are listed: %s', $error)],
+            warnings: $warnings,
             truncated: $file['tests']['more'],
             answer: Answer::aggregate([Answer::complete(), $testAnswer, $policyAnswer]),
             ranked: $ranked,

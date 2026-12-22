@@ -190,7 +190,13 @@ is disabled or the checkout is shallow, rely on the graph and report that
 limitation. See [history settings](../operate/watch-mode.md).
 
 For test selection, read the structural reason and source location first.
-Keep wiring-only tests separate. The workflow probe reports top-five recall
+Keep wiring-only tests separate. If history cannot break a structural tie,
+`test_impact` and `file_context` explain the fallback to path order in
+`warnings`. Turn and session briefs use `test_ranking_warning`. This leaves
+the graph verdict and test counts unchanged. A successful history search
+with no eligible pairs uses path order silently.
+
+The workflow probe reports top-five recall
 as distinct relevant tests among the first five structural rows divided by
 the number of labeled relevant tests. It reports empty labels separately from
 unlabeled queries and gives neither a numeric score.

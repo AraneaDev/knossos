@@ -172,26 +172,55 @@ final class TestRelevance
     }
 
     /**
+     * Carry only ranking warnings to other views of the same selection.
+     * @return list<string>
+     */
+    public static function rankingWarnings(ResultEnvelope $tests): array
+    {
+        return array_values(array_diff($tests->warnings, [self::LIMITATION]));
+    }
+
+    /**
+     * Only comparable, distinct files could have changed places. Check the
+     * grouped ranking before its preview hides any tied alternatives.
+     * @param list<array<string,mixed>> $rows
+     */
+    public static function fallbackWarning(array $rows, ?string $reason): ?string
+    {
+        if ($reason !== null) {
+            foreach ($rows as $i => $row) {
+                if ($i > 0 && self::structure($rows[$i - 1], $row) === 0) {
+                    return "Test ranking used path order for ties (history $reason).";
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
      * One publication for the whole ranking. Drop all pairs on interruption
      * so seed order cannot decide which files benefit from a slow read.
      * @param list<Candidate> $candidates
      * @param list<string> $seeds
-     * @return array{array<string,list<Pair>>,?string}
+     * @return array{array<string,list<Pair>>,?string,?string} pairs, generation and fallback reason
      */
     public static function history(?HistoryIndex $index, string $project, string $root, array $candidates, array $seeds, RequestBudget $budget): array
     {
-        if ($index === null || $candidates === [] || $seeds === [] || $budget->stopReason() !== null) {
-            return [[], null];
+        if ($candidates === [] || $seeds === []) {
+            return [[], null, null];
+        }
+        if ($index === null || ($stop = $budget->stopReason()) !== null) {
+            return [[], null, $stop ?? 'unavailable'];
         }
         $paths = array_fill_keys(array_column($candidates, 'path'), true);
         $view = $index->status($project, $root, $budget, [...$seeds, ...array_map('strval', array_keys($paths))]);
         if ($view->state !== 'current') {
-            return [[], null];
+            return [[], null, $view->state];
         }
         try {
             $days = $index->configuredDays($root);
         } catch (RuntimeException|InvalidArgumentException) {
-            return [[], null];
+            return [[], null, 'unavailable'];
         }
         $coupling = new CouplingIndex();
         $pairs = [];
@@ -202,12 +231,12 @@ final class TestRelevance
             }
             $history = $coupling->related($view, $seed, $days, $budget);
             if (!$history['available']) {
-                return [[], null];
+                return [[], null, $history['state']];
             }
             foreach ($history['related'] as $pair) {
                 if (isset($paths[$pair['path']]) && !isset($view->excluded[$pair['path']])) {
                     if (--$remaining < 0) {
-                        return [[], null];
+                        return [[], null, 'capped'];
                     }
                     $pairs[$seed][] = $pair + [
                         'covered_days' => $history['covered_days'], 'history_reasons' => $history['reasons'],
@@ -215,6 +244,6 @@ final class TestRelevance
                 }
             }
         }
-        return [$pairs, $pairs === [] ? null : $view->id];
+        return [$pairs, $pairs === [] ? null : $view->id, null];
     }
 }

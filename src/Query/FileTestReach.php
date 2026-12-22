@@ -104,7 +104,7 @@ final readonly class FileTestReach
      *
      * @param list<string> $files
      * @param Closure|null $clock milliseconds since some start, so the deadline is testable
-     * @return array{tests: list<array{path: string, distance: int}>, truncated: bool, found: int, answer: \Knossos\Result\Answer, unresolved_files: list<string>}
+     * @return array{tests: list<array{path: string, distance: int}>, truncated: bool, found: int, answer: \Knossos\Result\Answer, unresolved_files: list<string>, test_ranking_warning?: string}
      */
     public static function testsOf(ChangeImpactQueryService $changes, string $projectId, array $files, int $limit, ?Closure $clock = null): array
     {
@@ -129,7 +129,7 @@ final readonly class FileTestReach
             array_push($candidates, ...$found['candidates']);
             array_push($seeds, ...$chunk);
         }
-        [$tests] = $changes->rankTests($projectId, $candidates, array_values(array_unique($seeds)), $budget);
+        [$tests, , $warning] = $changes->rankTests($projectId, $candidates, array_values(array_unique($seeds)), $budget);
 
         // Separate chunks may find the same path. Count only known distinct files.
         $observed = count($tests);
@@ -141,6 +141,7 @@ final readonly class FileTestReach
         }
 
         return ['tests' => $tests, 'truncated' => $truncated || $cut, 'found' => $observed, 'unresolved_files' => $unresolved,
+            ...($warning === null ? [] : ['test_ranking_warning' => $warning]),
             'answer' => $answers === [] ? \Knossos\Result\Answer::complete() : \Knossos\Result\Answer::aggregate($answers)];
     }
 }

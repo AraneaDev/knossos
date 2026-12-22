@@ -55,6 +55,7 @@ export type TurnBrief = Partial<PaneFacts> & {
   tests: { path: string; distance: number; js_runner?: JsRunner | null }[]
   /** Whether `tests` is cut: more reach the files than it lists, or the search ran out of time (absent from an older knossos). */
   tests_truncated?: boolean
+  test_ranking_warning?: string
   /**
    * Violations this turn introduced; `truncated` when the check hit its cap or time limit, so `total` is a bound.
    * `message` with status `config_invalid`: why the project's knossos.json could not be read (absent otherwise).
@@ -383,6 +384,7 @@ export type Drifted = { path: string; change: 'changed' | 'added' | 'deleted'; b
  * list holds fewer than its count.
  */
 export type FileDetail = Partial<PaneFacts> & {
+  warnings?: string[]
   historical?: FileHistory & { next: string | null; expired?: boolean }
   status: 'ok' | 'unscanned' | 'not-found' | 'error' | 'no-binary'
   path: string
@@ -790,6 +792,7 @@ export type SessionLedger = Partial<PaneFacts> & {
   files_truncated: boolean
   tests: { path: string; distance: number; js_runner?: JsRunner | null }[]
   tests_truncated: boolean
+  test_ranking_warning?: string
   /** The recorded scans since the session began, oldest first: each one's snapshot, when (Unix seconds) and how many files it changed; `merged` for scans the ledger keeps as one (absent from an older knossos). */
   scans?: { snapshot_id: string; at: number; files: number; merged?: number }[]
   scans_truncated?: boolean

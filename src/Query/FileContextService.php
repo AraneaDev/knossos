@@ -74,7 +74,9 @@ final readonly class FileContextService
         unset($result['file']['tests']['more']);
         $file = $result['file'];
         $found = $tests->presentation['test_files']['found'] + $tests->presentation['test_files_via_wiring']['found'];
+        $warnings = TestRelevance::rankingWarnings($tests);
         return $result + [
+            ...($warnings === [] ? [] : ['warnings' => $warnings]),
             'sections' => ['file' => \Knossos\Result\Answer::complete(), 'tests' => $tests->answer],
             'presentation' => QueryCoverage::lists($file['tests'], ['items' => $found], 'file.tests.')
                 + QueryCoverage::lists($file['dependents'], ['top' => $file['dependents']['count'], 'boundaries' => $boundaries], 'file.dependents.'),

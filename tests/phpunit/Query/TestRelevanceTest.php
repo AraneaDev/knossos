@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Knossos\Tests\Phpunit\Query;
 
+use Knossos\Maintenance\DatabaseMaintenanceService;
+use Knossos\Mcp\ResultEnricher;
+use Knossos\Mcp\ToolService;
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\FileContextService;
 use Knossos\Query\FileTestReach;
@@ -57,12 +60,38 @@ final class TestRelevanceTest extends KnossosTestCase
         self::assertSame(['tests/AppTest.php'], array_column($before->data['test_files_via_wiring'], 'path'));
         self::assertCount(7, $before->data['test_files']);
         self::assertSame('tests/AlphaTest.php', $before->data['test_files'][0]['path']);
+        $warning = 'Test ranking used path order for ties (history absent).';
+        self::assertSame([TestRelevance::LIMITATION, $warning], $before->warnings);
+        self::assertSame([TestRelevance::LIMITATION], $changes->testImpact($id, ['missing.php'])->warnings);
+        self::assertSame([TestRelevance::LIMITATION], $changes->testImpact($id, ['More.php'])->warnings);
+        self::assertSame($warning, FileTestReach::testsOf($changes, $id, ['Target.php'], 1)['test_ranking_warning']);
+        $pane = (new FileContextService($pdo, services: $queries->services()))->pane("$root/Target.php");
+        self::assertSame([$warning], $pane['warnings']);
+        $tools = new ToolService(
+            new ProjectScanService($pdo, self::repositoryRoot(), [$root]),
+            $queries,
+            new DatabaseMaintenanceService($pdo, $db),
+            new ResultEnricher($queries->services()->stalenessProbe),
+        );
+        $minimal = $tools->call('test_impact', ['project_id' => $id, 'files' => ['Target.php'], 'response_profile' => 'minimal', 'limit' => 1]);
+        self::assertContains($warning, $minimal->warnings);
+        self::assertEquals($before->answer, $minimal->answer);
         $generation = $index->refresh($id, $root, RequestBudget::start(3000, static fn(): int => hrtime(true)));
         self::assertNotNull($generation->id);
+        // Uncommitted tests tie structurally but have no eligible shared commits.
+        $tied = array_slice($before->ranked['test_files'], 0, 2);
+        $budget = RequestBudget::start(3000, static fn(): int => hrtime(true));
+        self::assertSame([$tied, null, null], $changes->rankTests($id, $tied, ['Target.php'], $budget));
+        $unavailable = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries;
+        self::assertSame([$tied, null, 'Test ranking used path order for ties (history unavailable).'], $unavailable->rankTests($id, $tied, ['Target.php'], $budget));
+        self::assertSame([$tied, null, null], $unavailable->rankTests($id, $tied, [], $budget));
+        $expired = RequestBudget::start(1, static fn(): int => 2_000_000, 0);
+        self::assertSame([$tied, null, 'Test ranking used path order for ties (history time_limit).'], $changes->rankTests($id, $tied, ['Target.php'], $expired));
         $expected = ['tests/YankeeTest.php', 'tests/ZuluTest.php', 'tests/AlphaTest.php', 'tests/BravoTest.php', 'tests/CharlieTest.php'];
         $impact = $changes->testImpact($id, ['Target.php'], limit: 5);
         self::assertSame($expected, array_column($impact->data['test_files'], 'path'));
         self::assertEquals($before->answer, $impact->answer);
+        self::assertSame([TestRelevance::LIMITATION], $impact->warnings);
         self::assertSame($generation->id, $impact->historyGeneration);
         self::assertSame(7, $impact->presentation['test_files']['found']);
         self::assertSame(3, $impact->data['test_files'][0]['shared_commits']);
@@ -118,11 +147,19 @@ final class TestRelevanceTest extends KnossosTestCase
                 self::assertSame(2, $exit);
                 self::assertSame('inconclusive', json_decode($stdout, true, flags: JSON_THROW_ON_ERROR)['answer']['state']);
             }
+            $warning = 'Test ranking used path order for ties (history stale).';
+            self::assertContains($warning, $call('test-impact', $root, 'Target.php', '--limit=1')['warnings']);
+            [$exit, $text, $error] = $this->runFixtureCommandOutput([
+                PHP_BINARY, self::repositoryRoot() . '/bin/knossos', 'test-impact', $root, 'Target.php', '--limit=1', "--db=$db",
+            ]);
+            self::assertSame(0, $exit, $error);
+            self::assertStringContainsString($warning, $text);
         });
         file_put_contents("$root/knossos.json", '{"version":1,"history":{"enabled":false}}');
         $disabled = $queries->fileContext($id, 'Target.php');
         self::assertSame([], $disabled->data['file']['commits']);
         self::assertNull($disabled->historyGeneration);
+        self::assertContains('Test ranking used path order for ties (history disabled).', $disabled->warnings);
         self::assertSame('tests/AlphaTest.php', $disabled->data['file']['tests']['items'][0]['path']);
     }
 

@@ -173,6 +173,7 @@ final readonly class TurnBriefService
             'deleted_files' => $deleted,
             'impact' => self::withTests((new FileFanInQuery($this->pdo))->forPaths($projectId, $live, self::TOP_DEPENDENTS), (new FileTestReach($this->pdo, services: $queries))->reach($projectId, $live)),
             'tests' => JsTestRunner::annotate($root, $tests['tests']),
+            ...array_intersect_key($tests, ['test_ranking_warning' => true]),
             'tests_truncated' => $tests['truncated'],
             'unresolved_files' => $tests['unresolved_files'] ?? [],
             'sections' => ['changes' => $changes, 'tests' => $testAnswer],
