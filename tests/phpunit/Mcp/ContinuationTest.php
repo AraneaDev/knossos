@@ -131,7 +131,8 @@ final class ContinuationTest extends KnossosTestCase
         file_put_contents($this->root . '/Cycle.php', $code);
         (new ProjectScanService($this->pdo, self::repositoryRoot(), [$this->root]))->scan($this->root);
         foreach ([2400, 3800] as $bytes) {
-            $first = $this->tools->call('dependency_cycles', ['project_id' => $this->id, 'max_bytes' => $bytes, 'edge_kinds' => ['calls'], 'refresh_if_stale' => false]);
+            // Exercise the byte ceiling after the walk and cursor check finish under coverage.
+            $first = $this->tools->call('dependency_cycles', ['project_id' => $this->id, 'max_bytes' => $bytes, 'edge_kinds' => ['calls'], 'refresh_if_stale' => false, 'timeout_ms' => 5000]);
             self::assertSame(2, $first->presentation['cycles']['found']);
             self::assertNotContains('cycles', array_column($first->nextSteps, 'section'));
             self::assertStringContainsString('Bounded rerun', implode(' ', array_column($first->nextSteps, 'why')));

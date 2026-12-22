@@ -12,6 +12,12 @@ it("repeats only verified warm reads and measures a retained page", async () => 
         await import("./performance-workload.mjs");
     const { scratch, git, target } = await privateFixture();
     const source = path.join(target.path, "App.php");
+    // Pin both revisions to structural reads. corpus-replay.spec.mjs exercises
+    // live Git history separately, including the incremental scan.
+    await writeFile(
+        path.join(target.path, "knossos.json"),
+        JSON.stringify({ version: 1, history: { enabled: false } }),
+    );
     await writeFile(source, "<?php function greet(){}\n");
     git("add", ".");
     git("commit", "-qm", "add");
@@ -46,7 +52,14 @@ it("repeats only verified warm reads and measures a retained page", async () => 
         analyzer: "a".repeat(40),
     };
     const { replayTarget } = await import("./corpus-replay.mjs");
-    const frozen = await replayTarget(options);
+    async function reference(input) {
+        const replay = await replayTarget(input);
+        expect(
+            replay.scans.map((scan) => scan.history.at(-1)?.envelope.status),
+        ).toEqual(["disabled", "disabled", "disabled"]);
+        return replay;
+    }
+    const frozen = await reference(options);
     const result = await measureTarget(options, frozen);
     expect(result.rows).toHaveLength(6);
     const { resources } = result;
@@ -101,7 +114,7 @@ it("repeats only verified warm reads and measures a retained page", async () => 
     expect(first.warmup.semanticHash).toMatch(/^[a-f0-9]{64}$/);
     expect(second.rounds[4].semanticHash).toBe(first.warmup.semanticHash);
     const clone = { ...options, scratch: await tmp("eval-other-root-") };
-    const independent = await measureTarget(clone, await replayTarget(clone));
+    const independent = await measureTarget(clone, await reference(clone));
     expect(independent.scans[0].project_id).not.toEqual(
         result.scans[0].project_id,
     );

@@ -23,6 +23,7 @@ final class HistoryIndexTest extends KnossosTestCase
     private string $repo;
     private string $data;
     private int $now;
+    private int $sourceFiles = 0;
     private HistoryIndex $index;
 
     protected function setUp(): void
@@ -176,20 +177,29 @@ final class HistoryIndexTest extends KnossosTestCase
 
     public function testInterruptedPublicationAndRacingWriter(): void
     {
+        // Nested Git reads must reach the injected interruption even under coverage.
+        // Use the same large-project tier for the publisher, contender and rebuild.
+        $this->sourceFiles = 300;
+        $this->index = $this->index();
         $first = $this->refresh();
+        self::assertSame('current', $first->state);
+        self::assertSame($this->git('rev-parse', 'HEAD'), $first->head);
+        self::assertNotNull($first->id);
         $this->commit('next');
-        $read = false;
-        $runner = $this->runner(function (array $command) use (&$read): void {
+        $read = $interrupted = false;
+        $runner = $this->runner(function (array $command) use (&$read, &$interrupted): void {
             if (in_array('log', $command, true)) {
                 $read = true;
                 self::assertSame('busy', $this->refresh()->state);
                 self::assertNull($this->index->current('p', $this->repo));
             } elseif ($read && in_array('rev-parse', $command, true)) {
+                $interrupted = true;
                 throw new RuntimeException('interrupted');
             }
         });
         self::assertSame('unavailable', $this->refresh($this->index($runner))->state);
         self::assertTrue($read);
+        self::assertTrue($interrupted);
         $this->git('reset', '--hard', $first->head);
         self::assertSame($first->id, $this->index->current('p', $this->repo)?->id);
         self::assertCount(1, iterator_to_array($first->records()));
@@ -537,7 +547,7 @@ final class HistoryIndexTest extends KnossosTestCase
         self::assertNull($this->index->current('p', $this->repo));
         $actual = $this->refresh($index);
         self::assertSame('current', $actual->state);
-        $fresh = $this->refresh(new HistoryIndex(self::scratchPath('rebuild'), [$this->repo], clock: fn(): int => $this->now));
+        $fresh = $this->refresh(new HistoryIndex(self::scratchPath('rebuild'), [$this->repo], $this->sourceFiles, clock: fn(): int => $this->now));
         self::assertSame('current', $fresh->state);
         self::assertSame(iterator_to_array($fresh->records()), iterator_to_array($actual->records()));
         self::assertSame($actual->id, $this->index->current('p', $this->repo)?->id);
@@ -546,7 +556,7 @@ final class HistoryIndexTest extends KnossosTestCase
 
     private function index(?RecordingGitRunner $runner = null): HistoryIndex
     {
-        return new HistoryIndex($this->data, [$this->repo], clock: fn(): int => $this->now, runner: $runner);
+        return new HistoryIndex($this->data, [$this->repo], $this->sourceFiles, clock: fn(): int => $this->now, runner: $runner);
     }
 
     private function refresh(?HistoryIndex $index = null): HistoryGeneration
