@@ -465,6 +465,7 @@ php	src/Query/UntestedQueryService.php
 php	src/Query/UsageRanking.php
 php	src/Reconciliation/CaseInsensitiveReferences.php
 php	src/Reconciliation/EdgeCollapse.php
+php	src/Reconciliation/EdgeOccurrence.php
 php	src/Reconciliation/EdgeTargetResolver.php
 php	src/Reconciliation/EndpointRouteBinder.php
 php	src/Reconciliation/EndpointRouteBinding.php

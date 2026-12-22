@@ -31,7 +31,7 @@ use Knossos\Store\StableId;
  */
 final class EdgeCollapse
 {
-    /** @var array<string, list<array{edge: EdgeFact, source: string, target: string, owner: string}>> */
+    /** @var array<string, EdgeOccurrence|non-empty-list<EdgeOccurrence>> */
     private array $groups = [];
 
     /** @param array<string, string> $fileIds relative path => file id */
@@ -52,7 +52,15 @@ final class EdgeCollapse
         }
         $prefix = $edge->kind === 'mounts' ? json_encode($edge->attributes['prefix'] ?? null, JSON_THROW_ON_ERROR) : '';
         $key = implode("\0", [$edge->kind, $sourceId, $targetId, $owner, $prefix, self::access($edge)]);
-        $this->groups[$key][] = ['edge' => $edge, 'source' => $sourceId, 'target' => $targetId, 'owner' => $owner];
+        // Most groups contain a single site. Allocate a list only when a second site arrives.
+        $site = new EdgeOccurrence($edge, $sourceId, $targetId, $owner);
+        if (!isset($this->groups[$key])) {
+            $this->groups[$key] = $site;
+        } elseif ($this->groups[$key] instanceof EdgeOccurrence) {
+            $this->groups[$key] = [$this->groups[$key], $site];
+        } else {
+            $this->groups[$key][] = $site;
+        }
     }
 
     /**
@@ -64,7 +72,7 @@ final class EdgeCollapse
     {
         $records = [];
         foreach ($this->groups as $occurrences) {
-            $record = $this->collapse($occurrences);
+            $record = $this->collapse($occurrences instanceof EdgeOccurrence ? [$occurrences] : $occurrences);
             $records[$record['id']] = $record;
         }
 
@@ -74,40 +82,40 @@ final class EdgeCollapse
     /**
      * The one record a group of occurrences becomes.
      *
-     * @param non-empty-list<array{edge: EdgeFact, source: string, target: string, owner: string}> $occurrences
+     * @param non-empty-list<EdgeOccurrence> $occurrences
      * @return array<string, mixed>
      */
     private function collapse(array $occurrences): array
     {
         $winner = $occurrences[0];
         foreach ($occurrences as $occurrence) {
-            if (self::compareStrength($occurrence['edge'], $winner['edge']) > 0) {
+            if (self::compareStrength($occurrence->edge, $winner->edge) > 0) {
                 $winner = $occurrence;
             }
         }
-        $edge = $winner['edge'];
+        $edge = $winner->edge;
         $evidence = $edge->evidence;
-        $evidenceKey = sprintf('%s:%d:%d:%s', $evidence->relativePath, $evidence->startLine, $evidence->endLine, $winner['owner']);
+        $evidenceKey = sprintf('%s:%d:%d:%s', $evidence->relativePath, $evidence->startLine, $evidence->endLine, $winner->owner);
         // A read and a write of one property on one line are two edges with the same span: the access
         // keeps their ids apart. Without one, the key, and so every other edge's id, is as it was.
         $access = self::access($edge);
         if ($access !== '') {
             $evidenceKey .= ':' . $access;
         }
-        $id = StableId::edge($this->projectId, $edge->kind, $winner['source'], $winner['target'], $evidenceKey);
+        $id = StableId::edge($this->projectId, $edge->kind, $winner->source, $winner->target, $evidenceKey);
 
         return [
             'id' => $id,
             'kind' => $edge->kind,
-            'source_id' => $winner['source'],
-            'target_id' => $winner['target'],
+            'source_id' => $winner->source,
+            'target_id' => $winner->target,
             'file_id' => $this->fileIds[$evidence->relativePath] ?? null,
             'start_line' => $evidence->startLine,
             'end_line' => $evidence->endLine,
             'origin' => $edge->origin->value,
             'confidence' => $edge->confidence->value,
-            'attributes' => self::attributes($edge, array_map(static fn(array $occurrence): EdgeFact => $occurrence['edge'], $occurrences)),
-            'owner_key' => $winner['owner'],
+            'attributes' => self::attributes($edge, array_map(static fn(EdgeOccurrence $occurrence): EdgeFact => $occurrence->edge, $occurrences)),
+            'owner_key' => $winner->owner,
         ];
     }
 
