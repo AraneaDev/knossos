@@ -119,6 +119,11 @@ it("keeps ordinary function callers without a type-only mock lookup", async () =
         envelope({ usages: [{ path: "a.ts", start_line: 4 }] }),
     );
     const r = await inspect({ symbol: "parse" }, scope, call);
+    expect(call.mock.calls[0][1]).toMatchObject({
+        symbol: "parse",
+        edge_kinds: ["calls"],
+        response_profile: "full",
+    });
     expect(r.callers.usages[0].start_line).toBe(4);
     expect(call).toHaveBeenCalledTimes(1);
 });

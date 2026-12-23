@@ -140,9 +140,8 @@ export async function inspect(args, { project, snapshot }, call) {
         } else {
             const u = await query("callers", "list_usages", {
                 symbol: resolved.symbol,
-                ...(args.declaration
-                    ? { edge_kinds: ["calls"], response_profile: "full" }
-                    : {}),
+                edge_kinds: ["calls"],
+                response_profile: "full",
             });
             if (u.usages)
                 result.callers.usages = u.usages.map(
