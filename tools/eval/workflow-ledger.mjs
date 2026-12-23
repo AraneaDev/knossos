@@ -348,3 +348,19 @@ export async function runBlock(
         await release();
     }
 }
+
+// Keep prompts and answer keys out of the result ledger. Reverse the opening
+// condition on repeat two so a given question sees both orders.
+export function dependencySchedule(cases) {
+    const units = [];
+    for (let repeat = 1; repeat <= 3; repeat++) {
+        for (const [i, { id, repo, kind, commit }] of cases.entries()) {
+            const first = (i + repeat) % 2 === 1;
+            for (const condition of first
+                ? ["none", "bound"]
+                : ["bound", "none"])
+                units.push({ id, repo, kind, commit, repeat, condition });
+        }
+    }
+    return units;
+}

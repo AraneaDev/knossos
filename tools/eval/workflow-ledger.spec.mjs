@@ -170,3 +170,28 @@ it("rejects malformed completed rows before resuming", async () => {
         await rm(out, { recursive: true, force: true });
     }
 });
+
+import { dependencySchedule } from "./workflow-ledger.mjs";
+it("counterbalances condition order within and across repeats", () => {
+    const cases = [{ id: "a" }, { id: "b" }];
+    const plan = dependencySchedule(cases);
+    expect(plan.map((x) => x.condition)).toEqual([
+        "none",
+        "bound",
+        "bound",
+        "none",
+        "bound",
+        "none",
+        "none",
+        "bound",
+        "none",
+        "bound",
+        "bound",
+        "none",
+    ]);
+    expect(
+        plan
+            .filter((x) => x.id === "a" && x.condition === "none")
+            .map((x) => x.repeat),
+    ).toEqual([1, 2, 3]);
+});

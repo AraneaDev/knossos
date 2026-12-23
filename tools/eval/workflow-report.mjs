@@ -4,7 +4,12 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, parseArgs } from "node:util";
-import { ORIGINAL, trialPlan, validRow } from "./workflow-ledger.mjs";
+import {
+    ORIGINAL,
+    trialPlan,
+    validRow,
+    dependencySchedule,
+} from "./workflow-ledger.mjs";
 import { spread } from "./stats.mjs";
 
 const inputs = {
@@ -413,4 +418,136 @@ if (
         }),
     );
     process.exitCode = Number(report.blocked);
+}
+
+const dependencyMeasures = [
+    "inputTokens",
+    "outputTokens",
+    "cacheReadTokens",
+    "cacheCreationTokens",
+    "wallMs",
+    "nativeCalls",
+    "graphCalls",
+    "replyBytes",
+    "queries",
+];
+function totals(rows) {
+    const sum = {
+        sessions: rows.length,
+        correct: 0,
+        adopted: 0,
+        unverified: 0,
+    };
+    for (const k of dependencyMeasures) sum[k] = 0;
+    for (const row of rows) {
+        for (const k of dependencyMeasures) sum[k] += row.metrics[k];
+        sum.correct += Number(row.success);
+        sum.adopted += Number(row.used);
+        sum.unverified += Number(row.unverified);
+    }
+    sum.tokens = sum.inputTokens + sum.outputTokens;
+    sum.withoutReads = sum.tokens - sum.cacheReadTokens;
+    sum.uncachedInput =
+        sum.inputTokens - sum.cacheReadTokens - sum.cacheCreationTokens;
+    return sum;
+}
+function comparison(rows) {
+    const none = totals(rows.filter((x) => x.condition === "none")),
+        bound = totals(rows.filter((x) => x.condition === "bound"));
+    let faster = 0,
+        lower = 0;
+    for (let i = 0; i < rows.length; i += 2) {
+        const [a, b] =
+            rows[i].condition === "none"
+                ? [rows[i], rows[i + 1]]
+                : [rows[i + 1], rows[i]];
+        if (b.metrics.wallMs < a.metrics.wallMs) faster++;
+        if (
+            b.metrics.inputTokens + b.metrics.outputTokens <
+            a.metrics.inputTokens + a.metrics.outputTokens
+        )
+            lower++;
+    }
+    return { none, bound, faster, lower };
+}
+// Supply independently verified cases and the pinned run settings. Partial
+// ledgers can show progress in the UI but never produce a decision.
+export function dependencyReport(cases, rows, run) {
+    const schedule = dependencySchedule(cases);
+    const seen = new Set();
+    if (
+        rows.length !== schedule.length ||
+        cases.length !== 16 ||
+        new Set(cases.map((c) => c.id)).size !== 16 ||
+        !/^[0-9a-f]{40}$/.test(run.revision) ||
+        !/^[0-9a-f]{64}$/.test(run.digest) ||
+        !run.version ||
+        !run.model ||
+        !run.effort
+    )
+        throw Error("Invalid dependency plan");
+    for (const [i, row] of rows.entries()) {
+        const m = row.metrics;
+        if (
+            !Object.entries({ ...schedule[i], ...run }).every(
+                ([k, v]) => row[k] === v,
+            ) ||
+            row.status !== "ok" ||
+            typeof row.success !== "boolean" ||
+            typeof row.unverified !== "boolean" ||
+            !/^[a-f0-9]{64}$/.test(row.session) ||
+            seen.has(row.session) ||
+            !dependencyMeasures.every(
+                (k) => Number.isSafeInteger(m[k]) && m[k] >= 0,
+            ) ||
+            !m.wallMs ||
+            !m.inputTokens ||
+            !m.outputTokens ||
+            m.cacheReadTokens + m.cacheCreationTokens > m.inputTokens ||
+            row.available !== (row.condition === "bound") ||
+            row.used !== m.graphCalls > 0 ||
+            (row.used && !row.available) ||
+            !(m.nativeCalls + m.graphCalls) ||
+            (row.used
+                ? !m.replyBytes || m.queries < m.graphCalls
+                : m.replyBytes || m.queries)
+        )
+            throw Error("Invalid dependency evidence");
+        seen.add(row.session);
+    }
+    const groupBy = (key) =>
+        Object.fromEntries(
+            [...new Set(rows.map((r) => r[key]))].map((value) => [
+                value,
+                comparison(rows.filter((r) => r[key] === value)),
+            ]),
+        );
+    const tasks = groupBy("id"),
+        repos = groupBy("repo"),
+        groups = groupBy("kind");
+    let pass = rows.every((r) => r.success && !r.unverified);
+    for (const [kind, count] of Object.entries({
+        "two-hop": 8,
+        direct: 4,
+        impact: 4,
+    })) {
+        const selected = cases.filter((x) => x.kind === kind);
+        if (selected.length !== count) throw Error("Invalid workload mix");
+        const group = groups[kind];
+        const { none, bound } = group;
+        const limit = kind === "two-hop" ? 90 : 105;
+        group.wins = selected.filter(({ id }) => {
+            const t = tasks[id];
+            return (
+                t.bound.tokens < t.none.tokens && t.bound.wallMs < t.none.wallMs
+            );
+        }).length;
+        group.pass =
+            bound.tokens * 100 <= none.tokens * limit &&
+            bound.wallMs * 100 <= none.wallMs * limit &&
+            (kind !== "two-hop" ||
+                (bound.adopted > 0 && group.wins > count / 2));
+        pass = pass && group.pass;
+    }
+    return { pass, groups, tasks, repos, overall: comparison(rows) };
 }
