@@ -44,3 +44,19 @@ it("only rewrites matching duplicate representations in the compact experiment",
         );
     }
 });
+
+it("passes through unresolved targets and incomplete result shapes", () => {
+    for (const name of ["list_usages", "test_impact", "verify_test_doubles"]) {
+        const missing = {
+            ...body,
+            answer: { state: "inconclusive", reasons: ["unmatched_target"] },
+            data: { candidates: [] },
+            summary: "No match",
+        };
+        const input = {
+            structuredContent: missing,
+            content: [{ type: "text", text: JSON.stringify(missing) }],
+        };
+        expect(experimentReply("compact", name, input)).toBe(input);
+    }
+});

@@ -30,6 +30,23 @@ const unavailable = (reason) => ({
     metrics: null,
 });
 
+// Every generated PHP workflow contains declarations and relationships.
+// A scan may exit successfully with a partial graph after worker failure.
+export function assertWorkflowScan(scan) {
+    const data = scan?.data;
+    if (
+        !scan?.snapshot_id ||
+        !scan.project_id ||
+        !data ||
+        ![data.files, data.nodes, data.edges].every(
+            (n) => Number.isSafeInteger(n) && n > 0,
+        ) ||
+        !Array.isArray(data.degraded_languages) ||
+        data.degraded_languages.length
+    )
+        throw new Error("Missing or degraded workflow graph");
+}
+
 async function prepareGraph({ checkout, project, paths, env, timeoutMs }) {
     const options = { cwd: checkout, env, timeout: timeoutMs };
     const build = (
@@ -47,8 +64,7 @@ async function prepareGraph({ checkout, project, paths, env, timeoutMs }) {
             )
         ).stdout,
     );
-    if (!scan.snapshot_id || !scan.project_id || !scan.data)
-        throw new Error("Missing scan");
+    assertWorkflowScan(scan);
     const receipt = path.join(paths.data, "server-version");
     const knossos = {
         command: process.execPath,

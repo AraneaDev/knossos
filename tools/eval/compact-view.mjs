@@ -19,9 +19,11 @@ export function compact(name, r) {
     )
         return r;
     const d = r.data;
+    if (!d) return r;
     let data;
     switch (name) {
         case "list_usages":
+            if (!Array.isArray(d.usages)) return r;
             data = {
                 target: d.target,
                 usages: d.usages.map(
@@ -46,9 +48,20 @@ export function compact(name, r) {
             };
             break;
         case "verify_test_doubles":
+            if (!Array.isArray(d.doubles)) return r;
             data = { symbol: d.symbol, doubles: d.doubles, summary: d.summary };
             break;
         case "test_impact": {
+            if (
+                !d.bounds ||
+                ![
+                    d.changed_files,
+                    d.unresolved_files,
+                    d.test_files,
+                    d.test_files_via_wiring,
+                ].every(Array.isArray)
+            )
+                return r;
             const sites = (rows) =>
                 rows.map(
                     ({ path, reason_code, distance, path_confidence }) => ({

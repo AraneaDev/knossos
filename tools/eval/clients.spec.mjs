@@ -266,3 +266,24 @@ it("separates cache reads and creation across both rename turns", async () => {
         outputTokens: 2,
     });
 });
+
+it("rejects degraded or empty PHP benchmark graphs before a model call", async () => {
+    const { assertWorkflowScan } = await import("./clients.mjs");
+    const scan = {
+        project_id: "p",
+        snapshot_id: "s",
+        data: { files: 10, nodes: 44, edges: 77, degraded_languages: [] },
+    };
+    expect(() => assertWorkflowScan(scan)).not.toThrow();
+    for (const fields of [
+        { nodes: 0 },
+        { edges: 0 },
+        { files: 0 },
+        { degraded_languages: ["knossos.php"] },
+        { nodes: undefined },
+    ]) {
+        expect(() =>
+            assertWorkflowScan({ ...scan, data: { ...scan.data, ...fields } }),
+        ).toThrow();
+    }
+});
