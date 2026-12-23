@@ -54,6 +54,7 @@ async function prepareGraph({
     env,
     timeoutMs,
     bound,
+    traceOnly,
 }) {
     const options = { cwd: checkout, env, timeout: timeoutMs };
     const build = (
@@ -88,6 +89,7 @@ async function prepareGraph({
                 ? [
                       scan.snapshot_id,
                       String(scan.data.left_out_files ?? "unknown"),
+                      ...(traceOnly ? ["trace_callers"] : []),
                   ]
                 : []),
         ],
@@ -322,12 +324,14 @@ async function runPrepared(
     const enabled = condition !== "none";
     const bound =
         enabled && deps.bound === true && paired && client === "claude";
+    const traceOnly = bound && deps.traceOnly === true;
     const tools = [
         ...REPOSITORY_TOOLS,
         ...(enabled
-            ? (bound ? ["inspect_change"] : GRAPH_TOOLS).map(
-                  (t) => "mcp__knossos__" + t,
-              )
+            ? (bound
+                  ? [traceOnly ? "trace_callers" : "inspect_change"]
+                  : GRAPH_TOOLS
+              ).map((t) => "mcp__knossos__" + t)
             : []),
     ];
     const arm = enabled ? "tools" : "baseline";
@@ -425,6 +429,7 @@ async function runPrepared(
                       checkout: path.resolve(checkout),
                       project: cwd,
                       bound,
+                      traceOnly,
                       paths,
                       env,
                       timeoutMs: budget.timeoutMs,
@@ -469,6 +474,7 @@ async function runPrepared(
                 project: graph?.project,
                 boundSnapshot: graph?.boundSnapshot,
                 optionalBound: bound && deps.optionalBound === true,
+                traceOnly,
                 effort: budget.effort,
             });
             if (!checked.record)

@@ -111,8 +111,12 @@ export function checkedTrace(
         effort,
         boundSnapshot,
         optionalBound = false,
+        traceOnly = false,
     },
 ) {
+    const expectedTool = traceOnly
+        ? "mcp__knossos__trace_callers"
+        : "mcp__knossos__inspect_change";
     if (
         optionalBound &&
         (!project ||
@@ -120,7 +124,7 @@ export function checkedTrace(
             init.mcp_servers?.length !== 1 ||
             init.mcp_servers[0]?.name !== "knossos" ||
             init.mcp_servers[0].status !== "connected" ||
-            !init.tools?.includes("mcp__knossos__inspect_change"))
+            !init.tools?.includes(expectedTool))
     )
         return null;
     const requests = new Map();
@@ -178,7 +182,7 @@ export function checkedTrace(
                     (!project ||
                         (bound
                             ? !boundSnapshot ||
-                              block.name !== "mcp__knossos__inspect_change" ||
+                              block.name !== expectedTool ||
                               Object.hasOwn(block.input, "project_id")
                             : scoped && block.input.project_id !== project))
                 )
@@ -208,7 +212,10 @@ export function checkedTrace(
                         if (
                             body?.project_id !== project ||
                             body.snapshot_id !== boundSnapshot ||
-                            !(body.callers?.state || body.tests?.state)
+                            !(
+                                body.callers?.state ||
+                                (!traceOnly && body.tests?.state)
+                            )
                         )
                             return null;
                     } catch {

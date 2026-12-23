@@ -277,7 +277,25 @@ async function serve([
     receipt,
     snapshot,
     coverage,
+    mode,
 ]) {
+    const traceOnly = mode === "trace_callers";
+    const active = traceOnly
+        ? {
+              name: "trace_callers",
+              description:
+                  "Find functions calling a symbol and all callers of those functions across files in one lookup. Returns both hops with paths and line numbers. Check partial results in source.",
+              inputSchema: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["symbol"],
+                  properties: {
+                      symbol: tool.inputSchema.properties.symbol,
+                      declaration: tool.inputSchema.properties.declaration,
+                  },
+              },
+          }
+        : tool;
     const ctx = {
         checkout,
         project: projectRoot,
@@ -300,21 +318,35 @@ async function serve([
                         protocolVersion: legacy,
                         capabilities: { tools: {} },
                         serverInfo: discovery.serverInfo,
-                        instructions:
-                            "The scanned project is already selected. Use inspect_change directly. Results are static evidence only.",
+                        instructions: traceOnly
+                            ? "Use trace_callers for two-hop dependency questions. Use native search for simple lookups."
+                            : "The scanned project is already selected. Use inspect_change directly. Results are static evidence only.",
                     };
                     writeFileSync(receipt, discovery.serverInfo.version);
                 } else if (method === "ping") reply.result = {};
                 else if (method === "tools/list")
-                    reply.result = { tools: [tool] };
+                    reply.result = { tools: [active] };
                 else if (
                     method === "tools/call" &&
-                    params?.name === tool.name
+                    params?.name === active.name
                 ) {
                     let before = 0;
                     const start = seq;
+                    if (
+                        traceOnly &&
+                        Object.keys(params.arguments).some(
+                            (k) =>
+                                !Object.hasOwn(
+                                    active.inputSchema.properties,
+                                    k,
+                                ),
+                        )
+                    )
+                        throw Error("Invalid trace arguments");
                     const evidence = await inspect(
-                        params.arguments,
+                        traceOnly
+                            ? { ...params.arguments, caller_depth: 2 }
+                            : params.arguments,
                         {
                             project,
                             snapshot,
@@ -339,7 +371,7 @@ async function serve([
                     appendFileSync(
                         receipt + ".sizes",
                         JSON.stringify({
-                            name: tool.name,
+                            name: active.name,
                             before,
                             after: Buffer.byteLength(text),
                             queries: seq - start,

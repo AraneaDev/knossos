@@ -10,9 +10,11 @@ import { legacy } from "./probe-client.mjs";
 
 // A synthetic read-only session exercises the same scan, configuration,
 // transcript verifier and gateway as the opt-in experiment.
-it.each(WORKFLOW_IDS)(
+it.each([...WORKFLOW_IDS, "dedicated"])(
     "delivers bound evidence across stdio for %s",
-    async (task) => {
+    async (variant) => {
+        const dedicated = variant === "dedicated";
+        const task = dedicated ? "trace" : variant;
         let n = 0;
         const result = await runTrial(
             {
@@ -31,6 +33,7 @@ it.each(WORKFLOW_IDS)(
             },
             {
                 bound: true,
+                traceOnly: dedicated,
                 optionalBound: task === "trace",
                 version: async () => "1.2.3",
                 session: async ({ argv }) => {
@@ -40,7 +43,7 @@ it.each(WORKFLOW_IDS)(
                             "utf8",
                         ),
                     ).mcpServers.knossos;
-                    assert.equal(config.args.length, 8);
+                    assert.equal(config.args.length, dedicated ? 9 : 8);
                     assert.equal(config.args[7], "0");
                     const p = spawn(config.command, config.args, {
                         timeout: 10000,
@@ -75,7 +78,25 @@ it.each(WORKFLOW_IDS)(
                     );
                     const tools = (await rpc("tools/list", {})).tools;
                     assert.equal(tools.length, 1);
-                    const name = "inspect_change";
+                    const name = dedicated ? "trace_callers" : "inspect_change";
+                    assert.equal(tools[0].name, name);
+                    if (dedicated) {
+                        assert.deepEqual(tools[0].inputSchema.required, [
+                            "symbol",
+                        ]);
+                        for (const [operation, input] of [
+                            ["inspect_change", { symbol: "C" }],
+                            [name, { files: ["a.php"] }],
+                            [name, { symbol: "C", caller_depth: 1 }],
+                        ])
+                            assert.equal(
+                                await rpc("tools/call", {
+                                    name: operation,
+                                    arguments: input,
+                                }),
+                                undefined,
+                            );
+                    }
                     const input =
                         task === "recover"
                             ? { files: ["src/Price.php"] }
@@ -94,7 +115,7 @@ it.each(WORKFLOW_IDS)(
                         }),
                         undefined,
                     );
-                    if (task === "trace") {
+                    if (task === "trace" && !dedicated) {
                         const trace = await rpc("tools/call", {
                             name,
                             arguments: { ...input, caller_depth: 2 },
@@ -147,7 +168,11 @@ it.each(WORKFLOW_IDS)(
                             b.tests.test_files[0].path,
                             "tests/DeepTest.php",
                         );
-                    else if (!n) {
+                    else if (dedicated) {
+                        assert.ok(count >= 3);
+                        assert.equal(b.tests, undefined);
+                        assert.equal(b.mocks, undefined);
+                    } else if (!n) {
                         assert.equal(count, 3);
                         assert.equal(b.tests.test_files.rows.length, 4);
                         assert.equal(b.tests.test_files_via_wiring.length, 1);
