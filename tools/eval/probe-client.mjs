@@ -293,10 +293,17 @@ export async function connect(ctx, transport, run) {
                 reply.error ||
                 !reply.result ||
                 Boolean(reply.result.isError) !== denied
-            )
-                throw new Error(
-                    `${params.name ?? method} unexpected outcome: ${reply.error?.code ?? reply.result?.structuredContent?.error?.code}`,
+            ) {
+                const code =
+                    reply.error?.code ??
+                    reply.result?.structuredContent?.error?.code;
+                throw Object.assign(
+                    new Error(
+                        `${params.name ?? method} unexpected outcome: ${code}`,
+                    ),
+                    { code },
                 );
+            }
             return reply;
         }
         if (transport === "http") await send(frame(0, "tools/list", {}), false);

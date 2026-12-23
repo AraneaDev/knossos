@@ -4,16 +4,26 @@ import { Buffer } from "node:buffer";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { resolveSymbol } from "./corpus-query.mjs";
 import { connect, legacy } from "./probe-client.mjs";
 
 export const tool = {
     name: "inspect_change",
     description:
-        "Read direct callers, PHP test doubles and impacted tests for a symbol (Namespace\\Class::method) or repository-relative files in the current project. Supply symbol or files. Depth applies to tests. Check partial or unresolved results before drawing conclusions.",
+        "Direct callers for symbol (use declaration for duplicate names), PHP doubles for Class::method, affected tests for files. Use relative paths. Check partial results.",
     inputSchema: {
         type: "object",
         additionalProperties: false,
         properties: {
+            declaration: {
+                type: "object",
+                properties: {
+                    path: { type: "string" },
+                    line: { type: "integer", minimum: 1 },
+                },
+                required: ["path", "line"],
+                additionalProperties: false,
+            },
             symbol: { type: "string", minLength: 1 },
             files: {
                 type: "array",
@@ -44,7 +54,16 @@ function check(args) {
         )
     )
         throw Error("Invalid arguments");
-    const { symbol, files, max_depth = 12 } = args;
+    const { symbol, files, declaration, max_depth = 12 } = args;
+    if (
+        declaration !== undefined &&
+        (!symbol ||
+            !validFile(declaration?.path) ||
+            !Number.isSafeInteger(declaration.line) ||
+            declaration.line < 1 ||
+            Object.keys(declaration).length !== 2)
+    )
+        throw Error("Invalid declaration");
     if (
         (symbol === undefined && files === undefined) ||
         (symbol !== undefined &&
@@ -70,7 +89,7 @@ export async function inspect(args, { project, snapshot }, call) {
     let { files } = args;
     const result = { project_id: project, snapshot_id: snapshot };
     const warnings = new Set();
-    async function query(key, name, options) {
+    async function request(name, options) {
         const r = await call(name, {
             ...options,
             project_id: project,
@@ -85,6 +104,10 @@ export async function inspect(args, { project, snapshot }, call) {
             r.error
         )
             throw Error("Unverified graph");
+        return r;
+    }
+    async function query(key, name, options) {
+        const r = await request(name, options);
         const part = { state: r.answer.state };
         result[key] = part;
         if (r.answer.state !== "complete") {
@@ -102,35 +125,72 @@ export async function inspect(args, { project, snapshot }, call) {
         return r.data;
     }
     if (symbol) {
-        const u = await query("callers", "list_usages", { symbol });
-        if (u.usages)
-            result.callers.usages = u.usages.map(
-                ({
-                    path,
-                    start_line,
-                    end_line,
-                    kind,
-                    source,
-                    confidence,
-                    test,
-                }) => ({
-                    path,
-                    start_line,
-                    end_line,
-                    kind,
-                    source,
-                    confidence,
-                    test,
-                }),
-            );
-        else result.callers.candidates = u.candidates;
-        const owner = symbol.split("::")[0];
-        const m = await query("mocks", "verify_test_doubles", {
-            symbol: owner,
-        });
-        result.mocks.doubles = m.doubles;
-        result.mocks.owner = owner;
-        if (!files && validFile(m.resolved?.file)) files = [m.resolved.file];
+        const resolved = args.declaration
+            ? await resolveSymbol(
+                  { name: symbol, ...args.declaration },
+                  (name, options) =>
+                      request(name, { ...options, response_profile: "full" }),
+              )
+            : { symbol };
+        if (!resolved.symbol) {
+            result.callers = {
+                state: "inconclusive",
+                reasons: [resolved.status],
+            };
+        } else {
+            const u = await query("callers", "list_usages", {
+                symbol: resolved.symbol,
+                ...(args.declaration
+                    ? { edge_kinds: ["calls"], response_profile: "full" }
+                    : {}),
+            });
+            if (u.usages)
+                result.callers.usages = u.usages.map(
+                    ({
+                        path,
+                        start_line,
+                        end_line,
+                        kind,
+                        source,
+                        confidence,
+                        test,
+                    }) => ({
+                        path,
+                        start_line,
+                        end_line,
+                        kind,
+                        source,
+                        confidence,
+                        test,
+                    }),
+                );
+            else result.callers.candidates = u.candidates;
+        }
+        // Only type names are valid test-double targets. A plain function
+        // or a Rust module path must not invalidate useful caller evidence.
+        if (
+            resolved.symbol &&
+            (!args.declaration || args.declaration.path.endsWith(".php")) &&
+            (symbol.includes("\\") || /^[A-Z][A-Za-z0-9_]*::/.test(symbol))
+        ) {
+            const owner = symbol.split("::")[0];
+            try {
+                const m = await query("mocks", "verify_test_doubles", {
+                    symbol: owner,
+                });
+                result.mocks.doubles = m.doubles;
+                result.mocks.owner = owner;
+                if (!files && validFile(m.resolved?.file))
+                    files = [m.resolved.file];
+            } catch (error) {
+                if (error.code !== "KNOSSOS_INVALID_ARGUMENT") throw error;
+                result.mocks = {
+                    owner,
+                    state: "inconclusive",
+                    reasons: ["unresolved_type"],
+                };
+            }
+        }
     }
     if (files) {
         const t = await query("tests", "test_impact", { files, max_depth });
@@ -148,12 +208,44 @@ export async function inspect(args, { project, snapshot }, call) {
             test_files: sites(t.test_files),
             test_files_via_wiring: sites(t.test_files_via_wiring),
         });
-    } else
-        warnings.add(
-            "No source file resolved for test impact. Supply files separately.",
-        );
+    } else if (result.mocks) warnings.add("Supply files for test impact.");
     if (warnings.size) result.warnings = [...warnings];
     return result;
+}
+
+// Group identical row layouts only when this saves wire bytes. Preserve
+// ordering and repeated locations, including multiple calls on one line.
+export function present(body) {
+    const view = globalThis.structuredClone(body);
+    for (const [section, key] of [
+        [view.callers, "usages"],
+        [view.tests, "test_files"],
+        [view.tests, "test_files_via_wiring"],
+    ]) {
+        const entries = section?.[key];
+        if (!entries || entries.length < 2) continue;
+        const columns = Object.keys(entries[0]);
+        if (
+            !entries.every(
+                (row) =>
+                    Object.keys(row).length === columns.length &&
+                    columns.every(
+                        (k) => Object.hasOwn(row, k) && row[k] !== undefined,
+                    ),
+            )
+        )
+            continue;
+        const table = {
+            columns,
+            rows: entries.map((row) => columns.map((k) => row[k])),
+        };
+        if (
+            Buffer.byteLength(JSON.stringify(table)) <
+            Buffer.byteLength(JSON.stringify(entries))
+        )
+            section[key] = table;
+    }
+    return view;
 }
 
 async function serve([
@@ -199,7 +291,7 @@ async function serve([
                 ) {
                     let before = 0;
                     const start = seq;
-                    const body = await inspect(
+                    const evidence = await inspect(
                         params.arguments,
                         { project, snapshot },
                         async (name, args) => {
@@ -213,6 +305,7 @@ async function serve([
                             return r.structuredContent;
                         },
                     );
+                    const body = present(evidence);
                     const text = JSON.stringify(body);
                     appendFileSync(
                         receipt + ".sizes",

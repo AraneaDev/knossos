@@ -120,7 +120,9 @@ it.each(WORKFLOW_IDS)(
                     assert.equal((await closed)[0], 0);
                     const b = r.structuredContent;
                     assert.deepEqual(b, JSON.parse(r.content[0].text));
-                    const count = b.callers?.usages?.length;
+                    const count =
+                        b.callers?.usages?.rows?.length ??
+                        b.callers?.usages?.length;
                     assert.equal(b.project_id, config.args[3]);
                     assert.equal(b.snapshot_id, config.args[6]);
                     if (task === "recover")
@@ -130,7 +132,7 @@ it.each(WORKFLOW_IDS)(
                         );
                     else if (!n) {
                         assert.equal(count, 3);
-                        assert.equal(b.tests.test_files.length, 4);
+                        assert.equal(b.tests.test_files.rows.length, 4);
                         assert.equal(b.tests.test_files_via_wiring.length, 1);
                     }
                     if (task === "rename" && n)

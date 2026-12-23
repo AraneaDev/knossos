@@ -49,7 +49,7 @@ export function cliQuery(ctx, tool, args) {
 }
 
 /** Match a component by its own declaration evidence, never by list position. */
-async function resolveSymbol(location, call) {
+export async function resolveSymbol(location, call) {
     const { name, path } = location;
     for (const lookup of [name, path]) {
         const { data, evidence } = await call("find_component", {

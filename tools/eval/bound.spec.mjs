@@ -113,3 +113,127 @@ it("requires a proof of the bound tool and snapshot for the experimental trace",
     expect(run("other", good)).toBeNull();
     expect(run(undefined, good)).toBeNull();
 });
+
+it("keeps ordinary function callers without a type-only mock lookup", async () => {
+    const call = vi.fn(async () =>
+        envelope({ usages: [{ path: "a.ts", start_line: 4 }] }),
+    );
+    const r = await inspect({ symbol: "parse" }, scope, call);
+    expect(r.callers.usages[0].start_line).toBe(4);
+    expect(call).toHaveBeenCalledTimes(1);
+});
+it("checks a same-name declaration and queries only the evidenced ID", async () => {
+    const call = vi.fn(async (name) => {
+        if (name === "find_component")
+            return envelope(
+                {
+                    components: [
+                        { id: "a", display_name: "parse" },
+                        { id: "b", display_name: "parse" },
+                    ],
+                },
+                {
+                    evidence: [
+                        { component_id: "a", path: "other.rs", start_line: 12 },
+                        {
+                            component_id: "b",
+                            path: "src/lib.rs",
+                            start_line: 12,
+                        },
+                    ],
+                },
+            );
+        return envelope({ usages: [{ path: "src/use.rs", start_line: 30 }] });
+    });
+    const args = {
+        symbol: "parse",
+        declaration: { path: "src/lib.rs", line: 12 },
+    };
+    const r = await inspect(args, scope, call);
+    expect(r.callers.usages[0].start_line).toBe(30);
+    expect(call.mock.calls[1][1]).toMatchObject({
+        symbol: "b",
+        project_id: "p",
+        refresh_if_stale: false,
+    });
+    expect(call.mock.calls.map((x) => x[0])).toEqual([
+        "find_component",
+        "list_usages",
+    ]);
+});
+it("does not guess at missing or ambiguous declarations", async () => {
+    const call = vi.fn(async () =>
+        envelope({ components: [] }, { evidence: [] }),
+    );
+    const r = await inspect(
+        { symbol: "parse", declaration: { path: "src/use.ts", line: 4 } },
+        scope,
+        call,
+    );
+    expect(r.callers.state).toBe("inconclusive");
+    expect(call.mock.calls.every(([name]) => name === "find_component")).toBe(
+        true,
+    );
+});
+it.each([
+    { path: "../src/a", line: 4 },
+    { path: "src/a", line: 0 },
+    { path: "src/a", line: 1, project_id: "q" },
+])("rejects unsafe declaration %#", async (declaration) => {
+    const call = vi.fn();
+    await expect(
+        inspect({ symbol: "f", declaration }, scope, call),
+    ).rejects.toThrow();
+    expect(call).not.toHaveBeenCalled();
+});
+
+it("retains duplicate call sites in smaller tables and leaves short answers alone", async () => {
+    const { present } = await import("./bound.mjs");
+    const row = {
+        path: "a.rs",
+        start_line: 12,
+        end_line: 12,
+        kind: "calls",
+        confidence: "certain",
+        source: "f",
+        test: false,
+    };
+    const original = {
+        callers: {
+            state: "complete",
+            usages: [row, row, { ...row, source: "g" }],
+        },
+        tests: { test_files: [{ path: "a.rs" }] },
+        warnings: ["Static only"],
+    };
+    const view = present(original);
+    const { columns, rows } = view.callers.usages;
+    expect(
+        rows.map((values) =>
+            Object.fromEntries(columns.map((k, i) => [k, values[i]])),
+        ),
+    ).toEqual(original.callers.usages);
+    expect(view.tests.test_files).toEqual(original.tests.test_files);
+    expect(view.warnings).toEqual(original.warnings);
+    expect(JSON.stringify(view).length).toBeLessThan(
+        JSON.stringify(original).length,
+    );
+});
+it("does not turn a rejected optional double lookup into a lost caller result", async () => {
+    const r = await inspect({ symbol: "A::f" }, scope, async (name) => {
+        if (name === "verify_test_doubles")
+            throw Object.assign(Error("not a type"), {
+                code: "KNOSSOS_INVALID_ARGUMENT",
+            });
+        return envelope({ usages: [{ path: "p", start_line: 4 }] });
+    });
+    expect(r.callers.usages).toHaveLength(1);
+    expect(r.mocks.state).toBe("inconclusive");
+    await expect(
+        inspect({ symbol: "A::f" }, scope, async (name) =>
+            name === "verify_test_doubles"
+                ? envelope({}, { snapshot_id: "other" })
+                : envelope({ usages: [] }),
+        ),
+    ).rejects.toThrow();
+});
