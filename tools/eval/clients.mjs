@@ -84,7 +84,12 @@ async function prepareGraph({
             scan.project_id,
             paths.data,
             receipt,
-            ...(bound ? [scan.snapshot_id] : []),
+            ...(bound
+                ? [
+                      scan.snapshot_id,
+                      String(scan.data.left_out_files ?? "unknown"),
+                  ]
+                : []),
         ],
     };
     await writeFile(

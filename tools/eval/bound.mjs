@@ -4,6 +4,7 @@ import { Buffer } from "node:buffer";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { traceCallers } from "./dependency-trace.mjs";
 import { resolveSymbol } from "./corpus-query.mjs";
 import { connect, legacy } from "./probe-client.mjs";
 
@@ -15,6 +16,7 @@ export const tool = {
         type: "object",
         additionalProperties: false,
         properties: {
+            caller_depth: { type: "integer", enum: [1, 2] },
             declaration: {
                 type: "object",
                 properties: {
@@ -56,6 +58,13 @@ function check(args) {
         throw Error("Invalid arguments");
     const { symbol, files, declaration, max_depth = 12 } = args;
     if (
+        args.caller_depth !== undefined &&
+        (!symbol ||
+            ![1, 2].includes(args.caller_depth) ||
+            (args.caller_depth === 2 && files !== undefined))
+    )
+        throw Error("Invalid caller depth");
+    if (
         declaration !== undefined &&
         (!symbol ||
             !validFile(declaration?.path) ||
@@ -82,14 +91,16 @@ function check(args) {
         throw Error("Invalid query");
 }
 
-export async function inspect(args, { project, snapshot }, call) {
+export async function inspect(args, { project, snapshot, leftOut }, call) {
     check(args);
     if (!project || !snapshot) throw Error("Missing scope");
     const { symbol, max_depth = 12 } = args;
     let { files } = args;
     const result = { project_id: project, snapshot_id: snapshot };
     const warnings = new Set();
+    let prior = 0;
     async function request(name, options) {
+        prior++;
         const r = await call(name, {
             ...options,
             project_id: project,
@@ -137,6 +148,16 @@ export async function inspect(args, { project, snapshot }, call) {
                 state: "inconclusive",
                 reasons: [resolved.status],
             };
+        } else if (args.caller_depth === 2) {
+            result.callers = await traceCallers(
+                resolved.symbol,
+                {
+                    prior,
+                    leftOut,
+                    rootId: args.declaration ? resolved.symbol : undefined,
+                },
+                request,
+            );
         } else {
             const u = await query("callers", "list_usages", {
                 symbol: resolved.symbol,
@@ -168,6 +189,7 @@ export async function inspect(args, { project, snapshot }, call) {
         // Only type names are valid test-double targets. A plain function
         // or a Rust module path must not invalidate useful caller evidence.
         if (
+            args.caller_depth !== 2 &&
             resolved.symbol &&
             (!args.declaration || args.declaration.path.endsWith(".php")) &&
             (symbol.includes("\\") || /^[A-Z][A-Za-z0-9_]*::/.test(symbol))
@@ -254,6 +276,7 @@ async function serve([
     dataDir,
     receipt,
     snapshot,
+    coverage,
 ]) {
     const ctx = {
         checkout,
@@ -292,7 +315,14 @@ async function serve([
                     const start = seq;
                     const evidence = await inspect(
                         params.arguments,
-                        { project, snapshot },
+                        {
+                            project,
+                            snapshot,
+                            leftOut:
+                                coverage === undefined
+                                    ? undefined
+                                    : Number(coverage),
+                        },
                         async (name, args) => {
                             const r = (
                                 await request(++seq, "tools/call", {

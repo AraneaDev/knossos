@@ -242,3 +242,35 @@ it("does not turn a rejected optional double lookup into a lost caller result", 
         ),
     ).rejects.toThrow();
 });
+it.each([
+    { caller_depth: 2, files: ["a.php"] },
+    { caller_depth: 3, symbol: "f" },
+])("rejects invalid trace depth or missing symbol", async (args) => {
+    await expect(inspect(args, scope, vi.fn())).rejects.toThrow("Invalid");
+});
+it("checks snapshot on every caller hop", async () => {
+    const call = vi
+        .fn()
+        .mockResolvedValueOnce(
+            envelope({
+                target: { id: "a", canonical_name: "a" },
+                usages: [
+                    {
+                        kind: "calls",
+                        confidence: "certain",
+                        source: {
+                            id: "b",
+                            canonical_name: "b",
+                            kind: "function",
+                        },
+                        path: "a.py",
+                        start_line: 2,
+                    },
+                ],
+            }),
+        )
+        .mockResolvedValueOnce(envelope({}, { snapshot_id: "changed" }));
+    await expect(
+        inspect({ symbol: "a", caller_depth: 2 }, scope, call),
+    ).rejects.toThrow("Unverified graph");
+});

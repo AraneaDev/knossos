@@ -39,7 +39,8 @@ it.each(WORKFLOW_IDS)(
                             "utf8",
                         ),
                     ).mcpServers.knossos;
-                    assert.equal(config.args.length, 7);
+                    assert.equal(config.args.length, 8);
+                    assert.equal(config.args[7], "0");
                     const p = spawn(config.command, config.args, {
                         timeout: 10000,
                     });
@@ -92,6 +93,21 @@ it.each(WORKFLOW_IDS)(
                         }),
                         undefined,
                     );
+                    if (task === "trace") {
+                        const trace = await rpc("tools/call", {
+                            name,
+                            arguments: { ...input, caller_depth: 2 },
+                        });
+                        assert.equal(
+                            trace.structuredContent.snapshot_id,
+                            config.args[6],
+                        );
+                        const calls = trace.structuredContent.callers;
+                        assert.ok(
+                            !calls.reasons.includes("unknown_scan_coverage"),
+                        );
+                        assert.ok((calls.usages.rows ?? calls.usages).length);
+                    }
                     if (task === "recover") {
                         for (const [file, depth, state] of [
                             ["src/Prices.php", 1, "inconclusive"],
