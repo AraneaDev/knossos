@@ -104,7 +104,7 @@ function evidence(block) {
 export function checkedTrace(
     events,
     init,
-    { model, project, subscription, effort },
+    { model, project, subscription, effort, boundSnapshot },
 ) {
     const requests = new Map();
     let used = false;
@@ -155,19 +155,42 @@ export function checkedTrace(
                 const graph = block.name.startsWith("mcp__knossos__");
                 const scoped =
                     graph && block.name !== "mcp__knossos__list_projects";
+                const bound = graph && boundSnapshot !== undefined;
                 if (
                     graph &&
-                    (!project || (scoped && block.input.project_id !== project))
+                    (!project ||
+                        (bound
+                            ? !boundSnapshot ||
+                              block.name !== "mcp__knossos__inspect_change" ||
+                              Object.hasOwn(block.input, "project_id")
+                            : scoped && block.input.project_id !== project))
                 )
                     return null;
                 requests.set(block.id, {
                     done: false,
+                    bound,
                     relevant: project ? scoped : !graph,
                 });
             } else if (block.type === "tool_result") {
                 const request = requests.get(block.tool_use_id);
                 if (e.type !== "user" || !request || request.done) return null;
                 request.done = true;
+                if (request.bound) {
+                    const raw = Array.isArray(block.content)
+                        ? block.content[0]?.text
+                        : block.content;
+                    try {
+                        const body = JSON.parse(raw);
+                        if (
+                            body?.project_id !== project ||
+                            body.snapshot_id !== boundSnapshot ||
+                            !(body.callers?.state || body.tests?.state)
+                        )
+                            return null;
+                    } catch {
+                        return null;
+                    }
+                }
                 if (
                     request.relevant &&
                     !errorResult(e.tool_use_result) &&

@@ -47,7 +47,14 @@ export function assertWorkflowScan(scan) {
         throw new Error("Missing or degraded workflow graph");
 }
 
-async function prepareGraph({ checkout, project, paths, env, timeoutMs }) {
+async function prepareGraph({
+    checkout,
+    project,
+    paths,
+    env,
+    timeoutMs,
+    bound,
+}) {
     const options = { cwd: checkout, env, timeout: timeoutMs };
     const build = (
         await exec("git", ["rev-parse", "HEAD"], options)
@@ -69,12 +76,15 @@ async function prepareGraph({ checkout, project, paths, env, timeoutMs }) {
     const knossos = {
         command: process.execPath,
         args: [
-            gateway,
+            bound
+                ? fileURLToPath(new URL("./bound.mjs", import.meta.url))
+                : gateway,
             checkout,
             project,
             scan.project_id,
             paths.data,
             receipt,
+            ...(bound ? [scan.snapshot_id] : []),
         ],
     };
     await writeFile(
@@ -84,6 +94,7 @@ async function prepareGraph({ checkout, project, paths, env, timeoutMs }) {
     return {
         build,
         project: scan.project_id,
+        boundSnapshot: bound ? scan.snapshot_id : undefined,
         version: async () => {
             const observed = await readFile(receipt, "utf8").catch(() => null);
             await rm(receipt, { force: true });
@@ -304,9 +315,15 @@ async function runPrepared(
     const paths = evalPaths(fixture.agentRoot);
     const cwd = fixture.project;
     const enabled = condition !== "none";
+    const bound =
+        enabled && deps.bound === true && paired && client === "claude";
     const tools = [
         ...REPOSITORY_TOOLS,
-        ...(enabled ? GRAPH_TOOLS.map((t) => "mcp__knossos__" + t) : []),
+        ...(enabled
+            ? (bound ? ["inspect_change"] : GRAPH_TOOLS).map(
+                  (t) => "mcp__knossos__" + t,
+              )
+            : []),
     ];
     const arm = enabled ? "tools" : "baseline";
     let stage = "fixture";
@@ -402,6 +419,7 @@ async function runPrepared(
                 ? await (deps.graph ?? prepareGraph)({
                       checkout: path.resolve(checkout),
                       project: cwd,
+                      bound,
                       paths,
                       env,
                       timeoutMs: budget.timeoutMs,
@@ -444,6 +462,7 @@ async function runPrepared(
                 paired,
                 subscription: subscribed,
                 project: graph?.project,
+                boundSnapshot: graph?.boundSnapshot,
                 effort: budget.effort,
             });
             if (!checked.record)

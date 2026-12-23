@@ -1,0 +1,247 @@
+// Diagnostic stdio client for an already scanned, isolated workflow fixture.
+// The only authority for the project and snapshot is the parent harness.
+import { Buffer } from "node:buffer";
+import { appendFileSync, writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { connect, legacy } from "./probe-client.mjs";
+
+export const tool = {
+    name: "inspect_change",
+    description:
+        "Read direct callers, PHP test doubles and impacted tests for a symbol (Namespace\\Class::method) or repository-relative files in the current project. Supply symbol or files. Depth applies to tests. Check partial or unresolved results before drawing conclusions.",
+    inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+            symbol: { type: "string", minLength: 1 },
+            files: {
+                type: "array",
+                items: { type: "string" },
+                maxItems: 50,
+                minItems: 1,
+            },
+            max_depth: { type: "integer", minimum: 1, maximum: 12 },
+        },
+    },
+};
+
+function validFile(file) {
+    return (
+        typeof file === "string" &&
+        file.length <= 1024 &&
+        !/[\\:\0]/.test(file) &&
+        file.split("/").every((x) => x && x !== ".." && x !== ".")
+    );
+}
+function check(args) {
+    if (
+        !args ||
+        typeof args !== "object" ||
+        Array.isArray(args) ||
+        Object.keys(args).some(
+            (k) => !Object.hasOwn(tool.inputSchema.properties, k),
+        )
+    )
+        throw Error("Invalid arguments");
+    const { symbol, files, max_depth = 12 } = args;
+    if (
+        (symbol === undefined && files === undefined) ||
+        (symbol !== undefined &&
+            (typeof symbol !== "string" ||
+                !symbol.trim() ||
+                symbol.length > 512)) ||
+        (files !== undefined &&
+            (!Array.isArray(files) ||
+                !files.length ||
+                files.length > 50 ||
+                !files.every(validFile))) ||
+        !Number.isInteger(max_depth) ||
+        max_depth < 1 ||
+        max_depth > 12
+    )
+        throw Error("Invalid query");
+}
+
+export async function inspect(args, { project, snapshot }, call) {
+    check(args);
+    if (!project || !snapshot) throw Error("Missing scope");
+    const { symbol, max_depth = 12 } = args;
+    let { files } = args;
+    const result = { project_id: project, snapshot_id: snapshot };
+    const warnings = new Set();
+    async function query(key, name, options) {
+        const r = await call(name, {
+            ...options,
+            project_id: project,
+            refresh_if_stale: false,
+        });
+        if (
+            r?.project_id !== project ||
+            r.snapshot_id !== snapshot ||
+            r.freshness?.state !== "fresh" ||
+            !r.answer?.state ||
+            !r.data ||
+            r.error
+        )
+            throw Error("Unverified graph");
+        const part = { state: r.answer.state };
+        result[key] = part;
+        if (r.answer.state !== "complete") {
+            part.reasons = r.answer.reasons;
+            part.summary = r.summary;
+        }
+        const skipped = Object.entries(r.presentation ?? {}).filter(
+            ([, p]) => p.more,
+        );
+        if (skipped.length)
+            part.omitted = Object.fromEntries(
+                skipped.map(([k, p]) => [k, p.found - p.shown]),
+            );
+        for (const w of r.warnings ?? []) warnings.add(w);
+        return r.data;
+    }
+    if (symbol) {
+        const u = await query("callers", "list_usages", { symbol });
+        if (u.usages)
+            result.callers.usages = u.usages.map(
+                ({
+                    path,
+                    start_line,
+                    end_line,
+                    kind,
+                    source,
+                    confidence,
+                    test,
+                }) => ({
+                    path,
+                    start_line,
+                    end_line,
+                    kind,
+                    source,
+                    confidence,
+                    test,
+                }),
+            );
+        else result.callers.candidates = u.candidates;
+        const owner = symbol.split("::")[0];
+        const m = await query("mocks", "verify_test_doubles", {
+            symbol: owner,
+        });
+        result.mocks.doubles = m.doubles;
+        result.mocks.owner = owner;
+        if (!files && validFile(m.resolved?.file)) files = [m.resolved.file];
+    }
+    if (files) {
+        const t = await query("tests", "test_impact", { files, max_depth });
+        const sites = (rows) =>
+            rows?.map(({ path, distance, path_confidence, reason_code }) => ({
+                path,
+                distance,
+                path_confidence,
+                reason_code,
+            }));
+        Object.assign(result.tests, {
+            max_depth,
+            changed_files: t.changed_files,
+            unresolved_files: t.unresolved_files,
+            test_files: sites(t.test_files),
+            test_files_via_wiring: sites(t.test_files_via_wiring),
+        });
+    } else
+        warnings.add(
+            "No source file resolved for test impact. Supply files separately.",
+        );
+    if (warnings.size) result.warnings = [...warnings];
+    return result;
+}
+
+async function serve([
+    checkout,
+    projectRoot,
+    project,
+    dataDir,
+    receipt,
+    snapshot,
+]) {
+    const ctx = {
+        checkout,
+        project: projectRoot,
+        dataDir,
+        transport: legacy,
+        timeoutMs: 15000,
+    };
+    await connect(ctx, "stdio", async ({ request, discovery }) => {
+        if (discovery.serverInfo?.name !== "knossos")
+            throw Error("Unexpected upstream");
+        let seq = 0;
+        const lines = createInterface({ input: process.stdin });
+        for await (const line of lines) {
+            const { id, method, params } = JSON.parse(line);
+            if (id === undefined) continue;
+            const reply = { jsonrpc: "2.0", id };
+            try {
+                if (method === "initialize") {
+                    reply.result = {
+                        protocolVersion: legacy,
+                        capabilities: { tools: {} },
+                        serverInfo: discovery.serverInfo,
+                        instructions:
+                            "The scanned project is already selected. Use inspect_change directly. Results are static evidence only.",
+                    };
+                    writeFileSync(receipt, discovery.serverInfo.version);
+                } else if (method === "ping") reply.result = {};
+                else if (method === "tools/list")
+                    reply.result = { tools: [tool] };
+                else if (
+                    method === "tools/call" &&
+                    params?.name === tool.name
+                ) {
+                    let before = 0;
+                    const start = seq;
+                    const body = await inspect(
+                        params.arguments,
+                        { project, snapshot },
+                        async (name, args) => {
+                            const r = (
+                                await request(++seq, "tools/call", {
+                                    name,
+                                    arguments: args,
+                                })
+                            ).result;
+                            before += Buffer.byteLength(r.content[0].text);
+                            return r.structuredContent;
+                        },
+                    );
+                    const text = JSON.stringify(body);
+                    appendFileSync(
+                        receipt + ".sizes",
+                        JSON.stringify({
+                            name: tool.name,
+                            before,
+                            after: Buffer.byteLength(text),
+                            queries: seq - start,
+                        }) + "\n",
+                        { mode: 0o600 },
+                    );
+                    reply.result = {
+                        content: [{ type: "text", text }],
+                        structuredContent: body,
+                    };
+                } else
+                    reply.error = {
+                        code: -32601,
+                        message: "Outside trial scope",
+                    };
+            } catch {
+                reply.error = {
+                    code: -32602,
+                    message: "Invalid request or unverified graph evidence",
+                };
+            }
+            process.stdout.write(JSON.stringify(reply) + "\n");
+        }
+    });
+}
+if (process.argv[1] === fileURLToPath(import.meta.url))
+    await serve(process.argv.slice(2));

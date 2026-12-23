@@ -1,0 +1,196 @@
+import { once } from "node:events";
+import { readFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+import assert from "node:assert/strict";
+import { it } from "vitest";
+import { WORKFLOW_IDS } from "./workflows.mjs";
+import { runTrial, REPOSITORY_TOOLS } from "./clients.mjs";
+import { legacy } from "./probe-client.mjs";
+
+// A synthetic read-only session exercises the same scan, configuration,
+// transcript verifier and gateway as the opt-in experiment.
+it.each(WORKFLOW_IDS)(
+    "delivers bound evidence across stdio for %s",
+    async (task) => {
+        let n = 0;
+        const result = await runTrial(
+            {
+                task,
+                client: "claude",
+                condition: "candidate",
+                paired: true,
+                repeat: 24301,
+                checkout: process.cwd(),
+                budget: {
+                    model: "synthetic",
+                    effort: "high",
+                    timeoutMs: 30000,
+                    budgetUsd: 1,
+                },
+            },
+            {
+                bound: true,
+                version: async () => "1.2.3",
+                session: async ({ argv }) => {
+                    const config = JSON.parse(
+                        await readFile(
+                            argv[argv.indexOf("--mcp-config") + 1],
+                            "utf8",
+                        ),
+                    ).mcpServers.knossos;
+                    assert.equal(config.args.length, 7);
+                    const p = spawn(config.command, config.args, {
+                        timeout: 10000,
+                    });
+                    const closed = once(p, "close");
+                    const lines = createInterface({ input: p.stdout })[
+                        Symbol.asyncIterator
+                    ]();
+                    let id = 0;
+                    async function rpc(method, params) {
+                        p.stdin.write(
+                            JSON.stringify({
+                                jsonrpc: "2.0",
+                                id: ++id,
+                                method,
+                                params,
+                            }) + "\n",
+                        );
+                        const reply = JSON.parse((await lines.next()).value);
+                        return reply.result;
+                    }
+                    await rpc("initialize", {
+                        protocolVersion: legacy,
+                        capabilities: {},
+                        clientInfo: { name: "audit", version: "1" },
+                    });
+                    p.stdin.write(
+                        JSON.stringify({
+                            jsonrpc: "2.0",
+                            method: "notifications/initialized",
+                        }) + "\n",
+                    );
+                    const tools = (await rpc("tools/list", {})).tools;
+                    assert.equal(tools.length, 1);
+                    const name = "inspect_change";
+                    const input =
+                        task === "recover"
+                            ? { files: ["src/Price.php"] }
+                            : { symbol: n ? "App\\Price" : "App\\Price::cost" };
+                    assert.equal(
+                        await rpc("tools/call", {
+                            name,
+                            arguments: { ...input, project_id: "other" },
+                        }),
+                        undefined,
+                    );
+                    assert.equal(
+                        await rpc("tools/call", {
+                            name: "list_projects",
+                            arguments: {},
+                        }),
+                        undefined,
+                    );
+                    if (task === "recover") {
+                        for (const [file, depth, state] of [
+                            ["src/Prices.php", 1, "inconclusive"],
+                            ["src/Price.php", 1, "partial"],
+                            ["src/Leaf.php", 12, "complete"],
+                        ]) {
+                            const check = await rpc("tools/call", {
+                                name,
+                                arguments: { files: [file], max_depth: depth },
+                            });
+                            assert.equal(
+                                check.structuredContent.tests.state,
+                                state,
+                            );
+                            assert.equal(
+                                check.structuredContent.tests.test_files.length,
+                                0,
+                            );
+                        }
+                    }
+                    const r = await rpc("tools/call", {
+                        name,
+                        arguments: input,
+                    });
+                    p.stdin.end();
+                    assert.equal((await closed)[0], 0);
+                    const b = r.structuredContent;
+                    assert.deepEqual(b, JSON.parse(r.content[0].text));
+                    const count = b.callers?.usages?.length;
+                    assert.equal(b.project_id, config.args[3]);
+                    assert.equal(b.snapshot_id, config.args[6]);
+                    if (task === "recover")
+                        assert.equal(
+                            b.tests.test_files[0].path,
+                            "tests/DeepTest.php",
+                        );
+                    else if (!n) {
+                        assert.equal(count, 3);
+                        assert.equal(b.tests.test_files.length, 4);
+                        assert.equal(b.tests.test_files_via_wiring.length, 1);
+                    }
+                    if (task === "rename" && n)
+                        assert.equal(b.mocks.doubles[0].findings[0].line, 13);
+                    const init = {
+                        type: "system",
+                        subtype: "init",
+                        model: "synthetic",
+                        permissionMode: "dontAsk",
+                        tools: [...REPOSITORY_TOOLS, "mcp__knossos__" + name],
+                        plugins: [],
+                        mcp_servers: [{ name: "knossos", status: "connected" }],
+                        claude_code_version: "1.2.3",
+                        session_id: "fake" + ++n,
+                    };
+                    return {
+                        lines: [
+                            init,
+                            {
+                                type: "assistant",
+                                message: {
+                                    model: "synthetic",
+                                    content: [
+                                        {
+                                            type: "tool_use",
+                                            id: "1",
+                                            name: "mcp__knossos__" + name,
+                                            input,
+                                        },
+                                    ],
+                                },
+                            },
+                            {
+                                type: "user",
+                                message: {
+                                    content: [
+                                        {
+                                            type: "tool_result",
+                                            tool_use_id: "1",
+                                            content: r.content,
+                                        },
+                                    ],
+                                },
+                            },
+                            {
+                                type: "result",
+                                subtype: "success",
+                                usage: { input_tokens: 2, output_tokens: 1 },
+                                total_cost_usd: 0,
+                                result: "synthetic",
+                            },
+                        ].map((e) => JSON.stringify(e)),
+                        exitCode: 0,
+                        wallMs: 2,
+                    };
+                },
+            },
+        );
+        assert.equal(result.status, "ok", task + " " + result.reason);
+        assert.equal(n, task === "rename" ? 2 : 1);
+    },
+    30000,
+);
