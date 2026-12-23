@@ -497,3 +497,25 @@ it("only treats quota text as evidence on a failed response", () => {
         }),
     ).toBe(true);
 });
+
+it("reports verified cache splits and rejects inconsistent counters", () => {
+    const ledger = block();
+    const row = ledger.rows[0];
+    Object.assign(row.metrics, { cacheReadTokens: 6, cacheCreationTokens: 3 });
+    row.outcomes = score(row.task, ["private text"]);
+    const report = () => pairedReport(ledger, runner, runner).units[0];
+    expect(report()).toMatchObject({
+        metrics: {
+            inputTokens: 10,
+            uncachedInputTokens: 1,
+            cacheReadTokens: 6,
+            cacheCreationTokens: 3,
+        },
+        outcomes: { unverified: true, rejection: "invalid-json" },
+    });
+    row.metrics.cacheReadTokens = 8;
+    expect(report().status).toBe("invalid-evidence");
+    row.metrics.cacheReadTokens = 6;
+    row.outcomes.rejection = "private text";
+    expect(report().status).toBe("invalid-evidence");
+});

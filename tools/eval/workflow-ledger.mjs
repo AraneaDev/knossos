@@ -155,6 +155,10 @@ function summarize(unit, result, plan) {
             .length,
     };
     if (plan.stage === "candidate") {
+        if (metrics.cacheReadTokens !== undefined) {
+            row.metrics.cacheReadTokens = metrics.cacheReadTokens;
+            row.metrics.cacheCreationTokens = metrics.cacheCreationTokens;
+        }
         row.settings = plan.budgets[unit.client];
         row.sessions = result.sessions;
         row.outcomes = score(unit.task, result.answers);
@@ -224,6 +228,12 @@ export function validRow(row, unit, budget, paired = false) {
         [inputTokens, outputTokens, wallMs, toolCalls, graphCalls].every(
             count,
         ) &&
+        ((metrics.cacheReadTokens === undefined &&
+            metrics.cacheCreationTokens === undefined) ||
+            (count(metrics.cacheReadTokens) &&
+                count(metrics.cacheCreationTokens) &&
+                metrics.cacheReadTokens + metrics.cacheCreationTokens <=
+                    inputTokens)) &&
         wallMs <= budget.timeoutMs &&
         graphCalls <= toolCalls &&
         (unit.condition === "none"

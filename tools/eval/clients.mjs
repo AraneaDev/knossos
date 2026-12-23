@@ -354,6 +354,8 @@ async function runPrepared(
         };
         const metrics = {
             inputTokens: 0,
+            cacheReadTokens: 0,
+            cacheCreationTokens: 0,
             outputTokens: 0,
             wallMs: 0,
             costUsd: 0,
@@ -361,9 +363,10 @@ async function runPrepared(
         for (const [index, text] of fixture.prompts.entries()) {
             stage = "fixture";
             if (index) await applyWorkflowEdit(fixture);
-            const prompt =
-                (history ? text + "\nGit history:\n" + history : text) +
-                (paired ? contract(task, index) : "");
+            const question = paired ? contract(task, index) : text;
+            const prompt = history
+                ? question + "\nGit history:\n" + history
+                : question;
             const remaining = {
                 ...budget,
                 subscription: subscribed,
@@ -446,6 +449,8 @@ async function runPrepared(
             const r = checked.record.result;
             metrics.inputTokens +=
                 r.inputTokens + r.cacheReadTokens + r.cacheCreationTokens;
+            metrics.cacheReadTokens += r.cacheReadTokens;
+            metrics.cacheCreationTokens += r.cacheCreationTokens;
             metrics.outputTokens += r.outputTokens;
             metrics.wallMs += output.wallMs;
             metrics.costUsd += r.costUsd;

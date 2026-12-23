@@ -104,6 +104,16 @@ function accepted(unit, row, plan) {
             toolCalls,
             graphCalls,
             tokens: inputTokens + outputTokens,
+            ...(m.cacheReadTokens === undefined
+                ? {}
+                : {
+                      cacheReadTokens: m.cacheReadTokens,
+                      cacheCreationTokens: m.cacheCreationTokens,
+                      uncachedInputTokens:
+                          inputTokens -
+                          m.cacheReadTokens -
+                          m.cacheCreationTokens,
+                  }),
         },
         outcomes: {
             success,
@@ -113,6 +123,7 @@ function accepted(unit, row, plan) {
             recovery,
             unsupportedClean,
             unverified,
+            ...(o.rejection ? { rejection: o.rejection } : {}),
         },
     };
 }

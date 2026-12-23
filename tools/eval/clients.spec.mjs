@@ -252,3 +252,17 @@ it("finishes a clean rescan of the rename before the second enabled prompt", asy
         expect.arrayContaining(["audit_tests", "verify_test_doubles"]),
     );
 });
+
+it("separates cache reads and creation across both rename turns", async () => {
+    const { args, deps, result } = await setup("rename");
+    Object.assign(result.usage, {
+        cache_read_input_tokens: 10,
+        cache_creation_input_tokens: 3,
+    });
+    expect((await runTrial(args, deps)).metrics).toMatchObject({
+        inputTokens: 30,
+        cacheReadTokens: 20,
+        cacheCreationTokens: 6,
+        outputTokens: 2,
+    });
+});
