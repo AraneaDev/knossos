@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { compact, replay } from "./compact.mjs";
+import { compact } from "./compact-view.mjs";
+import { replay } from "./compact.mjs";
 import { WORKFLOW_IDS } from "./workflows.mjs";
 import { legacy, current } from "./probe-client.mjs";
 

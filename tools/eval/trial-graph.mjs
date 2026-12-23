@@ -1,7 +1,10 @@
 // A stdio boundary for the workflow trials. Filtering discovery alone cannot
 // prevent a client from calling a hidden tool or refreshing a stale graph.
 import { spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { compact } from "./compact-view.mjs";
+import { Buffer } from "node:buffer";
+import { isDeepStrictEqual } from "node:util";
+import { appendFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -51,7 +54,37 @@ export function restrict(message, project) {
     };
 }
 
-function serve([checkout, root, project, data, receipt]) {
+// Exclusively enabled by a separate diagnostic runner. A normal trial keeps
+// the original content, discovery and receipt unchanged.
+export function experimentReply(mode, name, result) {
+    if (
+        mode !== "compact" ||
+        result?.isError ||
+        !result?.structuredContent ||
+        result.content?.length !== 1 ||
+        result.content[0]?.type !== "text"
+    )
+        return result;
+    const original = result.structuredContent;
+    let text;
+    try {
+        text = JSON.parse(result.content[0].text);
+    } catch {
+        return result;
+    }
+    if (!isDeepStrictEqual(original, text)) return result;
+    const view = compact(name, original);
+    if (view === original) return result;
+    return {
+        ...result,
+        structuredContent: view,
+        content: [{ ...result.content[0], text: JSON.stringify(view) }],
+    };
+}
+
+function serve([checkout, root, project, data, receipt, mode]) {
+    const pending = new Map();
+    const measure = mode === "compact" || mode === "default";
     const server = spawn(
         path.join(checkout, "tools/mcp-serve"),
         ["--allow-root=" + root],
@@ -73,6 +106,12 @@ function serve([checkout, root, project, data, receipt]) {
     client.on("line", (line) => {
         const msg = JSON.parse(line);
         const request = restrict(msg, project);
+        if (
+            measure &&
+            request?.method === "tools/call" &&
+            request.id !== undefined
+        )
+            pending.set(request.id, request.params.name);
         if (request) send(server.stdin, request);
         else if (msg.id !== undefined)
             send(process.stdout, {
@@ -96,6 +135,21 @@ function serve([checkout, root, project, data, receipt]) {
             );
             for (const tool of msg.result.tools)
                 delete tool.inputSchema.properties.refresh_if_stale;
+        }
+        if (pending.has(msg.id)) {
+            const name = pending.get(msg.id);
+            pending.delete(msg.id);
+            const bytes = () =>
+                Buffer.byteLength(msg.result?.content?.[0]?.text ?? "");
+            const before = bytes();
+            if (msg.result)
+                msg.result = experimentReply(mode, name, msg.result);
+            // Only a tool from the allowlist and aggregate sizes. Never save payloads.
+            appendFileSync(
+                receipt + ".sizes",
+                JSON.stringify({ name, before, after: bytes() }) + "\n",
+                { mode: 0o600 },
+            );
         }
         send(process.stdout, msg);
     });
