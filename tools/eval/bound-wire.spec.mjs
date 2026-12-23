@@ -1,12 +1,49 @@
 import { once } from "node:events";
-import { readFile } from "node:fs/promises";
-import { spawn } from "node:child_process";
+import { mkdtemp, readFile, rm, symlink } from "node:fs/promises";
+import { execFileSync, spawn } from "node:child_process";
+import os from "node:os";
+import path from "node:path";
 import { createInterface } from "node:readline";
 import assert from "node:assert/strict";
-import { it } from "vitest";
+import { afterAll, beforeAll, it } from "vitest";
 import { WORKFLOW_IDS } from "./workflows.mjs";
 import { runTrial, REPOSITORY_TOOLS } from "./clients.mjs";
 import { legacy } from "./probe-client.mjs";
+
+// The quality image excludes .git. Give the synthetic trial its own build
+// revision while exercising the installed scanner and server unchanged.
+let checkout, revision;
+beforeAll(async () => {
+    checkout = await mkdtemp(path.join(os.tmpdir(), "knossos-wire-"));
+    const git = (...args) =>
+        execFileSync("git", args, {
+            cwd: checkout,
+            encoding: "utf8",
+            env: {
+                PATH: process.env.PATH,
+                GIT_CONFIG_GLOBAL: os.devNull,
+                GIT_CONFIG_NOSYSTEM: "1",
+            },
+        }).trim();
+    for (const entry of ["bin", "tools", "version.txt"])
+        await symlink(path.resolve(entry), path.join(checkout, entry));
+    git("init", "--quiet");
+    git("add", "bin", "tools", "version.txt");
+    git(
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "--quiet",
+        "-m",
+        "Synthetic wire fixture",
+    );
+    revision = git("rev-parse", "HEAD");
+});
+afterAll(async () => {
+    if (checkout) await rm(checkout, { recursive: true, force: true });
+});
 
 // A synthetic read-only session exercises the same scan, configuration,
 // transcript verifier and gateway as the opt-in experiment.
@@ -23,7 +60,7 @@ it.each([...WORKFLOW_IDS, "dedicated"])(
                 condition: "candidate",
                 paired: true,
                 repeat: 24301,
-                checkout: process.cwd(),
+                checkout,
                 budget: {
                     model: "synthetic",
                     effort: "high",
@@ -234,6 +271,7 @@ it.each([...WORKFLOW_IDS, "dedicated"])(
             },
         );
         assert.equal(result.status, "ok", task + " " + result.reason);
+        assert.equal(result.build, revision);
         if (task === "trace")
             assert.deepEqual(result.records[0].adoption, {
                 available: true,
