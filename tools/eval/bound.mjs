@@ -11,7 +11,7 @@ import { connect, legacy } from "./probe-client.mjs";
 export const tool = {
     name: "inspect_change",
     description:
-        "Direct callers for symbol (use declaration for duplicate names), PHP doubles for Class::method, affected tests for files. Use relative paths. Check partial results.",
+        "Use symbol with caller_depth 2 for callers across two hops. Prefer native search for simple lookups and direct imports. Check partial results in source. Optional declaration disambiguates names. PHP doubles for Class::method. Affected tests for relative files.",
     inputSchema: {
         type: "object",
         additionalProperties: false,

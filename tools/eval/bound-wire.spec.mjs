@@ -31,6 +31,7 @@ it.each(WORKFLOW_IDS)(
             },
             {
                 bound: true,
+                optionalBound: task === "trace",
                 version: async () => "1.2.3",
                 session: async ({ argv }) => {
                     const config = JSON.parse(
@@ -208,6 +209,13 @@ it.each(WORKFLOW_IDS)(
             },
         );
         assert.equal(result.status, "ok", task + " " + result.reason);
+        if (task === "trace")
+            assert.deepEqual(result.records[0].adoption, {
+                available: true,
+                used: true,
+                nativeCalls: 0,
+                graphCalls: 1,
+            });
         assert.equal(n, task === "rename" ? 2 : 1);
     },
     30000,

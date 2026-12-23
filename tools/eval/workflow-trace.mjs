@@ -104,8 +104,25 @@ function evidence(block) {
 export function checkedTrace(
     events,
     init,
-    { model, project, subscription, effort, boundSnapshot },
+    {
+        model,
+        project,
+        subscription,
+        effort,
+        boundSnapshot,
+        optionalBound = false,
+    },
 ) {
+    if (
+        optionalBound &&
+        (!project ||
+            !boundSnapshot ||
+            init.mcp_servers?.length !== 1 ||
+            init.mcp_servers[0]?.name !== "knossos" ||
+            init.mcp_servers[0].status !== "connected" ||
+            !init.tools?.includes("mcp__knossos__inspect_change"))
+    )
+        return null;
     const requests = new Map();
     let used = false;
     const session = init.session_id;
@@ -169,13 +186,20 @@ export function checkedTrace(
                 requests.set(block.id, {
                     done: false,
                     bound,
-                    relevant: project ? scoped : !graph,
+                    relevant: project
+                        ? scoped || (optionalBound && !graph)
+                        : !graph,
                 });
             } else if (block.type === "tool_result") {
                 const request = requests.get(block.tool_use_id);
                 if (e.type !== "user" || !request || request.done) return null;
                 request.done = true;
                 if (request.bound) {
+                    if (
+                        optionalBound &&
+                        (errorResult(e.tool_use_result) || !evidence(block))
+                    )
+                        return null;
                     const raw = Array.isArray(block.content)
                         ? block.content[0]?.text
                         : block.content;

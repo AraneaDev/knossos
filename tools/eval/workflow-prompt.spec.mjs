@@ -65,3 +65,74 @@ it.each([
         expect(JSON.stringify(outcome)).not.toContain("private");
     },
 );
+
+import { checkedTrace } from "./workflow-trace.mjs";
+const name = "mcp__knossos__inspect_change";
+function optionalTrace({
+    optionalBound = true,
+    status = "connected",
+    graph,
+    failed = false,
+    native = true,
+} = {}) {
+    const init = {
+        type: "system",
+        subtype: "init",
+        session_id: "s1",
+        plugins: [],
+        tools: ["Read", name],
+        mcp_servers: [{ name: "knossos", status }],
+    };
+    const events = [init];
+    function use(id, tool, result, is_error) {
+        events.push(
+            {
+                type: "assistant",
+                message: {
+                    model: "m",
+                    content: [{ type: "tool_use", id, name: tool, input: {} }],
+                },
+            },
+            {
+                type: "user",
+                message: {
+                    content: [
+                        {
+                            type: "tool_result",
+                            tool_use_id: id,
+                            content: result,
+                            is_error,
+                        },
+                    ],
+                },
+            },
+        );
+    }
+    if (native) use("read", "Read", "file contents", false);
+    if (graph) use("graph", name, JSON.stringify(graph), failed);
+    events.push({ type: "result" });
+    return checkedTrace(events, init, {
+        model: "m",
+        project: "p",
+        boundSnapshot: "s",
+        optionalBound,
+    });
+}
+it("accepts verified native evidence with optional connected Knossos", () => {
+    expect(optionalTrace()).toMatch(/^[a-f0-9]{64}$/);
+    expect(optionalTrace({ status: "failed" })).toBeNull();
+    expect(optionalTrace({ optionalBound: false })).toBeNull();
+    expect(optionalTrace({ native: false })).toBeNull();
+});
+it("never hides an invalid graph result behind successful native evidence", () => {
+    const graph = {
+        project_id: "p",
+        snapshot_id: "s",
+        callers: { state: "complete" },
+    };
+    expect(optionalTrace({ graph, native: false })).toBeTruthy();
+    expect(optionalTrace({ graph, failed: true })).toBeNull();
+    expect(
+        optionalTrace({ graph: { ...graph, snapshot_id: "old" } }),
+    ).toBeNull();
+});

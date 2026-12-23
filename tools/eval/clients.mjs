@@ -468,6 +468,7 @@ async function runPrepared(
                 subscription: subscribed,
                 project: graph?.project,
                 boundSnapshot: graph?.boundSnapshot,
+                optionalBound: bound && deps.optionalBound === true,
                 effort: budget.effort,
             });
             if (!checked.record)
@@ -483,6 +484,18 @@ async function runPrepared(
                         ...metadata,
                     };
                 metadata.graphVersion = version;
+            }
+            if (deps.optionalBound === true && paired && client === "claude") {
+                const calls = checked.record.toolCalls;
+                const graphCalls = calls.filter((c) =>
+                    c.name.startsWith("mcp__knossos__"),
+                ).length;
+                checked.record.adoption = {
+                    available: bound,
+                    used: graphCalls > 0,
+                    graphCalls,
+                    nativeCalls: calls.length - graphCalls,
+                };
             }
             sessions.push(checked.session);
             records.push(checked.record);
