@@ -2025,10 +2025,17 @@ js	tools/eval/arms.mjs
 js	tools/eval/arms.spec.mjs
 js	tools/eval/backtest.mjs
 js	tools/eval/backtest.spec.mjs
+js	tools/eval/bound-wire.spec.mjs
+js	tools/eval/bound.mjs
+js	tools/eval/bound.spec.mjs
 js	tools/eval/calibrate.mjs
 js	tools/eval/calibrate.spec.mjs
 js	tools/eval/clients.mjs
 js	tools/eval/clients.spec.mjs
+js	tools/eval/compact-view.mjs
+js	tools/eval/compact-wire.spec.mjs
+js	tools/eval/compact.mjs
+js	tools/eval/compact.spec.mjs
 js	tools/eval/config.mjs
 js	tools/eval/corpus-data.mjs
 js	tools/eval/corpus-keys.mjs
@@ -2040,6 +2047,11 @@ js	tools/eval/corpus-report.spec.mjs
 js	tools/eval/corpus.mjs
 js	tools/eval/corpus.real.spec.mjs
 js	tools/eval/corpus.spec.mjs
+js	tools/eval/dependency-cases.mjs
+js	tools/eval/dependency-cases.spec.mjs
+js	tools/eval/dependency-report.spec.mjs
+js	tools/eval/dependency-trace.mjs
+js	tools/eval/dependency-trace.spec.mjs
 js	tools/eval/env.mjs
 js	tools/eval/env.spec.mjs
 js	tools/eval/fixtures/fake-claude.mjs
@@ -2079,6 +2091,7 @@ js	tools/eval/transcript.spec.mjs
 js	tools/eval/trial-graph.mjs
 js	tools/eval/workflow-ledger.mjs
 js	tools/eval/workflow-ledger.spec.mjs
+js	tools/eval/workflow-prompt.spec.mjs
 js	tools/eval/workflow-report.mjs
 js	tools/eval/workflow-report.spec.mjs
 js	tools/eval/workflow-run.mjs
