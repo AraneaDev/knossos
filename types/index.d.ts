@@ -1020,6 +1020,8 @@ declare module 'claude-code' {
       rescan: RescanState
       allow: AllowState
       theme: string
+      /** How many colours the terminal draws: the house colours need `full`. `basic` until it is read. */
+      depth: 'full' | '256' | 'basic'
       changes: SessionChanges
       /** The session's root with its links followed, or null before it is known: where a copied command runs. */
       sessionRoot: string | null

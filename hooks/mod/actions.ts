@@ -33,7 +33,7 @@ async function copyTestCommand(io: Port, surface?: RenderSurface): Promise<void>
   if (command === null) return
   const copied = await io.ui.copy({ text: command, ...(surface === undefined ? {} : { surface }) })
   const tests = input?.changes.tests.length ?? 0
-  await say(io, copied.isCopied ? `✓ copied the command for ${tests === 1 ? '1 test' : `${tests} tests`}` : '✗ the surface refused the copy', copied.isCopied ? 'ok' : 'alert')
+  await say(io, copied.isCopied ? `✓ copied the command for ${tests === 1 ? '1 test' : `${tests} tests`}` : '✕ the surface refused the copy', copied.isCopied ? 'ok' : 'alert')
 }
 
 /** Copies the marked row's canonical name (a file's path) onto the clipboard of the surface the press came from. */
@@ -44,7 +44,7 @@ async function copySubject(io: Port, surface?: RenderSurface): Promise<void> {
   // A cycle copies its chain, said by its name in the toast; anything else its full name.
   const text = subject.copy ?? subject.canonical
   const copied = await io.ui.copy({ text, ...(surface === undefined ? {} : { surface }) })
-  await say(io, copied.isCopied ? `✓ copied ${subject.name}` : '✗ the surface refused the copy', copied.isCopied ? 'ok' : 'alert')
+  await say(io, copied.isCopied ? `✓ copied ${subject.name}` : '✕ the surface refused the copy', copied.isCopied ? 'ok' : 'alert')
 }
 
 /**

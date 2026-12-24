@@ -672,7 +672,7 @@ export function detailArrangement(detail: DetailInput, tier: Tier, hues: Hues = 
     const lines = detail.loading ? [busy(`Inspecting ${detail.label}…`)] : (detail.messages ?? [])
     const head: Block = {
       key: 'detail',
-      make: columns => ({ key: 'detail', title: detail.label, body: lines.flatMap((line, i) => wrapWords(line, columns).map((part, j) => dimRow(`detail-line-${i}-${j}`, part, columns))) }),
+      make: columns => ({ key: 'detail', named: true, title: detail.label, body: lines.flatMap((line, i) => wrapWords(line, columns).map((part, j) => dimRow(`detail-line-${i}-${j}`, part, columns))) }),
     }
     return { left: [head, ...diff] }
   }

@@ -76,6 +76,16 @@ describe("rowHtml", () => {
         );
     });
 
+    it("marks a panel's edge, which the page draws as one line down the rows", () => {
+        const html = rowHtml({
+            key: "r",
+            segments: [seg("▎", { look: { color: "#b8a8ff" } }), seg("Page")],
+        });
+        expect(html).toContain(
+            '<span class="edge" style="color:#b8a8ff">▎</span><span>Page</span>',
+        );
+    });
+
     it("draws a hotkey before the label it is given, the hotkey in the accent", () => {
         const html = rowHtml({
             key: "r",

@@ -267,9 +267,9 @@ describe("the Notes card's title", () => {
   it('ends in its counts, then whose notes they are where the rule has room for both', () => {
     const titled = (columns: number) => rawText(paneLayout(pane(state(answer())), columns, 60).body.find(r => r.key === 'notes-head')!).trimEnd()
     expect([60, 100, 140].map(titled)).toEqual([
-      ' ── ✎ Notes ── 4 notes · 1 missing · 1 stale · 1 flagged ──',
-      "  ── ✎ Notes ──────────────── 4 notes · 1 missing · 1 stale · 1 flagged · yours and the model's ──",
-      "  ── ✎ Notes ──────────────────────────────────────────────────────── 4 notes · 1 missing · 1 stale · 1 flagged · yours and the model's ──",
+      '  ✎ NOTES         4 notes · 1 missing · 1 stale · 1 flagged',
+      "   ✎ NOTES                       4 notes · 1 missing · 1 stale · 1 flagged · yours and the model's",
+      "   ✎ NOTES                                                               4 notes · 1 missing · 1 stale · 1 flagged · yours and the model's",
     ])
   })
 })

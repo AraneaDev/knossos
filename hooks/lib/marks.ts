@@ -19,13 +19,13 @@ const m = (glyph: string, meaning: string, tone: MarkTone, legend: string = mean
 export const SEVERITY = {
   ok: m('✓', 'ok', 'ok'),
   warn: m('▲', 'warning', 'warn', 'warning', 'warnings'),
-  error: m('✗', 'error', 'alert', 'error', 'errors'),
+  error: m('✕', 'error', 'alert', 'error', 'errors'),
   note: m('◦', 'note', 'dim', 'note', 'notes'),
 } as const
 
 /** How sure the scan is that a dead-code candidate is dead. */
 export const CERTAINTY = {
-  probable: m('●', 'probably dead', 'text', 'probable'),
+  probable: m('◕', 'probably dead', 'text', 'probable'),
   possible: m('○', 'possibly dead', 'dim', 'possible'),
 } as const
 

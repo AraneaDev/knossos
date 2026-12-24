@@ -117,7 +117,7 @@ export function finderBlock(finder: FinderInput, selected: number, tier: Tier, h
         })
       }
       const note = finder.searching ? busy('searching…') : finder.query.trim() === '' ? 'components and files' : `${list.length}${finder.truncated ? '+' : ''} found`
-      return { key: 'find', title: finder.routeFrom === undefined ? 'Find' : `Route from ${finder.routeFrom} to…`, note: noteOf(note), body: rows }
+      return { key: 'find', ...(finder.routeFrom === undefined ? {} : { named: true as const }), title: finder.routeFrom === undefined ? 'Find' : `Route from ${finder.routeFrom} to…`, note: noteOf(note), body: rows }
     },
   }
 }

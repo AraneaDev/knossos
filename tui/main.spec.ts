@@ -319,7 +319,7 @@ describe('knossos (the terminal pane)', () => {
     const run = tui(dir, envOf(data, markedPluginRoot(mark())))
     await run.until(text => text.includes('Overview'), 'the first tab')
     // Unanswered, as tmux leaves a pane that asks before its own terminal has told it: the theme's ground is painted.
-    expect(run.out()).toContain('48;2;30;30;30')
+    expect(run.out()).toContain('48;2;8;9;11')
     await run.until(text => text.split(ASK_BACKGROUND).length === 3, 'a second question')
     const before = run.out().length
     run.child.stdin.write('\x1b]11;rgb:0d0d/1111/1717\x1b\\')

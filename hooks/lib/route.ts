@@ -162,6 +162,7 @@ export function routeArrangement(input: RouteInput, selected: number, hues: Hues
     key: 'route',
     make: columns => ({
       key: 'route',
+      named: true,
       title: `${input.from} → ${input.to}`,
       ...(input.loading ? { note: noteOf(busy('looking…')) } : {}),
       // The warning's mark in the gutter, as every warning line's.

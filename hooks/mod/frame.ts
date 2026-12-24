@@ -7,6 +7,7 @@
 import { button } from '../lib/rows'
 import { UPGRADE } from '../lib/coverage'
 import { allowInput, emptyRows, noGraphOf } from '../lib/empty-state'
+import { bodyRow, onMargin } from '../lib/spacing'
 import { tierOf } from '../lib/table'
 import { progressLabel } from '../lib/scan-progress'
 import type { RescanState } from '../../types'
@@ -54,7 +55,7 @@ export async function paneSource(io: Port, columns: number, terminal: boolean): 
     const state = noGraphOf(d, refresh)
     const rows = emptyRows(state, offer, columns, web ? 'web' : undefined, scanning, rescan.phase === 'failed' ? rescan.reason : null, where)
     if (state === 'unreadable' && !offer && rescan.phase === 'idle' && !refresh.upgrade) {
-      rows.push({ key: 'retry', segments: [button('retry:dashboard', 'Retry')] })
+      rows.push(...onMargin([bodyRow('retry', [button('retry:dashboard', 'Retry')])], tierOf(columns)))
     }
     return { kind: 'empty', rows }
   }

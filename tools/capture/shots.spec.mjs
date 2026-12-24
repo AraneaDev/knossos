@@ -135,10 +135,10 @@ describe("markedRow", () => {
     // The Hubs list as the terminal shows it: Claude Code on the left, the pane after its border.
     const list = (at) =>
         [
-            "❯ /knossos   │       name                 boundary      in out cross",
+            "❯ /knossos   │       NAME                 BOUNDARY      IN OUT CROSS",
             ...["Alpha", "Beta", "Gamma"].map(
                 (n, i) =>
-                    `               │  ${i === at ? "›" : " "}  C ${n}     ■ Core       9   1     0`,
+                    `               │  ${i === at ? "▎" : " "}  C ${n}     ■ Core       9   1     0  ▎  the detail beside it`,
             ),
             "               │     12 more ↓",
         ].join("\n");
@@ -297,8 +297,8 @@ describe("the terminal and browser shots", () => {
         );
         expect(shot.size[0]).toBeGreaterThan(130);
         const beside = new RegExp(shot.steps.at(-2).match, "m");
-        const list = `   name\n › C ${FIXTURE.firstHub} ■ Query`;
-        expect(beside.test(`${list}  ◇ x\n ⇄ Dependencies ── used by 3`)).toBe(
+        const list = `   NAME\n ▎ C ${FIXTURE.firstHub} ■ Query`;
+        expect(beside.test(`${list}  ◇ x\n ⇄ DEPENDENCIES  used by 3`)).toBe(
             true,
         );
         expect(beside.test(list)).toBe(false);
@@ -510,15 +510,17 @@ describe("the slash command list", () => {
 describe("a marked row", () => {
     it("matches the name after the marker, with or without a one-glyph mark before it", () => {
         const re = new RegExp(marked("StableId"), "m");
-        expect(re.test("  ›  C StableId                 ■ Store")).toBe(true);
-        expect(re.test("  ›  StableId                   ■ Store")).toBe(true);
+        expect(re.test("  ▎  C StableId                 ■ Store")).toBe(true);
+        expect(re.test("  ▎  StableId                   ■ Store")).toBe(true);
         // A change's mark sits against the marker.
         expect(
             new RegExp(marked("hooks/lib/paths.ts"), "m").test(
-                "  ›~ hooks/lib/paths.ts ■ hooks",
+                "  ▎~ hooks/lib/paths.ts ■ hooks",
             ),
         ).toBe(true);
-        expect(re.test("  ›  C StableIdMap              ■ Store")).toBe(false);
+        // The edge of a panel headed by the name is no marker.
+        expect(re.test("  ▎◇ StableId                   ■ Store")).toBe(false);
+        expect(re.test("  ▎  C StableIdMap              ■ Store")).toBe(false);
         expect(re.test("     C StableId                 ■ Store")).toBe(false);
     });
 });

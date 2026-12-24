@@ -227,7 +227,7 @@ export function branchArrangement(input: BranchInput, selected: number, hues: Hu
       const left: Row[] = input.heading?.left === null || input.heading === null ? [] : [bodyLine('branch-left', input.heading.left, columns)]
       const verdict = input.verdict.state === 'none' ? [] : verdictRows(input, selected, columns, limit, hues)
       const note = input.loading ? busy('comparing…') : input.heading?.ahead === null || input.heading === null ? '' : `${plural(input.heading.ahead, 'commit', 'commits')} ahead`
-      return { key: 'branch', title: input.heading?.title ?? 'Branch', glyph: CARD_ICON.branch, ...(note === '' ? {} : { note: noteOf(note) }), body: [...left, ...verdict, ...said] }
+      return { key: 'branch', named: true, title: input.heading?.title ?? 'Branch', glyph: CARD_ICON.branch, ...(note === '' ? {} : { note: noteOf(note) }), body: [...left, ...verdict, ...said] }
     },
   }
   const changed = input.changed

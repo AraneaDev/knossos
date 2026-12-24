@@ -94,7 +94,7 @@ test.each([true, false])('history stays outside structural totals (available %s)
     expect(header).toContain('used by 0 · uses 0')
     expect(header).toContain('MySeed')
     expect(text).not.toContain('1 bulk commits')
-    expect(text).toContain('Historical leads')
+    expect(text).toContain('HISTORICAL LEADS')
     expect(text).toContain(available ? '4 of 30 days' : 'absent')
     if (!available) {
       expect(text).not.toContain('0 commits')

@@ -42,7 +42,7 @@ export function detailHead(c: DetailHead, hues: Hues): Block {
       if (signature !== null && signature !== '') facts.push({ key: 'detail-signature', label: 'call', numbered: true, lines: width => signatureLines(signature, width).map(line => [{ text: line }]) })
       if (c.canonical !== c.name) facts.push({ key: 'detail-canonical', label: 'name', lines: dim(c.canonical) })
       if (facts.length === 0) facts.push({ key: 'detail-place', label: 'where', lines: dim('declared nowhere the graph knows') })
-      return { key: 'detail', title: c.name, note: label, body: labelledRows(facts, columns) }
+      return { key: 'detail', named: true, title: c.name, note: label, body: labelledRows(facts, columns) }
     },
   }
 }

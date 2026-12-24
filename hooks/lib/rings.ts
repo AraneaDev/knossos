@@ -156,7 +156,7 @@ function memberGrid(ring: Ring, at: number, room: number, selected: number, hues
   }
   // Each line opens with the cell before its first mark, and every cell after the first has one in its gap: the marked
   // component's `›` stands there, as a table's marker stands before a row's mark, and no column moves for it.
-  const marked = (i: number): Segment => (i < shown.length && at + window.start + i === selected ? { text: '›', color: ACCENT, bold: true } : { text: ' ' })
+  const marked = (i: number): Segment => (i < shown.length && at + window.start + i === selected ? { text: '▎', color: ACCENT, bold: true } : { text: ' ' })
   const lines: Segment[][] = []
   pieces.forEach((piece, i) => {
     if (i % per === 0) lines.push([marked(i)])

@@ -163,9 +163,10 @@ const textLib = await import(join(REPO, 'hooks/lib/text.ts'))
 const band = await import(join(REPO, 'hooks/lib/band.ts'))
 const palette = await import(join(REPO, 'hooks/lib/palette.ts'))
 const sessionChanges = await import(join(REPO, 'hooks/lib/session-changes.ts'))
+const { inkedRow } = await import(join(REPO, 'hooks/lib/inked.ts'))
 const diffLib = await import(join(REPO, 'hooks/lib/diff.ts'))
 /** Claude Code's dark and light themes, the table every host of the pane resolves its theme keys with. */
-const { THEMES } = await import(join(REPO, 'hooks/lib/themes.ts'))
+const { CLAUDE_THEMES, THEMES } = await import(join(REPO, 'hooks/lib/themes.ts'))
 
 const README = 'readme' in args
 // Every file goes under the real directory claimOut checked, never under the path as given.
@@ -609,6 +610,15 @@ function rowCells(row, theme, term) {
   for (const s of row.segments) {
     // A background is a theme key, laid under the segment's cells (a Button stands in a Box of it).
     const bg = s.bg === undefined ? null : colourOf(s.bg, theme, term)
+    if (s.face !== undefined) {
+      // A pressable in the house colours: its key as Claude Code draws it, then its words, cut to the segment's cells.
+      const key = s.press.hotkey === undefined ? '' : `${s.press.hotkey}: `
+      const part = (text, fg, bold) => [...text].map(ch => ({ ch, fg, bg, bold }))
+      const drawn = [...part(key, theme.hotkey, false), ...part(s.face.text, s.face.color, s.face.bold === true)]
+      const width = [...s.text].length
+      out.push(...Array.from({ length: width }, (_, i) => drawn[i] ?? { ch: ' ', fg: term.fg, bg, bold: false }))
+      continue
+    }
     if (s.press !== undefined) {
       // A plain Button: the hotkey in the accent, a colon, the label; dimColor dims it all. The render draws the
       // label it is handed in a Box as wide as the segment, cutting at its edge, so the same label is cut here.
@@ -681,8 +691,11 @@ function rasterCells(grid, themeName, term) {
 }
 
 /** The pane's rows as lines of cells, raster blocks drawn as the terminal's Raster would be. */
-function screen(laidOut, themeName, columns) {
-  const theme = THEMES[themeName]
+function screen(plain, themeName, columns) {
+  // Coloured as the render colours them: the house's own colours under Claude's plain dark and light themes.
+  const laidOut = plain.map(row => inkedRow(row, themeName === 'dark' || themeName === 'light' ? themeName : 'claude'))
+  // Claude Code draws a Button's key itself, in its own accent.
+  const theme = { ...THEMES[themeName], hotkey: CLAUDE_THEMES[themeName].suggestion }
   const term = TERMINAL[themeName]
   const lines = []
   let firstHunk = true

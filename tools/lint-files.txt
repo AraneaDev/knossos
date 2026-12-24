@@ -1781,6 +1781,12 @@ js	hooks/__tests__/streamed.ts
 js	hooks/__tests__/watcher-port.ts
 js	hooks/__tests__/world.ts
 js	hooks/engine.d.ts
+js	hooks/kit/cells.ts
+js	hooks/kit/colours.ts
+js	hooks/kit/look.ts
+js	hooks/kit/paint.ts
+js	hooks/kit/parts.ts
+js	hooks/kit/tokens.ts
 js	hooks/lib/__tests__/joins.ts
 js	hooks/lib/__tests__/pane.ts
 js	hooks/lib/__tests__/plain-text.ts
@@ -1843,6 +1849,10 @@ js	hooks/lib/glyphs.spec.ts
 js	hooks/lib/hover.spec.ts
 js	hooks/lib/hover.ts
 js	hooks/lib/indents.spec.ts
+js	hooks/lib/inked.spec.ts
+js	hooks/lib/inked.ts
+js	hooks/lib/inks.spec.ts
+js	hooks/lib/inks.ts
 js	hooks/lib/issues-places.spec.ts
 js	hooks/lib/layout.spec.ts
 js	hooks/lib/layout.ts
@@ -1992,6 +2002,7 @@ js	hooks/register.freshness.test.ts
 js	hooks/register.test-findings.test.ts
 js	hooks/register.test.ts
 js	hooks/register.tsx
+js	scripts/check-ui-kit.mjs
 js	tools/capture/driver.mjs
 js	tools/capture/driver.spec.mjs
 js	tools/capture/frame.mjs

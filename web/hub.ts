@@ -39,7 +39,7 @@ type Page = { activation?: { token: string; binding: string }; size: Size; theme
 
 /** The colour of a theme key under `theme`: the shared table, or the raster's heat steps. */
 function colourIn(theme: WebTheme): Colour {
-  const grid = rasterTheme(theme)
+  const grid = rasterTheme(theme, true)
   return key => {
     if (key === undefined) return undefined
     const heat = (HEAT_KEYS as readonly string[]).includes(key) ? `#${grid[key]!.toString(16).padStart(6, '0')}` : undefined

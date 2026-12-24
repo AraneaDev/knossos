@@ -68,7 +68,7 @@ export function tintedRow(key: string, segments: Segment[], on: boolean, { bg = 
   return { key, segments: tinted(padded, bg), tint: bg }
 }
 
-/** A row of a list the marker walks: its gutter (`›` when marked, the row's one-cell `mark`), then `segments` at the body, cut to `columns`, tinted to the edge when marked. */
+/** A row of a list the marker walks: its gutter (`▎` when marked, the row's one-cell `mark`), then `segments` at the body, cut to `columns`, tinted to the edge when marked. */
 export function walkedRow(key: string, marked: boolean, segments: Segment[], columns: number, mark?: Segment): Row {
   return tintedRow(key, clip([...gutter(marked, mark), ...segments], columns), marked, { columns })
 }

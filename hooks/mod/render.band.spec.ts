@@ -80,7 +80,8 @@ const children = (n: Node): Node[] =>
 /** The band's parts: its text box, the Text inside, the string it shows, and its buttons by label. */
 function partsOf(tree: unknown) {
     const band = tree as Node
-    const [textBox, ...rest] = children(band)
+    const rest = children(band)
+    const textBox = rest.find(n => n.key === 'band-text')
     const text = children(textBox!)[0]!
     const shown = (text.props.children as unknown[]).join('')
     const buttons = new Map(rest.filter(n => n.type === 'Button').map(n => [n.props.label as string, n]))

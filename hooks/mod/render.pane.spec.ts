@@ -6,8 +6,10 @@ import { BUSY, BUSY_SPIN_MS, NO_MOTION, spinGlyph } from '../lib/motion'
 import { LIVE_OFF } from '../lib/live'
 import type { Port } from './port'
 import { currentInput } from './input'
+import { paneSource } from './frame'
 import { drawnText, drawPane, TEXT_BUDGET } from './render'
 import type { Handlers } from './input'
+import { cells } from '../lib/text'
 import { mod, reset } from './state'
 
 const ROOT = '/work/app'
@@ -267,6 +269,17 @@ describe('drawPane: off and without a graph', () => {
         expect(mod.pane.emptyShown).toBe(true)
         expect(textOf(tree)).toContain('Could not read the graph')
     })
+
+    it('starts the retry under the sentence it answers', async () => {
+        const { io } = fakePort({ dashboard: { status: 'error' } })
+        for (const columns of [60, 80, 140]) {
+            const source = await paneSource(io, columns, true)
+            if (source.kind !== 'empty') throw new Error('the pane draws a graph')
+            const starts = source.rows.map(row => row.segments.map(s => s.text).join('').search(/\S/))
+            expect(source.rows.at(-1)!.key).toBe('retry')
+            expect(starts.at(-1)).toBe(starts.at(-2))
+        }
+    })
 })
 
 describe('drawPane: a graph', () => {
@@ -319,6 +332,15 @@ describe('drawPane: a graph', () => {
             expect(bar!.props).toMatchObject({ position: 'absolute', left: 0, width: 100 })
             expect(bar!.props.top as number, `${offset}`).toBeGreaterThanOrEqual(0)
             expect(children(bar!).length).toBeGreaterThan(0)
+            // As wide as the pane, blanks included: a panel beneath it would show through where the keys end.
+            for (const row of children(bar!)) {
+                const width = children(row).reduce((sum, n) => {
+                    const { label, hotkey } = n.props as { label?: string; hotkey?: string }
+                    // Claude Code draws a button's key before its label itself.
+                    return sum + cells(label === undefined ? textOf(n).replace(/\n/g, '') : hotkey === undefined ? label : `${hotkey}: ${label}`)
+                }, 0)
+                expect(width, `${offset} ${row.key}`).toBe(100)
+            }
         }
         // A negative offset is drawn as the top: the same tree as offset 0.
         const negative = await drawPane(io, elements as never, 'terminal', { bodyColumns: 100, scroll: { offset: -5, bodyRows: 10 } }, act)
@@ -523,7 +545,7 @@ describe('drawPane: the Issues tab test findings', () => {
             const { io } = fakePort({ dashboard: issues, view: view({ tab: 'issues' }) })
             const tree = await drawPane(io, elements as never, surface, { bodyColumns, scroll: { offset: 0, bodyRows: 60 } }, act)
             expect(drawnText(tree)).toBeLessThanOrEqual(TEXT_BUDGET)
-            expect(JSON.stringify(tree)).toContain('Test findings')
+            expect(JSON.stringify(tree)).toContain('TEST FINDINGS')
         })
     }
 })

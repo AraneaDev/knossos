@@ -54,9 +54,9 @@ const pane = (tab: PaneTab, b: BranchDiff) => paneInput({ dashboard: d, brief: n
 
 const blankRow = (r: Row): boolean => r.code === undefined && rawText(r).trim() === ''
 
-/** The longest run of blank rows that has something drawn after it, below the header's rule. */
+/** The longest run of blank rows that has something drawn after it, below the header. */
 function interiorGap(body: Row[]): number {
-  const start = body.findIndex(r => r.key === 'head-rule') + 1
+  const start = body.findIndex(r => r.key === 'tabs') + 1
   let longest = 0
   let run = 0
   for (const r of body.slice(start)) {
@@ -111,7 +111,7 @@ describe('the stat tiles', () => {
     // The dead code, the policy and the diagnostics are one issues figure, pressing to the Issues tab.
     expect(press(list, 'issues')).toBe('stat:issues')
     // Two policy violations among them: the error mark goes with the figure.
-    expect(list.find(s => s.key === 'issues')?.value).toBe('✗ 14')
+    expect(list.find(s => s.key === 'issues')?.value).toBe('✕ 14')
     for (const gone of ['dead', 'policy', 'diagnostics']) expect(list.find(s => s.key === gone)).toBeUndefined()
     expect(press(list, 'components')).toBe('stat:components')
     expect(press(list, 'boundaries')).toBe('stat:boundaries')

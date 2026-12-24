@@ -29,3 +29,7 @@ tools/coverage-badge.mjs
 # does not read.
 tests/theseus/.theseus-runs/
 tests/theseus/artifacts/
+
+# The shared pane kit, copied in as aranea-marketplace writes it; tools/quality
+# checks the copy with scripts/check-ui-kit.mjs.
+hooks/kit/

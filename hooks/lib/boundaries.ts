@@ -370,6 +370,7 @@ function focusSection(input: BoundariesInput, index: number, columns: number, hu
   })
   return {
     key: 'focus',
+    named: true,
     title: `${b.code} ${b.label}`,
     note: [{ text: SWATCH, color: boundaryColour(b.name, hues) ?? FAINT }, { text: ' ' }, { text: grouped(b.members), color: HEADING }, { text: ` ${b.members === 1 ? 'component' : 'components'}`, dim: true }],
     body: labelledRows(
@@ -468,7 +469,7 @@ export function couplingSection(input: BoundariesInput, cell: HeatCell, view: Co
       return places === null ? [pair] : [pair, placesRow(`coupling-place-${n}`, places, at, columns)]
     }))
   }
-  return { key: 'coupling', title, note, body }
+  return { key: 'coupling', named: true, title, note, body }
 }
 
 /**

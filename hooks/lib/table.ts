@@ -16,7 +16,7 @@
  * shorten to their minimum, then names are cut with an ellipsis, then the
  * boundary column goes, then the bars go. The numbers always stay.
  */
-import { FAINT, FLASH_BG, HEADING, NO_HUES } from './palette'
+import { FAINT, FLASH_BG, HEADING, NO_HUES, TITLE } from './palette'
 import type { Hues } from './palette'
 import { KIND_CELLS, RANKING, kindMark, mark } from './marks'
 import { opensFile } from './editor'
@@ -167,7 +167,7 @@ export function tableHead(key: string, spec: TableSpec, titles: { name: string; 
   if (spec.bar > 0) text += ` ${spaces(spec.bar)}`
   spec.numbers.forEach((w, i) => (text += ` ${padStart(titles.numbers[i] ?? '', w)}`))
   if ((spec.place ?? 0) > 0) text += ` ${fit(titles.place ?? 'where', spec.place ?? 0)}`
-  return { key, segments: [bodyIndent(spec.kind ?? 0), { text, dim: true }] }
+  return { key, segments: [bodyIndent(spec.kind ?? 0), { text: text.toUpperCase(), color: TITLE, bold: true }] }
 }
 
 export type TableLine = {

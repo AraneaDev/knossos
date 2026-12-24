@@ -8,7 +8,7 @@
  * `test-commands.ts`'s.
  */
 import type { SessionChanges, TouchStatus } from '../../types'
-import { ACCENT, boundaryLabel, HEADING, NO_HUES, STATUS_COLOURS } from './palette'
+import { ACCENT, boundaryLabel, HEADING, NO_HUES, STATUS_COLOURS, TITLE } from './palette'
 import type { Hues } from './palette'
 import { button, clip, segmentsWidth, tinted, wrapGroups } from './rows'
 import { numberWidth, tableHead, tableRow, tableSpec, withDependents } from './table'
@@ -266,7 +266,7 @@ function filesSection(input: ChangesInput, selected: number, columns: number, li
   const head = tableHead('changes-cols', spec, { name: 'file', boundary: 'boundary', numbers: [dependents] })
   rows.push({
     ...head,
-    segments: [...head.segments, ...(tested === 0 ? [] : [{ text: ` ${padStart('tests', TESTS_WIDTH)}`, dim: true }]), ...(origin === 0 ? [] : [{ text: ` ${padEnd('from', ORIGIN_WIDTH)}`, dim: true }])],
+    segments: [...head.segments, ...(tested === 0 ? [] : [{ text: ` ${padStart('TESTS', TESTS_WIDTH)}`, color: TITLE, bold: true }]), ...(origin === 0 ? [] : [{ text: ` ${padEnd('FROM', ORIGIN_WIDTH)}`, color: TITLE, bold: true }])],
   })
   const listed = listedFiles(input)
   const { rows: shown, window } = windowedTable('changes-more', listed, { columns, limit, local: selected, scrolled, walk: 0 }, (files, start) =>

@@ -174,21 +174,22 @@ const openPane = (columns, beat = true) => [
         : { do: "focus", until: String.raw`Overview\s+Hubs\s+Boundaries` },
 ];
 
-/** A row the marker stands on, naming `name`. */
-/** A row the marker stands on, by its name: a one-glyph mark before the name (a kind letter, a change's `~`) is optional. */
-export const marked = (name) => String.raw`›\s*(?:\S\s+)?${lit(name)}\s`;
+/** A row the marker stands on, by its name: a one-glyph mark before the name (a kind letter, a change's `~`) is optional. A panel's edge is the marker's glyph too: before `◇` it heads a detail, and is no marker. */
+export const marked = (name) => String.raw`▎ *(?:[^\s◇] +)?${lit(name)}\s`;
 
 /**
  * The Hubs list with the marker on its row `index` (the first is 0), counted
  * down from the table's header: a `j` that was lost, or not yet drawn, is
- * pressed again rather than leaving the marker short of the hub.
+ * pressed again rather than leaving the marker short of the hub. The marker
+ * stands before a row's boundary (`■`); the edge of a detail beside the list
+ * has the same glyph, after it.
  */
 export const markedRow = (index) =>
-    String.raw`name +boundary +in +out +cross[^\n]*\n(?:[^›\n]*\n){${index}}[^›\n]*›`;
+    String.raw`NAME +BOUNDARY +IN +OUT +CROSS[^\n]*\n(?:[^▎■\n]*■[^\n]*\n){${index}}[^▎■\n]*▎[^■\n]*■`;
 
 /** The finder's field: `f` opens it with the keys in it, checked before typing, so a word can never reach the prompt. */
 const find = (text, fixture, delayMs = 0) => [
-    press("f", String.raw`⌕ Find`),
+    press("f", String.raw`⌕ FIND`),
     { do: "focus", field: true },
     { do: "type", text, delayMs },
     wait(`found ${text}`, marked(FIXTURE[fixture]), { fixture }),
@@ -199,7 +200,7 @@ const find = (text, fixture, delayMs = 0) => [
  * dependents. While they load the title reads `reading…` before the count, or
  * has none, and the page is shorter than it will be.
  */
-export const RINGS_LOADED = String.raw`Blast radius ─+ [\d,]+\+? dependents`;
+export const RINGS_LOADED = String.raw`BLAST RADIUS +[\d,]+\+? dependents`;
 
 /**
  * Finds the hub and opens its detail, until its rings have loaded: `End`
@@ -231,7 +232,7 @@ export const PROMPT = `Add a one-line comment above the normalise function in ${
 
 /** Both on screen, in either order: the Hubs list marked on `name`, and the detail beside it, drawn at its own height. */
 const hubBeside = (name) =>
-    String.raw`^(?=[\s\S]*${marked(name)})(?=[\s\S]*Dependencies ─+ used by)`;
+    String.raw`^(?=[\s\S]*${marked(name)})(?=[\s\S]*DEPENDENCIES +used by)`;
 
 const hubDetail = (theme) =>
     pane(
@@ -297,7 +298,7 @@ export const SHOTS = {
             }),
             press("b", String.raw`depends on`),
             press("Home"),
-            press("6", String.raw`± Changes this session`),
+            press("6", String.raw`± CHANGES THIS SESSION`),
             wait("change listed", marked(FIXTURE.edited), {
                 timeoutMs: 60000,
                 fixture: "edited",
@@ -315,7 +316,7 @@ export const SHOTS = {
             { do: "resize", size: SIZES.wide },
             { do: "focus" },
             { do: "widen", columns: PANE[SIZES.wide[0]] },
-            press("b", String.raw`± Changes this session`),
+            press("b", String.raw`± CHANGES THIS SESSION`),
             wait(
                 "change and its diff",
                 String.raw`${marked(FIXTURE.edited)}[\s\S]*Changed since the session began`,
@@ -369,7 +370,7 @@ export const SHOTS = {
     ]),
     churn: pane("churn", [
         press("8"),
-        wait("churn", String.raw`Churn hotspots`),
+        wait("churn", String.raw`CHURN HOTSPOTS`),
     ]),
     notes: pane("notes", [
         press("9"),
@@ -378,13 +379,13 @@ export const SHOTS = {
     finder: pane("finder", find(FIXTURE.hubLetters, "hub")),
     route: pane("route", [
         ...find(FIXTURE.routeFrom, "routeFrom"),
-        { do: "send", keys: ["Enter"], until: "Blast radius" },
+        { do: "send", keys: ["Enter"], until: "BLAST RADIUS" },
         press("p", String.raw`Route from`),
         { do: "focus", field: true },
         { do: "type", text: FIXTURE.hub },
         wait("target found", marked(FIXTURE.hub), { fixture: "hub" }),
         { do: "send", keys: ["Enter"] },
-        wait("route drawn", String.raw`Route(?: \d+)? ─+ \d+ hops?`),
+        wait("route drawn", String.raw`ROUTE(?: \d+)? +\d+ hops?`),
     ]),
     rings: pane("rings", [
         ...openHub(),

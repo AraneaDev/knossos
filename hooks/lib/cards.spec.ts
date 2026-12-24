@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { arrange, BALANCE_SLACK, balanceColumns, besideRows, cardInner, cardRows, DEFAULT_ROWS, equalColumns, figures, fitBlocks, GLYPHS, gridColumns, gridRows, LIST_SOFT, moreRows, paneHeight, scrolledTo, topRow, wheelMove, wheelTarget, windowedTable, windowOf } from './cards'
+import { arrange, BALANCE_SLACK, balanceColumns, besideRows, cardInner, cardRows, DEFAULT_ROWS, equalColumns, figures, fitBlocks, GLYPHS, gridColumns, gridRows, LIST_SOFT, moreRows, paneHeight, scrolledTo, topRow, wheelMove, wheelTarget, windowedTable, windowOf, striped } from './cards'
 import { issueGrid } from './views'
 import type { Block, Section } from './cards'
 import { rawText } from './__tests__/plain-text'
 import { button, rowWidth } from './rows'
 import { BAR_SHARE, barRange, percentile, tableSpec, tierOf, withDependents } from './table'
-import { HEADING, TITLE } from './palette'
+import { CARD_BG, STATUS_COLOURS, STRIPE_BG, TITLE } from './palette'
 import type { Row } from './types'
 import type { Tier } from './table'
 
@@ -42,7 +42,7 @@ describe('tiers', () => {
 })
 
 describe('cards', () => {
-  const section: Section = { key: 's', title: 'Most depended on', subtitle: 'sorted by in', note: [{ text: 'all in core · in', dim: true }], body: [line('s-0', 'StableId'), line('s-1', '›  ArchitectureQueryService')] }
+  const section: Section = { key: 's', title: 'Most depended on', subtitle: 'sorted by in', note: [{ text: 'all in core · in', dim: true }], body: [line('s-0', 'StableId'), line('s-1', '▎  ArchitectureQueryService')] }
 
   for (const columns of WIDTHS) {
     it(`exactly fill ${columns} columns with their edges, on the margin at every tier`, () => {
@@ -50,8 +50,8 @@ describe('cards', () => {
       const margin = tier === 'narrow' ? 1 : 2
       const rows = cardRows(section, columns, tier)
       expect(rowWidth(rows[0]!)).toBe(columns)
-      // The rule on the margin either side, a blank row, the rows on the margin and as wide as the card, nothing closing it.
-      expect(rawText(rows[0]!)).toMatch(new RegExp(`^ {${margin}}── Most depende.*── {${margin}}$`))
+      // The title at the body, a blank row, the rows on the margin and as wide as the card, nothing closing it.
+      expect(rawText(rows[0]!)).toMatch(new RegExp(`^ {${margin + 3}}MOST DEPENDE.* {${margin}}$`))
       expect(rawText(rows[1]!).trim()).toBe('')
       for (const r of rows.slice(1)) expect(rowWidth(r), r.key).toBe(columns)
       for (const r of rows.slice(2)) expect(rawText(r)).toMatch(new RegExp(`^ {${margin}}\\S`))
@@ -61,16 +61,16 @@ describe('cards', () => {
   }
 
   it('set the note against the right corner, and give way: subtitle, then the title is cut, then the note', () => {
-    expect(rawText(topRow(section, 100))).toMatch(/^ {2}── Most depended on · sorted by in ─+ all in core · in ── {2}$/)
-    // The rule inside the margin gives way as the width it has shrinks.
-    expect(rawText(topRow(section, 44, 0))).toMatch(/^── Most depended on ─+ all in core · in ──$/)
-    expect(rawText(topRow(section, 40, 0))).toBe('── Most depended… ── all in core · in ──')
-    expect(rawText(topRow(section, 44))).toBe('  ── Most depended… ── all in core · in ──  ')
-    expect(rawText(topRow(section, 34, 0))).toMatch(/^── Most depended on ─+$/)
+    expect(rawText(topRow(section, 100))).toMatch(/^ {5}MOST DEPENDED ON · sorted by in +all in core · in {2}$/)
+    // What stands between the margins gives way as the width shrinks.
+    expect(rawText(topRow(section, 44, 0))).toMatch(/^ {3}MOST DEPENDED ON +all in core · in$/)
+    expect(rawText(topRow(section, 34, 0))).toBe('   MOST DEPENDE…  all in core · in')
+    expect(rawText(topRow(section, 38))).toBe('     MOST DEPENDE…  all in core · in  ')
+    expect(rawText(topRow(section, 24, 0))).toMatch(/^ {3}MOST DEPENDED ON +$/)
     for (const margin of [0, 2]) {
       const tiny = topRow(section, 20, margin)
       expect(rowWidth(tiny)).toBeLessThanOrEqual(20)
-      expect(rawText(tiny)).toContain('Most')
+      expect(rawText(tiny)).toContain('MOST')
     }
     // Too narrow to keep its margin and a cell, it keeps the cell.
     expect(rowWidth(topRow(section, 3))).toBeLessThanOrEqual(3)
@@ -84,12 +84,12 @@ describe('cards', () => {
 })
 
 describe('the wide grid', () => {
-  it('splits the width into two columns, each on its own margin, so their rules stand four apart', () => {
+  it('splits the width into two columns, each on its own margin, four cells between them', () => {
     for (const columns of [131, 140, 200]) {
       const [l, r] = gridColumns(columns)
       expect(l + r).toBe(columns)
       const head = arrange({ left: [fixedBlock('a', 1)], right: [fixedBlock('b', 1)] }, columns, 40).find(row => row.key === 'a-head|b-head')!
-      expect(rawText(head)).toMatch(/── {4}──/)
+      expect([head.inset, head.insetRight]).toEqual([2, 2])
       expect(Math.abs(l - r)).toBeLessThanOrEqual(1)
     }
   })
@@ -375,32 +375,32 @@ describe('notes', () => {
 })
 
 describe('card glyphs', () => {
-  it('mark each kind of card with one one-cell glyph before its title, in the title\'s orange, the same on every tab', () => {
+  it('mark each kind of card with one one-cell glyph before its title, quiet, the same on every tab', () => {
     for (const glyph of Object.values(GLYPHS)) expect([...glyph]).toHaveLength(1)
     expect(GLYPHS).toMatchObject({ look: '◬', turn: '▤', map: '▦', bounds: '▦', cycles: '↻', policy: '!', diag: '!', dead: '!', hotspots: '!', budget: '!', changes: '±' })
     const head = topRow({ key: 'cycles', title: 'Cycles', note: [{ text: '2' }], body: [] }, 60)
-    expect(head.segments.find(s => s.text === '↻ ')).toMatchObject({ color: TITLE })
+    expect(head.segments.find(s => s.text === '↻')).toMatchObject({ dim: true })
     expect(rowWidth(head)).toBe(60)
     // A card of no listed kind has none; a section may name its own.
-    expect(rawText(topRow({ key: 'x', title: 'Plain', body: [] }, 40))).toMatch(/^ {2}── Plain ─/)
-    expect(rawText(topRow({ key: 'x', title: 'Own', glyph: '✦', body: [] }, 40))).toMatch(/^ {2}── ✦ Own ─/)
-    // The glyph gives way with the rule: a title cut for its note keeps it.
+    expect(rawText(topRow({ key: 'x', title: 'Plain', body: [] }, 40))).toMatch(/^ {5}PLAIN +$/)
+    expect(rawText(topRow({ key: 'x', title: 'Own', glyph: '✦', body: [] }, 40))).toMatch(/^ {3}✦ OWN +$/)
+    // A title cut for its note keeps its glyph; no row is ever wider than it may be.
     for (const width of [12, 16, 20, 30]) expect(rowWidth(topRow({ key: 'policy', title: 'Policy violations', note: [{ text: '✓ 0' }], body: [] }, width)), `${width}`).toBeLessThanOrEqual(width)
   })
 })
 
 describe('the marked row in a card', () => {
-  it('carries its tint across a card\'s inner width and the cell either side, and to the pane edge of a narrow one', () => {
-    const marked: Row = { key: 'm', segments: [{ text: '› x', bg: 'userMessageBackground' }], tint: 'userMessageBackground' }
+  it('carries its tint from the marker to one cell past a card\'s text, at every tier', () => {
+    const marked: Row = { key: 'm', segments: [{ text: '▎ x', bg: 'selected' }], tint: 'selected' }
     const framed = cardRows({ key: 'c', title: 'C', body: [marked] }, 30, 'medium')[2]!
-    // The outermost cell each side is the gutter, untinted; everything between carries the tint.
-    expect(framed.segments[0]).toEqual({ text: ' ' })
+    // The margin before the marker and the outermost cell are untinted; everything between carries the tint.
+    expect(framed.segments[0]).toEqual({ text: '  ' })
     expect(framed.segments.at(-1)).toEqual({ text: ' ' })
-    expect(framed.segments.slice(1, -1).every(s => s.bg === 'userMessageBackground')).toBe(true)
+    expect(framed.segments.slice(1, -1).every(s => s.bg === 'selected')).toBe(true)
     expect(rowWidth(framed)).toBe(30)
     const bare = cardRows({ key: 'c', title: 'C', body: [marked] }, 30, 'narrow')[2]!
     expect(rowWidth(bare)).toBe(30)
-    expect(bare.segments.every(s => s.bg === 'userMessageBackground')).toBe(true)
+    expect(bare.segments.slice(1).every(s => s.bg === 'selected')).toBe(true)
   })
 })
 
@@ -472,17 +472,17 @@ describe('the card icons', () => {
   })
 })
 
-describe('a card under a rule', () => {
+describe('a list card', () => {
     const section: Section = { key: 'hubs', title: 'Hubs', note: [{ text: '12' }], body: [{ key: 'r1', segments: [{ text: 'Router' }] }, { key: 'r2', segments: [{ text: 'Kernel' }] }] }
 
     for (const tier of ['medium', 'wide'] as const) {
-        it(`titles it in bold, its glyph alone in the orange, set into a rule with no box around the card (${tier})`, () => {
+        it(`titles it in violet capitals after its quiet glyph, with no box around the card (${tier})`, () => {
             const rows = cardRows(section, 60, tier)
-            const title = rows[0]!.segments.find(s => s.text === 'Hubs')
-            expect(title).toMatchObject({ color: HEADING, bold: true })
-            expect(rows[0]!.segments.find(s => s.text === '◎ ')).toMatchObject({ color: TITLE })
+            const title = rows[0]!.segments.find(s => s.text === 'HUBS')
+            expect(title).toMatchObject({ color: TITLE, bold: true })
+            expect(rows[0]!.segments.find(s => s.text === '◎')).toMatchObject({ dim: true })
             const text = rows.map(rawText)
-            expect(text[0]).toMatch(/^ {2}── .*Hubs ─+ 12 ── {2}$/)
+            expect(text[0]).toMatch(/^ {3}◎ HUBS +12 {2}$/)
             expect(text.some(t => /[│╭╮╰╯]/.test(t))).toBe(false)
             // A blank row under the title, then its rows on the margin, every row as wide as the card, and nothing after the last.
             expect(text[1]!.trim()).toBe('')
@@ -490,6 +490,68 @@ describe('a card under a rule', () => {
             expect(rows.every(r => rowWidth(r) === 60)).toBe(true)
         })
     }
+})
+
+describe('a panel card', () => {
+    const facts = (extra: Partial<Section> = {}): Section => ({ key: 'detail', title: 'Router', body: [{ key: 'f1', segments: [{ text: '   ' }, { text: 'class' }] }], ...extra })
+    const edges = (rows: Row[]) => rows.map(r => r.segments.find(s => s.text === '▎')?.color)
+
+    it('lies on a filled ground, a violet edge down its first cell', () => {
+        const rows = cardRows(facts(), 60, 'medium')
+        expect(rows.map(rawText).map(t => t.trimEnd())).toEqual(['  ▎◇ ROUTER', '  ▎', '  ▎  class'])
+        expect(edges(rows)).toEqual([TITLE, TITLE, TITLE])
+        for (const r of rows) expect(r.segments.slice(1, -1).every(s => s.bg === CARD_BG)).toBe(true)
+    })
+
+    it('has the colour of how it stands on its edge, and keeps a name as it is written', () => {
+        const rows = cardRows(facts({ tone: 'alert', named: true }), 60, 'medium')
+        expect(edges(rows)).toEqual([STATUS_COLOURS.alert, STATUS_COLOURS.alert, STATUS_COLOURS.alert])
+        expect(rawText(rows[0]!)).toContain('Router')
+    })
+
+    it('gets a row of its own ground above and below where there is room to spare', () => {
+        const rows = cardRows(facts(), 60, 'medium', true)
+        expect(rows.map(r => r.key)).toEqual(['detail-above', 'detail-head', 'detail-under', 'f1', 'detail-below'])
+        expect(edges(rows).every(c => c === TITLE)).toBe(true)
+    })
+
+    it('is no panel while it holds a grid of cells or a diff, which paint their own ground', () => {
+        expect(edges(cardRows(facts({ body: [{ key: 'g', segments: [{ text: 'x' }], raster: 'g' }] }), 60, 'medium'))).toEqual([undefined, undefined, undefined])
+    })
+
+    it('keeps the marked row\'s tint, and no stripe', () => {
+        const at = (tint: string) => cardRows(facts({ body: [{ key: 'm', segments: [{ text: 'x' }], tint }] }), 60, 'medium')[2]!.segments[1]!.bg
+        expect(at('selected')).toBe('selected')
+        expect(at(STRIPE_BG)).toBe(CARD_BG)
+    })
+})
+
+describe('the stripes of a list', () => {
+    const tints = (rows: Row[]) => rows.map(r => r.tint)
+    const items = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => line(`i-${from + i}`, 'x'))
+
+    it('lie on every second item, counted from the list\'s start, under any head and never on the marked row', () => {
+        expect(tints(striped(items(0, 4), { start: 0, end: 4 }))).toEqual([undefined, STRIPE_BG, undefined, STRIPE_BG])
+        expect(tints(striped(items(1, 4), { start: 1, end: 4 }))).toEqual([STRIPE_BG, undefined, STRIPE_BG])
+        expect(tints(striped([line('head', 'NAME'), ...items(0, 2)], { start: 0, end: 2 }))).toEqual([undefined, undefined, STRIPE_BG])
+        expect(tints(striped([line('i-0', 'x'), line('i-1', 'x', { tint: 'selected' })], { start: 0, end: 2 }))).toEqual([undefined, 'selected'])
+    })
+
+    it('are left out where an item takes more than a row', () => {
+        expect(tints(striped(items(0, 6), { start: 0, end: 3 })).every(t => t === undefined)).toBe(true)
+    })
+})
+
+describe('room to spare', () => {
+    it('gives a tall pane air around its panels, and a pane that would scroll for it none', () => {
+        const block: Block = { key: 'detail', make: () => ({ key: 'detail', title: 'Facts', body: [line('f', 'x')] }) }
+        const keys = (columns: number, rows: number, blocks = 1) => arrange({ left: Array.from({ length: blocks }, () => block) }, columns, rows).map(r => r.key)
+        expect(keys(80, 40)).toContain('detail-above')
+        expect(keys(80, 20)).not.toContain('detail-above')
+        expect(keys(50, 40)).not.toContain('detail-above')
+        // Seven cards of four rows fit forty rows; with two more each they would not.
+        expect(keys(80, 40, 7)).not.toContain('detail-above')
+    })
 })
 
 describe('a list the wheel scrolls', () => {

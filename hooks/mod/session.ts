@@ -141,12 +141,15 @@ async function retryEmpty(io: Port): Promise<void> {
 }
 
 /**
- * Stores the person's theme from `/config`, for the colours a Raster cannot
- * take as theme keys. A config that cannot be read leaves the dark default.
+ * Stores the person's theme from `/config` and how many colours the terminal
+ * draws: together they say whether the pane has the house colours, and in
+ * which a Raster draws. A config that cannot be read leaves the dark default.
  */
 async function readTheme(io: Port): Promise<void> {
   const row = (await io.config.list().catch(() => [])).find((r: ConfigRow) => r.key === 'theme')
   if (typeof row?.value === 'string') await io.state.theme.update(() => row.value as string)
+  const depth = await io.depth?.()
+  if (depth !== undefined) await io.state.depth.update(() => depth)
 }
 
 /**

@@ -13,7 +13,13 @@ import { cells, fit } from '../lib/text'
 import { paneHeight } from '../lib/cards'
 import { paneLayout, shrinkRows } from '../lib/layout'
 import type { Preview, Row, Segment } from '../lib/types'
-import { CARD_BG, declaredOf, huesOf, SELECTED_BG } from '../lib/palette'
+import { chooseForPane } from '../kit/colours'
+import { MARKS } from '../kit/parts'
+import { inkedRow } from '../lib/inked'
+import type { Inked } from '../lib/inked'
+import { inkOf } from '../lib/inks'
+import type { InkSet } from '../lib/inks'
+import { ACCENT, CARD_BG, declaredOf, HEADING, huesOf, SELECTED_BG } from '../lib/palette'
 import { rasterOf, rasterTheme } from '../lib/raster'
 import { FILE_PRESS } from '../lib/editor'
 import type { Port } from './port'
@@ -46,7 +52,7 @@ const scopeOf = (preview: Preview): string => `knossos:${preview.key}`.slice(0, 
  * Box is keyed only where a key is needed (a tint, a hidden twin), so a tall
  * pane stays a light tree to diff.
  */
-function drawSegment(act: Handlers, ui: Elements[RenderSurface], row: Row, s: Segment, i: number, terminal: boolean, room: number, scope?: string) {
+function drawSegment(act: Handlers, ui: Elements[RenderSurface], row: Row, s: Inked, i: number, terminal: boolean, room: number, scope?: string) {
   const { Box, Button, Text } = ui
   // Every surface but mobile has a text field; there the filter is shown as text.
   const Input = 'Input' in ui ? ui.Input : undefined
@@ -83,6 +89,15 @@ function drawSegment(act: Handlers, ui: Elements[RenderSurface], row: Row, s: Se
       </Box>
     )
   }
+  if (s.press && s.face !== undefined && terminal) {
+    // Its words as a child, not as a label, which the engine would draw in a colour of the theme's. It draws the key before them itself.
+    return ground(
+      s.press.id,
+      <Button key={s.press.id} plain {...(s.press.hotkey === undefined ? {} : { hotkey: s.press.hotkey })} {...hover} onPress={(pressed: UiPressArgument) => act.press(s.press!.id, pressed.surface)}>
+        <Text {...textStyle(s.face)}>{s.face.text}</Text>
+      </Button>,
+    )
+  }
   if (s.press) {
     return ground(
       s.press.id,
@@ -104,6 +119,12 @@ function drawSegment(act: Handlers, ui: Elements[RenderSurface], row: Row, s: Se
   )
 }
 
+/** A row with blanks up to the pane's edge, for one drawn over others: what lies beneath shows wherever it has no cell. */
+function toEdge(row: Row, columns: number): Row {
+  const left = columns - rowWidth(row)
+  return left > 0 ? { ...row, segments: [...row.segments, { text: ' '.repeat(left) }] } : row
+}
+
 /**
  * One laid-out row as elements (see {@link drawSegment}): a Box exactly
  * `columns` wide that clips what passes its edge, so a row can neither wrap
@@ -113,9 +134,9 @@ function drawSegment(act: Handlers, ui: Elements[RenderSurface], row: Row, s: Se
  * Without `places` (a lean tree, off the marked row) a place that opens its
  * file's detail is drawn as text: each Button weighs on the engine's bounds.
  */
-function drawRow(act: Handlers, ui: Elements[RenderSurface], line: Row, columns: number, terminal: boolean, places = true, hovers = false) {
+function drawRow(act: Handlers, ui: Elements[RenderSurface], line: Row, columns: number, terminal: boolean, set: InkSet, places = true, hovers = false) {
   const { Box, Code } = ui
-  const spinning = spunRow(line, mod.motion.spinFrame)
+  const spinning = inkedRow(spunRow(line, mod.motion.spinFrame), set)
   const row = places ? spinning : { ...spinning, segments: spinning.segments.map(({ press, ...s }) => (press === undefined || press.id.startsWith(FILE_PRESS) ? s : { ...s, press })) }
   // A change's hunks: the engine's own diff, gutters, markers and colours as Claude Code draws them.
   if (row.code !== undefined) {
@@ -239,7 +260,7 @@ const CARDS_MAX = 8
  * its edge: two nodes, however many rows hang one, so a tall list keeps the
  * tree far inside the engine's bounds.
  */
-function drawCards(ui: Elements[RenderSurface], rows: Row[], columns: number) {
+function drawCards(ui: Elements[RenderSurface], rows: Row[], columns: number, set: InkSet) {
   const { Box, Text } = ui
   const cards = []
   // At most CARDS_MAX cards, on the rows nearest the marked one: a tall list cannot grow the tree past its bounds.
@@ -254,8 +275,8 @@ function drawCards(ui: Elements[RenderSurface], rows: Row[], columns: number) {
         const place = cardPlace(y, x, { rows: preview.rows.length, columns: preview.width }, { rows: rows.length, columns })
         const width = Math.min(preview.width, columns)
         cards.push(
-          <Box key={preview.key} position="absolute" top={place.row} left={place.column} width={width} height={preview.rows.length} display="none" backgroundColor={CARD_BG} hover={{ scope: scopeOf(preview), display: 'flex' }}>
-            <Text wrap="truncate-end">{preview.rows.map(line => line.segments.map(c => c.text).join('')).join('\n')}</Text>
+          <Box key={preview.key} position="absolute" top={place.row} left={place.column} width={width} height={preview.rows.length} display="none" backgroundColor={inkOf(CARD_BG, set)!} hover={{ scope: scopeOf(preview), display: 'flex' }}>
+            <Text wrap="truncate-end" {...(set === 'claude' ? {} : { color: inkOf(HEADING, set)! })}>{preview.rows.map(line => line.segments.map(c => c.text).join('')).join('\n')}</Text>
           </Box>,
         )
         break
@@ -266,13 +287,20 @@ function drawCards(ui: Elements[RenderSurface], rows: Row[], columns: number) {
   return cards
 }
 
+/** What the pane is coloured with: the person's theme by name, and the set of inks that theme, the surface and the terminal allow. */
+type PaneLook = { theme: string; set: InkSet }
+async function lookOf(io: Port, surface: RenderSurface): Promise<PaneLook> {
+  const theme = await io.state.theme.read()
+  return { theme, set: chooseForPane({ theme, surface, depth: await io.state.depth.read() }) }
+}
+
 /**
  * The laid-out rows as elements. On the terminal, consecutive rows that share
  * a `raster` key (the heat map) are one `Raster` of coloured cells; every
  * other surface draws them as text, glyphs and colours alike. Where the
  * surface has a pointer (all but mobile), the hover cards follow the rows.
  */
-function drawRows(act: Handlers, ui: Elements[RenderSurface], surface: RenderSurface, themeName: string, rows: Row[], columns: number, lean = false) {
+function drawRows(act: Handlers, ui: Elements[RenderSurface], surface: RenderSurface, look: PaneLook, rows: Row[], columns: number, lean = false) {
   const terminal = surface === 'terminal'
   // Lean (a tree near the engine's bounds): no hover cards, and only the marked row's places open their files.
   const hovers = surface !== 'mobile' && !lean
@@ -280,18 +308,18 @@ function drawRows(act: Handlers, ui: Elements[RenderSurface], surface: RenderSur
   for (let i = 0; i < rows.length; i++) {
     const block = rows[i]!.raster
     if (!terminal || block === undefined) {
-      drawn.push(drawRow(act, ui, rows[i]!, columns, terminal, !lean || rows[i]!.tint === SELECTED_BG, hovers))
+      drawn.push(drawRow(act, ui, rows[i]!, columns, terminal, look.set, !lean || rows[i]!.tint === SELECTED_BG, hovers))
       continue
     }
     let end = i
     while (end + 1 < rows.length && rows[end + 1]!.raster === block) end++
     const grid = rows.slice(i, end + 1)
     const { Raster } = ui as Elements['terminal']
-    const raster = rasterOf(grid, Math.max(1, ...grid.map(rowWidth)), rasterTheme(themeName))
+    const raster = rasterOf(grid, Math.max(1, ...grid.map(rowWidth)), rasterTheme(look.theme, look.set !== 'claude'))
     drawn.push(<Raster key={`raster-${block}`} columns={raster.columns} rows={raster.rows} cells={raster.cells} />)
     i = end
   }
-  return hovers ? [...drawn, ...drawCards(ui, rows, columns)] : drawn
+  return hovers ? [...drawn, ...drawCards(ui, rows, columns, look.set)] : drawn
 }
 
 /** What the band's buttons do: open the pane, hide it. A press waits on what they return. */
@@ -299,6 +327,9 @@ export type BandHandlers = {
   details: () => unknown
   hide: () => unknown
 }
+
+/** The narrowest body whose band starts with the mark. */
+const BAND_MARK_MIN = 60
 
 /**
  * The band above the prompt: what the latest turn did to the graph, with its
@@ -322,10 +353,13 @@ export async function drawBand(io: Port, resolve: () => Elements[RenderSurface],
   mod.pane.bandText = model?.text ?? null
   if (model === null) return null
   const { Box, Button, Text } = resolve()
-  const color = model.tone === 'alert' ? 'error' : model.tone === 'warn' ? 'warning' : 'inactive'
+  const { set } = await lookOf(io, 'terminal')
+  const color = inkOf(model.tone === 'alert' ? 'error' : model.tone === 'warn' ? 'warning' : 'inactive', set)
+  // The mark the pane's header starts with, where the line has room for it.
+  const mark = props.bodyColumns >= BAND_MARK_MIN ? `${MARKS.knossos} ` : ''
   // The text gives way to the buttons, each drawn `[ label ]` and a space: a cut line still names what happened.
   const labels = [...(model.showDetails ? ['details'] : []), 'hide']
-  const room = Math.max(1, props.bodyColumns - labels.reduce((n, l) => n + cells(l) + 5, 0) - 1)
+  const room = Math.max(1, props.bodyColumns - labels.reduce((n, l) => n + cells(l) + 5, 0) - 1 - cells(mark))
   // A retained brief can predate the current scan. Keep the latest status and the age of those figures together.
   let summary = model.text
   if (retry && cells(summary) > room) {
@@ -340,6 +374,11 @@ export async function drawBand(io: Port, resolve: () => Elements[RenderSurface],
   const shown = fit(summary, room)
   return (
     <Box key="band" width={props.bodyColumns} overflow="hidden">
+      {mark !== '' && (
+        <Box key="band-mark" width={cells(mark)} flexShrink={0}>
+          <Text color={inkOf(ACCENT, set)}>{mark}</Text>
+        </Box>
+      )}
       <Box key="band-text" width={cells(shown) + 1} flexShrink={0} overflow="hidden">
         <Text color={color} wrap="truncate-end">
           {shown}{' '}
@@ -366,12 +405,13 @@ export async function drawPane(io: Port, ui: Elements[RenderSurface], surface: R
     await noteSpinners(io, [])
     return <Box key="off" />
   }
+  const look = await lookOf(io, surface)
   if (source.kind === 'empty') {
     await noteSpinners(io, source.rows)
     if (source.rows.length === 0) return <Box key="empty" />
     return (
       <Box key="empty" flexDirection="column">
-        {source.rows.map(row => drawRow(act, ui, row, columns, terminal))}
+        {source.rows.map(row => drawRow(act, ui, row, columns, terminal, look.set))}
       </Box>
     )
   }
@@ -387,7 +427,6 @@ export async function drawPane(io: Port, ui: Elements[RenderSurface], surface: R
   // parameter of that name shadows the element factory inside its callback.
   const height = paneHeight(props.scroll)
   const offset = Math.max(0, props.scroll?.offset ?? 0)
-  const themeName = await io.state.theme.read()
   // How many rows the last layout drew with something in them (the blank fill under a short tab left out).
   let used = height
   // The rows of the last tree drawn: shrinkRows returns the last one it drew, so these are the returned tree's.
@@ -408,7 +447,7 @@ export async function drawPane(io: Port, ui: Elements[RenderSurface], surface: R
     if (!laidOut.pinned) {
       return (
         <Box key={key} flexDirection="column">
-          {drawRows(act, ui, surface, themeName, [...laidOut.body, ...laidOut.footer], columns, lean)}
+          {drawRows(act, ui, surface, look, [...laidOut.body, ...laidOut.footer], columns, lean)}
         </Box>
       )
     }
@@ -418,9 +457,9 @@ export async function drawPane(io: Port, ui: Elements[RenderSurface], surface: R
     const top = Math.min(offset, rowsHeight(laidOut.body) + reserve.length - height) + height - laidOut.footer.length
     return (
       <Box key={key} flexDirection="column">
-        {drawRows(act, ui, surface, themeName, [...laidOut.body, ...reserve], columns, lean)}
+        {drawRows(act, ui, surface, look, [...laidOut.body, ...reserve], columns, lean)}
         <Box key="bar" position="absolute" top={Math.max(0, top)} left={0} width={columns} flexDirection="column">
-          {laidOut.footer.map(row => drawRow(act, ui, row, columns, terminal))}
+          {laidOut.footer.map(row => drawRow(act, ui, toEdge(row, columns), columns, terminal, look.set))}
         </Box>
       </Box>
     )
@@ -451,7 +490,7 @@ export async function drawPane(io: Port, ui: Elements[RenderSurface], surface: R
   }
   return (
     <Box key={key} flexDirection="column">
-      {drawRows(act, ui, surface, themeName, [dimRow('too-large', ' Too large to draw here: close the detail, or make the pane narrower.', columns)], columns, true)}
+      {drawRows(act, ui, surface, look, [dimRow('too-large', ' Too large to draw here: close the detail, or make the pane narrower.', columns)], columns, true)}
     </Box>
   )
 }

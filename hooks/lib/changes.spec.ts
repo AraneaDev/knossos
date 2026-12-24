@@ -212,7 +212,7 @@ describe('changesInput and changesList', () => {
 
 describe('changesRows', () => {
   it('says what will show before anything changed', () => {
-    expect(textOf(changesRows(changesInput(NO_CHANGES, ROOT), 0, 60))).toMatch(/Changes this session\n *\n {3}Nothing yet. The files Claude edits show here/)
+    expect(textOf(changesRows(changesInput(NO_CHANGES, ROOT), 0, 60))).toMatch(/CHANGES THIS SESSION\n *\n {3}Nothing yet. The files Claude edits show here/)
   })
 
   it('names the last commit as its baseline outside Claude Code, and the session inside it', () => {
@@ -247,18 +247,18 @@ describe('changesRows', () => {
     const rows = changesRows(changesInput(session(), ROOT), 1, 90)
     const text = textOf(rows)
     // The note names the file marks the card shows, counted.
-    expect(text).toMatch(/Changes this session +2 turns · ~ 1 changed · \+ 1 added · − 1 removed/)
+    expect(text).toMatch(/CHANGES THIS SESSION +2 turns · ~ 1 changed · \+ 1 added · − 1 removed/)
     expect(text).toContain('3 files → 45 dependents reaching ■ Core ■ Http')
     // A violation is an error, on Changes as on Issues.
-    expect(text).toContain('✗ 1 policy violation introduced')
-    expect(plainText(row(rows, 'change-1')!)).toMatch(/^›\+ src\/Core\/Kernel\.php +■ Core +━/)
+    expect(text).toContain('✕ 1 policy violation introduced')
+    expect(plainText(row(rows, 'change-1')!)).toMatch(/^▎\+ src\/Core\/Kernel\.php +■ Core +━/)
     expect(plainText(row(rows, 'change-2')!)).toMatch(/^ − src\/Helper\.php/)
     // A changed file is marked ~, beside + for added and − for removed.
     expect(plainText(row(rows, 'change-0')!)).toMatch(/^ ~ src\/Router\.php/)
     // A file opens as its detail, by the same index the marker walks; `e` opens it in the editor.
     expect(row(rows, 'change-0')!.segments.find(s => s.press)?.press).toEqual({ id: 'row:0', label: 'src/Router.php' })
     expect(row(rows, 'change-2')!.segments.find(s => s.press)?.press?.id).toBe('row:2')
-    expect(text).toMatch(/Tests that reach these changes +2 · nearest first/)
+    expect(text).toMatch(/TESTS THAT REACH THESE CHANGES +2 · nearest first/)
     expect(text).toContain("run   vendor/bin/phpunit --filter '(RouterTest|KernelTest)'")
   })
   it('names fewer boundaries on a narrow pane rather than leave the count on a line of its own', () => {
@@ -310,7 +310,7 @@ describe('look at now', () => {
       // Under the stat tiles (the band, or its line when narrow).
       expect(at(columns < 80 ? 'tiles-line' : 'tiles-top')).toBeLessThan(at('session-head'))
       const open = rows.find(r => r.key.split('|').includes('session-open'))!
-      expect(open.tint).toBe('userMessageBackground')
+      expect(open.tint).toBe('selected')
       expect(open.segments.find(s => s.press?.id === 'row:0')?.text).toBe('Changes')
       expect(rows.flatMap(r => r.segments).some(s => s.press?.id === 'tests' && s.press.hotkey === 't'), `${columns}`).toBe(true)
       const said = rows.filter(r => r.key.split('|').some(k => k.startsWith('session-said'))).map(r => plainText(r).trim()).join(' ')
@@ -591,7 +591,7 @@ describe('changed files no test reaches', () => {
       expect(textOf(rows), `${columns}`).toContain('▲ 2 files no test reaches')
     }
     const rows = changesRows(input, 0, 100)
-    expect(plainText(row(rows, 'changes-cols')!)).toMatch(/dependents +tests$/)
+    expect(plainText(row(rows, 'changes-cols')!)).toMatch(/DEPENDENTS +TESTS$/)
     expect(plainText(row(rows, 'change-1')!)).toMatch(/Kernel\.php .* ▲ none$/)
     expect(row(rows, 'change-1')!.segments.find(s => s.text.includes('▲ none'))?.color).toBe('warning')
     expect(plainText(row(rows, 'change-0')!)).toMatch(/Router\.php .* 3$/)

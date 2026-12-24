@@ -194,6 +194,9 @@ npm run lint:js
 # resolve `claude-code` through the stand-in (hooks/engine.d.ts), because the
 # engine's own declarations exist only where a session has loaded the mod.
 npm run typecheck:mod
+# The shared pane kit is a copy from aranea-marketplace: a change made here
+# would be lost with the next copy.
+node scripts/check-ui-kit.mjs hooks/kit
 npm run format:check
 npm run lint:md
 # The tests are linted and formatted alongside the worker they exercise: a

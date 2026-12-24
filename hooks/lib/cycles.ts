@@ -263,7 +263,7 @@ function cycleSection(input: CyclesInput, index: number, offset: number, local: 
     if (crossings > 0) groups.push([{ text: CROSSING.across, color: STATUS_COLOURS.warn }, { text: ' crosses a boundary', dim: true }])
     legend.push(...wrapGroups('cycle-legend', groups, columns, 2, GUTTER), blank('cycle-legend-gap'))
   }
-  const section = (body: Row[]): Section => ({ key: 'cycle-diagram', title: cycle.type === undefined ? `Cycle ${index + 1}` : lastSegment(cycle.type), note, body: [...legend, ...body] })
+  const section = (body: Row[]): Section => ({ key: 'cycle-diagram', ...(cycle.type === undefined ? {} : { named: true as const }), title: cycle.type === undefined ? `Cycle ${index + 1}` : lastSegment(cycle.type), note, body: [...legend, ...body] })
   if (columns < DIAGRAM_MIN) return section(chainRows(cycle, offset, local, columns, hues, coloured))
   const shown = shownOf(cycle, index, input, columns, tier, local)
   const nodes: DiagramNode[] = shown.map((s): DiagramNode => {

@@ -165,10 +165,11 @@ describe('screenOf', () => {
     expect(line).not.toContain('48;2;16;16;32')
   })
 
-  it('dims the hotkey of a dim press', () => {
+  it('keeps the hotkey of a dim press in the full accent', () => {
     const hubs = seg('Hubs', { columns: 7, press: { id: 'p', hotkey: '2', label: 'Hubs', title: 'Hubs', dim: true } })
     const line = screenOf(frame([row('a', hubs)]), { columns: 8, rows: 1 }, none).lines[0]!
-    expect(line).toContain(`${ESC}[2m${ESC}[38;2;255;170;0;`)
+    expect(line).toContain(`${ESC}[38;2;255;170;0;`)
+    expect(line).not.toContain(`${ESC}[2m`)
   })
 
   it('keeps the footer of an unpinned frame taller than the terminal', () => {

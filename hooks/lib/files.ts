@@ -119,6 +119,7 @@ export function fileDetailArrangement(detail: DetailInput, tier: Tier, hues: Hue
       key: 'detail',
       make: columns => ({
         key: 'detail',
+        named: true,
         // One tone in a title: the path cut as every path is, its parts joined.
         title: Object.values(pathParts(detail.label, Math.max(1, columns - 4))).join(''),
         body: lines.flatMap((line, i) => wrapWords(line, columns).map((part, j) => dimRow(`detail-line-${i}-${j}`, part, columns))),
@@ -141,7 +142,7 @@ export function fileDetailArrangement(detail: DetailInput, tier: Tier, hues: Hue
     facts.push({ key: 'detail-graph', label: 'graph', lines: said(graph.join(' · ')) })
     if (marked) facts.push({ key: 'detail-selected', label: 'o opens', lines: said(marked.canonical) })
   }
-  const head: Block = { key: 'detail', make: columns => ({ key: 'detail', title: baseName(f.path), note: own, body: labelledRows(facts, columns) }) }
+  const head: Block = { key: 'detail', make: columns => ({ key: 'detail', named: true, title: baseName(f.path), note: own, body: labelledRows(facts, columns) }) }
 
   // Who depends on it (what a change here reaches) and what it depends on, drawn round it.
   const deps = f.dependents

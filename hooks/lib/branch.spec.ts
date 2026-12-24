@@ -96,7 +96,7 @@ describe('the Branch tab: did it break anything', () => {
     const rows = rowsOf(answer(), view({ selected: 6 }))
     const hub = rows.find(r => r.key.split('|').some(k => k === 'finding-6'))!
     expect(hub.segments.find(s => s.press !== undefined)?.press?.id).toBe('row:6')
-    expect(plainText(hub)).toMatch(/^›/)
+    expect(plainText(hub)).toMatch(/^▎/)
   })
 
   it('never calls a policy check that stopped early clean: the count is a floor, and with none found it says the check is not done', () => {
@@ -129,7 +129,7 @@ describe('the Branch tab: did it break anything', () => {
 describe('the Branch tab: what changed', () => {
   it('totals the touched files, then a row per boundary, the most reaching first, the files outside the graph last', () => {
     const t = text(answer({}, 4))
-    expect(t).toMatch(/What changed +7 files +\+45 −6 → 61 dependents/)
+    expect(t).toMatch(/WHAT CHANGED +7 files +\+45 −6 → 61 dependents/)
     const lines = t.split('\n').filter(l => /[▸▾] [■·] /.test(l))
     expect(lines.map(l => l.match(/(http|core|outside the graph)/)?.[1])).toEqual(['core', 'http', 'outside the graph'])
     expect(t).toMatch(/core .*2 files +\+22 −2 +40/)
@@ -161,7 +161,7 @@ describe('the Branch tab: what changed', () => {
     const older = { count: touched(4).count, items: touched(4).items.map(i => ({ path: i.path, added: i.added, deleted: i.deleted, dependents: i.dependents, boundary: i.boundary })) }
     const old = branchInput({ snapshot: 's9', phase: 'done', answer: answer({ files: older } as never) }, ROOT)
     expect(old.changed?.groups.map(g => g.name).sort()).toEqual(['core', 'http', null].sort())
-    expect(text(answer({ comparison: none, files: { count: 0, truncated: false, reach: 0, items: [], boundaries: [] } }))).toMatch(/What changed +none/)
+    expect(text(answer({ comparison: none, files: { count: 0, truncated: false, reach: 0, items: [], boundaries: [] } }))).toMatch(/WHAT CHANGED +none/)
     expect(text(answer({ status: 'on-default', branch: 'main', comparison: null, files: null }))).not.toContain('What changed')
   })
 })
@@ -206,7 +206,7 @@ describe('the Branch tab on the pane', () => {
 
   it('totals the lines of every touched file, those past the listed ones too', () => {
     const files = { ...touched(2), added: 900, deleted: 40, truncated: true, count: 400 }
-    expect(text(answer({ files }))).toMatch(/What changed +400 files +\+900 −40 → 61 dependents/)
+    expect(text(answer({ files }))).toMatch(/WHAT CHANGED +400 files +\+900 −40 → 61 dependents/)
   })
 })
 

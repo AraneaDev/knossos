@@ -3,14 +3,15 @@
  * sections in, rows out, every row exactly as wide as the card it is in.
  *
  * Every section of the pane is a card, one style at every {@link Tier}:
- * the title in Claude's orange set into a rule across the card (with the
- * section's note, its count or standing, at its end), a blank row above and
- * below it, and the rows under it; rule and rows stand on the pane's margin
- * (two cells, one when narrow: see `spacing.ts`), so the marker and a row's
- * mark fall in the gutter after it at every tier. Never two blank rows run.
+ * the title in violet capitals (with the section's note, its count or
+ * standing, at the right edge), a blank row above and below it, and the rows
+ * under it; both stand on the pane's margin (two cells, one when narrow: see
+ * `spacing.ts`), so the marker and a row's mark fall in the gutter after it
+ * at every tier. Never two blank rows run.
  *
- * No box closes around a card: the rule, the colour and the gap between
- * cards carry the structure. A diff (the engine's own element, which paints
+ * A card of text, facts or bars is a panel: a filled ground with a coloured
+ * edge in the marker's cell. A list stands on the bare ground, every second
+ * row striped. A diff (the engine's own element, which paints
  * its backgrounds to the edge) is drawn as it comes.
  *
  * Lists grow with the height the pane has: each card that holds one says how
@@ -18,11 +19,12 @@
  * the rows left after the rest, one row at a time to each list in turn. A
  * list cut short shows the rows around the marker and an `n more ↓` line.
  */
-import { FAINT, HEADING, TITLE } from './palette'
+import { CARD_BG, HEADING, STATUS_COLOURS, STRIPE_BG, TITLE } from './palette'
+import type { Tone } from './palette'
 import { clip, rowsHeight, rowWidth, segmentsWidth, tinted } from './rows'
 import { tierOf } from './table'
 import { cells, fit, spaces } from './text'
-import { blankRow, bodyIndent, bodyLine, GRID_GAP, MARGIN, marginOf, trimBlanks } from './spacing'
+import { blankRow, bodyIndent, bodyLine, GRID_GAP, gutter, MARGIN, marginOf, trimBlanks } from './spacing'
 import type { ListSpan, Row, Segment } from './types'
 import type { Tier } from './table'
 import { CARD_ICON } from './marks'
@@ -45,6 +47,14 @@ export type Section = {
   bare?: true
   glyph?: string
   empty?: string
+  /** The title is a name: it stays as it is written. */
+  named?: true
+  /** A list, on the bare ground, in a card whose key is a panel's elsewhere. */
+  listed?: true
+  /** How what a panel says stands: its edge has that colour. */
+  tone?: Tone
+  /** What a `bare` section draws instead of its body where there is room to spare. */
+  roomy?: Row[]
   /** The window of the list the card shows, for the wheel to scroll: its first item, how many show, how many there are. */
   window?: { start: number; shown: number; length: number }
 }
@@ -59,8 +69,6 @@ export const GLYPHS: Readonly<Record<string, string>> = CARD_ICON
 /** The cells a card's top edge spends on its frame, glyph and gaps beside the title and the note. */
 export const NOTE_ROOM = 12
 
-/** The frame's ink: the faintest theme key, so the cards order the pane without competing with it. */
-export const FRAME = FAINT
 /** The columns between two cards' own widths side by side: each brings its margin, which makes the {@link GRID_GAP} between their rules. */
 const COLUMN_GAP = GRID_GAP - 2 * MARGIN
 /** The fewest cells a title is cut to so that its card's note still shows. */
@@ -94,81 +102,106 @@ export function figures(text: string): Segment[] {
 }
 
 /**
- * A card's top edge: the title in bold, after its glyph in Claude's orange
- * (and the subtitle, while it fits), set into a rule across the card inside
- * its `margin`, the note before its end. As the width shrinks the subtitle
- * goes, then the note, then the title is cut.
+ * A card's title row, `width` wide: its mark in the gutter, its title in
+ * violet capitals (as written when it is a name) and the subtitle, the note
+ * against the right edge. As the width shrinks the subtitle goes, then the
+ * note, then the title is cut.
  */
 export function topRow(section: Section, width: number, margin = MARGIN): Row {
-  const m = marginIn(width, margin)
-  const edge = spaces(m)
-  return { key: `${section.key}-head`, segments: [{ text: edge }, ...ruleOf(section, width - 2 * m), { text: edge }].filter(s => s.text !== ''), inset: m }
+  return framedRow({ key: `${section.key}-head`, segments: titleOf(section, Math.max(1, width - 2 * marginIn(width, margin))) }, width, margin, edgeOf(section))
 }
 
-/** The rule of a card's top edge in `width` (see {@link topRow}). */
-function ruleOf(section: Section, width: number): Segment[] {
-  const lead = '── '
-  const close = '──'
+/** What a card's title row says in `width` cells (see {@link topRow}). */
+function titleOf(section: Section, width: number): Segment[] {
   const note = section.note ?? []
   const glyph = section.glyph ?? GLYPHS[section.key]
-  const mark: Segment[] = glyph === undefined ? [] : [{ text: `${glyph} `, color: TITLE }]
-  const build = (subtitle: boolean, withNote: boolean, titleWidth = cells(section.title)): Segment[] | null => {
-    const title: Segment[] = [...mark, { text: fit(section.title, titleWidth).replace(/ …$/, '…'), bold: true, color: HEADING }, ...(subtitle && section.subtitle ? [{ text: ` · ${section.subtitle}`, dim: true }] : [])]
-    const right: Segment[] = withNote && note.length > 0 ? [{ text: ' ' }, ...note, { text: ` ${close}`, color: FRAME }] : [{ text: close, color: FRAME }]
-    const fill = width - cells(lead) - segmentsWidth(title) - 1 - segmentsWidth(right)
-    if (fill < 1) return null
-    return [{ text: lead, color: FRAME }, ...title, { text: ` ${'─'.repeat(fill)}`, color: FRAME }, ...right]
+  const mark = gutter(false, glyph === undefined ? undefined : { text: glyph, dim: true })
+  const words = section.named === true ? section.title : section.title.toUpperCase()
+  const build = (subtitle: boolean, withNote: boolean, room = cells(words)): Segment[] | null => {
+    const title: Segment[] = [...mark, { text: fit(words, room).replace(/ …$/, '…'), bold: true, color: TITLE }, ...(subtitle && section.subtitle ? [{ text: ` · ${section.subtitle}`, dim: true }] : [])]
+    const right: Segment[] = withNote ? note : []
+    const fill = width - segmentsWidth(title) - segmentsWidth(right)
+    if (fill < (right.length > 0 ? 2 : 0)) return null
+    return [...title, ...(fill > 0 ? [{ text: spaces(fill) }] : []), ...right]
   }
   // The title may be cut for the note, down to a word's worth: the note is often the figure the card is about.
-  const room = width - cells(lead) - 1 - segmentsWidth(mark) - (note.length > 0 ? segmentsWidth(note) + 1 + cells(close) + 2 : 0)
-  const cut = room >= Math.min(TITLE_MIN, cells(section.title)) ? build(false, true, room) : null
-  return build(true, true) ?? build(false, true) ?? cut ?? build(false, false) ?? [{ text: fit(section.title, width), bold: true, color: HEADING }] // too narrow for the rule: the title alone
+  const room = width - segmentsWidth(mark) - (note.length > 0 ? segmentsWidth(note) + 2 : 0)
+  const cut = room >= Math.min(TITLE_MIN, cells(words)) ? build(false, true, room) : null
+  return build(true, true) ?? build(false, true) ?? cut ?? build(false, false) ?? [{ text: fit(words, width), bold: true, color: TITLE }] // too narrow for the gutter: the title alone
+}
+
+/** The cards that are panels: text, facts, bars. Every other card is a list on the bare ground, its rows striped. */
+const PANELS: ReadonlySet<string> = new Set([
+  'look', 'turn', 'session', 'composition', 'concentration', 'health', 'trend', 'flows', 'detail', 'notes', 'notes-detail', 'keys', 'branch', 'tests', 'history', 'marked',
+])
+
+/** The colour of a panel's edge, or null for a card that is none. A card holding a grid of cells or a diff has no panel: each paints its own ground. */
+function edgeOf(section: Section): string | null {
+  if (section.bare === true || section.listed === true || section.body.length === 0 || !PANELS.has(section.key)) return null
+  if (section.body.some(row => row.raster !== undefined || row.code !== undefined)) return null
+  return section.tone === undefined ? TITLE : STATUS_COLOURS[section.tone]
 }
 
 /**
  * One body row of a card: on the `margin`, the row padded to the inner
- * width, the margin again to the edge. A tinted row (the marked one)
- * carries its tint across the inner width and the cell either side of it.
+ * width, the margin again to the edge. In a panel (`edge`) the row lies on
+ * the panel's ground with the edge in the marker's cell. A tinted row (the
+ * marked one, a stripe) carries its own ground. Either runs from the marker
+ * to one cell past the inner width.
  */
-function framedRow(row: Row, width: number, margin: number): Row {
+function framedRow(row: Row, width: number, margin: number, edge: string | null = null): Row {
   const m = marginIn(width, margin)
   const inner = width - 2 * m
   const fitted = rowWidth(row) <= inner ? row.segments : clip(row.segments, inner)
-  if (m === 0) return { ...row, segments: fitted }
-  const filled: Segment[] = [{ text: ' ' }, ...fitted, { text: spaces(inner - segmentsWidth(fitted) + 1) }]
-  const edge: Segment[] = m > 1 ? [{ text: spaces(m - 1) }] : []
-  return { ...row, segments: [...edge, ...(row.tint === undefined ? filled : tinted(filled, row.tint)), ...edge], inset: m }
+  const padding = inner - segmentsWidth(fitted) + (m > 0 ? 1 : 0)
+  const whole: Segment[] = [...(edge === null ? fitted : edged(fitted, edge)), ...(padding > 0 ? [{ text: spaces(padding) }] : [])]
+  // A stripe would not read on a panel's own ground: there only the marked row keeps its tint.
+  const ground = edge === null ? row.tint : row.tint === undefined || row.tint === STRIPE_BG ? CARD_BG : row.tint
+  const outer = (n: number): Segment[] => (n > 0 ? [{ text: spaces(n) }] : [])
+  return { ...row, segments: [...outer(m), ...(ground === undefined ? whole : tinted(whole, ground)), ...outer(m - 1)], inset: m }
+}
+
+/** `segments` with a panel's edge in their first cell, where that is blank: a marker or a drawing keeps its place. */
+function edged(segments: Segment[], color: string): Segment[] {
+  const [first, ...rest] = segments
+  if (first === undefined) return [{ text: '▎', color }]
+  if (!first.text.startsWith(' ') || first.press !== undefined || first.cell !== undefined) return segments
+  return [{ text: '▎', color }, ...(first.text.length > 1 ? [{ ...first, text: first.text.slice(1) }] : []), ...rest]
 }
 
 /** The margin a card `width` wide can keep either side and still hold a cell: none on a card too narrow for it. */
 const marginIn = (width: number, margin: number): number => Math.max(0, Math.min(margin, Math.floor((width - 1) / 2)))
 
 /** A card's rows at `width`: its top edge, its rows (framed where the tier frames them) and, framed, its bottom edge. */
-export function cardRows(section: Section, width: number, tier: Tier): Row[] {
-  const rows = cardRowsOf(section, width, tier)
+export function cardRows(section: Section, width: number, tier: Tier, air = false): Row[] {
+  const rows = cardRowsOf(section, width, tier, air)
   // Every row of a card that windows a list carries it, so the wheel over any of them scrolls the list.
   const span = section.window === undefined ? undefined : { key: section.key, from: 0, to: width, ...section.window }
   return span === undefined ? rows : rows.map(row => ({ ...row, lists: [span] }))
 }
 
-function cardRowsOf(section: Section, width: number, tier: Tier): Row[] {
+function cardRowsOf(section: Section, width: number, tier: Tier, air: boolean): Row[] {
   if (section.body.length === 0 && section.empty !== undefined) {
     // Its note says how it stands when it has one (`✓ 0`); else the word.
     const note = section.note !== undefined && section.note.length > 0 ? section.note : [{ text: section.empty, dim: true }]
     return [topRow({ key: section.key, title: section.title, note, ...(section.glyph === undefined ? {} : { glyph: section.glyph }), body: [] }, width, marginOf(tier))]
   }
   const margin = marginOf(tier)
+  const edge = edgeOf(section)
   // On the margin like any card's rows; what it draws is its own frame.
-  if (section.bare === true) return section.body.map(row => (row.code !== undefined ? row : framedRow(row, width, margin)))
+  if (section.bare === true) return (air ? (section.roomy ?? section.body) : section.body).map(row => (row.code !== undefined ? row : framedRow(row, width, margin)))
   // A blank row under the title, so the title stands apart from what it heads; the body's own blank rows at its ends would double it.
   const body = trimBlanks(section.body)
-  const head = [topRow(section, width, margin), ...(body.length > 0 ? [blankRow(`${section.key}-under`, width)] : [])]
-  return [...head, ...body.map(row => (row.code !== undefined ? row : framedRow(row, width, margin)))]
+  const gap = (place: string): Row => framedRow(blankRow(`${section.key}-${place}`), width, margin, edge)
+  const head = [topRow(section, width, margin), ...(body.length > 0 ? [gap('under')] : [])]
+  const rows = [...head, ...body.map(row => (row.code !== undefined ? row : framedRow(row, width, margin, edge)))]
+  // Room to spare: a panel has a row of its own ground above its title and below its last line.
+  return air && edge !== null ? [gap('above'), ...rows, gap('below')] : rows
 }
 
 /** Cards stacked, each after a blank row. */
-export function stackRows(sections: Section[], width: number, tier: Tier): Row[] {
-  return sections.flatMap(section => [blankRow(`gap-${section.key}`), ...cardRows(section, width, tier)])
+export function stackRows(sections: Section[], width: number, tier: Tier, air = false): Row[] {
+  return sections.flatMap(section => [blankRow(`gap-${section.key}`), ...cardRows(section, width, tier, air)])
 }
 
 /** Whether a row holds something a person presses or types in: such a row cannot be drawn as raster cells. */
@@ -246,6 +279,18 @@ export function wheelMove(rows: readonly Row[], offset: number, pointer: { row: 
 export const shownOf = (window: { start: number; end: number }, length: number): { start: number; shown: number; length: number } => ({ start: window.start, shown: window.end - window.start, length })
 
 /**
+ * The rows of a list with every second item on the stripe's ground, so the
+ * eye keeps its line across the columns. Counted from the list's start, so
+ * an item keeps its stripe while the list scrolls. A list whose items take
+ * more than a row each has none.
+ */
+export function striped(rows: Row[], window: { start: number; end: number }): Row[] {
+  const heads = rows.length - (window.end - window.start)
+  if (heads < 0 || heads > 1) return rows
+  return rows.map((row, i) => (i < heads || (window.start + i - heads) % 2 === 0 || row.tint !== undefined || row.raster !== undefined ? row : { ...row, tint: STRIPE_BG }))
+}
+
+/**
  * A list cut to a window `limit` long ({@link windowOf}: around the marker,
  * `local` its index in the list or -1, or where the wheel left it): `draw`
  * makes the rows of the items shown, the first of them `start` in the list,
@@ -260,7 +305,7 @@ export function windowedTable<T>(
   draw: (shown: T[], start: number) => Row[],
 ): { rows: Row[]; window: { start: number; shown: number; length: number } } {
   const window = windowOf(items.length, at.limit, at.local, at.scrolled)
-  const rows = [...draw(items.slice(window.start, window.end), window.start), ...moreRows(key, window, items.length, at.columns, at.walk)]
+  const rows = [...striped(draw(items.slice(window.start, window.end), window.start), window), ...moreRows(key, window, items.length, at.columns, at.walk)]
   return { rows, window: shownOf(window, items.length) }
 }
 
@@ -361,7 +406,7 @@ function growLists(limits: number[], most: (i: number) => number, spare: () => n
  * is held under the engine's bound when it is drawn (`TEXT_BUDGET` in
  * hooks/mod/render.tsx), which gives rows back.
  */
-export function fitBlocks(blocks: Block[], width: number, tier: Tier, budget: number, lateBudget = budget): Row[] {
+export function fitBlocks(blocks: Block[], width: number, tier: Tier, budget: number, lateBudget = budget, air = false): Row[] {
   const inner = cardInner(width, tier)
   const limits = blocks.map(b => (b.grow === undefined ? 0 : Math.min(b.grow.min, b.grow.length)))
   const heights = new Map<string, number>()
@@ -370,7 +415,7 @@ export function fitBlocks(blocks: Block[], width: number, tier: Tier, budget: nu
     let h = heights.get(id)
     if (h === undefined) {
       const section = blocks[i]!.make(inner, limits[i]!)
-      h = section === null ? 0 : cardRows(section, width, tier).length + 1
+      h = section === null ? 0 : cardRows(section, width, tier, air).length + 1
       heights.set(id, h)
     }
     return h
@@ -389,7 +434,7 @@ export function fitBlocks(blocks: Block[], width: number, tier: Tier, budget: nu
     growLists(limits, most, () => phase.within - total())
   }
   const sections = blocks.map((b, i) => b.make(inner, limits[i]!)).filter((s): s is Section => s !== null)
-  return stackRows(sections, width, tier)
+  return stackRows(sections, width, tier, air)
 }
 
 /**
@@ -426,11 +471,11 @@ export const BALANCE_SLACK = 3
  * charts held to the other's height (its lists keep their rows: those are
  * data, not size).
  */
-function sizedPair(left: Block[], right: Block[], widths: [number, number], tier: Tier, room: number): [Row[], Row[]] {
-  let l = fitBlocks(left, widths[0], tier, room)
-  let r = fitBlocks(right, widths[1], tier, room)
-  if (l.length > r.length + BALANCE_SLACK) l = fitBlocks(left, widths[0], tier, room, r.length + BALANCE_SLACK)
-  else if (r.length > l.length + BALANCE_SLACK) r = fitBlocks(right, widths[1], tier, room, l.length + BALANCE_SLACK)
+function sizedPair(left: Block[], right: Block[], widths: [number, number], tier: Tier, room: number, air: boolean): [Row[], Row[]] {
+  let l = fitBlocks(left, widths[0], tier, room, room, air)
+  let r = fitBlocks(right, widths[1], tier, room, room, air)
+  if (l.length > r.length + BALANCE_SLACK) l = fitBlocks(left, widths[0], tier, room, r.length + BALANCE_SLACK, air)
+  else if (r.length > l.length + BALANCE_SLACK) r = fitBlocks(right, widths[1], tier, room, l.length + BALANCE_SLACK, air)
   return [l, r]
 }
 
@@ -439,14 +484,14 @@ function sizedPair(left: Block[], right: Block[], widths: [number, number], tier
  * way to put each under the left or the right column, the one whose columns
  * end closest in height (the first such, so a tie keeps a card left).
  */
-export function balanceColumns(left: Block[], right: Block[], float: Block[], widths: [number, number], tier: Tier, room: number): [Row[], Row[]] {
+export function balanceColumns(left: Block[], right: Block[], float: Block[], widths: [number, number], tier: Tier, room: number, air = false): [Row[], Row[]] {
   const floating = float.slice(0, FLOAT_MAX)
   const rest = float.slice(FLOAT_MAX)
   let best: [Row[], Row[]] | null = null
   for (let mask = 0; mask < 1 << floating.length; mask++) {
     const l = [...left, ...floating.filter((_, i) => (mask & (1 << i)) === 0)]
     const r = [...right, ...floating.filter((_, i) => (mask & (1 << i)) !== 0), ...rest]
-    const rows = sizedPair(l, r, widths, tier, room)
+    const rows = sizedPair(l, r, widths, tier, room, air)
     if (best === null || Math.abs(rows[0].length - rows[1].length) < Math.abs(best[0].length - best[1].length)) best = rows
   }
   return best!
@@ -478,7 +523,7 @@ function stretched(rows: Row[], width: number, height: number, key: string): Row
  * stays at the pane's foot, under the last card, never as blank rows between
  * one grid row and the next.
  */
-export function gridRows(grid: Block[][], width: number, tier: Tier, budget: number, split?: number): Row[] {
+export function gridRows(grid: Block[][], width: number, tier: Tier, budget: number, split?: number, air = false): Row[] {
   // A collapsed card (an empty list, one line) has no frame to stretch: beside a framed card it would leave blank rows under it,
   // so it stands on a line of its own, just before the line it was on, and never takes a share of the spare height.
   const lines = grid.flatMap(line => {
@@ -496,7 +541,7 @@ export function gridRows(grid: Block[][], width: number, tier: Tier, budget: num
     if (rows === undefined) {
       const { block, width: w } = blocks[i]!
       const section = block.make(cardInner(w, tier), limits[i]!)
-      rows = section === null ? [] : cardRows(section, w, tier)
+      rows = section === null ? [] : cardRows(section, w, tier, air)
       cache.set(id, rows)
     }
     return rows
@@ -538,37 +583,53 @@ function collapsedAt(block: Block, width: number, count: number, tier: Tier): bo
   return section !== null && section.body.length === 0 && section.empty !== undefined
 }
 
+/** From this width and with this much height under the header, cards have room to spare for air around their text. */
+const ROOMY = { columns: 60, rows: 27 }
+
 /**
  * The rows of `arrangement` at `width`, its lists sized to `budget` rows.
  * With `fill`, the rows reach the budget: the height the cards leave is
  * blank rows under the last of them (under each column's, side by side),
  * at the pane's foot, and no card grows into it. `as` lays it out at
  * a tier other than its width's (a panel of a wider pane keeps its frames).
+ *
+ * With room to spare the cards are drawn with air around their text, unless
+ * that alone would make the pane scroll.
  */
 export function arrange(arrangement: Arrangement, width: number, budget: number, fill = false, as?: Tier): Row[] {
+  const tight = () => laidOut(arrangement, width, budget, fill, as, false)
+  if (width < ROOMY.columns || budget < ROOMY.rows) return tight()
+  const airy = laidOut(arrangement, width, budget, fill, as, true)
+  if (rowsHeight(airy) <= budget) return airy
+  const rows = tight()
+  return rowsHeight(rows) <= budget ? rows : airy
+}
+
+/** The arrangement laid out with or without `air` (see {@link arrange}). */
+function laidOut(arrangement: Arrangement, width: number, budget: number, fill: boolean, as: Tier | undefined, air: boolean): Row[] {
   const extra = arrangement.extra ?? []
   if (extra.length > 0) {
     // With the secondary cards when they fit the budget at their fewest rows; the rest of the arrangement as it would be without them.
     const plain = { ...arrangement, extra: [] }
-    const without = arrange(plain, width, budget, false, as)
+    const without = laidOut(plain, width, budget, false, as, air)
     // A card at its fewest rows: its top edge, its list, its bottom edge; a blank row before each card (each grid row, wide).
     const fewest = (b: Block): number => {
       const tier = as ?? tierOf(width)
       const section = b.make(cardInner(width, tier), b.grow === undefined ? 0 : Math.min(b.grow.min, b.grow.length))
-      return section === null ? 0 : cardRows(section, width, tier).length
+      return section === null ? 0 : cardRows(section, width, tier, air).length
     }
     const wideGrid = (as ?? tierOf(width)) === 'wide' && arrangement.rows !== undefined
     const least = wideGrid ? extra.reduce((n, line) => n + 1 + Math.max(0, ...line.map(fewest)), 0) : extra.flat().reduce((n, b) => n + 1 + fewest(b), 0)
     const withExtra = wideGrid ? { ...plain, rows: [...(arrangement.rows ?? []), ...extra] } : { ...plain, order: [...(arrangement.order ?? [...(arrangement.top ?? []), ...arrangement.left, ...(arrangement.right ?? []), ...(arrangement.float ?? []), ...(arrangement.bottom ?? [])]), ...extra.flat()] }
-    if (without.length + least <= budget) return arrange(withExtra, width, budget, fill, as)
-    return fill ? arrange(plain, width, budget, fill, as) : without
+    if (without.length + least <= budget) return laidOut(withExtra, width, budget, fill, as, air)
+    return fill ? laidOut(plain, width, budget, fill, as, air) : without
   }
   const tier = as ?? tierOf(width)
   const top = arrangement.top ?? []
   if (tier === 'wide' && arrangement.rows !== undefined) {
-    const above = fitBlocks(top, width, tier, 0)
-    const below = fitBlocks(arrangement.bottom ?? [], width, tier, 0)
-    const laid = [...above, ...gridRows(arrangement.rows, width, tier, budget - above.length - below.length, arrangement.split), ...below]
+    const above = fitBlocks(top, width, tier, 0, 0, air)
+    const below = fitBlocks(arrangement.bottom ?? [], width, tier, 0, 0, air)
+    const laid = [...above, ...gridRows(arrangement.rows, width, tier, budget - above.length - below.length, arrangement.split, air), ...below]
     // Filling, the height left over goes under the last card, at the pane's foot.
     return fill ? fillColumn(laid, width, budget, tier) : laid
   }
@@ -578,15 +639,15 @@ export function arrange(arrangement: Arrangement, width: number, budget: number,
   // Two columns need two cards to stand side by side: a floating card can fill either column.
   const sides = arrangement.left.length + right.length + float.length
   if (tier !== 'wide' || sides < 2 || right.length + float.length === 0 || arrangement.left.length + float.length === 0) {
-    const stacked = fitBlocks(arrangement.order ?? [...top, ...arrangement.left, ...right, ...float, ...bottom], width, tier, budget)
+    const stacked = fitBlocks(arrangement.order ?? [...top, ...arrangement.left, ...right, ...float, ...bottom], width, tier, budget, budget, air)
     return fill ? fillColumn(stacked, width, budget, tier) : stacked
   }
   // Cards across the pane take what they need; the columns share what is left, each on its own.
-  const above = fitBlocks(top, width, tier, 0)
-  const below = fitBlocks(bottom, width, tier, 0)
+  const above = fitBlocks(top, width, tier, 0, 0, air)
+  const below = fitBlocks(bottom, width, tier, 0, 0, air)
   const room = budget - above.length - below.length
   const widths = gridColumns(width, arrangement.split)
-  const [l, r] = balanceColumns(arrangement.left, right, float, widths, tier, room)
+  const [l, r] = balanceColumns(arrangement.left, right, float, widths, tier, room, air)
   // Filling, both columns end at the same row: the foot of the pane, or the taller column's.
   const height = Math.max(l.length, r.length, below.length === 0 ? room : 0)
   const [fl, fr] = fill ? [fillColumn(l, widths[0], height, tier, 'stretch-l'), fillColumn(r, widths[1], height, tier, 'stretch-r')] : [l, r]
