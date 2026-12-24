@@ -72,6 +72,20 @@ final class WorkerExecutionPolicyTest extends TestCase
         assertSame(10_000, $limits->requestTimeoutMs);
     }
 
+    public function testDenseRustContributionFitsWithoutIncreasingTotalOutputOrOtherWorkers(): void
+    {
+        $policy = new WorkerExecutionPolicy(7_500);
+        $rust = $policy->limits('rust');
+
+        // ripgrep's crates/core/flags/defs.rs contributes 3,114,324 bytes.
+        $this->assertGreaterThanOrEqual(3_114_324, $rust->maxLineBytes);
+        assertSame(4_000_000, $rust->maxLineBytes);
+        assertSame($rust->maxLineBytes, $policy->metadata()['rust_max_line_bytes']);
+        assertSame(7_500, $rust->requestTimeoutMs);
+        assertSame(20_000_000, $rust->maxOutputBytes);
+        assertSame(2_000_000, $policy->limits('typescript')->maxLineBytes);
+    }
+
     // ----- metadata() -----
 
     public function testMetadataReturnsExpectedStructure(): void

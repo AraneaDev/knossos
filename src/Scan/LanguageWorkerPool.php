@@ -64,7 +64,7 @@ class LanguageWorkerPool
             $this->codeHashes[$descriptor->key] = $codeHash;
         }
         $adjusted = $descriptor->withMemoryMb($policy->workerMemoryMb);
-        return $this->clients[$descriptor->key] ??= new ProcessScannerClient($adjusted->command, $policy->limits());
+        return $this->clients[$descriptor->key] ??= new ProcessScannerClient($adjusted->command, $policy->limits($descriptor->key));
     }
 
     /**
@@ -74,7 +74,7 @@ class LanguageWorkerPool
      */
     public function extra(LanguageDescriptor $descriptor, WorkerExecutionPolicy $policy): ProcessScannerClient
     {
-        return new ProcessScannerClient($descriptor->withMemoryMb($policy->workerMemoryMb)->command, $policy->limits());
+        return new ProcessScannerClient($descriptor->withMemoryMb($policy->workerMemoryMb)->command, $policy->limits($descriptor->key));
     }
 
     /**
