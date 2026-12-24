@@ -455,9 +455,16 @@ export async function drawPane(io: Port, ui: Elements[RenderSurface], surface: R
     // Counted in rows as drawn (a diff element one per line), so it follows the window to the last line.
     const reserve = laidOut.footer.map((_, i) => ({ key: `bar-room-${i}`, segments: [{ text: ' ' }] }))
     const top = Math.min(offset, rowsHeight(laidOut.body) + reserve.length - height) + height - laidOut.footer.length
+    // A field paints only its own words, so blanks go under the bar that holds one: the page would show through beside it.
+    const holdsField = laidOut.footer.some(row => row.segments.some(s => s.field !== undefined))
     return (
       <Box key={key} flexDirection="column">
         {drawRows(act, ui, surface, look, [...laidOut.body, ...reserve], columns, lean)}
+        {holdsField && (
+          <Box key="bar-ground" position="absolute" top={Math.max(0, top)} left={0} width={columns} flexDirection="column">
+            {laidOut.footer.map((_, i) => drawRow(act, ui, toEdge({ key: `bar-ground-${i}`, segments: [] }, columns), columns, terminal, look.set))}
+          </Box>
+        )}
         <Box key="bar" position="absolute" top={Math.max(0, top)} left={0} width={columns} flexDirection="column">
           {laidOut.footer.map(row => drawRow(act, ui, toEdge(row, columns), columns, terminal, look.set))}
         </Box>

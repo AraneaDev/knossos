@@ -25,6 +25,8 @@ export const rowWidth = (row: Row): number => row.segments.reduce((n, s) => n + 
 export const rowHeight = (row: Row): number => (row.code === undefined ? 1 : row.code.source.split('\n').length - 1)
 /** The rows `rows` take on screen together (see {@link rowHeight}). */
 export const rowsHeight = (rows: readonly Row[]): number => rows.reduce((n, row) => n + rowHeight(row), 0)
+/** Whether a segment is anything on screen: an empty field is, with its placeholder and the keyboard. */
+export const isDrawn = (s: Segment): boolean => s.text !== '' || s.field !== undefined || s.hidden === true
 export const segmentsWidth = (segments: Segment[]): number => segments.reduce((n, s) => n + cells(s.text), 0)
 
 /** A pressable segment; its text is what the terminal draws for it. */

@@ -6,7 +6,7 @@ import type { GitHead, PaneTab } from '../../types'
 import { markedCell } from './boundaries'
 import { MARKS, SIGNS } from '../kit/parts'
 import { ACCENT, HEADING, SELECTED_BG, STATUS_COLOURS } from './palette'
-import { button, clip, segmentsWidth, spread, wrapGroups } from './rows'
+import { button, clip, segmentsWidth, spread, wrapGroups, isDrawn } from './rows'
 import { tierOf } from './table'
 import { cells, fit, padEnd, spaces, wrapWords } from './text'
 import type { Row, Segment } from './types'
@@ -222,7 +222,7 @@ export const padOf = (tier: Tier): number => marginOf(tier)
 
 /** `row` set `pad` cells in from the left. */
 export function padded(row: Row, pad: number): Row {
-  return { ...row, segments: [{ text: spaces(pad) }, ...row.segments].filter(s => s.text !== '' || s.hidden === true) }
+  return { ...row, segments: [{ text: spaces(pad) }, ...row.segments].filter(isDrawn) }
 }
 
 /**

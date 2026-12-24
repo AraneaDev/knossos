@@ -311,6 +311,22 @@ describe('drawPane: a graph', () => {
         }
     })
 
+    it('draws the field of a note in the pinned bar, over blanks as wide as the pane', async () => {
+        const note = { component: 'App\\Model\\Greeter', phase: 'editing', value: '', previous: null, reason: null }
+        const none = { count: 0, truncated: false, names: [] }
+        const component = { name: note.component, kind: 'class', path: 'src/Greeter.php', line: 3, boundaries: [], used_by: none, uses: none }
+        const answer = { status: 'ok', path: '/p', name: note.component, project_id: 'p', snapshot_id: 's', component, candidates: [] }
+        const { io } = fakePort({ view: view({ inspect: { name: note.component, label: 'Greeter' } }), note, detail: { phase: 'done', name: note.component, snapshot_id: 's', detail: answer } })
+        const tree = (await drawPane(io, elements as never, 'terminal', { bodyColumns: 100, scroll: { offset: 0, bodyRows: 6 } }, act)) as unknown as Node
+        const bar = children(tree).find(n => n.key === 'bar')!
+        const ground = children(tree).find(n => n.key === 'bar-ground')!
+        expect(nodesOf(bar).some(n => n.key === 'field:note')).toBe(true)
+        expect(ground.props).toMatchObject({ position: 'absolute', top: bar.props.top, width: 100 })
+        expect(children(ground)).toHaveLength(children(bar).length)
+        for (const row of children(ground)) expect(textOf(row)).toBe(' '.repeat(100))
+        expect(children(tree).indexOf(ground)).toBeLessThan(children(tree).indexOf(bar))
+    })
+
     it('records whether the pane is wide enough for the detail beside the tab', async () => {
         const { io } = fakePort()
         await drawPane(io, elements as never, 'terminal', { bodyColumns: 160 }, act)

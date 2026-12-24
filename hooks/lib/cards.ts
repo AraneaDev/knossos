@@ -21,7 +21,7 @@
  */
 import { CARD_BG, HEADING, STATUS_COLOURS, STRIPE_BG, TITLE } from './palette'
 import type { Tone } from './palette'
-import { clip, rowsHeight, rowWidth, segmentsWidth, tinted } from './rows'
+import { clip, rowsHeight, rowWidth, segmentsWidth, tinted, isDrawn } from './rows'
 import { tierOf } from './table'
 import { cells, fit, spaces } from './text'
 import { blankRow, bodyIndent, bodyLine, GRID_GAP, gutter, MARGIN, marginOf, trimBlanks } from './spacing'
@@ -221,7 +221,7 @@ export function besideRows(left: Row[], right: Row[], leftWidth: number, gap = C
     const r = right[i]
     const used = segmentsWidth(l?.segments ?? [])
     const key = `${l?.key ?? `pad-l-${i}`}|${r?.key ?? `pad-r-${i}`}`
-    const head = [...(l?.segments ?? []), { text: spaces(leftWidth - used + gap) }].filter(s => s.text !== '')
+    const head = [...(l?.segments ?? []), { text: spaces(leftWidth - used + gap) }].filter(isDrawn)
     const raster = l?.raster ?? r?.raster
     const insets = { ...(l?.inset === undefined ? {} : { inset: l.inset }), ...(r?.inset === undefined ? {} : { insetRight: r.inset }) }
     // Each side's lists where they stand in the joined row: the right one's past the left column and the gap.
