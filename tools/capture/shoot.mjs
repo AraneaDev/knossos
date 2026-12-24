@@ -5,7 +5,7 @@
  * terminal pane in the same kind of session, and the browser's in Chrome
  * (see page.mjs). Options: options.mjs.
  *
- *     node tools/capture/shoot.mjs [--only=hero,overview] [--out=dir] [--ref=<commit>] [--plugin=dir]
+ *     node tools/capture/shoot.mjs [--only=hero,overview] [--out=dir] [--ref=<commit>] [--plugin=dir] [--notes=dir]
  *
  * The sessions never run in this checkout: the hero's model turn edits a
  * file, so they run in a throwaway git worktree of `--ref`, scanned into a staged
@@ -623,10 +623,20 @@ async function shootOne(name, shot, options) {
     }
 }
 
+/** Says which shot failed and why, and keeps the screen it stopped on. */
+async function report(name, error) {
+    process.stderr.write(`${name}: ${error.message}\n`);
+    if (error.lastFrame === undefined) return;
+    await mkdir(OUT, { recursive: true });
+    const file = path.join(OUT, `${name}-failed.txt`);
+    await writeFile(file, error.lastFrame);
+    process.stderr.write(`last frame: ${file}\n`);
+}
+
 export async function main(argv = process.argv.slice(2), shots = SHOTS) {
-    const { only, out, ref, plugin } = parseArgs(argv, shots);
+    const { only, out, ref, plugin, notes } = parseArgs(argv, shots);
     installExitHandlers();
-    let current = null;
+    let failed = 0;
     try {
         // One temp dir holds the run: HOME with the worktree in it, the stage and every session.
         const runDir = await mkdtemp(
@@ -636,27 +646,31 @@ export async function main(argv = process.argv.slice(2), shots = SHOTS) {
         const home = path.join(runDir, "home");
         const worktree = await throwawayWorktree(REPO, { home, ref });
         const base = only.some((s) => shots[s].base === true);
-        const stage = await stageGraph(worktree, { base, tmpRoot: runDir });
+        const stage = await stageGraph(worktree, {
+            base,
+            tmpRoot: runDir,
+            notesFrom: notes,
+        });
         for (const name of only) {
-            current = name;
-            await shootOne(name, shots[name], {
-                worktree,
-                stage,
-                out,
-                run: runDir,
-                home,
-                plugin,
-            });
+            // A failed shot does not cost the others the scan they share.
+            try {
+                await shootOne(name, shots[name], {
+                    worktree,
+                    stage,
+                    out,
+                    run: runDir,
+                    home,
+                    plugin,
+                });
+                process.stdout.write(`${name} done\n`);
+            } catch (error) {
+                failed += 1;
+                await report(name, error);
+            }
         }
-        return 0;
+        return failed === 0 ? 0 : 1;
     } catch (error) {
         process.stderr.write(`${error.message}\n`);
-        if (error.lastFrame !== undefined && current !== null) {
-            await mkdir(OUT, { recursive: true });
-            const file = path.join(OUT, `${current}-failed.txt`);
-            await writeFile(file, error.lastFrame);
-            process.stderr.write(`last frame: ${file}\n`);
-        }
         return 1;
     } finally {
         await runCleanups();

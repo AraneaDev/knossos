@@ -49,7 +49,7 @@ export const FIXTURE = {
     // A top hub: the class in src/Result/ResultEnvelope.php, at this place on the Hubs
     // tab (so one `j` fewer marks it). Its blast radius has three rings.
     hub: "ResultEnvelope",
-    hubRank: 6,
+    hubRank: 8,
     // Letters of the hub's name the finder is given; ResultEnvelope must be the first match.
     hubLetters: "ResultEnv",
     // A command that reaches the hub in a few hops: ServeCommand::run in src/Cli/Command/ServeCommand.php.
@@ -57,9 +57,8 @@ export const FIXTURE = {
     // The boundary pair the Boundaries tab marks first: the tests boundary of knossos.json and the
     // namespace boundary it depends on most.
     boundaryPair: "tests → Query",
-    // The first cycle's diagram title, drawn once the cycles have loaded. This graph has no
-    // cycle between types, only ones within one type, so the first is one of those.
-    cycleDrawn: "members · within one type",
+    // The first cycle's diagram title, drawn once the cycles have loaded: the largest cycle between types.
+    cycleDrawn: "CYCLE 1",
     // The Issues tab's Over budget rule: max_php_function_lines in maintainability-budgets.json.
     overBudget: "functions over 127 lines",
     // The small file the hero's turn edits, and the line the edit goes above.
@@ -202,6 +201,9 @@ const find = (text, fixture, delayMs = 0) => [
  */
 export const RINGS_LOADED = String.raw`BLAST RADIUS +[\d,]+\+? dependents`;
 
+/** A file's detail with what depends on it, the last of it to load above the diff. */
+export const FILE_LOADED = String.raw`DEPENDENCIES +used by`;
+
 /**
  * Finds the hub and opens its detail, until its rings have loaded: `End`
  * scrolls to the bottom of the page as it is when pressed, and the rings
@@ -278,7 +280,7 @@ export const SHOTS = {
             // The marked boundary's card: drawn under the map and beside the list alike.
             wait("boundaries", String.raw`depends on`),
             hold(500),
-            ...openHub(60),
+            ...openHub(110),
             press("End"),
             wait("rings", String.raw`◉ ${lit(FIXTURE.hub)}`, {
                 fixture: "hub",
@@ -304,7 +306,10 @@ export const SHOTS = {
                 fixture: "edited",
             }),
             press("o"),
-            wait("diff", String.raw`Changed since the session began`),
+            // The diff stands under the file's history and dependents.
+            wait("file detail", FILE_LOADED),
+            press("End"),
+            wait("diff", String.raw`CHANGED SINCE THE SESSION BEGAN`),
             hold(500),
             { do: "cut" },
             wait("turn over", String.raw`esc to interrupt`, {
@@ -319,7 +324,7 @@ export const SHOTS = {
             press("b", String.raw`± CHANGES THIS SESSION`),
             wait(
                 "change and its diff",
-                String.raw`${marked(FIXTURE.edited)}[\s\S]*Changed since the session began`,
+                String.raw`${marked(FIXTURE.edited)}[\s\S]*CHANGED SINCE THE SESSION BEGAN`,
                 { timeoutMs: 60000, fixture: "edited" },
             ),
             wait("from this session", THIS_SESSION, { timeoutMs: 60000 }),
@@ -334,11 +339,11 @@ export const SHOTS = {
         ],
     },
     overview: pane("overview", [
-        wait("overview", String.raw`Cross-boundary flows`),
+        wait("overview", String.raw`CROSS-BOUNDARY FLOWS`),
     ]),
     "overview-light": pane(
         "overview-light",
-        [wait("overview", String.raw`Cross-boundary flows`)],
+        [wait("overview", String.raw`CROSS-BOUNDARY FLOWS`)],
         { theme: "light" },
     ),
     "hubs-detail": hubDetail("dark"),
@@ -417,7 +422,7 @@ export const SHOTS = {
         kind: "browser",
         size: [1440, 1360],
         theme: "dark",
-        match: String.raw`Cross-boundary flows`,
+        match: String.raw`CROSS-BOUNDARY FLOWS`,
         still: "overview",
     },
     "note-on-detail": pane("note-on-detail", [

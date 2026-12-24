@@ -21,6 +21,7 @@ import {
     COMMAND_LIST,
     COMMAND_LISTED,
     NEVER_SHOWN,
+    FILE_LOADED,
     RINGS_LOADED,
     SHOTS,
     STEP_KINDS,
@@ -227,7 +228,7 @@ describe("RINGS_LOADED", () => {
             ),
         ).toBe(false);
     });
-    it("is waited for before every End, so End scrolls the page the rings make", () => {
+    it("is waited for before every End, or a file's dependents are, so End scrolls the whole page", () => {
         for (const [name, shot] of entries) {
             shot.steps.forEach((step, i) => {
                 if (step.do !== "press" || step.key !== "End") return;
@@ -235,7 +236,9 @@ describe("RINGS_LOADED", () => {
                 const before = shot.steps
                     .slice(0, i)
                     .findLast((s) => s.do === "wait" || s.until !== undefined);
-                expect(before?.match ?? before?.until, name).toBe(RINGS_LOADED);
+                expect([RINGS_LOADED, FILE_LOADED], name).toContain(
+                    before?.match ?? before?.until,
+                );
             });
         }
     });
@@ -265,6 +268,8 @@ describe("parseArgs", () => {
         const plain = parseArgs([]);
         expect(plain.ref).toBe("HEAD");
         expect(plain.plugin).toBe(path.join(REPO, ".plugin"));
+        expect(plain.notes).toBe(REPO);
+        expect(parseArgs(["--notes=/p"]).notes).toBe("/p");
         const given = parseArgs(["--ref=origin/topic", "--plugin=/p/.plugin"]);
         expect(given.ref).toBe("origin/topic");
         expect(given.plugin).toBe("/p/.plugin");
@@ -313,7 +318,7 @@ describe("the terminal and browser shots", () => {
         });
         expect(shot.size[0]).toBe(1440);
         expect(shot.steps).toBeUndefined();
-        expect(new RegExp(shot.match, "m").test("⇄ Cross-boundary flows")).toBe(
+        expect(new RegExp(shot.match, "m").test("⇄ CROSS-BOUNDARY FLOWS")).toBe(
             true,
         );
     });
