@@ -31,7 +31,8 @@ function readResult(event) {
         subtype: event.subtype ?? null,
         terminalReason: event.terminal_reason ?? null,
         apiErrorStatus: event.api_error_status ?? null,
-        costUsd: event.total_cost_usd ?? 0,
+        costUsd:
+            event.total_cost_usd === null ? null : (event.total_cost_usd ?? 0),
         turns: event.num_turns ?? 0,
         durationMs: event.duration_ms ?? null,
         inputTokens: u.input_tokens ?? 0,

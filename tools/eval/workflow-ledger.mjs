@@ -145,6 +145,7 @@ function summarize(unit, result, plan) {
     }
     const { costUsd, inputTokens, outputTokens, wallMs } = metrics;
     const calls = records.flatMap((r) => r.toolCalls);
+    if (result.codexProfile) row.codexProfile = result.codexProfile;
     row.metrics = {
         costUsd,
         inputTokens,
@@ -193,7 +194,7 @@ const outcomeChecks = {
     },
 };
 
-export function validRow(row, unit, budget, paired = false) {
+export function validRow(row, unit, budget, paired = false, plan) {
     if (!row || Object.keys(unit).some((key) => unit[key] !== row[key]))
         return false;
     const { status, metrics, outcomes } = row;
@@ -221,10 +222,22 @@ export function validRow(row, unit, budget, paired = false) {
         toolCalls,
         graphCalls,
     } = metrics;
+    const subscription =
+        unit.client === "codex" &&
+        plan?.mode === "subscription" &&
+        plan.codexProfile !== undefined;
     return (
-        Number.isFinite(costUsd) &&
-        costUsd >= 0 &&
-        costUsd <= budget.budgetUsd &&
+        (subscription
+            ? /^[a-f0-9]{64}$/.test(plan.codexProfile) &&
+              row.codexProfile === plan.codexProfile &&
+              costUsd === null &&
+              inputTokens > 0 &&
+              outputTokens > 0 &&
+              wallMs > 0
+            : row.codexProfile === undefined &&
+              Number.isFinite(costUsd) &&
+              costUsd >= 0 &&
+              costUsd <= budget.budgetUsd) &&
         [inputTokens, outputTokens, wallMs, toolCalls, graphCalls].every(
             count,
         ) &&
@@ -281,6 +294,7 @@ async function resume(file, plan) {
                     unit,
                     plan.budgets[unit.client],
                     plan.stage === "candidate",
+                    plan,
                 )
             );
         })
@@ -319,6 +333,11 @@ export async function runBlock(
                     throw Error("Fixture drift: " + unit.task);
                 const result = await invoke({
                     ...unit,
+                    ...(unit.client === "codex" &&
+                    plan.mode === "subscription" &&
+                    plan.codexProfile !== undefined
+                        ? { codexProfile: plan.codexProfile }
+                        : {}),
                     paired: plan.stage === "candidate",
                     subscription,
                     checkout: checkouts[unit.condition] ?? checkouts.original,
@@ -333,6 +352,7 @@ export async function runBlock(
                         unit,
                         plan.budgets[unit.client],
                         plan.stage === "candidate",
+                        plan,
                     )
                 )
                     throw Error("Invalid trial result");

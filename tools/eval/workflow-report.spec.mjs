@@ -519,3 +519,43 @@ it("reports verified cache splits and rejects inconsistent counters", () => {
     row.outcomes.rejection = "private text";
     expect(report().status).toBe("invalid-evidence");
 });
+
+it("reports measured subscription Codex tokens without inventing dollar receipts", () => {
+    const ledger = block();
+    const profile = "c".repeat(64);
+    ledger.plan.codexProfile = profile;
+    const rows = ledger.rows.filter((r) => r.client === "codex");
+    for (const r of rows) {
+        r.codexProfile = profile;
+        r.metrics.costUsd = null;
+    }
+    const report = () => pairedReport(ledger, runner, runner);
+    expect(report().scored).toBe(90);
+    expect(
+        report().groups.find((g) => g.client === "codex").metrics.costUsd,
+    ).toBeNull();
+    expect(
+        report().pairs.find((p) => p.client === "codex").deltas.costUsd,
+    ).toBeNull();
+    for (const bad of [
+        { costUsd: 0 },
+        { costUsd: undefined },
+        { wallMs: 0 },
+        { outputTokens: 0 },
+    ]) {
+        const original = rows[0].metrics;
+        rows[0].metrics = { ...original, ...bad };
+        expect(report().scored).toBe(89);
+        rows[0].metrics = original;
+    }
+    rows[0].codexProfile = "d".repeat(64);
+    expect(report().scored).toBe(89);
+    rows[0].codexProfile = profile;
+    ledger.rows[0].metrics.costUsd = null;
+    expect(report().scored).toBe(89);
+    delete ledger.plan.codexProfile;
+    expect(report().scored).toBe(44);
+    ledger.plan.mode = "api";
+    delete ledger.plan.profile;
+    expect(report().scored).toBe(44);
+});

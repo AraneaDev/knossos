@@ -63,6 +63,12 @@ function verifiedPlan(plan, runner, candidate) {
     if (plan.mode === "subscription" && /^[a-f0-9]{64}$/.test(plan.profile))
         canonical.profile = plan.profile;
     else if (plan.mode !== "api") return null;
+    if (
+        plan.mode === "subscription" &&
+        typeof plan.codexProfile === "string" &&
+        /^[a-f0-9]{64}$/.test(plan.codexProfile)
+    )
+        canonical.codexProfile = plan.codexProfile;
     return isDeepStrictEqual(plan, canonical) ? canonical : null;
 }
 
@@ -74,7 +80,7 @@ const excluded = (unit, status) => ({
 });
 function accepted(unit, row, plan) {
     if (!row) return excluded(unit, "unavailable");
-    if (!validRow(row, unit, plan.budgets[unit.client], true))
+    if (!validRow(row, unit, plan.budgets[unit.client], true, plan))
         return excluded(unit, "invalid-evidence");
     if (row.status !== "ok") return excluded(unit, row.status);
     const { metrics: m, outcomes: o, clientVersion, graphVersion } = row;

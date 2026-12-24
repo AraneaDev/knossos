@@ -287,3 +287,49 @@ it("rejects degraded or empty PHP benchmark graphs before a model call", async (
         ).toThrow();
     }
 });
+
+it.each(["ok", "api", "zero", "drift", "absent", "empty"])(
+    "checks Codex subscription evidence (%s)",
+    async (issue) => {
+        const { args, deps, session, init, result } = await setup();
+        const codexProfile = "c".repeat(64);
+        const caps = {
+            version: "2.1.1",
+            hostAllowed: true,
+            freshSession: true,
+            isolatedProfile: true,
+            strictTools: true,
+            readOnly: true,
+            subscriptionProfile: codexProfile,
+        };
+        deps.codexHost = { capabilities: async () => caps, openFresh: session };
+        init.subscriptionProfile = codexProfile;
+        init.apiKeySource = "none";
+        result.total_cost_usd = null;
+        const run = () =>
+            runTrial({ ...args, client: "codex", codexProfile }, deps);
+        if (issue === "api") init.apiKeySource = "env";
+        if (issue === "zero") result.total_cost_usd = 0;
+        if (issue === "absent") delete result.total_cost_usd;
+        if (issue === "empty") result.usage.input_tokens = 0;
+        if (issue === "drift") caps.subscriptionProfile = "f".repeat(64);
+        const actual = await run();
+        if (issue !== "ok") {
+            expect(actual.status).toBe(
+                issue === "drift" ? "unavailable" : "missing-usage",
+            );
+            if (issue === "drift") expect(session).not.toHaveBeenCalled();
+            return;
+        }
+        expect(actual).toMatchObject({
+            status: "ok",
+            codexProfile,
+            metrics: {
+                costUsd: null,
+                inputTokens: 2,
+                outputTokens: 1,
+                wallMs: 4,
+            },
+        });
+    },
+);

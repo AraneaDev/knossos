@@ -435,7 +435,11 @@ export async function readiness(run, candidate) {
     );
     let control;
     try {
-        control = await repositoryEvidence(input, candidate);
+        control = await repositoryEvidence(
+            input,
+            candidate,
+            checks.matchedBaseline,
+        );
     } catch {
         blockers.push("repository validation");
     }
@@ -458,6 +462,9 @@ export async function readiness(run, candidate) {
         candidate,
         baseline: ORIGINAL,
         optimizationBaseline,
+        ...(control?.matchedBaseline
+            ? { matchedBaseline: control.matchedBaseline }
+            : {}),
         reviewedRegressions: regressions ?? null,
         blockers,
         inputs,

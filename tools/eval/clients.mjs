@@ -23,7 +23,7 @@ export const REPOSITORY_TOOLS = ["Read", "Glob", "Grep"];
 const exec = promisify(execFile);
 const gateway = fileURLToPath(new URL("./trial-graph.mjs", import.meta.url));
 const handoff =
-    "Open a fresh desktop-supported Codex session with an isolated profile, read-only fixture access and only the specified MCP configuration. Verify client version, tool inventory and usage before accepting results.";
+    "Open a fresh Codex session on a verified host with an isolated profile, read-only fixture access and only the specified MCP configuration. Verify client version, tool inventory and usage before accepting results.";
 const unavailable = (reason) => ({
     status: "unavailable",
     reason,
@@ -200,8 +200,15 @@ function assess(output, context) {
             usage?.cache_creation_input_tokens ?? 0,
             output.wallMs,
         ].every((n) => Number.isSafeInteger(n) && n >= 0) ||
-        !Number.isFinite(result.total_cost_usd) ||
-        result.total_cost_usd < 0
+        (context.codexProfile
+            ? result.total_cost_usd !== null ||
+              init.apiKeySource !== "none" ||
+              init.subscriptionProfile !== context.codexProfile ||
+              !usage.output_tokens ||
+              !(usage.input_tokens || usage.cache_read_input_tokens) ||
+              !output.wallMs
+            : !Number.isFinite(result.total_cost_usd) ||
+              result.total_cost_usd < 0)
     )
         return { status: "missing-usage", reason: "missing tokens or cost" };
     if (paired) {
@@ -222,15 +229,17 @@ function assess(output, context) {
     return { record };
 }
 
-// A desktop bridge must attest these properties before receiving any prompt.
+// A client bridge must attest these properties before receiving any prompt.
 // It supplies fresh sessions normalized to the harness's stream events. The
 // standalone CLI has no such bridge and never launches a Codex subprocess.
 async function adapter(client, deps, options) {
     if (client === "codex") {
-        const bridge = deps.desktop;
+        const bridge = deps.codexHost ?? deps.desktop;
         const caps = await bridge?.capabilities();
         if (
             !caps?.version ||
+            (options.codexProfile !== undefined &&
+                caps.subscriptionProfile !== options.codexProfile) ||
             caps.hostAllowed !== true ||
             caps.freshSession !== true ||
             caps.isolatedProfile !== true ||
@@ -302,6 +311,7 @@ async function runPrepared(
         checkout,
         budget,
         paired,
+        codexProfile,
         subscription,
     },
     deps,
@@ -311,6 +321,10 @@ async function runPrepared(
         !["none", "original", "candidate"].includes(condition) ||
         !fixture?.scoringPath ||
         task !== fixture.id ||
+        (codexProfile !== undefined &&
+            (client !== "codex" ||
+                typeof codexProfile !== "string" ||
+                !/^[a-f0-9]{64}$/.test(codexProfile))) ||
         !budget?.model ||
         !budget.effort ||
         !Number.isFinite(budget.budgetUsd) ||
@@ -356,6 +370,7 @@ async function runPrepared(
             : { ...env };
         stage = "client isolation";
         const selected = await adapter(client, deps, {
+            codexProfile,
             cwd,
             env: clientEnv,
             timeout: budget.timeoutMs,
@@ -391,6 +406,7 @@ async function runPrepared(
         const sessions = [];
         const metadata = {
             clientVersion: selected.version,
+            ...(codexProfile ? { codexProfile } : {}),
             build: null,
             graphVersion: null,
         };
@@ -400,7 +416,7 @@ async function runPrepared(
             cacheCreationTokens: 0,
             outputTokens: 0,
             wallMs: 0,
-            costUsd: 0,
+            costUsd: codexProfile ? null : 0,
         };
         for (const [index, text] of fixture.prompts.entries()) {
             stage = "fixture";
@@ -411,8 +427,10 @@ async function runPrepared(
                 : question;
             const remaining = {
                 ...budget,
-                subscription: subscribed,
-                budgetUsd: budget.budgetUsd - metrics.costUsd,
+                subscription: subscribed || !!codexProfile,
+                budgetUsd: codexProfile
+                    ? budget.budgetUsd
+                    : budget.budgetUsd - metrics.costUsd,
                 timeoutMs: budget.timeoutMs - metrics.wallMs,
             };
             if (remaining.budgetUsd <= 0 || remaining.timeoutMs <= 0)
@@ -470,7 +488,7 @@ async function runPrepared(
                 cwd,
                 model: budget.model,
                 paired,
-                subscription: subscribed,
+                subscription: subscribed || !!codexProfile,
                 project: graph?.project,
                 boundSnapshot: graph?.boundSnapshot,
                 optionalBound: bound && deps.optionalBound === true,
@@ -512,17 +530,13 @@ async function runPrepared(
             metrics.cacheCreationTokens += r.cacheCreationTokens;
             metrics.outputTokens += r.outputTokens;
             metrics.wallMs += output.wallMs;
-            metrics.costUsd += r.costUsd;
-            if (
-                metrics.costUsd > budget.budgetUsd ||
-                metrics.wallMs > budget.timeoutMs
-            )
+            if (!codexProfile) metrics.costUsd += r.costUsd;
+            const overBudget =
+                metrics.costUsd !== null && metrics.costUsd > budget.budgetUsd;
+            if (overBudget || metrics.wallMs > budget.timeoutMs)
                 return {
                     ...metadata,
-                    status:
-                        metrics.costUsd > budget.budgetUsd
-                            ? "budget"
-                            : "timeout",
+                    status: overBudget ? "budget" : "timeout",
                     reason: "trial limit exceeded",
                     metrics: null,
                 };

@@ -28,7 +28,7 @@ Never run paid trials in CI. The CLI blocks execution when CI or GITHUB_ACTIONS 
 --claude-model "$CLAUDE_MODEL" --codex-model "$CODEX_MODEL" --execute
 ```
 
-Claude Code must be on PATH with an isolated ANTHROPIC_API_KEY in the process environment. Avoid user profiles. The adapter checks the reported model and tools. These restrictions do not provide OS sandboxing. Codex requires a supported isolated desktop bridge. Until one is available its rows remain unavailable. For a future handoff, use a fresh desktop session with an isolated profile, read-only fixture access and only the specified MCP configuration. Verify version, tools and usage. Never spawn another Codex process against an active chat.
+Claude Code must be on PATH with an isolated ANTHROPIC_API_KEY in the process environment. Avoid user profiles. The adapter checks the reported model and tools. These restrictions do not provide OS sandboxing. Codex requires an isolated host supplied as `deps.codexHost` or the existing `deps.desktop` adapter. Without a verified host its rows remain unavailable. Use a fresh session with an isolated profile, read-only fixture access and only the specified MCP configuration. Verify version, tools and usage. Never spawn another Codex process against an active chat.
 
 Each completed trial atomically updates `trials.json` in the output directory. Resume with the identical invocation. The lock prevents concurrent runs. A changed plan, runner revision or build requires a new directory. The first unfinished trial starts from a new fixture even after an interrupted rename. A hard kill can leave a temporary fixture behind. Check for any surviving client before resuming.
 
@@ -49,7 +49,7 @@ Repeat the explicit opt-in only with authorization for this new block. Rotate no
 
 The API invocation above stays separate. For a subscription block use both options below in the same invocation. Never run either mode in CI. Obtain explicit owner authorization first. Use an already authenticated, isolated Claude Code Pro or Max profile provisioned specifically for this block in a private, owner-only directory named `/tmp/knossos-subscription-*`. Do not use a normal user profile, copy credentials, configure API keys, or share the directory with another process. Remove inherited Anthropic, Claude provider, OAuth and config variables. The runner rejects aliases, settings, hooks and symlinks. Keep the profile outside the output and checkout directories.
 
-The owner must verify usage credits are disabled for the active account before every invocation, including resumes. Auth status can verify subscription type but cannot attest this setting. If uncertain, **do not execute**. The client cost estimate is a comparison budget and cannot enforce a billing cap. The profile remains local and the ledger pins a salted fingerprint of the directory, account and subscription. The runner checks identity on every resume and before each prompt. Missing account evidence or a changed account stops the block. The subscription adapter uses the directory directly with an isolated home, restricted client, disabled memory and strict tool inventory. It refuses to switch to API mode when checks fail.
+Confirm usage credits are disabled for the authorized account. Recheck if the account or billing settings change. Auth status can verify subscription type but cannot attest this setting. If uncertain, **do not execute**. The client cost estimate is a comparison budget and cannot enforce a billing cap. The profile remains local and the ledger pins a salted fingerprint of the directory, account and subscription. The runner checks identity on every resume and before each prompt. Missing account evidence or a changed account stops the block. The subscription adapter uses the directory directly with an isolated home, restricted client, disabled memory and strict tool inventory. It refuses to switch to API mode when checks fail.
 
 ```sh
 node tools/eval/workflow-run.mjs trials --stage candidate \
@@ -244,3 +244,36 @@ coverage is unknown
 through this lookup, so verify partial results in source. Fall back to
 native search on error or version drift. Include selection and discovery
 time when measuring any savings. This mode is separate from scored trials.
+
+### Subscription Codex evidence
+
+An isolated host can supply a pinned 64-character lowercase hexadecimal
+`codexProfile` alongside the Claude profile on a subscription plan. The
+host must attest that profile before each session, restrict the tools and
+worktree, verify the client version, and report no API key source. Record
+positive measured input, output and elapsed milliseconds. Record the
+unavailable dollar amount explicitly as `null`. Omitted amounts, zero-dollar
+substitutes, API fallback and identity drift invalidate the trial. API runs
+still require a verified cost. Never store credentials in a report.
+
+### Comparing the Rust coverage change
+
+Retain the original phase 8 comparison in `frozen/`. To measure with the
+same Rust scanner on both sides, supply the additional control
+`80d0f273660bfa22380047e8e8398baca0433190` as `matchedBaseline` in
+`checks.json`. Include its validated workload and comparison in `matched/`.
+The control is a detached local child of phase 8. Its tree is
+`eb1c63d0add198c168880359f14362a3354e5d6e`. Recreate it in a disposable
+clone at phase 8 by taking `workers/rust` from `041ab0e3` and applying
+only the three `src/` diffs from that commit with one line of context.
+The author and committer are both `Knossos local comparison <local@localhost>`
+at `1798112810 +0100`. Use the one-line commit message
+`Offline control only: phase 8 plus matching Rust scanner and Rust response policy`.
+
+Include the JSON returned by `coverageDelta` for the two controls in
+`rust-coverage.json`. Pin all three additional input digests. The checker
+rebuilds each workload, checks the reviewed changes in graph sizes, omissions
+and response digests, and requires identical answer facts across controls.
+Use the matched workload and control for both performance drivers. The final
+candidate must match all responses and coverage counts of that control.
+Report the graph changes separately from the timing and resource results.

@@ -490,3 +490,50 @@ it("joins synthetic evidence into a ready owner review without contacting a remo
         reviewedRegressions: { timing: 1, resources: 1 },
     });
 }, 30000);
+
+it("requires a pinned, independently validated control when comparing Rust coverage", async () => {
+    const { repositoryEvidence } = await import("./readiness-performance.mjs");
+    const { input } = await repositories(baseline, candidate);
+    await expect(
+        repositoryEvidence(input, candidate, "b".repeat(40)),
+    ).rejects.toThrow();
+    await expect(
+        repositoryEvidence(
+            input,
+            candidate,
+            "80d0f273660bfa22380047e8e8398baca0433190",
+        ),
+    ).rejects.toThrow();
+});
+
+it("reports only coverage and digest changes and rejects altered facts or missing scans", async () => {
+    const { coverageDelta } = await import("./readiness-performance.mjs");
+    const { json } = await repositories(baseline, candidate);
+    const a = json("frozen/candidate.json"),
+        b = json("frozen/candidate.json");
+    const r = b.rows[0],
+        s = b.scans[0];
+    const previous = r.semanticHash;
+    r.semanticHash = "b".repeat(64);
+    s.envelope.data.edges = 10;
+    expect(coverageDelta(a, b)).toEqual({
+        answers: [
+            [r.target, r.caseId, r.mode, r.transport, previous, r.semanticHash],
+        ],
+        scans: [
+            [
+                s.target,
+                s.mode,
+                s.commit,
+                "edges",
+                a.scans[0].envelope.data.edges,
+                10,
+            ],
+        ],
+    });
+    r.facts = ["unreviewed"];
+    expect(() => coverageDelta(a, b)).toThrow();
+    b.rows[0] = a.rows[0];
+    b.scans.pop();
+    expect(() => coverageDelta(a, b)).toThrow();
+});

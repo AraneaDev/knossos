@@ -15,10 +15,13 @@ import {
 } from "./performance-workload.mjs";
 
 export const optimizationBaseline = "5dd769446ef2c6aba4e6700184be249b9d26375d";
+// Detached phase 8 control with the Rust worker and Rust response policy
+// from 041ab0e3. This control is additional evidence, never a new phase 8 pin.
+const rustControl = "80d0f273660bfa22380047e8e8398baca0433190";
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 /** Repeat private scoring, preserving every reviewed disposition and recorded input digest. */
-export async function repositoryEvidence(input, candidate) {
+export async function repositoryEvidence(input, candidate, matchedBaseline) {
     assert.notEqual(candidate, optimizationBaseline);
     const load = async (name, analyzer) => {
         const bytes = input(name + "/workload.json");
@@ -36,7 +39,28 @@ export async function repositoryEvidence(input, candidate) {
         );
         return { workload, frozen: rebuilt.candidate, sha256: hash(bytes) };
     };
-    const control = await load("frozen", optimizationBaseline);
+    const original = await load("frozen", optimizationBaseline);
+    let control = original;
+    if (matchedBaseline !== undefined) {
+        assert.equal(matchedBaseline, rustControl);
+        assert.notEqual(candidate, rustControl);
+        control = await load("matched", rustControl);
+        for (const key of ["manifest", "keys"])
+            assert.equal(
+                original.workload.inputs[key].sha256,
+                control.workload.inputs[key].sha256,
+            );
+        assert.deepEqual(original.workload.targets, control.workload.targets);
+        assert.deepEqual(original.workload.cases, control.workload.cases);
+        const delta = coverageDelta(original.frozen, control.frozen);
+        assert.equal(
+            hash(canonicalJson(delta)),
+            "d3bbf86f0f3af75064eb2b8f8bac34f0784081257339f12f94f14f6e98637c49",
+            "unreviewed phase 8 coverage change",
+        );
+        assert.deepEqual(JSON.parse(input("rust-coverage.json")), delta);
+        control.matchedBaseline = matchedBaseline;
+    }
     const final = await load("final", candidate);
     const { workload, frozen } = control;
     assert.equal(workload.targets.length, 5);
@@ -61,6 +85,62 @@ export async function repositoryEvidence(input, candidate) {
         );
     }
     return control;
+}
+
+/** Compare every response identity and coverage count across both controls.
+ * Retain changes in the report. The candidate must still match its control exactly. */
+export function coverageDelta(before, after) {
+    assert.equal(before.rows.length, 198);
+    assert.equal(after.rows.length, 198);
+    assert.equal(before.scans.length, 15);
+    assert.equal(after.scans.length, 15);
+    const answers = [],
+        scans = [];
+    for (const [i, row] of after.rows.entries()) {
+        const old = before.rows[i];
+        for (const k of [
+            "target",
+            "caseId",
+            "mode",
+            "transport",
+            "project_id",
+            "status",
+            "facts",
+            "tests",
+            "wiring",
+            "unresolved",
+        ])
+            assert.deepEqual(row[k], old[k], k);
+        if (row.semanticHash !== old.semanticHash)
+            answers.push([
+                row.target,
+                row.caseId,
+                row.mode,
+                row.transport,
+                old.semanticHash,
+                row.semanticHash,
+            ]);
+    }
+    for (const [i, scan] of after.scans.entries()) {
+        const old = before.scans[i];
+        for (const k of ["target", "mode", "commit", "tree"])
+            assert.equal(scan[k], old[k], k);
+        const a = old.envelope.data,
+            b = scan.envelope.data;
+        for (const k of ["files", "degraded_languages"])
+            assert.deepEqual(a[k], b[k], k);
+        for (const k of ["nodes", "edges", "left_out_files"])
+            if (a[k] !== b[k])
+                scans.push([
+                    scan.target,
+                    scan.mode,
+                    scan.commit,
+                    k,
+                    a[k],
+                    b[k],
+                ]);
+    }
+    return { answers, scans };
 }
 
 const drivers = {
@@ -112,7 +192,7 @@ function targetReads(result, options, frozen, arm) {
                       {
                           arm,
                           analyzer: options.analyzer,
-                          preOptimization: optimizationBaseline,
+                          preOptimization: options.baseline,
                       },
                   )
                 : result.rows.find(
@@ -179,7 +259,12 @@ function reproduce(input, block, control, plan, benchmark, pins) {
         for (const target of workload.targets) {
             const result = read("target-" + target.id);
             const cases = workload.cases.filter((c) => c.target === target.id);
-            targetReads(result, { target, cases, analyzer }, frozen, arm);
+            targetReads(
+                result,
+                { target, cases, analyzer, baseline: builds.baseline },
+                frozen,
+                arm,
+            );
             if (instrumented) resources(result);
             targets.set(target.id, result);
         }
@@ -221,7 +306,9 @@ export function performanceEvidence(
 ) {
     assert(pins, "missing standalone seeded corpus");
     const counts = {};
-    const builds = { baseline: optimizationBaseline, candidate };
+    const baseline = control.matchedBaseline ?? optimizationBaseline;
+    assert([optimizationBaseline, rustControl].includes(baseline));
+    const builds = { baseline, candidate };
     let machine;
     const answers = new Map();
     assert(Array.isArray(reviews));
@@ -230,7 +317,7 @@ export function performanceEvidence(
         const bytes = input(block + "/summary.json");
         const plan = JSON.parse(bytes);
         assert.deepEqual(plan.builds, builds);
-        assert.equal(plan.preOptimization, optimizationBaseline);
+        assert.equal(plan.preOptimization, baseline);
         assert.equal(plan.allowNewBaseline, false);
         assert.equal(plan.sha256, control.sha256);
         assert.equal(plan.smallSample, true);
