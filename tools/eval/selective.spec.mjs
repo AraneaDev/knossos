@@ -110,7 +110,17 @@ it("offers only a pinned two-hop trace on fresh exact roots and refuses later dr
             (await request("tools/call", { ...trace, name: "scan_project" }))
                 .error,
         ).toBeTruthy();
-        const result = (await request("tools/call", trace)).result;
+        const scoped = (file) =>
+            request("tools/call", {
+                ...trace,
+                arguments: { ...trace.arguments, caller_file: file },
+            });
+        expect((await scoped("../escape.rs")).error).toBeTruthy();
+        expect(
+            JSON.parse((await scoped("elsewhere.php")).result.content[0].text)
+                .usages,
+        ).toEqual([]);
+        const result = (await scoped("example.php")).result;
         expect(result.structuredContent).toBeUndefined();
         const answer = JSON.parse(result.content[0].text);
         expect(answer.state).toBe("partial");

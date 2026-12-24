@@ -7,16 +7,19 @@ const identified = (n) =>
     n.canonical_name.trim();
 export async function traceCallers(
     root,
-    { prior = 0, leftOut, rootId },
+    { prior = 0, leftOut, rootId, callerFile },
     request,
 ) {
     const reasons = new Set(),
         usages = [],
-        pending = new Map();
+        pending = new Map(),
+        leads = [],
+        candidates = new Map();
     if (leftOut !== 0)
         reasons.add(leftOut > 0 ? "omitted_files" : "unknown_scan_coverage");
     let count = prior;
-    async function expand(symbol, hop, expected) {
+    let choices;
+    async function expand(symbol, hop, expected, inherited = false) {
         if (count >= 12) {
             reasons.add("request_limit");
             return;
@@ -36,6 +39,16 @@ export async function traceCallers(
                 reasons.add(reason);
         }
         if (r.data.ambiguous || !identified(target) || !Array.isArray(rows)) {
+            if (
+                hop === 1 &&
+                r.data.ambiguous &&
+                Array.isArray(r.data.candidates)
+            ) {
+                choices = r.data.candidates
+                    .filter(identified)
+                    .slice(0, 8)
+                    .map((x) => x.canonical_name);
+            }
             if (r.answer.state === "complete") reasons.add("unresolved");
             return;
         }
@@ -53,15 +66,18 @@ export async function traceCallers(
         )
             reasons.add("truncated");
         for (const row of rows) {
+            if (callerFile && row.path && row.path !== callerFile) continue;
             if (usages.length >= 100) {
                 reasons.add("site_limit");
                 break;
             }
+            const uncertain = inherited || row.confidence === "probable";
+            if (uncertain) reasons.add("uncertain_dispatch");
             const caller = row.source;
             if (
                 row.kind !== "calls" ||
                 row.via_supertype ||
-                row.confidence !== "certain"
+                !["certain", "probable"].includes(row.confidence)
             ) {
                 reasons.add("uncertain_dispatch");
                 continue;
@@ -75,7 +91,12 @@ export async function traceCallers(
                 reasons.add("unlocated_caller");
                 continue;
             }
-            usages.push({
+            if (uncertain && leads.length >= 100) {
+                reasons.add("site_limit");
+                continue;
+            }
+            (uncertain ? leads : usages).push({
+                ...(uncertain ? { path_confidence: "probable" } : {}),
                 hop,
                 caller: caller.canonical_name,
                 callee: target.canonical_name,
@@ -85,7 +106,7 @@ export async function traceCallers(
             if (hop === 1 && caller.id !== target.id) {
                 if (!["function", "method"].includes(caller.kind))
                     reasons.add("unsupported_caller");
-                else pending.set(caller.id, caller);
+                else (uncertain ? candidates : pending).set(caller.id, caller);
             }
         }
         return target;
@@ -98,7 +119,27 @@ export async function traceCallers(
         }
         await expand(caller.id, 2, caller);
     }
+    for (const caller of candidates.values()) {
+        if (pending.has(caller.id)) continue;
+        if (usages.length + leads.length >= 100) {
+            reasons.add("site_limit");
+            break;
+        }
+        await expand(caller.id, 2, caller, true);
+    }
+    if (usages.length + leads.length > 100) {
+        reasons.add("site_limit");
+        leads.length = 100 - usages.length;
+    }
     return {
+        ...(callerFile && { caller_file: callerFile }),
+        ...(choices?.length && { choices }),
+        ...(leads.length
+            ? {
+                  leads,
+                  warning: "Verify every hop in leads against source.",
+              }
+            : {}),
         state: !resolved
             ? "inconclusive"
             : reasons.size

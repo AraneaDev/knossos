@@ -10,6 +10,8 @@
 //! whether it exists or not: an edit to one, its deletion, or a file added at
 //! one of those paths can change the answer.
 
+mod custom_targets;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::resolve::module_path_in_crate;
@@ -62,6 +64,7 @@ pub struct Layout {
     /// `src/net_tests.rs` in `crate::net::tests`, not in a `crate::net_tests`
     /// its path spells. `cfg` alternatives (`#[cfg(unix)] #[path = "unix.rs"]
     /// mod native;` beside a Windows one) place two files in one module.
+    /// Custom Cargo targets also register their reachable paths here.
     /// Read from the project's files by [`place_path_modules`].
     pub placements: BTreeMap<String, String>,
     /// The files a `#[path]` declaration loads, which keep the files their
@@ -78,7 +81,8 @@ pub struct Layout {
     /// `super` in it counts from. Read by [`place_path_modules`].
     pub declared_at: BTreeMap<String, String>,
     /// Files that look like standalone Cargo targets by convention but
-    /// another root loads with `mod`, mapped to all such declaring files.
+    /// another root loads with `mod`, plus children of custom targets.
+    /// For custom targets two distinct parents suffice to rule out a unique root.
     pub target_parents: BTreeMap<String, BTreeSet<String>>,
 }
 
@@ -417,6 +421,7 @@ impl Layout {
         placed.declared_at =
             self.root_children_declared_apart(declarations, &mut placed.target_parents);
 
+        placed.index_custom_targets(declarations);
         placed
     }
 

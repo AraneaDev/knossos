@@ -91,8 +91,14 @@ function check(args) {
         throw Error("Invalid query");
 }
 
-export async function inspect(args, { project, snapshot, leftOut }, call) {
+export async function inspect(
+    args,
+    { project, snapshot, leftOut, callerFile },
+    call,
+) {
     check(args);
+    if (callerFile !== undefined && !validFile(callerFile))
+        throw Error("Invalid caller file");
     if (!project || !snapshot) throw Error("Missing scope");
     const { symbol, max_depth = 12 } = args;
     let { files } = args;
@@ -153,6 +159,7 @@ export async function inspect(args, { project, snapshot, leftOut }, call) {
                 resolved.symbol,
                 {
                     prior,
+                    callerFile,
                     leftOut,
                     rootId: args.declaration ? resolved.symbol : undefined,
                 },
@@ -240,6 +247,7 @@ export function present(body) {
     const view = globalThis.structuredClone(body);
     for (const [section, key] of [
         [view.callers, "usages"],
+        [view.callers, "leads"],
         [view.tests, "test_files"],
         [view.tests, "test_files_via_wiring"],
     ]) {
@@ -290,6 +298,11 @@ async function serve([
                   additionalProperties: false,
                   required: ["symbol"],
                   properties: {
+                      caller_file: {
+                          type: "string",
+                          description:
+                              "Restrict both hops to this repository-relative file.",
+                      },
                       symbol: tool.inputSchema.properties.symbol,
                       declaration: tool.inputSchema.properties.declaration,
                   },
@@ -346,11 +359,18 @@ async function serve([
                         throw Error("Invalid trace arguments");
                     const evidence = await inspect(
                         traceOnly
-                            ? { ...params.arguments, caller_depth: 2 }
+                            ? {
+                                  symbol: params.arguments.symbol,
+                                  declaration: params.arguments.declaration,
+                                  caller_depth: 2,
+                              }
                             : params.arguments,
                         {
                             project,
                             snapshot,
+                            callerFile: traceOnly
+                                ? params.arguments.caller_file
+                                : undefined,
                             leftOut:
                                 coverage === undefined || coverage === "unknown"
                                     ? undefined

@@ -317,7 +317,11 @@ impl Walk<'_> {
         Some(match self.declarations.get(&target) {
             Some(1) => Some((target, false)),
             Some(_) => None,
-            None => Some((target, true)),
+            None => {
+                let exported = self.exported(target.clone());
+                let confirmed = exported != target && self.declarations.get(&exported) == Some(&1);
+                Some((target, !confirmed))
+            }
         })
     }
 

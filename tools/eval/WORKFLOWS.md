@@ -197,7 +197,7 @@ For non-unique names, supply the optional `declaration` object with a repository
 
 The diagnostic output may encode repeated caller and test rows as `{columns, rows}` when that saves bytes. Pair each row with its column names in order. Preserve duplicate rows since multiple invocations can share a line. Smaller wire payloads do not imply smaller prompt caches.
 
-For a two-hop experiment, use a symbol with `caller_depth: 2` and no files. The first hop lists callers of the symbol and the second lists callers of those callers. Only certain static call edges are followed. Rows retain the hop, canonical caller and callee, path and line. The gateway expands each ID once and caps the entire call at 12 internal requests and 100 sites. Check partial or inconclusive results against source, including unknown scan coverage.
+For a two-hop experiment, use a symbol with `caller_depth: 2` and no files. The first hop lists callers of the symbol and the second lists callers of those callers. Only certain static paths appear in `usages`. Paths containing a probable edge are returned separately as `leads` and require verification in source. Confirmed callers have priority within both limits. Rows retain the hop, canonical caller and callee, path and line. The gateway expands each ID once and caps the entire call at 12 internal requests and 100 sites. Check partial or inconclusive results against source, including unknown scan coverage.
 
 For voluntary usage experiments, set `bound: true` and `optionalBound: true` in the paired Claude runner dependencies. Pass the same question to both conditions. Native evidence can satisfy a connected assisted session without any graph calls. Connection, scope, snapshot and successful evidence checks still apply. Read each record's `adoption` fields for availability, use and separate native and graph counts. Retain all verified pairs even when the tool was unused. Directed runs keep their existing graph requirement.
 
@@ -233,8 +233,14 @@ units default to native search. Only eligible prompts incur an index check.
 A missing, stale, unverified or mismatched index leaves the map empty. The
 selector never scans, sends the question to a model or launches a client.
 
-The single optional tool pins the worktree and snapshot. Its compact text
-reply contains caller evidence and limitations. Scan coverage is unknown
+The single optional tool pins the worktree and snapshot. Supply `caller_file`
+to restrict both hops to a repository-relative path. An ambiguous symbol
+can return up to eight qualified names in `choices`. Confirm the owner
+before retrying with a qualified name or declaration. Never promote a
+probable lead to a confirmed call without checking the source.
+
+The compact text reply contains caller evidence and limitations. Scan
+coverage is unknown
 through this lookup, so verify partial results in source. Fall back to
 native search on error or version drift. Include selection and discovery
 time when measuring any savings. This mode is separate from scored trials.

@@ -370,8 +370,8 @@ fn walk_one(
     // before. Listing every candidate root for every target is quadratic
     // and still misses newly created roots.
     // A target that never consulted its root can keep ordinary direct reads.
-    contribution.reads_partial =
-        scope.crate_module.was_consulted() && layout.is_inferred_target(relative);
+    contribution.reads_partial = scope.crate_module.was_consulted()
+        && (layout.is_inferred_target(relative) || layout.target_parents.contains_key(relative));
     (contribution, placed)
 }
 
