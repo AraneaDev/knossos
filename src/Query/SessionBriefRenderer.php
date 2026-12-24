@@ -41,13 +41,8 @@ final readonly class SessionBriefRenderer
         'unscanned' => 210,
     ];
 
-    /**
-     * The line that sends a session to the graph, written as a standing
-     * instruction and naming the tools, since a ToolSearch needs a name. It
-     * sits straight after the verdict and identity: said last, under the hubs,
-     * agents read past it and grepped.
-     */
-    public const POINTER = 'Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.';
+    /** Keep the native fallback visible even when the brief is truncated. */
+    public const POINTER = 'Use native search by default for direct calls, imports and simple lookups. For two-hop callers on a fresh index, consider list_usages. Verify partial results in source. See the `knossos:graph` skill.';
 
     /**
      * The note rule, said where a session takes its instructions. Said only in

@@ -322,7 +322,8 @@ async function serve([
                             ? "Use trace_callers for two-hop dependency questions. Use native search for simple lookups."
                             : "The scanned project is already selected. Use inspect_change directly. Results are static evidence only.",
                     };
-                    writeFileSync(receipt, discovery.serverInfo.version);
+                    if (receipt)
+                        writeFileSync(receipt, discovery.serverInfo.version);
                 } else if (method === "ping") reply.result = {};
                 else if (method === "tools/list")
                     reply.result = { tools: [active] };
@@ -351,7 +352,7 @@ async function serve([
                             project,
                             snapshot,
                             leftOut:
-                                coverage === undefined
+                                coverage === undefined || coverage === "unknown"
                                     ? undefined
                                     : Number(coverage),
                         },
@@ -367,20 +368,24 @@ async function serve([
                         },
                     );
                     const body = present(evidence);
-                    const text = JSON.stringify(body);
-                    appendFileSync(
-                        receipt + ".sizes",
-                        JSON.stringify({
-                            name: active.name,
-                            before,
-                            after: Buffer.byteLength(text),
-                            queries: seq - start,
-                        }) + "\n",
-                        { mode: 0o600 },
-                    );
+                    // An interactive trace has no benchmark receipt. The client
+                    // already knows the scope and needs only one copy of the answer.
+                    const compact = traceOnly && !receipt;
+                    const text = JSON.stringify(compact ? body.callers : body);
+                    if (receipt)
+                        appendFileSync(
+                            receipt + ".sizes",
+                            JSON.stringify({
+                                name: active.name,
+                                before,
+                                after: Buffer.byteLength(text),
+                                queries: seq - start,
+                            }) + "\n",
+                            { mode: 0o600 },
+                        );
                     reply.result = {
                         content: [{ type: "text", text }],
-                        structuredContent: body,
+                        ...(!compact && { structuredContent: body }),
                     };
                 } else
                     reply.error = {

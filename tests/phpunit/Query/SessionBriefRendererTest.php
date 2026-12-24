@@ -439,7 +439,7 @@ final class SessionBriefRendererTest extends TestCase
                 str_contains($text, "\nKnossos project_1b4f41 (Knossos-MCP), rooted at " . $root . '. ' . $claim . "\n"),
                 $text,
             );
-            assertSame(true, str_starts_with(explode("\n", $text)[2], 'Ask the graph before grepping, a standing instruction'), $text);
+            assertSame(true, str_starts_with(explode("\n", $text)[2], 'Use native search by default'), $text);
             assertSame(false, str_contains($text, 'A long rule that cannot fit.'), $text);
         }
     }

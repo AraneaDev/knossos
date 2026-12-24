@@ -23,7 +23,7 @@ use ReflectionClassConstant;
  */
 final class SessionBriefRendererBoundaryTest extends KnossosTestCase
 {
-    private const POINTER = 'Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.';
+    private const POINTER = 'Use native search by default for direct calls, imports and simple lookups. For two-hop callers on a fresh index, consider list_usages. Verify partial results in source. See the `knossos:graph` skill.';
 
     /** @return iterable<string, array{int|null, string}> */
     public static function ages(): iterable

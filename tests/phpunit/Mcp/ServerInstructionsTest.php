@@ -91,6 +91,7 @@ final class ServerInstructionsTest extends KnossosTestCase
         $listed = array_column($server->handle(['jsonrpc' => '2.0', 'id' => 2, 'method' => 'tools/list', 'params' => []])['result']['tools'], 'name');
 
         foreach (['instructions' => $init['result']['instructions'], 'pointer' => SessionBriefRenderer::POINTER] as $where => $text) {
+            self::assertStringContainsString('Use native search by default', $text);
             preg_match_all('/(?<![\w])[a-z]+(?:_[a-z]+)+(?![\w])/', $text, $names);
             $names = array_diff($names[0], ['project_id', 'include_roots']);
             assertSame(true, $names !== [], "no tool names found in the {$where}");

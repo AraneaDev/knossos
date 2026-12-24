@@ -1,12 +1,16 @@
 ---
 name: graph
-description: Use Knossos to find callers and dependants before editing a symbol, check test doubles before a signature change, audit tests afterward, select tests, trace a request or bug, plan a new file, review a diff before pushing, or record architectural facts for later sessions. Graph results include file and line evidence.
+description: Use Knossos for two-hop caller chains or explicit graph tasks to check test doubles before a signature change, audit tests afterward, select tests, trace a request or bug, plan a new file, review a diff before pushing, or record architectural facts for later sessions. Graph results include file and line evidence.
 ---
 
-# Asking the graph instead of reading the tree
+# Choosing when to use Knossos
 
 Knossos maps PHP, Python, JavaScript, TypeScript and Rust with file and line
-evidence. Call `list_projects` with `path` set to the absolute active worktree
+evidence. Use native search by default for direct callers, imports and simple
+lookups. Skip discovery for those tasks. Consider the graph for callers of
+callers on a fresh index. Verify partial evidence in source.
+
+When using Knossos, call `list_projects` with `path` set to the absolute active worktree
 directory under an allowed root. Confirm an ancestor match. Ask which root to
 use if ambiguous. Never guess from a project name or unscoped inventory.
 Read `knossos://{project_id}/brief` or run `knossos session-brief <path>` locally
@@ -43,11 +47,11 @@ Session setup is optional. For Claude Code only,
   dependant toward the target using actual hop evidence. Review CLI actions
   for authorization. Scan a missing graph only with permission.
 
-## Route these questions to the graph
+## Tools for graph tasks
 
 | About to                                       | Ask instead                                                |
 | ---------------------------------------------- | ---------------------------------------------------------- |
-| grep for callers of a symbol                   | `list_usages`, exact call sites with line numbers          |
+| follow callers across two hops                 | `list_usages`, exact call sites with line numbers          |
 | guess what a change breaks                     | `impact_analysis`, dependants with confidence and evidence |
 | read several files to trace a request path     | `explain_flow`                                             |
 | decide where a new file belongs                | `suggest_location`                                         |
@@ -56,7 +60,7 @@ Session setup is optional. For Claude Code only,
 | see how to call a function without opening it  | `find_component`: its `signature` line                     |
 | read a file's callers before editing it        | `file_context`, boundary, rules, dependents, tests         |
 | find files that often change together          | `file_history`, historical leads only                      |
-| grep for a term no symbol is named after       | `search_architecture`, which also searches note text       |
+| search architectural notes                     | `search_architecture`, which also searches note text       |
 | find what has no test before changing it       | `untested_code`, files or functions no test reaches        |
 | trust a green suite after changing a signature | `audit_tests`, stale mocks and assertions that cannot fail |
 | create a file                                  | `creation_brief`, call it before you write the first line  |

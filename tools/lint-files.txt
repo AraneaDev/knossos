@@ -2082,6 +2082,8 @@ js	tools/eval/report.spec.mjs
 js	tools/eval/rng.mjs
 js	tools/eval/run.mjs
 js	tools/eval/run.spec.mjs
+js	tools/eval/selective.mjs
+js	tools/eval/selective.spec.mjs
 js	tools/eval/session.mjs
 js	tools/eval/session.spec.mjs
 js	tools/eval/stats.mjs

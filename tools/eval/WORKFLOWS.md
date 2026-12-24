@@ -202,3 +202,39 @@ For a two-hop experiment, use a symbol with `caller_depth: 2` and no files. The 
 For voluntary usage experiments, set `bound: true` and `optionalBound: true` in the paired Claude runner dependencies. Pass the same question to both conditions. Native evidence can satisfy a connected assisted session without any graph calls. Connection, scope, snapshot and successful evidence checks still apply. Read each record's `adoption` fields for availability, use and separate native and graph counts. Retain all verified pairs even when the tool was unused. Directed runs keep their existing graph requirement.
 
 For the development-only discovery comparison, combine `traceOnly: true` with the bound optional mode. The server exposes only `trace_callers` with a required symbol and optional declaration. It always traces two hops. The client checks the selected tool inventory and verifies caller evidence for this interface. The standard gateway and directed trials are unchanged.
+
+### Opt-in session selection
+
+Use this experimental selector before starting a fresh session in a client
+that accepts an MCP server map. Supply the scanned worktree root and the
+directory containing its existing `knossos.sqlite`. Run from this checkout.
+
+```sh
+question='Who calls parse and who calls those functions?'
+printf '%s' "$question" | node tools/eval/selective.mjs /path/to/project /path/to/data
+```
+
+Pass the resulting JSON as the session's MCP configuration and the original
+question as its prompt. For example, in a dedicated Claude Code session with
+no plugin or hook that loads Knossos separately, use the following command.
+
+```sh
+config=$(printf '%s' "$question" | node /path/to/knossos/tools/eval/selective.mjs "$PWD" /path/to/data) &&
+    claude --strict-mcp-config --mcp-config "$config" -p "$question"
+```
+
+Strict mode excludes other configured MCP servers for this session. Keep
+normal sessions unchanged. An empty map does not unload an existing server.
+Do not persist the generated configuration or reuse it across tasks.
+
+The selector recognizes explicit English two-hop caller questions. Direct
+lookups, imports, unsupported phrasing and prompts over 8,192 UTF-16 code
+units default to native search. Only eligible prompts incur an index check.
+A missing, stale, unverified or mismatched index leaves the map empty. The
+selector never scans, sends the question to a model or launches a client.
+
+The single optional tool pins the worktree and snapshot. Its compact text
+reply contains caller evidence and limitations. Scan coverage is unknown
+through this lookup, so verify partial results in source. Fall back to
+native search on error or version drift. Include selection and discovery
+time when measuring any savings. This mode is separate from scored trials.

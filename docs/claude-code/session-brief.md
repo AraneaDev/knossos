@@ -10,7 +10,7 @@ files changed since its scan:
 ```text
 STALE (2 files, 1m). Run scan_project path=/home/me/shop first.
 Knossos project_b003edea9a1368da547daaad922429bad1e5828ffb41edda0e3e1fb8e4131283 (shop)
-Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.
+Use native search by default for direct calls, imports and simple lookups. For two-hop callers on a fresh index, consider list_usages. Verify partial results in source. See the `knossos:graph` skill.
 Rules:
   app -x-> cli, tests
   cli --> only app
@@ -25,7 +25,7 @@ shows:
 ```text
 FRESH (scanned 3m ago).
 Knossos project_4e273d56974562dde33b88495d8118a6604b19633c9dacd56efa42ec8c0eee3f (shop)
-Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.
+Use native search by default for direct calls, imports and simple lookups. For two-hop callers on a fresh index, consider list_usages. Verify partial results in source. See the `knossos:graph` skill.
 Hubs:
   run (method, degree 2)
   B (class, degree 2)
@@ -120,12 +120,11 @@ references and test code left out.
 **The pointer**, always the line after the verdict and identity:
 
 ```text
-Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.
+Use native search by default for direct calls, imports and simple lookups. For two-hop callers on a fresh index, consider list_usages. Verify partial results in source. See the `knossos:graph` skill.
 ```
 
-It is what arms the [routing skill](skill.md) for the rest of the session. It names
-the tools because a client that defers them can only load one by name. Said
-last, under the hubs, agents read past it and grepped.
+The [routing skill](skill.md) describes the available tools. A client can skip
+project discovery entirely when native search answers the question.
 
 **The note rule**, after the sections, for every state that has a project:
 
