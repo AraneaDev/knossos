@@ -88,12 +88,14 @@ run_as_test_user() {
 # work of the run for no new verdict. This lane then runs only the shell tests.
 # Locally it is unset, so `tools/quality` runs the whole suite.
 run_test_suite() {
-    suite='test'
     if [ "${KNOSSOS_PHPUNIT_IN_COVERAGE:-0}" = "1" ]; then
-        suite='test:shell'
         quality_opted_out 'PHPUnit in the tests lane' 'KNOSSOS_PHPUNIT_IN_COVERAGE=1: it runs in the coverage lane'
+        run_as_test_user composer test:shell
+    else
+        # The unsharded PHPUnit run can exceed 20 minutes on WSL.
+        # Keep the override local to this invocation and respect caller limits.
+        run_as_test_user env COMPOSER_PROCESS_TIMEOUT="${COMPOSER_PROCESS_TIMEOUT:-1500}" composer test
     fi
-    run_as_test_user composer "$suite"
 }
 
 # The Claude Code mod's own checks: `claude plugin validate`, `claude plugin test`

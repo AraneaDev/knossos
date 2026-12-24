@@ -23,7 +23,10 @@ COMPOSER_ALLOW_SUPERUSER=1 tools/quality fast
 
 `composer.json` raises Composer's `process-timeout` to 1200 seconds, because the
 default 300 would kill `composer test` partway through the suite on a slow
-machine.
+machine. When `tools/quality` runs PHPUnit in one process, it allows 1500
+seconds for the Composer test command. On WSL the suite can exceed 1200
+seconds. An explicit `COMPOSER_PROCESS_TIMEOUT` takes precedence. CI runs
+PHPUnit in coverage shards and keeps the existing shell test timeout.
 
 ## Profiles and lanes
 
