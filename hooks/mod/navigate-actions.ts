@@ -5,7 +5,7 @@
  * a route drawn, and where the focus ring and the wheel go.
  */
 import type { Inspected, KnossosView, PaneTab } from '../../types'
-import { wheelMove } from '../lib/cards'
+import { wheelMove } from '../lib/wheel'
 import { nextTarget } from '../lib/boundaries'
 import { TABS } from '../lib/chrome'
 import { editorCommand } from '../lib/editor'

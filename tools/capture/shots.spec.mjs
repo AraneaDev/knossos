@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { paneFocused } from "./focus.mjs";
 import { TABS } from "../../hooks/lib/chrome.ts";
 import { topRow } from "../../hooks/lib/cards.ts";
 import { ringsBlock, ringsInput } from "../../hooks/lib/rings.ts";
@@ -9,7 +10,6 @@ import {
     checkStill,
     keepPartial,
     lapse,
-    paneFocused,
     parseArgs,
     promptText,
     shown,

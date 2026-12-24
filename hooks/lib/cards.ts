@@ -22,10 +22,10 @@
 import { CARD_BG, HEADING, STATUS_COLOURS, STRIPE_BG, TITLE } from './palette'
 import type { Tone } from './palette'
 import { clip, rowsHeight, rowWidth, segmentsWidth, tinted, isDrawn } from './rows'
-import { tierOf } from './table'
+import { tierOf, striped } from './table'
 import { cells, fit, spaces } from './text'
 import { blankRow, bodyIndent, bodyLine, GRID_GAP, gutter, MARGIN, marginOf, trimBlanks } from './spacing'
-import type { ListSpan, Row, Segment } from './types'
+import type { Row, Segment } from './types'
 import type { Tier } from './table'
 import { CARD_ICON } from './marks'
 
@@ -245,50 +245,8 @@ export function windowOf(length: number, limit: number, selected = -1, scrolled?
   return { start, end: start + n }
 }
 
-/**
- * The list the wheel is over: in `rows` as drawn (a diff element takes a row
- * for each of its lines), the card's list at row `row`, cell `column`; null
- * over no list (a row of none, the gap between cards, past the rows).
- */
-export function wheelTarget(rows: readonly Row[], row: number, column: number): ListSpan | null {
-  if (row < 0) return null
-  let at = 0
-  for (const r of rows) {
-    const tall = rowsHeight([r])
-    if (row < at + tall) return r.lists?.find(span => column >= span.from && column < span.to) ?? null
-    at += tall
-  }
-  return null
-}
-
-/**
- * Where a wheel tick of `by` rows moves a list: the list under the pointer
- * (`pointer.row` in the window that shows the drawn rows from `offset`) and
- * the first item its window shows next, held inside the list. Null when the
- * page takes the tick instead: over no list, a list that shows whole, or a
- * list already at the end the tick moves toward.
- */
-export function wheelMove(rows: readonly Row[], offset: number, pointer: { row: number; column: number }, by: number): { key: string; start: number } | null {
-  const span = wheelTarget(rows, offset + pointer.row, pointer.column)
-  if (span === null || span.length <= span.shown) return null
-  const start = Math.min(Math.max(0, span.start + by), span.length - span.shown)
-  return start === span.start ? null : { key: span.key, start }
-}
-
 /** A window as its card reports it to the wheel (`Section.window`): its first item, how many it shows, of how many. */
 export const shownOf = (window: { start: number; end: number }, length: number): { start: number; shown: number; length: number } => ({ start: window.start, shown: window.end - window.start, length })
-
-/**
- * The rows of a list with every second item on the stripe's ground, so the
- * eye keeps its line across the columns. Counted from the list's start, so
- * an item keeps its stripe while the list scrolls. A list whose items take
- * more than a row each has none.
- */
-export function striped(rows: Row[], window: { start: number; end: number }): Row[] {
-  const heads = rows.length - (window.end - window.start)
-  if (heads < 0 || heads > 1) return rows
-  return rows.map((row, i) => (i < heads || (window.start + i - heads) % 2 === 0 || row.tint !== undefined || row.raster !== undefined ? row : { ...row, tint: STRIPE_BG }))
-}
 
 /**
  * A list cut to a window `limit` long ({@link windowOf}: around the marker,
@@ -338,27 +296,6 @@ export function moreRows(key: string, window: { start: number; end: number }, le
  * only the rows the lists leave.
  */
 export type Block = { key: string; grow?: { length: number; min: number; late?: true }; make: (inner: number, limit: number, scrolled?: number) => Section | null }
-
-/**
- * `arrangement` with each card handed the first item the wheel scrolled its
- * list to (`scrolls`, by the card's key), for {@link windowOf}; a card
- * the view holds none for windows round the marker.
- */
-export function scrolledTo(arrangement: Arrangement, scrolls: Readonly<Record<string, number>>): Arrangement {
-  if (Object.keys(scrolls).length === 0) return arrangement
-  const each = (blocks: Block[] | undefined): Block[] | undefined =>
-    blocks?.map(block => (scrolls[block.key] === undefined ? block : { ...block, make: (inner: number, limit: number) => block.make(inner, limit, scrolls[block.key]) }))
-  return {
-    ...arrangement,
-    left: each(arrangement.left)!,
-    ...(arrangement.top === undefined ? {} : { top: each(arrangement.top)! }),
-    ...(arrangement.right === undefined ? {} : { right: each(arrangement.right)! }),
-    ...(arrangement.float === undefined ? {} : { float: each(arrangement.float)! }),
-    ...(arrangement.bottom === undefined ? {} : { bottom: each(arrangement.bottom)! }),
-    ...(arrangement.order === undefined ? {} : { order: each(arrangement.order)! }),
-    ...(arrangement.rows === undefined ? {} : { rows: arrangement.rows.map(line => each(line)!) }),
-  }
-}
 
 /** How long a list grows before the late cards (the charts) take their rows: past it, lists take the rest. */
 export const LIST_SOFT = 10
