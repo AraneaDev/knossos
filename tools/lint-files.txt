@@ -1923,6 +1923,8 @@ js	hooks/lib/tiles.ts
 js	hooks/lib/types.ts
 js	hooks/lib/views.test-findings.spec.ts
 js	hooks/lib/views.ts
+js	hooks/lib/wheel.spec.ts
+js	hooks/lib/wheel.ts
 js	hooks/mod/actions.allow.spec.ts
 js	hooks/mod/actions.editor.spec.ts
 js	hooks/mod/actions.finder.spec.ts
@@ -2005,6 +2007,7 @@ js	hooks/register.tsx
 js	scripts/check-ui-kit.mjs
 js	tools/capture/driver.mjs
 js	tools/capture/driver.spec.mjs
+js	tools/capture/focus.mjs
 js	tools/capture/frame.mjs
 js	tools/capture/frame.spec.mjs
 js	tools/capture/gif.mjs
@@ -2118,6 +2121,7 @@ js	tools/eval/workflows.spec.mjs
 js	tools/jsx-runtime-stub.mjs
 js	tools/lint-md.mjs
 js	tools/lint-md.spec.mjs
+js	tools/pane-glyphs.mjs
 js	tools/pane-preview.mjs
 js	tools/pane-preview.spec.mjs
 js	tools/ts-resolve.mjs
