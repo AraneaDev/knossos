@@ -75,6 +75,9 @@ export function framePage(ansi, { cols, rows, theme }) {
 <style>
 html, body { margin: 0; background: ${colours.background}; }
 #terminal { display: inline-block; padding: 16px; }
+.shapes { position: absolute; inset: 0; }
+.xterm-rows { position: relative; }
+.xterm-rows .xterm-bg-257, .xterm-rows span[style*="background-color"] { background-color: transparent !important; }
 </style>
 <script src="${lib("lib/xterm.js")}"></script>
 </head>
@@ -89,23 +92,49 @@ html, body { margin: 0; background: ${colours.background}; }
     term.open(document.getElementById("terminal"));
     // tmux ends the last row with a newline too; writing it would scroll the first row away.
     const text = frame.replace(/\\n$/, "").replace(/\\n/g, "\\r\\n");
-    term.write(text + "\\u001b[?25l", () => {
-        // A block's edge is a glyph, and the font leaves gaps between the rows: a line is drawn over it.
-        const screen = document.querySelector(".xterm-screen");
-        const { width, height } = screen.getBoundingClientRect();
-        const cell = { width: width / term.cols, height: height / term.rows };
-        for (let y = 0; y < term.rows; y += 1) {
-            const line = term.buffer.active.getLine(term.buffer.active.viewportY + y);
-            for (let x = 0; x < term.cols; x += 1) {
-                const at = line?.getCell(x);
-                if (at?.getChars() !== "▎" || !at.isFgRGB()) continue;
-                const edge = document.createElement("div");
-                edge.style.cssText = "position:absolute;z-index:9;left:" + x * cell.width + "px;top:" + y * cell.height + "px;width:" + cell.width / 4 + "px;height:" + cell.height + "px;background:#" + at.getFgColor().toString(16).padStart(6, "0");
-                screen.append(edge);
-            }
+    const write = (what) => new Promise((resolve) => term.write(what + "\\u001b[?25l", resolve));
+    await write(text);
+    // The grounds and the edges of blocks are drawn as shapes on the grid of the cells. As text
+    // they follow the font, which leaves gaps between the rows and a fringe beside an edge.
+    const screen = document.querySelector(".xterm-screen");
+    const { width, height } = screen.getBoundingClientRect();
+    const cell = { width: width / term.cols, height: height / term.rows };
+    const shapes = document.createElement("div");
+    shapes.className = "shapes";
+    const snap = (n) => Math.round(n * devicePixelRatio) / devicePixelRatio;
+    const draw = (x, y, cells, colour) => {
+        const shape = document.createElement("div");
+        const left = snap(x * cell.width);
+        const top = snap(y * cell.height);
+        shape.style.cssText = "position:absolute;left:" + left + "px;top:" + top + "px;width:" + (cells < 1 ? snap(cells * cell.width) : snap((x + cells) * cell.width) - left) + "px;height:" + (snap((y + 1) * cell.height) - top) + "px;background:" + colour;
+        shapes.append(shape);
+    };
+    const hex = (n) => "#" + n.toString(16).padStart(6, "0");
+    const groundOf = (at) => {
+        if (!at.isInverse()) return at.isBgRGB() ? hex(at.getBgColor()) : null;
+        return at.isFgRGB() ? hex(at.getFgColor()) : at.isFgDefault() ? options.theme.foreground : null;
+    };
+    for (let y = 0; y < term.rows; y += 1) {
+        const line = term.buffer.active.getLine(term.buffer.active.viewportY + y);
+        const at = Array.from({ length: term.cols }, (_, x) => line?.getCell(x));
+        for (let x = 0; x < term.cols; ) {
+            const colour = at[x] ? groundOf(at[x]) : null;
+            let end = x + 1;
+            while (end < term.cols && at[end] && groundOf(at[end]) === colour) end += 1;
+            if (colour !== null) draw(x, y, end - x, colour);
+            x = end;
         }
-        window.ready = true;
-    });
+        at.forEach((c, x) => {
+            if (c?.getChars() === "▎" && c.isFgRGB()) draw(x, y, 1 / 4, hex(c.getFgColor()));
+        });
+    }
+    // The same screen once more, without the glyphs that are shapes now.
+    term.reset();
+    await write(text.replaceAll("▎", " "));
+    screen.prepend(shapes);
+    // xterm draws a write on the next frame.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    window.ready = true;
 })();
 </script>
 </body>
