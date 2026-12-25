@@ -7,6 +7,7 @@ namespace Knossos\Query;
 use Closure;
 use InvalidArgumentException;
 use Knossos\Scanner\Protocol\ErasedTypeEdge;
+use Knossos\Scanner\Protocol\NameStringEdge;
 use Knossos\Store\SnapshotBounds;
 use Knossos\Store\SnapshotFacts;
 use Knossos\Store\SnapshotPayload;
@@ -43,7 +44,7 @@ final readonly class SnapshotGraphReader
         // `attributes_json`: the dead-code count leaves out what the attributes say is reached another way (an override, a runtime-invoked member, a script, a type).
         // `language`: a component is identified across two graphs by language, kind and name; a name alone is not unique.
         'nodes' => ['id', 'language', 'kind', 'canonical_name', 'display_name', 'origin', 'file_id', 'start_line', 'attributes_json'],
-        // `attributes_json` only for the kinds {@see ErasedTypeEdge} reads, null for every other edge: a cycle over a type-only import is not one.
+        // `attributes_json` only for the kinds {@see ErasedTypeEdge} reads and a {@see NameStringEdge}, null for every other edge: a cycle over either is not one.
         'edges' => ['kind', 'source_id', 'target_id', 'attributes_json'],
         'classifications' => ['node_id', 'role'],
         'diagnostics' => ['severity'],
@@ -73,7 +74,7 @@ final readonly class SnapshotGraphReader
         $facts = [];
         foreach (self::COLUMNS as $table => $columns) {
             $select = array_map(static fn(string $column): string => $table === 'edges' && $column === 'attributes_json'
-                ? sprintf("CASE WHEN kind IN ('%s') THEN attributes_json END AS attributes_json", implode("', '", ErasedTypeEdge::KINDS))
+                ? sprintf("CASE WHEN kind IN ('%s') OR (kind = 'references' AND %s) THEN attributes_json END AS attributes_json", implode("', '", ErasedTypeEdge::KINDS), NameStringEdge::SQL)
                 : $column, $columns);
             // The rows the archive stores ({@see SnapshotFacts}).
             $native = SnapshotFacts::condition($table);
@@ -463,8 +464,8 @@ final readonly class SnapshotGraphReader
 
     /**
      * One archived row cut to the columns kept, with an edge's attributes
-     * dropped unless its kind is one {@see ErasedTypeEdge} reads, exactly as
-     * the active graph's query reads them.
+     * dropped unless its kind is one {@see ErasedTypeEdge} reads or it is a
+     * {@see NameStringEdge}, exactly as the active graph's query reads them.
      *
      * @param array<string, mixed> $row
      * @param list<string> $columns
@@ -473,7 +474,7 @@ final readonly class SnapshotGraphReader
     private static function kept(string $table, array $row, array $columns): array
     {
         $row = array_intersect_key($row, array_flip($columns));
-        if ($table === 'edges' && array_key_exists('attributes_json', $row) && !in_array($row['kind'] ?? null, ErasedTypeEdge::KINDS, true)) {
+        if ($table === 'edges' && array_key_exists('attributes_json', $row) && !in_array($row['kind'] ?? null, ErasedTypeEdge::KINDS, true) && !NameStringEdge::matches($row)) {
             $row['attributes_json'] = null;
         }
 
