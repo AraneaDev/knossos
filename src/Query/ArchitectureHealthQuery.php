@@ -115,6 +115,9 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         }
 
         $ranked = $this->rankNodes($slice, $walk['metrics'], $cycleMembers, $includeExternal, $includeTests, $limit, $pages);
+        // Before the dead-code search, which on a large graph uses all that is left of a shared window; this takes a fraction of it.
+        $godClassDeadline = $this->deadline($candidateTimeoutMs);
+        $godClasses = $this->godClasses->page($project, $limit, $godClassOffset, fn(): bool => $this->now() > $godClassDeadline);
         $candidateDeadline = $this->deadline($candidateTimeoutMs);
         $found = $this->candidates->find($projectId, $edgeKinds, $minimumRank, $includeTests, $candidateDeadline, $candidateConfidence, $candidateOffset, $candidateLimit, $pathPrefix, $includeAnnotated, $includeExamples, $includeUntypedReceiver);
         foreach (['hub_total', 'hotspot_total'] as $total) {
@@ -122,9 +125,6 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
                 $truncation->add('result_limit');
             }
         }
-
-        $godClassDeadline = $this->deadline($candidateTimeoutMs);
-        $godClasses = $this->godClasses->page($project, $limit, $godClassOffset, fn(): bool => $this->now() > $godClassDeadline);
 
         return $this->healthEnvelope(
             $project,
