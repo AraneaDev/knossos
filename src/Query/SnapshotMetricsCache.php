@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use JsonException;
-use Knossos\Query\GodClasses\GodClassSnapshot;
 use Knossos\Scanner\Protocol\DeferredImportEdge;
 use Knossos\Scanner\Protocol\ErasedTypeEdge;
 use Knossos\Scanner\Protocol\NameStringEdge;
@@ -34,8 +33,7 @@ use ReflectionClass;
  * stall behind a scan that holds the write lock, so a store that would block
  * or fail is dropped and the next call computes again.
  *
- * @phpstan-import-type Measured from GodClassSnapshot
- * @phpstan-type GateFigures array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>, god_classes: array<string, Measured>}
+ * @phpstan-type GateFigures array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>, god_classes: array<string, int>}
  */
 final readonly class SnapshotMetricsCache
 {

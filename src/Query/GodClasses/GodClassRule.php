@@ -26,7 +26,7 @@ final class GodClassRule
     public const USES = ['calls', 'constructs', 'injects', 'depends_on', 'references', 'extends', 'implements', 'uses_trait'];
 
     /** How far a member is followed to the class around it: a function in a method in a class. */
-    private const MAX_DEPTH = 8;
+    public const MAX_DEPTH = 8;
 
     /**
      * The measures of every reportable class whose lines are known, by node id.
@@ -34,55 +34,64 @@ final class GodClassRule
      * A class's lines are its own span plus its methods written outside it, as
      * Rust's `impl` blocks are, in the same file or another.
      *
+     * Yielded one at a time from plain counters: a graph may hold hundreds of
+     * thousands of classes, and an array for each is what runs out of memory.
+     *
      * @param array<string, array<string, mixed>> $nodes by id: `kind`, `file_id`, `start_line` and `end_line`
      * @param array<string, string> $owners what contains each node, by id
      * @param iterable<array<string, mixed>> $uses edge rows of the kinds in {@see self::USES}; others are passed over
      * @param array<string, true> $reportable the nodes the architecture is about
-     * @return array<string, Measures>
+     * @return iterable<string, Measures>
      */
-    public static function measure(array $nodes, array $owners, iterable $uses, array $reportable): array
+    public static function measure(array $nodes, array $owners, iterable $uses, array $reportable): iterable
     {
-        $measures = [];
+        $lines = $methods = $fanOut = $places = [];
         foreach ($nodes as $id => $node) {
             if ($node['kind'] === self::KIND && isset($reportable[$id], $node['start_line'], $node['end_line'])) {
-                $measures[$id] = ['lines' => $node['end_line'] - $node['start_line'] + 1, 'methods' => 0, 'fan_out' => 0];
+                $lines[$id] = $node['end_line'] - $node['start_line'] + 1;
+                $places[$id] = count($places);
             }
         }
         foreach ($owners as $member => $owner) {
-            if (!isset($measures[$owner]) || ($nodes[$member]['kind'] ?? null) !== 'method') {
-                continue;
+            if (isset($lines[$owner]) && ($nodes[$member]['kind'] ?? null) === 'method') {
+                $methods[$owner] = ($methods[$owner] ?? 0) + 1;
+                $lines[$owner] += self::linesOutside($nodes[$member], $nodes[$owner]);
             }
-            ++$measures[$owner]['methods'];
-            $measures[$owner]['lines'] += self::linesOutside($nodes[$member], $nodes[$owner]);
         }
-        $used = [];
+        // Each pair of classes is one integer, so a pair seen before costs no nested array.
+        $seen = [];
+        $classes = count($places);
         foreach ($uses as $edge) {
             if (!in_array($edge['kind'], self::USES, true) || NameStringEdge::matches($edge)) {
                 continue;
             }
-            $source = self::classOf((string) $edge['source_id'], $owners, $measures);
-            $target = self::classOf((string) $edge['target_id'], $owners, $measures);
-            if ($source !== null && $target !== null && $source !== $target) {
-                $used[$source][$target] = true;
+            $source = self::classOf((string) $edge['source_id'], $owners, $places);
+            $target = self::classOf((string) $edge['target_id'], $owners, $places);
+            if ($source === null || $target === null || $source === $target) {
+                continue;
+            }
+            $pair = $places[$source] * $classes + $places[$target];
+            if (!isset($seen[$pair])) {
+                $seen[$pair] = true;
+                $fanOut[$source] = ($fanOut[$source] ?? 0) + 1;
             }
         }
-        foreach ($used as $id => $targets) {
-            $measures[$id]['fan_out'] = count($targets);
+        unset($seen, $places);
+        foreach ($lines as $id => $count) {
+            yield $id => ['lines' => $count, 'methods' => $methods[$id] ?? 0, 'fan_out' => $fanOut[$id] ?? 0];
         }
-
-        return $measures;
     }
 
     /**
      * The measured class a node is, or is a member of.
      *
      * @param array<string, string> $owners
-     * @param array<string, mixed> $measures the classes, by id
+     * @param array<string, mixed> $classes the measured classes, by id
      */
-    public static function classOf(string $id, array $owners, array $measures): ?string
+    private static function classOf(string $id, array $owners, array $classes): ?string
     {
         for ($depth = 0; $depth < self::MAX_DEPTH; ++$depth) {
-            if (isset($measures[$id])) {
+            if (isset($classes[$id])) {
                 return $id;
             }
             if (!isset($owners[$id])) {

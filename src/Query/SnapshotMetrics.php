@@ -20,8 +20,6 @@ use Knossos\Store\SharedNodeKinds;
  * figures of a retained archive for as long as the archive and this code
  * are unchanged. It extends the query base for the shared edge-kind sets and
  * cycle search, so these figures and `dependency_cycles` agree on both.
- *
- * @phpstan-import-type Measured from GodClassSnapshot
  */
 final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
 {
@@ -77,11 +75,12 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
      * surface, which cycle each cycle member is in (by identity key) and the
      * components a member could have moved to, and, given the baseline's
      * figures, how many of its cycles are new. Its classes are measured, not
-     * judged ({@see GodClassSnapshot}).
+     * judged ({@see GodClassSnapshot}), and only without `$base`: the gate compares
+     * those of the active graph itself, before this.
      *
      * @param array<string, list<array<string, mixed>>> $facts
      * @param array{cycle_of: array<string, int>, cycle_kin: array<string, list<string>>}|null $base the baseline's figures, for the active graph
-     * @return array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>, god_classes: array<string, Measured>, new_cycles: list<array{size: int, members: list<array<string, mixed>>}>}
+     * @return array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>, god_classes: array<string, int>, new_cycles: list<array{size: int, members: list<array<string, mixed>>}>}
      */
     public function gateFigures(array $facts, ?array $base = null, ?int $deadline = null): array
     {
@@ -92,12 +91,30 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
         $nodes = $new === [] ? [] : self::placedNodes($facts);
 
         $this->checkTime($deadline);
+        $metrics = self::qualityMetrics($analysis);
+        $reportable = $analysis['reportable'];
+        // The graph's edges both ways are the largest thing held, and nothing below reads them.
+        unset($analysis);
+
         return [
-            'metrics' => self::qualityMetrics($analysis), 'surface' => self::surfaceIds($facts),
+            'god_classes' => $base === null ? GodClassSnapshot::byKey(GodClassSnapshot::measures($facts, $reportable), $keys) : [],
+            'metrics' => $metrics, 'surface' => self::surfaceIds($facts),
             'cycle_of' => $cycleOf, 'cycle_kin' => NewCycles::kin($cycleOf, $keys),
-            'god_classes' => GodClassSnapshot::measures($facts, $analysis['reportable'], $keys),
             'new_cycles' => NewCycles::named($new, $nodes, $keys, static fn(string $id): array => $nodes[$id], 20),
         ];
+    }
+
+    /**
+     * The packed measures of one graph's classes, by identity key.
+     *
+     * @param array<string, list<array<string, mixed>>> $facts
+     * @return array<string, int>
+     */
+    public function classMeasures(array $facts, ?int $deadline = null): array
+    {
+        $measures = GodClassSnapshot::measures($facts, $this->reportable($facts, $this->snapshotRoles($facts), $deadline));
+
+        return GodClassSnapshot::byKey($measures, self::identityKeys($facts));
     }
 
     /**

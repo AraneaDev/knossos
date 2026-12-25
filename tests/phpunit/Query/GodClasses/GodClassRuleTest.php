@@ -118,6 +118,6 @@ final class GodClassRuleTest extends KnossosTestCase
      */
     private function measured(array $except = []): array
     {
-        return GodClassRule::measure($this->nodes, $this->owners, $this->uses, array_diff_key(array_fill_keys(array_keys($this->nodes), true), array_flip($except)));
+        return iterator_to_array(GodClassRule::measure($this->nodes, $this->owners, $this->uses, array_diff_key(array_fill_keys(array_keys($this->nodes), true), array_flip($except))));
     }
 }

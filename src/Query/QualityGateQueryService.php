@@ -75,6 +75,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         if ($this->expired($deadline)) {
             return $stopped();
         }
+        $godClassSettings = GodClassSettings::fromProjectRoot((string) $project['root_realpath']);
         // Reduce the baseline before reading the active graph to bound peak memory.
         try {
             $before = $this->baselineFigures($projectId, $baseline, $deadline);
@@ -82,7 +83,12 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
             if ($this->expired($deadline)) {
                 return $stopped();
             }
-            $after = $this->metrics->gateFigures($this->snapshots->facts($projectId, $current), $before, $deadline);
+            $facts = $this->snapshots->facts($projectId, $current);
+            // Compared before the active graph is built, so neither side's classes are held beside it.
+            $newGodClasses = GodClassSnapshot::added($before['god_classes'], $this->metrics->classMeasures($facts, $deadline), $godClassSettings);
+            $before['god_classes'] = [];
+            $after = $this->metrics->gateFigures($facts, $before, $deadline);
+            unset($facts);
         } catch (MetricsLimit $limit) {
             return self::stoppedGate($projectId, $activeScan, $baseline['scan_id'], $current['scan_id'], $limit->getMessage());
         }
@@ -99,7 +105,6 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         ];
         // Each new cycle named, so a failed budget says which cycle broke it; dependency_cycles lists the same cycle.
         $newCycleMembers = $after['new_cycles'];
-        $newGodClasses = GodClassSnapshot::added($before['god_classes'], $after['god_classes'], GodClassSettings::fromProjectRoot((string) $project['root_realpath']));
         $actual['new_god_classes'] = count($newGodClasses);
         unset($before, $after);
         $gateFindings = new QualityGateFindings($this->pdo);
@@ -141,7 +146,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         }
         $answer = Answer::aggregate($answers);
         $data = ['passed' => $passed, 'baseline_snapshot' => $baseline['scan_id'], 'active_snapshot' => $current['scan_id'],
-            'checks' => $checks, 'metrics' => $actual, 'new_cycle_members' => $newCycleMembers, 'new_god_class_members' => array_slice($newGodClasses, 0, 20), 'suppressions_invalid' => $findings['suppressions']->invalid()];
+            'checks' => $checks, 'metrics' => $actual, 'new_cycle_members' => $newCycleMembers, 'new_god_class_members' => GodClassSnapshot::named($this->pdo, $projectId, $newGodClasses, $godClassSettings->limits, 20), 'suppressions_invalid' => $findings['suppressions']->invalid()];
         if ($policyResult !== null) {
             $data['policy_check'] = ['answer' => $boundaryAnswer->jsonSerialize()];
         }

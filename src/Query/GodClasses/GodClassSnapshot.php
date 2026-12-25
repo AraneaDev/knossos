@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Knossos\Query\GodClasses;
 
 use Knossos\Classification\ExampleModuleRule;
+use Knossos\Configuration\GodClassLimits;
 use Knossos\Query\RenameMatching;
+use PDO;
 
 /**
  * The classes of one snapshot measured for the quality gate, and which of a
@@ -15,19 +17,19 @@ use Knossos\Query\RenameMatching;
  * graphs have to be judged by the limits `knossos.json` holds now, or raising
  * the bar would charge a change for classes it never touched.
  *
- * @phpstan-type Measured array{component: string, path: ?string, line: int, lines: int, methods: int, fan_out: int}
+ * Each class's three measures are packed in one integer, because the gate holds
+ * two graphs at once and an array for each class would not fit beside them.
  */
 final class GodClassSnapshot
 {
     /**
-     * Every reportable class of a snapshot, by identity key.
+     * The packed measures of every reportable class of a snapshot, by node id.
      *
      * @param array<string, list<array<string, mixed>>> $facts
      * @param array<string, true> $reportable
-     * @param array<string, string> $keys {@see \Knossos\Query\SnapshotMetrics::identityKeys()}
-     * @return array<string, Measured>
+     * @return array<string, int>
      */
-    public static function measures(array $facts, array $reportable, array $keys): array
+    public static function measures(array $facts, array $reportable): array
     {
         $paths = array_column($facts['files'] ?? [], 'relative_path', 'id');
         $nodes = [];
@@ -36,50 +38,114 @@ final class GodClassSnapshot
                 $nodes[$node['id']] = $node;
             }
         }
-        $owners = $uses = [];
+        $owners = [];
         foreach ($facts['edges'] ?? [] as $edge) {
             if ($edge['kind'] === 'contains') {
                 $owners[$edge['target_id']] = $edge['source_id'];
-            } else {
-                $uses[] = $edge;
             }
         }
         $measured = [];
-        foreach (GodClassRule::measure($nodes, $owners, $uses, $reportable) as $id => $values) {
-            $node = $nodes[$id];
-            $measured[$keys[$id]] = ['component' => (string) $node['canonical_name'], 'path' => $paths[$node['file_id'] ?? ''] ?? null, 'line' => (int) $node['start_line'], ...$values];
+        // The rule passes over the relationships that are no use of a class.
+        foreach (GodClassRule::measure($nodes, $owners, $facts['edges'] ?? [], $reportable) as $id => $values) {
+            $measured[$id] = self::pack($values);
         }
 
         return $measured;
     }
 
     /**
-     * The classes that carry too much now and did not in the baseline, by name.
+     * The measures under the names two snapshots share.
+     *
+     * @param array<string, int> $measures by node id
+     * @param array<string, string> $keys {@see \Knossos\Query\SnapshotMetrics::identityKeys()}
+     * @return array<string, int>
+     */
+    public static function byKey(array $measures, array $keys): array
+    {
+        $named = [];
+        foreach ($measures as $id => $packed) {
+            $named[$keys[$id]] = $packed;
+        }
+
+        return $named;
+    }
+
+    /**
+     * The identity keys of the classes that carry too much now and did not in the baseline, with their measures.
      *
      * One that only moved is the baseline's own, as for a new cycle
      * ({@see \Knossos\Query\NewCycles::of()}).
      *
-     * @param array<string, Measured> $before
-     * @param array<string, Measured> $after
-     * @return list<array<string, mixed>>
+     * @param array<string, int> $before
+     * @param array<string, int> $after
+     * @return array<string, array{lines: int, methods: int, fan_out: int}>
      */
     public static function added(array $before, array $after, GodClassSettings $settings): array
     {
-        $signatures = static fn(array $keys): array => array_combine($keys, array_map(RenameMatching::moveSignature(...), $keys));
-        $movedFrom = array_flip(RenameMatching::uniquePairs(
-            $signatures(array_keys(array_diff_key($before, $after))),
-            $signatures(array_keys(array_diff_key($after, $before))),
-            true,
-        ));
-        $added = [];
-        foreach ($after as $key => $class) {
-            $was = $before[$movedFrom[$key] ?? $key] ?? null;
-            if ($settings->limits->judges($class) && !$settings->suppresses($class['component']) && ($was === null || !$settings->limits->judges($was))) {
-                $added[] = [...$class, 'reached' => $settings->limits->reachedBy($class)];
+        $new = [];
+        foreach ($after as $key => $packed) {
+            $values = self::unpack($packed);
+            if ($settings->limits->judges($values) && !(isset($before[$key]) && $settings->limits->judges(self::unpack($before[$key]))) && !$settings->suppresses(self::nameIn($key))) {
+                $new[$key] = $values;
             }
         }
-        usort($added, static fn(array $a, array $b): int => $a['component'] <=> $b['component']);
+        if ($new === []) {
+            return [];
+        }
+        $signatures = static fn(array $keys): array => array_combine($keys, array_map(RenameMatching::moveSignature(...), $keys));
+        $moved = RenameMatching::uniquePairs($signatures(array_keys(array_diff_key($before, $after))), $signatures(array_keys(array_diff_key($after, $before))), true);
+        foreach ($moved as $was => $is) {
+            if (isset($new[$is]) && $settings->limits->judges(self::unpack($before[$was]))) {
+                unset($new[$is]);
+            }
+        }
+        ksort($new);
 
-        return $added;
+        return $new;
+    }
+
+    /**
+     * The first of these classes as the gate names them, with where each stands in the active graph.
+     *
+     * @param array<string, array{lines: int, methods: int, fan_out: int}> $added {@see self::added()}
+     * @return list<array<string, mixed>>
+     */
+    public static function named(PDO $pdo, string $projectId, array $added, GodClassLimits $limits, int $limit): array
+    {
+        $place = $pdo->prepare('SELECT f.relative_path AS path, n.start_line AS line FROM nodes n LEFT JOIN files f ON f.id = n.file_id WHERE n.project_id = ? AND n.canonical_name = ? AND n.kind = ? AND n.language = ?');
+        $named = [];
+        foreach (array_slice($added, 0, $limit, true) as $key => $values) {
+            $place->execute([$projectId, self::nameIn($key), GodClassRule::KIND, explode("\0", $key, 2)[0]]);
+            $at = $place->fetch(PDO::FETCH_ASSOC);
+            $named[] = ['component' => self::nameIn($key), 'path' => $at['path'] ?? null, 'line' => (int) ($at['line'] ?? 0), ...$values, 'reached' => $limits->reachedBy($values)];
+        }
+
+        return $named;
+    }
+
+    /** The canonical name an identity key ends in. */
+    private static function nameIn(string $key): string
+    {
+        return explode("\0", $key, 3)[2] ?? '';
+    }
+
+    /**
+     * Lines above 32 bits, methods and classes used in 16 bits each, neither past what those hold.
+     *
+     * @param array{lines: int, methods: int, fan_out: int} $values
+     */
+    private static function pack(array $values): int
+    {
+        return $values['lines'] << 32 | min($values['methods'], 0xFFFF) << 16 | min($values['fan_out'], 0xFFFF);
+    }
+
+    /**
+     * The measures {@see self::pack()} packed.
+     *
+     * @return array{lines: int, methods: int, fan_out: int}
+     */
+    private static function unpack(int $packed): array
+    {
+        return ['lines' => $packed >> 32, 'methods' => $packed >> 16 & 0xFFFF, 'fan_out' => $packed & 0xFFFF];
     }
 }
