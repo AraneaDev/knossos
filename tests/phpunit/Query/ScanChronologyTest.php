@@ -47,7 +47,7 @@ final class ScanChronologyTest extends KnossosTestCase
     {
         [$pdo, $project] = $this->failedThenFixedInOneSecond();
 
-        $staleness = (new StalenessProbe($pdo))->probe($project);
+        $staleness = (new StalenessProbe($pdo))->snapshot($project)->staleness;
 
         // The fixture's root does not exist, so the graph cannot be verified, but nothing newer failed.
         assertNotSame('stale', $staleness['state'] ?? null);

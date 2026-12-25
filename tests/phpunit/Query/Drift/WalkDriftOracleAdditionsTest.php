@@ -335,7 +335,7 @@ final class WalkDriftOracleAdditionsTest extends KnossosTestCase
             self::assertSame(500, $drift->added, 'The walk stops at its own ceiling, which is what the ceiling is for.');
             self::assertTrue($drift->additionsTruncated, 'And it has to say that it stopped, or 500 reads as the whole change set.');
             self::assertTrue(
-                (new StalenessProbe($pdo))->probe($projectId)['added_files_truncated'] ?? false,
+                (new StalenessProbe($pdo))->snapshot($projectId)->staleness['added_files_truncated'] ?? false,
                 'The caller sees the count through the probe, so the qualification has to travel with it.',
             );
         } finally {
@@ -362,7 +362,7 @@ final class WalkDriftOracleAdditionsTest extends KnossosTestCase
             self::assertFalse($drift->additionsTruncated);
             self::assertArrayNotHasKey(
                 'added_files_truncated',
-                (new StalenessProbe($pdo))->probe($projectId),
+                (new StalenessProbe($pdo))->snapshot($projectId)->staleness,
                 'An exact count carries no qualification, so the key is absent rather than false.',
             );
         } finally {

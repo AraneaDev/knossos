@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Knossos\Tests\Phpunit\Git;
 
 use Knossos\Git\GitProcessRunnerInterface;
-use Knossos\Git\ProcessGitHistoryProvider;
 use Knossos\Git\ProcessGitWorkingTreeProvider;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PHPUnit\Framework\Attributes\Group;
@@ -175,152 +174,6 @@ final class ProcessGitProviderTest extends KnossosTestCase
 
     // ── ProcessGitHistoryProvider ────────────────────────────────────
 
-    public function testHistoryRejectsInvalidSinceDays(): void
-    {
-        $provider = new ProcessGitHistoryProvider(runner: $this->mockRunner(''));
-        assertThrows(fn() => $provider->history($this->existingDir, 0, 10, 100), RuntimeException::class);
-        assertThrows(fn() => $provider->history($this->existingDir, 3651, 10, 100), RuntimeException::class);
-    }
-
-    public function testHistoryRejectsInvalidMaxCommits(): void
-    {
-        $provider = new ProcessGitHistoryProvider(runner: $this->mockRunner(''));
-        assertThrows(fn() => $provider->history($this->existingDir, 30, 0, 100), RuntimeException::class);
-        assertThrows(fn() => $provider->history($this->existingDir, 30, 5001, 100), RuntimeException::class);
-    }
-
-    public function testHistoryRejectsInvalidTimeout(): void
-    {
-        $provider = new ProcessGitHistoryProvider(runner: $this->mockRunner(''));
-        assertThrows(fn() => $provider->history($this->existingDir, 30, 10, 0), RuntimeException::class);
-        assertThrows(fn() => $provider->history($this->existingDir, 30, 10, 5001), RuntimeException::class);
-    }
-
-    public function testHistoryRejectsNonExistentRoot(): void
-    {
-        $provider = new ProcessGitHistoryProvider(runner: $this->mockRunner(''));
-        assertThrows(
-            fn() => $provider->history('/knossos/does-not-exist-12345', 30, 10, 100),
-            RuntimeException::class,
-        );
-    }
-
-    public function testHistoryReturnsEmptyForEmptyLog(): void
-    {
-        $mock = $this->mockRunner('');
-        $provider = new ProcessGitHistoryProvider(runner: $mock);
-        $result = $provider->history($this->existingDir, 30, 10, 100);
-
-        assertSame([], $result['files']);
-        assertSame(0, $result['commits_examined']);
-        assertSame(false, $result['truncated']);
-    }
-
-    public function testLastChangedAtOrdersByInstantNotByOffsetString(): void
-    {
-        // 10:00+02:00 is 08:00 UTC; 09:00+00:00 is 09:00 UTC — so the SECOND
-        // commit is later, even though the first sorts higher as a string.
-        $log = self::logOutput([
-            ["KNOSSOS_COMMIT\x1faaa\x1f2024-01-01T10:00:00+02:00\x1f1704096000\x1fa@example.com", ['src/Foo.php']],
-            ["KNOSSOS_COMMIT\x1fbbb\x1f2024-01-01T09:00:00+00:00\x1f1704099600\x1fb@example.com", ['src/Foo.php']],
-        ]);
-
-        $result = (new ProcessGitHistoryProvider(runner: $this->mockRunner($log)))->history('/tmp', 30, 100, 1000);
-
-        self::assertSame('2024-01-01T09:00:00+00:00', $result['files']['src/Foo.php']['last_changed_at']);
-    }
-
-    public function testHistoryParsesCommitsAndAggregatesFiles(): void
-    {
-        $gitLog = self::logOutput([
-            ["KNOSSOS_COMMIT\x1fabc123\x1f2026-07-20T10:00:00+00:00\x1f1784541600\x1fa@test.dev", ['src/InvoiceService.php', 'src/Checkout.php']],
-            ["KNOSSOS_COMMIT\x1fdef456\x1f2026-07-19T09:00:00+00:00\x1f1784451600\x1fb@test.dev", ['src/InvoiceService.php']],
-            ["KNOSSOS_COMMIT\x1fghi789\x1f2026-07-18T08:00:00+00:00\x1f1784361600\x1fa@test.dev", ['src/Order.php']],
-        ]);
-        $mock = $this->mockRunner($gitLog);
-        $provider = new ProcessGitHistoryProvider(runner: $mock);
-        $result = $provider->history($this->existingDir, 30, 10, 100);
-
-        assertSame(3, $result['commits_examined']);
-        assertSame(false, $result['truncated']);
-        $this->assertArrayHasKey('src/InvoiceService.php', $result['files']);
-        assertSame(2, $result['files']['src/InvoiceService.php']['commit_count']);
-        assertSame(['a@test.dev', 'b@test.dev'], $result['files']['src/InvoiceService.php']['authors']);
-        $this->assertArrayHasKey('src/Checkout.php', $result['files']);
-        $this->assertArrayHasKey('src/Order.php', $result['files']);
-    }
-
-    public function testHistoryTruncatesWhenExceedingMaxCommits(): void
-    {
-        $commits = [];
-        for ($i = 0; $i < 5; ++$i) {
-            $hash = str_pad((string) $i, 40, 'a');
-            $commits[] = ["KNOSSOS_COMMIT\x1f{$hash}\x1f2026-07-20T10:00:00+00:00\x1f1784541600\x1fa@test.dev", ["src/file{$i}.php"]];
-        }
-        $mock = $this->mockRunner(self::logOutput($commits));
-        $provider = new ProcessGitHistoryProvider(runner: $mock);
-        $result = $provider->history($this->existingDir, 30, 3, 100);
-
-        assertSame(3, $result['commits_examined']);
-        assertSame(true, $result['truncated']);
-    }
-
-    public function testHistorySkipsMalformedCommitLines(): void
-    {
-        // Malformed commit line (3 parts instead of 5) comes FIRST — its path
-        // leaks into an undefined $current (null) and is dropped.
-        $gitLog = self::logOutput([
-            // Short line — only 3 parts instead of 5
-            ["KNOSSOS_COMMIT\x1fabc123\x1f2026-07-20T10:00:00+00:00", ['src/skipped_path.php']],
-            ["KNOSSOS_COMMIT\x1fdef456\x1f2026-07-19T09:00:00+00:00\x1f1784451600\x1fb@test.dev", ['src/valid.php']],
-        ]);
-        $mock = $this->mockRunner($gitLog);
-        $provider = new ProcessGitHistoryProvider(runner: $mock);
-        $result = $provider->history($this->existingDir, 30, 10, 100);
-
-        assertSame(1, $result['commits_examined']);
-        $this->assertArrayHasKey('src/valid.php', $result['files']);
-        $this->assertArrayNotHasKey('src/skipped_path.php', $result['files']);
-    }
-
-    public function testAMalformedHeaderAfterAValidCommitDoesNotAttributeItsPathsToThatCommit(): void
-    {
-        // Ordering that a first-position malformed header cannot reach: a valid
-        // commit, then a malformed header, then a path. If the parser keeps the
-        // preceding commit active across the malformed header, the orphaned path
-        // is credited to it — silent per-file attribution corruption in
-        // change_impact rather than a dropped record.
-        $gitLog = self::logOutput([
-            ["KNOSSOS_COMMIT\x1fdef456\x1f2026-07-19T09:00:00+00:00\x1f1784451600\x1fb@test.dev", ['src/valid.php']],
-            // Short line — only 3 parts instead of 5.
-            ["KNOSSOS_COMMIT\x1fabc123\x1f2026-07-20T10:00:00+00:00", ['src/orphaned_path.php']],
-        ]);
-        $provider = new ProcessGitHistoryProvider(runner: $this->mockRunner($gitLog));
-        $result = $provider->history($this->existingDir, 30, 10, 100);
-
-        assertSame(1, $result['commits_examined']);
-        $this->assertArrayHasKey('src/valid.php', $result['files']);
-        $this->assertArrayNotHasKey('src/orphaned_path.php', $result['files']);
-        assertSame(1, $result['files']['src/valid.php']['commit_count']);
-    }
-
-    public function testHistoryDisablesGitPathQuotingSoNonAsciiPathsSurvive(): void
-    {
-        // With git's default core.quotePath=true, paths with bytes >0x7F are
-        // octal-escaped and backslash-quoted, which RelativePath rejects and the
-        // parser silently drops. The provider must pass -c core.quotePath=false.
-        $runner = new RecordingGitRunner();
-        $provider = new ProcessGitHistoryProvider(runner: $runner);
-        $provider->history($this->existingDir, 30, 10, 100);
-        $captured = $runner->commandsWith('log')[0];
-
-        // The '-c core.quotePath=false' config pair must appear before 'log'.
-        $configIndex = array_search('core.quotePath=false', $captured, true);
-        $logIndex = array_search('log', $captured, true);
-        assertSame(true, is_int($configIndex) && is_int($logIndex) && $configIndex < $logIndex);
-        assertSame('-c', $captured[(int) $configIndex - 1]);
-    }
-
     // ── Scope: a project in a repository subdirectory ────────────────
 
     /**
@@ -340,21 +193,6 @@ final class ProcessGitProviderTest extends KnossosTestCase
         $listings = $runner->commandsWith('ls-files');
         assertSame(1, count($listings));
         assertSame(['--', '.'], array_slice($listings[0], -2));
-    }
-
-    /**
-     * The history log, like the diff, listed repository-root paths and let a
-     * sibling package's commits use up the max_commits budget.
-     */
-    public function testHistoryIsScopedToTheProjectDirectory(): void
-    {
-        $runner = new RecordingGitRunner(static fn(array $command): string => '');
-        (new ProcessGitHistoryProvider(runner: $runner))->history($this->existingDir, 30, 10, 100);
-
-        $logs = $runner->commandsWith('log');
-        assertSame(1, count($logs));
-        assertSame(true, in_array('--relative', $logs[0], true));
-        assertSame(['--', '.'], array_slice($logs[0], -2));
     }
 
     /**
@@ -381,27 +219,6 @@ final class ProcessGitProviderTest extends KnossosTestCase
             foreach (['pkg/src/x.ts', 'pkg/moved.ts', 'pkg/new.ts', 'pkg/deep/sub/z.ts', 'other/y.ts'] as $path) {
                 $this->assertContains($path, $whole);
             }
-        } finally {
-            $this->removeTempTree($repo);
-        }
-    }
-
-    /** A sibling package's commit is neither counted nor allowed to use the commit budget. */
-    public function testANestedProjectsHistoryCountsOnlyItsOwnCommits(): void
-    {
-        $repo = $this->gitRepository();
-        try {
-            foreach ([['pkg/src/x.ts', "1\n"], ['other/y.ts', "2\n"], ['pkg/src/x.ts', "3\n"]] as [$file, $content]) {
-                $this->writeFiles($repo, [$file => $content]);
-                $this->git($repo, ['add', $file]);
-                $this->git($repo, ['commit', '--quiet', '-m', 'change ' . $file]);
-            }
-
-            $history = (new ProcessGitHistoryProvider())->history($repo . '/pkg', 30, 2, 5000);
-
-            assertSame(['src/x.ts'], array_keys($history['files']));
-            assertSame(2, $history['files']['src/x.ts']['commit_count']);
-            assertSame([2, false], [$history['commits_examined'], $history['truncated']]);
         } finally {
             $this->removeTempTree($repo);
         }
@@ -556,66 +373,6 @@ final class ProcessGitProviderTest extends KnossosTestCase
     }
 
     // ── Paths git would quote ────────────────────────────────────────
-
-    /**
-     * Without -z git C-quoted a path holding '"', '\', a tab or a newline; the
-     * quoted form failed path validation and the file vanished from history.
-     * trim() also cut a real leading or trailing space. RelativePath still
-     * rejects tab and newline (control characters), and discovery skips such
-     * names, so the graph never holds them: those two are skipped whole, and
-     * never split into fragments credited to other files.
-     */
-    public function testHistoryKeepsPathsGitWouldQuote(): void
-    {
-        $header = "KNOSSOS_COMMIT\x1fabc\x1f2026-07-20T10:00:00+00:00\x1f1784541600\x1fa@test.dev";
-        $runner = new RecordingGitRunner(static fn(array $command): string => self::logOutput([[$header, ['we"ird.ts', "tab\tname.ts", "new\nline.ts", ' spaced.ts ']]]));
-
-        $history = (new ProcessGitHistoryProvider(runner: $runner))->history($this->existingDir, 30, 10, 100);
-
-        assertSame([' spaced.ts ', 'we"ird.ts'], array_keys($history['files']));
-        assertSame([1, 1], array_column($history['files'], 'commit_count'));
-        assertSame(true, in_array('-z', $runner->commandsWith('log')[0], true));
-    }
-
-    public function testRealGitHistoryKeepsAQuotedPathAndSkipsATabbedOneWhole(): void
-    {
-        $repo = $this->gitRepository();
-        try {
-            $this->writeFiles($repo, ['we"ird.ts' => "w\n", "a\tb.ts" => "t\n", ' spaced.ts ' => "s\n"]);
-            $this->git($repo, ['add', '.']);
-            $this->git($repo, ['commit', '--quiet', '-m', 'odd names']);
-
-            $history = (new ProcessGitHistoryProvider())->history($repo, 30, 10, 5000);
-
-            assertSame([' spaced.ts ', 'we"ird.ts'], array_keys($history['files']));
-        } finally {
-            $this->removeTempTree($repo);
-        }
-    }
-
-    /**
-     * A file named like a commit header, with all its fields, was read as one:
-     * a commit nobody made, and the files after it credited to it. The header
-     * now follows a NUL, which no path can hold.
-     */
-    public function testAFileNamedLikeACommitHeaderIsNoCommit(): void
-    {
-        $repo = $this->gitRepository();
-        try {
-            $this->writeFiles($repo, ['A.ts' => "a\n", "KNOSSOS_COMMIT\x1fforged\x1f2026-01-01T00:00:00+00:00\x1f1\x1fx@y" => "f\n", 'Z.ts' => "z\n"]);
-            $this->git($repo, ['add', '.']);
-            $this->git($repo, ['commit', '--quiet', '-m', 'forged name']);
-
-            $history = (new ProcessGitHistoryProvider())->history($repo, 30, 10, 5000);
-
-            assertSame(1, $history['commits_examined']);
-            assertSame(['A.ts', 'Z.ts'], array_keys($history['files']));
-            assertSame([1, 1], array_column($history['files'], 'commit_count'));
-            assertSame(['test@example.test'], $history['files']['Z.ts']['authors']);
-        } finally {
-            $this->removeTempTree($repo);
-        }
-    }
 
     // ── Helpers ──────────────────────────────────────────────────────
 

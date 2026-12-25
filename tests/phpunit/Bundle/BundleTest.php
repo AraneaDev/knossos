@@ -231,7 +231,7 @@ final class BundleTest extends KnossosTestCase
         try {
             // finished_at is set at scan time; use a wall clock a few seconds later.
             $probe = new \Knossos\Query\StalenessProbe($pdo, fn(): int => time() + 5);
-            $fresh = $probe->probe($projectId);
+            $fresh = $probe->snapshot($projectId)->staleness;
             assertSame('fresh', $fresh['state']);
             assertSame(true, is_int($fresh['age_seconds']));
             assertSame(0, $fresh['changed_files_since']);
@@ -239,7 +239,7 @@ final class BundleTest extends KnossosTestCase
             // Rewrite a scanned file's contents so its hash no longer matches the stored one.
             $target = $root . '/src/Architecture.php';
             file_put_contents($target, file_get_contents($target) . "\n// drift\n");
-            $stale = (new \Knossos\Query\StalenessProbe($pdo, fn(): int => time() + 5))->probe($projectId);
+            $stale = (new \Knossos\Query\StalenessProbe($pdo, fn(): int => time() + 5))->snapshot($projectId)->staleness;
             assertSame('stale', $stale['state']);
             assertContains('rescan', $stale['guidance']);
         } finally {

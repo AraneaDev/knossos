@@ -52,16 +52,6 @@ final readonly class FileContextService
     }
 
     /**
-     * The context of the file at `$path`, or `unscanned` / `not-found` with no file.
-     *
-     * @return array<string, mixed>
-     */
-    public function context(string $path): array
-    {
-        return $this->withCoverage($path)[0];
-    }
-
-    /**
      * File detail with the test walk's own verdict and observed counts.
      * @return array<string, mixed>
      */

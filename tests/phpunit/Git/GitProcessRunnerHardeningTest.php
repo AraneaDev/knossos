@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Knossos\Tests\Phpunit\Git;
 
 use Knossos\Git\GitProcessRunner;
-use Knossos\Git\ProcessGitHistoryProvider;
 use Knossos\Tests\Phpunit\Support\Processes;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -275,7 +274,7 @@ final class GitProcessRunnerHardeningTest extends \Knossos\Tests\Phpunit\Knossos
             self::runQuiet([$git, '-C', $root, 'config', 'log.showSignature', 'true']);
             self::runQuiet([$git, '-C', $root, 'config', 'gpg.program', $program]);
 
-            (new ProcessGitHistoryProvider())->history($root, 3650, 10, 5000);
+            (new GitProcessRunner())->run([$git, '-C', $root, 'log', '-1'], 5000, 'history');
 
             self::assertFileDoesNotExist($canary, 'gpg.program was executed by a read-only history query.');
         } finally {
