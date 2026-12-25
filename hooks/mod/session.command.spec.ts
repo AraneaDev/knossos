@@ -1,3 +1,4 @@
+import { paneFacts } from '../__tests__/coverage'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Dashboard, KnossosView } from '../../types'
 import { NO_CHANGES } from '../lib/session-changes'
@@ -12,7 +13,7 @@ const OPENED = 'Knossos pane opened.'
 const CLOSED = 'Knossos pane closed.'
 const dashboard = (snapshot: string): Dashboard =>
     ({
-        status: 'ok',
+        ...paneFacts, status: 'ok',
         path: ROOT,
         project_root: ROOT,
         project_id: 'p1',

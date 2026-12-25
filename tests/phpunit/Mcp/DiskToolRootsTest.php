@@ -41,6 +41,7 @@ final class DiskToolRootsTest extends KnossosTestCase
             $confined = $this->toolsConfinedTo($pdo, ['/nonexistent-allowed-root']);
 
             foreach ([
+                ['file_history', ['project_id' => $projectId, 'path' => 'src/CheckoutService.php']],
                 ['file_context', ['project_id' => $projectId, 'path' => 'src/CheckoutService.php']],
                 ['file_context', ['project_id' => " {$projectId} ", 'path' => 'src/CheckoutService.php']],
                 ['test_impact', ['project_id' => $projectId, 'files' => ['src/CheckoutService.php']]],

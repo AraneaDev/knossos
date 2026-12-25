@@ -25,6 +25,13 @@ final class LauncherFileRolesTest extends KnossosTestCase
     private const ROLES = ['output', 'input', 'project', 'database', 'none', 'refused'];
 
     #[Group('cli')]
+    public function testFilePlaceholdersAreMatchedAsWholeWords(): void
+    {
+        $usage = '[--response-profile=PROFILE] [--output=FILE] [--db=PATH] [--out=DIR] [--data=HOSTPATH] [--backup-name=NAME.sqlite]';
+        self::assertSame(['--output', '--db', '--out', '--data', '--backup-name'], self::filesOf($usage));
+    }
+
+    #[Group('cli')]
     public function testEveryFileTheCliTakesHasALauncherRole(): void
     {
         $roles = self::launcherRoles();
@@ -122,7 +129,7 @@ final class LauncherFileRolesTest extends KnossosTestCase
         $keys = [];
         preg_match_all('/--([a-z][a-z0-9-]*)=([^\]\s]+)/', $usage, $options, PREG_SET_ORDER);
         foreach ($options as [, $name, $placeholder]) {
-            if (preg_match('/FILE|PATH|DIR|\.sqlite/', $placeholder) === 1) {
+            if (preg_match('/\b(?:FILE|PATH|DIR|HOSTPATH)\b|\.sqlite\b/', $placeholder) === 1) {
                 $keys[] = '--' . $name;
             }
         }

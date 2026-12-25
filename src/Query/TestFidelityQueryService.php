@@ -6,9 +6,12 @@ namespace Knossos\Query;
 
 use Closure;
 use InvalidArgumentException;
+use Knossos\Git\GitTimeout;
 use Knossos\Git\GitWorkingTreeProvider;
 use Knossos\Query\TestFidelity\{FixtureCheckService, OnRequestFindings, ScanTierItems};
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Scanner\PackagedLanguages;
 use Knossos\TestFidelity\{ActiveTestFindings, OnRequestCategory, TestFindingSuppressions, TestRuleCatalog};
 use Knossos\TestFidelity\OnRequest\{OnRequestFinding, OnRequestInput, OverMocking, StaleSince};
@@ -59,9 +62,9 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
      * @param ?GitWorkingTreeProvider $gitWorkingTree where scope `git-diff` reads the changed files; null makes that scope an error
      * @param ?FixtureCheckService $fixtures what computes `FIXTURE_DRIFT`; one over the same database by default
      */
-    public function __construct(PDO $pdo, ?Closure $clock = null, private ?GitWorkingTreeProvider $gitWorkingTree = null, private ?FixtureCheckService $fixtures = null)
+    public function __construct(PDO $pdo, ?Closure $clock = null, private ?GitWorkingTreeProvider $gitWorkingTree = null, private ?FixtureCheckService $fixtures = null, ?RequestBudget $budget = null)
     {
-        parent::__construct($pdo, $clock);
+        parent::__construct($pdo, $clock, $budget);
     }
 
     /**
@@ -87,9 +90,13 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
     ): ResultEnvelope {
         $project = $this->project($projectId);
         $tier = self::validated($limit, $offset, $confidence, $category, $tier, $scope, $baseRef, $timeoutMs);
-        $deadline = $this->now() + $timeoutMs * 1_000_000;
+        $deadline = $this->deadline($timeoutMs);
         $ref = $baseRef ?? self::DEFAULT_REF;
-        [$changed, $born] = $scope === 'git-diff' ? $this->changed((string) $project['root_realpath'], $baseRef, $deadline) : [null, true];
+        try {
+            [$changed, $born] = $scope === 'git-diff' ? $this->changed((string) $project['root_realpath'], $baseRef, $deadline) : [null, true];
+        } catch (GitTimeout) {
+            return ResultFactory::analysis($projectId, $project['active_scan_id'], 'Git timed out before the changed files could be determined.', [], truncated: true, answer: Answer::inconclusive('time_limit'));
+        }
         $suppressions = ActiveTestFindings::suppressionsOf((string) $project['root_realpath']);
         $filters = ['path_prefix' => $pathPrefix, 'confidence' => $confidence, 'category' => $category];
         $scan = $tier !== TestRuleCatalog::ON_REQUEST;
@@ -106,9 +113,20 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
             static fn(OnRequestFinding $finding): array => $finding->toItem(),
             array_values(array_filter($onRequest, static fn(OnRequestFinding $finding): bool => self::matches($finding, $filters))),
         );
-        [$items, $total] = self::page($findings, $filters, $scan, $changed, $matching, $limit, $offset);
+        [$items, $total, $ranked] = self::page($findings, $filters, $scan, $changed, $matching, $limit, $offset);
         $next = $offset + count($items) < $total ? $offset + count($items) : null;
+        $sections = $scan ? ['scan' => Answer::complete()] : [];
+        if ($tier !== TestRuleCatalog::SCAN) {
+            if ($category !== OnRequestCategory::FixtureDrift->value) {
+                $sections['on_request'] = $input->cutBy === null ? Answer::complete() : Answer::inconclusive($input->cutBy === 'timeout_ms' ? 'time_limit' : 'row_cap');
+            }
+            if ($category === null || $category === OnRequestCategory::FixtureDrift->value) {
+                $sections['fixtures'] = QueryCoverage::search($fixtures['reasons'], $fixtures['findings'] !== []);
+            }
+        }
+        $answer = Answer::aggregate($sections);
         $data = [
+            'sections' => array_map(static fn(Answer $section): array => $section->jsonSerialize(), $sections),
             'items' => $items,
             'total' => $total,
             'partial' => $input->partial || $fixtures['partial'],
@@ -117,14 +135,18 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
             'pagination' => ['offset' => $offset, 'next_offset' => $next],
         ];
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
-            sprintf('%d test-fidelity finding%s.', $total, $total === 1 ? '' : 's'),
+            $answer->state === 'complete' ? sprintf('%d test-fidelity finding%s.', $total, $total === 1 ? '' : 's') : QueryCoverage::cause($answer) . sprintf(' Findings observed so far: %d.', $total),
             $changed === null ? $data : $data + ['git' => ['base_ref' => $ref, 'changed_files' => count($changed)]],
-            [],
-            [...self::warnings($input, $tier !== TestRuleCatalog::SCAN, $timeoutMs, $category, $changed), ...($fixtures['partial'] ? [sprintf('FIXTURE_DRIFT was cut short by timeout_ms %d or a bound on the walk; the list holds what was checked by then.', $timeoutMs)] : [])],
-            $next !== null,
+            evidence: [],
+            warnings: [...self::warnings($input, $tier !== TestRuleCatalog::SCAN, $timeoutMs, $category, $changed), ...($fixtures['partial'] ? [sprintf('FIXTURE_DRIFT was cut short by timeout_ms %d or a bound on the walk; the list holds what was checked by then.', $timeoutMs)] : [])],
+            truncated: $next !== null,
+            answer: $answer,
+            ranked: ['items' => $ranked],
+            presentation: QueryCoverage::lists($data, ['items' => $total]),
+            bounds: ['limit' => $limit, 'offset' => $offset, 'timeout_ms' => $timeoutMs],
         );
     }
 
@@ -133,10 +155,10 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
     {
         $rules = TestRuleCatalog::all();
 
-        return new ResultEnvelope('catalog', '', sprintf('%d test-fidelity rules.', count($rules)), [
+        return ResultFactory::analysis('catalog', '', sprintf('%d test-fidelity rules.', count($rules)), [
             'rules' => $rules,
             'suppression' => 'knossos.json test_finding_suppressions',
-        ]);
+        ], answer: Answer::complete(), presentation: QueryCoverage::lists(['rules' => $rules]));
     }
 
     /**
@@ -186,9 +208,11 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
         if ($this->gitWorkingTree === null) {
             throw new InvalidArgumentException('scope git-diff is unavailable: this server reads no git working tree.');
         }
-        $remaining = intdiv($deadline - $this->now(), 1_000_000);
+        $remaining = GitTimeout::remaining($deadline, $this->now());
         try {
-            $changes = $this->gitWorkingTree->changes($root, $baseRef, self::MAX_CHANGED, max(1, min(self::GIT_TIMEOUT_MS, $remaining)));
+            $changes = $this->gitWorkingTree->changes($root, $baseRef, self::MAX_CHANGED, min(self::GIT_TIMEOUT_MS, $remaining));
+        } catch (GitTimeout $timeout) {
+            throw $timeout;
         } catch (Throwable $error) {
             throw new InvalidArgumentException(sprintf('git-diff scope failed against %s: %s', $baseRef ?? self::DEFAULT_REF, substr($error->getMessage(), 0, 500)), previous: $error);
         }
@@ -208,7 +232,7 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
      * @param Filters $filters
      * @param ?list<string> $changed
      * @param list<Item> $matching
-     * @return array{list<Item>, int}
+     * @return array{list<Item>, int, list<Item>}
      */
     private static function page(ActiveTestFindings $findings, array $filters, bool $scan, ?array $changed, array $matching, int $limit, int $offset): array
     {
@@ -221,7 +245,7 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
                 static fn(array $finding): bool => isset($relevant[(string) $finding['file']]) || isset($relevant[(string) $finding['target_file']]),
             )));
         } elseif ($matching === []) {
-            return [ScanTierItems::of($findings->find($filters, $limit, $offset)), $findings->count($filters)];
+            return [$page = ScanTierItems::of($findings->find($filters, $limit, $offset)), $findings->count($filters), $page];
         } else {
             // The stored findings that could fall on this page, merged with every on-request one.
             $stored = ScanTierItems::of($findings->find($filters, $offset + $limit));
@@ -230,7 +254,9 @@ final readonly class TestFidelityQueryService extends AbstractArchitectureQueryS
         $merged = [...$stored, ...$matching];
         usort($merged, self::order(...));
 
-        return [array_slice($merged, $offset, $limit), $total];
+        // Only a complete merge fixes the order beyond this page.
+        $page = array_slice($merged, $offset, $limit);
+        return [$page, $total, count($merged) === $total ? array_slice($merged, $offset) : $page];
     }
 
     /**

@@ -192,7 +192,7 @@ final readonly class BoundaryLabels
      * (`declared`, at most `$declaredLimit`, `declared_truncated` past it):
      * whether a boundary is declared must not hang on the short list's cap.
      *
-     * @return array{items: list<array{name: string, source: string, members: int}>, truncated: bool, declared: list<string>, declared_truncated: bool}
+     * @return array{items: list<array{name: string, source: string, members: int}>, truncated: bool, items_found: int, declared_found: int, declared: list<string>, declared_truncated: bool}
      */
     public function listed(int $limit, int $declaredLimit = self::DECLARED): array
     {
@@ -214,6 +214,7 @@ final readonly class BoundaryLabels
 
         return [
             'items' => $items,
+            'items_found' => count($ranks), 'declared_found' => count($declared),
             'truncated' => count($ranks) > $limit,
             'declared' => array_slice($declared, 0, $declaredLimit),
             'declared_truncated' => count($declared) > $declaredLimit,
@@ -229,7 +230,7 @@ final readonly class BoundaryLabels
      * also has, since the map lists that name once, as declared.
      *
      * @param array<string, string> $labelled the label of each node, as {@see self::forProject()} reads them
-     * @return array{inferred: list<string>, inferred_truncated: bool}
+     * @return array{inferred: list<string>, inferred_found: int, inferred_truncated: bool}
      */
     public function inferred(array $labelled, int $limit = self::DECLARED): array
     {
@@ -248,6 +249,6 @@ final readonly class BoundaryLabels
         $names = array_map('strval', array_keys($names));
         sort($names, SORT_STRING);
 
-        return ['inferred' => array_slice($names, 0, $limit), 'inferred_truncated' => count($names) > $limit];
+        return ['inferred' => array_slice($names, 0, $limit), 'inferred_found' => count($names), 'inferred_truncated' => count($names) > $limit];
     }
 }

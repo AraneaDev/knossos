@@ -8,6 +8,7 @@ use Closure;
 use InvalidArgumentException;
 use Knossos\Configuration\ProjectConfigurationLoader;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Scanner\Protocol\ConfidenceRank;
 use Knossos\Store\ChunkedInQuery;
 use Knossos\Store\EdgeQueries;
@@ -86,17 +87,22 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
      * @param list<string> $touchingIds
      * @param (Closure(array<string, mixed>): bool)|null $include
      */
-    public function checkArchitecture(string $projectId, ?array $policies, string $minConfidence = 'possible', int $limit = 100, int $maxEdges = self::DEFAULT_MAX_EDGES, int $timeoutMs = 1000, array $sourceFiles = [], array $touchingIds = [], ?Closure $include = null): ResultEnvelope
+    public function checkArchitecture(string $projectId, ?array $policies, string $minConfidence = 'possible', int $limit = 100, int $maxEdges = self::DEFAULT_MAX_EDGES, int $timeoutMs = 1000, array $sourceFiles = [], array $touchingIds = [], ?Closure $include = null, bool $exportAll = false): ResultEnvelope
     {
         $project = $this->project($projectId);
         self::assertLimit($limit);
+        // An explicit machine export needs every observed violation, including those past the display page.
+        if ($exportAll) {
+            $limit = PHP_INT_MAX;
+        }
         $confidenceRank = $this->confidenceQueryBounds($maxEdges, $timeoutMs, $minConfidence, GraphSizedBudget::MAX_MS);
         $policies ??= self::declaredPolicies((string) $project['root_realpath']);
         $compiled = $this->compilePolicies($projectId, self::validatePolicies($policies));
         $allKinds = array_values(array_unique(array_merge([], ...array_column($compiled, 'edge_kinds'))));
         sort($allKinds, SORT_STRING);
 
-        $deadline = $this->now() + ($timeoutMs * 1_000_000);
+        $deadline = $this->deadline($timeoutMs);
+        $maxEdges = min($maxEdges, $this->budget?->allowance('edges') ?? $maxEdges);
         // One read transaction over the stream and the reads that fill in what
         // it lists, so a scan that commits in between cannot take a row away.
         $own = !$this->pdo->inTransaction() && $this->pdo->beginTransaction();
@@ -113,14 +119,15 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
         $truncation = $walk['truncation'];
         $violationCount = $walk['violation_count'];
         $edgesExamined = $walk['edges_examined'];
+        $this->budget?->charge('edges', $edgesExamined);
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             self::summaryText($violationCount, count($violations), $truncation->reasons(), $edgesExamined, fn(): ?int => $sourceFiles === [] && $touchingIds === []
                 ? IncompleteWalk::edgeTotal($this->pdo, $projectId, $allKinds, $confidenceRank[$minConfidence])
                 : null),
-            [
+            $data = [
                 'violations' => $violations,
                 'policies_evaluated' => array_map(static fn(array $policy): array => [
                     'id' => $policy['id'], 'from_boundary_id' => $policy['from_id'], 'allow_target_ids' => $policy['allow'],
@@ -132,9 +139,13 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
                     'truncation_reasons' => $truncation->reasons(),
                 ],
             ],
-            $evidence,
-            ['Policy violations are static graph findings; runtime behavior and dynamic dependencies may differ.'],
-            $truncation->any(),
+            evidence: $evidence,
+            warnings: ['Policy violations are static graph findings; runtime behavior and dynamic dependencies may differ.'],
+            truncated: $truncation->any(),
+            answer: QueryCoverage::search(array_values(array_diff($truncation->reasons(), ['result_limit'])), $violationCount > 0),
+            ranked: ['violations' => $walk['observed'] ?? $violations],
+            presentation: QueryCoverage::lists($data, ['violations' => $violationCount]),
+            bounds: ['limit' => $limit, 'max_edges' => $maxEdges, 'timeout_ms' => $timeoutMs],
         );
     }
 
@@ -154,12 +165,14 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
      *
      * @param Closure(): bool $late whether the time budget is spent
      * @param (Closure(array<string, mixed>): bool)|null $include
-     * @return array{listed: list<array{0: string, 1: string, 2: list<array{type: string, targets: list<string>}>}>, violation_count: int, edges_examined: int, truncation: Truncation}
+     * @return array{observed: ?list<array{string, string}>, listed: list<array{0: string, 1: string, 2: list<array{type: string, targets: list<string>}>}>, violation_count: int, edges_examined: int, truncation: Truncation}
      */
     private static function walk(\PDOStatement $statement, PolicyVerdicts $verdicts, int $limit, int $maxEdges, Closure $late, ?Closure $include): array
     {
         $truncation = new Truncation();
         $listed = [];
+        $observed = $limit === PHP_INT_MAX ? null : [];
+        $memoryLimit = ini_parse_quantity((string) ini_get('memory_limit'));
         $violationCount = 0;
         $edgesExamined = 0;
         $stopped = false;
@@ -185,6 +198,13 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
                     // quality_gate) can compare a budget against the true violation
                     // total rather than the capped, collected subset.
                     ++$violationCount;
+                    if ($observed !== null) {
+                        if ($violationCount > 100000 || ($memoryLimit > 0 && memory_get_usage(true) + 32 * 1024 * 1024 > $memoryLimit)) {
+                            $observed = null;
+                        } else {
+                            $observed[] = [$policyId, (string) $edge['id']];
+                        }
+                    }
                     if (count($listed) >= $limit) {
                         $truncation->add('result_limit');
                         continue;
@@ -195,7 +215,7 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
         }
         $statement->closeCursor();
 
-        return ['listed' => $listed, 'violation_count' => $violationCount, 'edges_examined' => $edgesExamined, 'truncation' => $truncation];
+        return ['observed' => $observed, 'listed' => $listed, 'violation_count' => $violationCount, 'edges_examined' => $edgesExamined, 'truncation' => $truncation];
     }
 
     /**
@@ -250,7 +270,7 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
     }
 
     /**
-     * The columns a violation record reads, for the listed edges only (at most 100), by id.
+     * The columns a violation record reads, for the listed edges only, by id.
      *
      * @param list<string> $edgeIds
      * @return array<string, array<string, mixed>>
@@ -342,7 +362,7 @@ final readonly class ArchitecturePolicyQueryService extends AbstractArchitecture
      * @param list<array{id: string, from: string, allow: list<string>, deny: list<string>, kinds: list<string>}> $shapes
      * @return list<array{id: string, from_id: string, allow: list<string>, deny: list<string>, edge_kinds: list<string>}>
      */
-    private function compilePolicies(string $projectId, array $shapes): array
+    public function compilePolicies(string $projectId, array $shapes): array
     {
         $references = $this->boundaryReferences($projectId);
         $resolve = static fn(string $value): string => in_array($value, self::RESERVED_TARGETS, true) ? $value : $references->resolve($value);

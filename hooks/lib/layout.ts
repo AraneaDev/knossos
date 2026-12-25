@@ -17,12 +17,12 @@ import type { HubSort, KnossosView, PaneTab } from '../../types'
 import { boundariesArrangement } from './boundaries'
 import { changesArrangement } from './changes'
 import { driftSection, fileDetailArrangement } from './files'
-import { boundaryLabel, FAINT } from './palette'
+import { boundaryLabel } from './palette'
 import type { Hues } from './palette'
 import { baseName, placeText } from './paths'
-import { blank, clip, rowsHeight, rowWidth, inList } from './rows'
-import { bodyLine, bodyRow } from './spacing'
-import { dependentsTitle, numberWidth, tableHead, tableRow, tableSpec, tierOf, withDependents } from './table'
+import { blank, button, clip, rowsHeight, rowWidth, inList } from './rows'
+import { apart, bodyLine, bodyRow, PART_GAP } from './spacing'
+import { dependentsTitle, numberWidth, tableHead, tableRow, tableSpec, tierOf, withDependents, striped } from './table'
 import { cells, grouped } from './text'
 import type { Loc, Row, Segment } from './types'
 import type { TableSpec, Tier } from './table'
@@ -36,7 +36,8 @@ import { routeArrangement } from './route'
 import { finderBlock } from './finder'
 import { cyclesArrangement } from './cycles'
 import { detailArrangement, issueCount, issuesArrangement, superscript } from './views'
-import { DEFAULT_ROWS, NOTE_ROOM, arrange, besideRows, fillColumn, fitBlocks, gridColumns, moreRows, noteOf, scrolledTo, shownOf, windowOf, windowedTable } from './cards'
+import { DEFAULT_ROWS, NOTE_ROOM, arrange, besideRows, fillColumn, fitBlocks, gridColumns, moreRows, noteOf, shownOf, windowOf, windowedTable } from './cards'
+import { scrolledTo } from './wheel'
 import type { Arrangement, Block, Section } from './cards'
 import type { DetailInput } from './views'
 import { RANKING, kindLegend, legend } from './marks'
@@ -182,7 +183,7 @@ function hubsBlock(input: PaneInput, list: Item[], selected: number, tier: Tier)
       const spec = componentSpec(list, columns, input.hues, tier)
       const local = selected < list.length ? selected : -1
       const window = windowOf(list.length, limit, local, scrolled)
-      return { ...section([...rows, ...componentRows('hub', list, selected, spec, input.hues, input.sort, 0, window, columns, input.lit), ...moreRows('hub-window', window, list.length, columns, 0)]), window: shownOf(window, list.length) }
+      return { ...section([...rows, ...striped(componentRows('hub', list, selected, spec, input.hues, input.sort, 0, window, columns, input.lit), window), ...moreRows('hub-window', window, list.length, columns, 0)]), window: shownOf(window, list.length) }
     },
   }
 }
@@ -302,11 +303,9 @@ const topFilesBlock = (input: PaneInput, tier: Tier): Block | null =>
  * can still be scrolled clear of it. `offset` is how far the pane is scrolled:
  * once the header is out of view, the bar says the graph's state.
  *
- * The header has room around it: a blank row above the name and another
- * between it and the tabs, both padded in from the edges, then a blank row
- * and a rule before the first card. Narrow, the row above the name goes; on
- * a short pane (24 rows or fewer) the blank rows go first, never a line that
- * says something.
+ * The header stands on the first row, one blank row before the tabs and one
+ * after them, padded in from the edges. On a short pane (24 rows or fewer)
+ * the blank rows go first, never a line that says something.
  */
 export function paneLayout(input: PaneInput, columns: number, height: number = DEFAULT_ROWS, offset = 0): { body: Row[]; footer: Row[]; pinned: boolean } {
   const width = Math.max(1, columns)
@@ -317,8 +316,7 @@ export function paneLayout(input: PaneInput, columns: number, height: number = D
   const pad = padOf(tier)
   const inner = Math.max(1, width - 2 * pad)
   const rows: Row[] = []
-  if (!short && tier !== 'narrow') rows.push(blank('head-top'))
-  rows.push(padded(titleRow(input, inner, tier, width), pad, width))
+  rows.push(padded(titleRow(input, inner, tier, width), pad))
   if (input.detail === null && input.route === null) {
     const count = issueCount(input.issues)
     const touched = input.changes.files.length
@@ -329,10 +327,38 @@ export function paneLayout(input: PaneInput, columns: number, height: number = D
       ...(branched > 0 ? { branch: superscript(branched) } : {}),
     }
     if (!short) rows.push(blank('head-gap'))
-    rows.push(...tabRows(input.tab, inner, input.terminal, badges, tier === 'narrow').map(row => padded(row, pad, width)))
+    rows.push(...tabRows(input.tab, inner, input.terminal, badges, tier === 'narrow').map(row => padded(row, pad)))
   }
-  if (!short) rows.push(blank('head-end'))
-  rows.push(padded({ key: 'head-rule', segments: [{ text: '─'.repeat(inner), color: FAINT }] }, pad, width))
+  // Keep the focused button's row unchanged as the adjacent count advances.
+  const page = input.pageAction
+  // What the tab draws starts with a blank row of its own; these lines have none.
+  if (!short && (page || input.coverage)) rows.push(blank('head-end'))
+  if (page) {
+    const next = page.startsWith('page:')
+    const label = page === 'page:history' ? 'Next page' : next ? 'Show more' : page.startsWith('restart:') ? 'Restart' : 'Bounded rerun'
+    const segments = [button(page, label, next ? 'g' : 'b'), apart(), { text: page.split(':')[1]!, dim: true }]
+    rows.push(padded({ key: 'page', segments: clip(segments, inner) }, pad))
+  }
+  if (input.coverage) {
+    // Keep the action whole even when the explanation needs to be cut.
+    const id = input.recovery
+    const action = id === 'find' ? button(id, 'Correct input', 'f') : id ? button(id, id === 'refresh' ? 'Refresh' : 'Retry') : null
+    const prefix = action ? cells(action.text) + PART_GAP : 0
+    const room = inner - prefix
+    // Keep each qualification together, including the reason before a preview count.
+    const lines: string[] = []
+    for (const part of input.coverage.split(' · ')) {
+      const previous = lines.at(-1)
+      if (previous && cells(previous + ' · ' + part) <= room) lines[lines.length - 1] = previous + ' · ' + part
+      else lines.push(part)
+    }
+    const text = lines.shift()!
+    const segments = action ? [action, apart(), { text }] : [{ text }]
+    rows.push(padded({ key: 'coverage', segments: clip(segments, inner) }, pad))
+    if (room > 0) lines.forEach((text, i) => {
+      rows.push(padded({ key: 'coverage-more-' + i, segments: clip([{ text }], room) }, pad + prefix))
+    })
+  }
   const header = rows.length
   if (input.allow !== null) rows.push(blank('gap-allow-top'), ...allowRows(input.allow, width))
   const { bar } = footerRows(input, width, list.length > 0, offset >= header)

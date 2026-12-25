@@ -11,6 +11,30 @@ Claude Code session ([session brief](../claude-code/session-brief.md)), and the
 skill that decides which questions reach these tools at all
 ([the routing skill](../claude-code/skill.md)).
 
+## Choose a worktree
+
+For PHP, Python, JavaScript, TypeScript and Rust, start with `list_projects`
+and the active directory's absolute `path`. Use an exact match, confirm an
+ancestor and ask which checkout to use on ambiguity. A similar name is
+insufficient. For a missing graph, ask before scanning an allowed checkout.
+Read its `/brief` resource for freshness and constraints. Without MCP, use
+the same data directory and worktree from the CLI.
+
+```sh
+knossos list-projects --path="$PWD" --json
+knossos session-brief "$PWD"
+knossos verify-test-doubles "$PWD" 'App\Price' --json
+# After the edit and an authorized scan
+knossos audit-tests "$PWD" --json
+```
+
+If a client or worker is missing, continue with source inspection and
+authorized local tests. Treat stale findings as snapshot evidence. If a
+continuation expires, restart the original bounded query and keep its new
+pages separate.
+
+## Agent tools
+
 | Tool                   | CLI                    | Answers                                                   |
 | ---------------------- | ---------------------- | --------------------------------------------------------- |
 | `export_agent_brief`   | `export-agent-brief`   | Markdown orientation to paste into a memory file.         |
@@ -32,7 +56,9 @@ is intended can be silenced with `test_finding_suppressions` in `knossos.json`
 
 The other four test tools belong at fixed points of a change:
 
-- **Before editing a doubled symbol**, call `verify_test_doubles` with its name.
+- **Before editing a doubled symbol**, resolve the owning type with
+  `find_component`. Pass its canonical name as `symbol` to `verify_test_doubles`
+  before changing a signature.
   It lists every double that stands in for it, with file, line and framework,
   so the agent knows which tests to update with the change, and which doubles
   already no longer fit.
@@ -63,12 +89,117 @@ suppression for one it has judged intended.
 
 The server also exposes two MCP surfaces with no CLI equivalent: per-project
 resources at `knossos://<project_id>/summary`, `/boundaries` and `/brief` (the
-first two JSON, the last the markdown `export_agent_brief` renders), and the
+first two JSON, the last a compact Markdown session brief), and the
 `orient` and `review_diff` prompts. `resources/list` returns 100 projects per
 page, oldest first; pass its `nextCursor` back as `cursor` to read the next
 page. A project scanned, added or removed between pages does not shift the
 others. Every field of every tool is in
 [the MCP tool reference](../reference/mcp-tools.md).
+
+## Migrating analytical answers to version 2
+
+Read `schema_version` before consuming a CLI JSON answer, MCP tool result or
+JSON resource. Commands that manage scans or write notes keep their native
+status. The pane uses its own `pane_format: 2` and retains command `status`.
+
+| Earlier field                                               | Version 2                                        | How to use it                                                                             |
+| ----------------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `truncated`, `partial`, `complete`                          | `answer.state` and `answer.reasons`              | Check whether the search finished. Read the local answer for each section or gate check.  |
+| `bounds.truncation_reasons`                                 | `answer.reasons`, `bounds`                       | Use reasons for stopped work and bounds for the limits applied.                           |
+| List cut flags and evidence previews                        | `presentation.<list>.found`, `shown`, `more`     | Look up the dotted path relative to `data`, or `evidence`. A hidden row is already known. |
+| `staleness`, `added_files_truncated`                        | `freshness`, `freshness.added_files_lower_bound` | Qualify stale and unverified claims as snapshot only in the first line.                   |
+| `next_steps`                                                | `actions`                                        | Dispatch a query by `kind`, `tool` and `args`. Review a CLI `command` before running it.  |
+| CLI top-level lists for diagnostics, policies and dead code | `data`                                           | Read the tool payload inside the envelope.                                                |
+
+Consider two excerpts from test impact answers. The first search finished and
+the preview shows one of three known test files.
+
+```json
+{
+    "schema_version": 2,
+    "answer": { "state": "complete", "reasons": [] },
+    "freshness": { "state": "fresh" },
+    "presentation": { "test_files": { "found": 3, "shown": 1, "more": true } }
+}
+```
+
+The second search reached its depth limit. All three known files are visible.
+Report **at least three** and check deeper callers before drawing conclusions.
+
+```json
+{
+    "schema_version": 2,
+    "answer": { "state": "partial", "reasons": ["depth_horizon"] },
+    "freshness": { "state": "fresh" },
+    "presentation": { "test_files": { "found": 3, "shown": 3, "more": false } }
+}
+```
+
+An inconclusive result cannot establish an absence. Resolve missing paths or
+ambiguous symbols, keep the same project and filters, then repeat the query.
+For a missing graph, scan the authorized root. A complete zero applies only
+to the resolved static scope. See the [response contract](../reference/response-envelopes.md).
+
+## Profiles and Show more
+
+Choose `response_profile` in MCP or `--response-profile` on the CLI. Minimal,
+standard (the default) and detailed target an estimated 500, 1500 and 4000
+tokens respectively. The limits apply to compact UTF-8 bytes per result
+(2000, 6000 and 16000). Full uses up to 100000 bytes. Use `max_bytes` or
+`--max-bytes` to lower a ceiling to at least 2000 bytes.
+
+When `presentation` says a list has more rows, use the matching section's
+`continue_result` action with its original `project_id` and opaque `cursor`,
+or run `knossos continue-result <project-id> <cursor> --json`. Append
+`data.rows` only at `data.offset` for that project, snapshot and section.
+Repeat with the returned cursor. Retrying a cursor returns the same offset.
+
+In the pane, TUI or web dashboard, open **Hubs** and press **g** or select
+**Show more**. The pane reads retained hub and hotspot rankings separately.
+The displayed component list merges both rankings and keeps your selection
+when sorting. Counts refer to each ranking before filtering and merging.
+A page never expands the search. Handles expire after ten minutes and can be
+evicted earlier under the 32 MiB project quota. If one ranking expires, use
+**Show more** to finish any available pages of the other ranking first.
+After expiry or a snapshot change, **Restart** starts a fresh dashboard read.
+When storage is unavailable, **Bounded rerun** repeats the original read.
+Press **b** to activate either explicitly.
+
+## Reading file history
+
+Open a file with **o** in the pane, TUI or web dashboard. For example, use
+**8** for **Churn**, then **o** for the selected file. **Historical leads**
+shows activity and five co-edits per page. Press **g** for the next page.
+Reopen the file to restart after expiry or a new history publication.
+Dependency counts and the **o** target always come from the graph.
+
+For the same evidence use `file_history` or
+`knossos file-history <project-root> <file> --json`. Keep the exact path and
+project from the response when continuing. The activity count includes bulk
+commits. A pair needs at least three eligible shared commits. The seed and
+other counts are each file's eligible commits. Divide the shared count by
+their union to compare pairs. Check the observed window, exclusions and
+limitations before interpreting a quiet file. Missing history leaves activity
+unknown. Co-edits alone establish no dependency, test coverage or policy
+violation.
+
+If history is absent or stale and indexing is enabled, run
+`knossos history-refresh . --foreground --json` from the scanned project root.
+Repeat a bounded run marked `building`, then reopen **Churn**. When indexing
+is disabled or the checkout is shallow, rely on the graph and report that
+limitation. See [history settings](../operate/watch-mode.md).
+
+For test selection, read the structural reason and source location first.
+Keep wiring-only tests separate. If history cannot break a structural tie,
+`test_impact` and `file_context` explain the fallback to path order in
+`warnings`. Turn and session briefs use `test_ranking_warning`. This leaves
+the graph verdict and test counts unchanged. A successful history search
+with no eligible pairs uses path order silently.
+
+The workflow probe reports top-five recall
+as distinct relevant tests among the first five structural rows divided by
+the number of labeled relevant tests. It reports empty labels separately from
+unlabeled queries and gives neither a numeric score.
 
 ## Refreshing a stale graph
 
@@ -93,6 +224,27 @@ carry `readOnlyHint: false` and a client that confirms write tools will confirm
 here. Pass `refresh_if_stale: false` for a call that is read-only. The
 annotation details are in
 [response envelopes](../reference/response-envelopes.md#refreshing-a-stale-graph).
+
+## Select the active checkout
+
+Call `list_projects` with `path` set to the absolute active worktree directory
+on the server. It resolves symlinks, checks current grants and returns at most
+one project before pagination. `selection` is `exact` for the scanned directory
+or `ancestor` for the nearest scanned parent inside the same Git checkout.
+Confirm that parent before proceeding. Request `include_roots: true` only if
+you need the path. For `ambiguous`, ask which worktree to use and retry with
+that path. For `missing`, offer `scan_project` on the confirmed root with
+permission. A denied path needs an existing authorized directory.
+The local `knossos list-projects --path=DIR` command shows the selection
+and recovery guidance in plain text. If a scan is already running, wait for
+it to finish and read the brief again.
+
+Without `path`, the catalogue is offline inventory. It can include graphs
+outside current grants and cannot establish the active project by name.
+Use the selected ID to read `knossos://{project_id}/brief` for freshness,
+constraints and next steps. Outside the grants, live checks are unavailable.
+Without MCP, use `knossos session-brief <path>` with local filesystem authority.
+Continue with local files if the worker or graph is unavailable.
 
 ## Agent brief
 
@@ -128,12 +280,11 @@ A section with no data is skipped silently and is not reported as omitted.
 
 ### Budget and omitted sections
 
-`max_chars` (1000–20000, default 4000) is a hard bound: the markdown is never
-longer. Sections are appended in the order above while they fit. A section that
+`max_bytes` (2000–100000) can lower the profile ceiling, which defaults to 6000 bytes. Sections are appended in the order above while they fit. A section that
 would push the brief over budget is dropped whole, never cut mid-list, and its
 name lands in `omitted_sections`. The head caps its language list at five
 entries and folds the rest into a `+N more` suffix. When even the head and the
-closing pointer exceed `max_chars`, every section is omitted and the head is
+closing pointer exceed `max_bytes`, every section is omitted and the head is
 truncated, so the pointer back to the live tools is never lost.
 
 The response `data` shape is:
@@ -142,18 +293,18 @@ The response `data` shape is:
 {
     "markdown": "# Fixture Shop: architecture brief\n...",
     "omitted_sections": ["framework_signals"],
-    "max_chars": 4000
+    "max_bytes": 4000
 }
 ```
 
 ### Invocations
 
 ```sh
-knossos export-agent-brief project_... --max-chars=4000 --out=AGENTS.md
+knossos export-agent-brief project_... --max-bytes=4000 --out=AGENTS.md
 ```
 
 `--out=FILE` writes the markdown to a file, and `--json` prints the full
-envelope instead. The MCP form takes `project_id` and `max_chars`, plus
+envelope instead. The MCP form takes `project_id`, `response_profile`, `max_bytes` and
 `refresh_if_stale`.
 
 Run it after a scan and paste the result, or write it with `--out`, into the
@@ -176,7 +327,8 @@ both:
     "project_id": "project_...",
     "task_description": "add checkout refund support",
     "files": ["src/Checkout.php"],
-    "max_chars": 30000
+    "response_profile": "full",
+    "max_bytes": 30000
 }
 ```
 
@@ -184,14 +336,13 @@ The equivalent CLI command is:
 
 ```sh
 knossos architecture-context project_... src/Checkout.php \
-  --task="add checkout refund support" --max-chars=30000 --json
+  --task="add checkout refund support" --response-profile=full --max-bytes=30000 --json
 ```
 
-`max_chars` runs from 4000 to 100000 and defaults to 30000. It is split across
+The [profile ceiling](../reference/response-envelopes.md#response-profiles) defaults to 6000 bytes. The budget is split across
 the summary, location, impact and dossier sections. Each section reports
 whether it was `included`, `truncated`, `not_requested` or `omitted` to protect
 the total, and the response reports the serialized size and the allocation.
-`verbosity` is `compact` (the default, evidence trimmed to a preview) or `full`.
 
 Ranking is static and deterministic. The bundle is evidence for navigation and
 review, and no proof of runtime behavior; dynamic dispatch and generated code
@@ -210,7 +361,7 @@ location, as a sibling `snippet` key. A snippet is either
 Snippets are read from the working tree at query time and come from no scan,
 so they drift from the graph's evidence when you have edited since. They count
 against the dossier section's budget, so a large section can still be truncated
-under `max_chars`.
+under `max_bytes`.
 
 This is the one query path that reads project source. It uses the scan's root
 guard and degrades to `unavailable` where a scan would fail, and it never needs
@@ -245,8 +396,8 @@ types and line counts does not carry over to a new folder. Without a
 `knossos.json` that can be read, placement and gates are empty and a warning
 carries the loader's message. The CLI prints the brief as text, at most 14
 lines and 1,200 characters, or the envelope with `--json`. The text is cut
-from the bottom, with two lines kept through the cut: on a stale graph,
-`graph is behind (scanned 2h ago): ...` with the files changed since, and,
+from the bottom, with two lines kept through the cut: on a stale graph, the first line starts with
+`Snapshot only (stale). The graph is behind` with the files changed since, and,
 when the gate commands do not fit, the gate names with a pointer to the `gates`
 list in `knossos.json`. A path that names a directory, the project root
 included, is refused, and a companion whose file has been deleted is not named.
@@ -303,7 +454,7 @@ carry any: each with its component, kind, author, the date it was written,
 and at most 300 characters of its text (`list_annotations` has the rest). At
 most 10 come with one result: a person's first, then in the order the result
 names the components, so the one asked about leads. A result naming no
-annotated component has no `notes` key. Under `max_chars`, notes are trimmed
+annotated component has no `notes` key. Under `max_bytes`, notes are trimmed
 after evidence and legends and before the findings they annotate.
 
 A model's note is an observation of code that can change under it. Writing

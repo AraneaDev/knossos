@@ -15,13 +15,15 @@ import {
     readlink,
     realpath,
     rm,
+    stat,
     writeFile,
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { copyData, guardEnv, registerCleanup } from "./session.mjs";
+import { guardEnv, registerCleanup } from "./session.mjs";
 
 const run = promisify(execFile);
 
@@ -182,14 +184,15 @@ export async function defaultBranch(dir, runGit = git) {
 const knossosBin = path.join(REPO, "bin", "knossos");
 
 /**
- * A copy of the real graph in a fresh dir under `tmpRoot`, with the worktree
- * allowed and freshly scanned into it, for each session to copy in turn.
+ * A graph of its own in a fresh dir under `tmpRoot`, with only the worktree
+ * allowed and scanned into it, for each session to copy in turn: the real
+ * graph holds every project, and a copy of all of it costs minutes a shot.
  * With `base`, the commit where HEAD left the default branch is scanned
  * first, so the Branch tab has a snapshot to compare with; a HEAD that has
  * not left it is refused, as the tab would have nothing to compare. After the scans
  * the notes of the checkout at `notesFrom` are copied onto the worktree's
  * project in the stage (`copyNotes`), so the Notes tab shows them.
- * `realDataDir` is only ever read: the stage is refused
+ * `source` and `realDataDir` are only ever read: the stage is refused
  * inside it before anything is made.
  */
 export async function stageGraph(
@@ -203,6 +206,7 @@ export async function stageGraph(
         copyNotes: copy = copyNotes,
         runGit = git,
         runScan = (args, options) => run(knossosBin, args, options),
+        historyPause = 2000,
     } = {},
 ) {
     const guard = (dir) =>
@@ -219,7 +223,6 @@ export async function stageGraph(
         KNOSSOS_DATA_DIR: stage,
         KNOSSOS_ROOTS_FILE: path.join(stage, "roots.json"),
     };
-    await copyData(source, stage);
     const rootsFile = env.KNOSSOS_ROOTS_FILE;
     const roots = JSON.parse(
         await readFile(rootsFile, "utf8").catch(() => '{"roots":[]}'),
@@ -249,41 +252,80 @@ export async function stageGraph(
         await runGit(worktree, "checkout", "--quiet", "--detach", head);
     }
     await scan();
-    await copy(stage, notesFrom, worktree);
+    await copy(stage, notesFrom, worktree, source);
     // Again, now the notes are in: a note on a file no worker scans makes that file a component only in a scan.
     await scan();
+    await finishHistory(
+        () =>
+            runScan(["history-refresh", worktree, "--foreground", "--json"], {
+                env,
+            }),
+        { pause: historyPause },
+    );
     return stage;
 }
 
 /**
- * Copies the notes of the project at `from` onto the project at `to`, in the
- * graph at `dataDir`: a project is its root path, so the worktree's starts
- * with none. A note the target already has is kept. Only ever a stage.
+ * Waits for the whole Git history: a scan leaves reading it to a job of its
+ * own, and one refresh stops after some seconds, so the Churn tab would
+ * otherwise show a history still being read.
  */
-export async function copyNotes(dataDir, from, to) {
+export async function finishHistory(
+    refresh,
+    { attempts = 60, pause = 2000 } = {},
+) {
+    let status = "building";
+    for (let n = 0; n < attempts; n += 1) {
+        ({ status } = JSON.parse((await refresh()).stdout));
+        if (!["building", "busy"].includes(status)) break;
+        await sleep(pause);
+    }
+    if (status !== "current")
+        process.stderr.write(`the history is ${status}: Churn may be empty\n`);
+}
+
+/**
+ * Copies the notes of the project at `from`, in the graph at `source`, onto the
+ * project at `to`, in the graph at `dataDir`: a project is its root path, so
+ * the worktree's starts with none. A note the target already has is kept. The
+ * source is only read. Only the columns both graphs have are taken, since an
+ * installed release may be older than this checkout.
+ */
+export async function copyNotes(dataDir, from, to, source = dataDir) {
     const { DatabaseSync } = await import("node:sqlite");
     const real = (dir) => realpath(dir).catch(() => path.resolve(dir));
-    const [source, target] = await Promise.all([real(from), real(to)]);
-    const db = new DatabaseSync(path.join(dataDir, "knossos.sqlite"));
+    const [fromRoot, toRoot] = await Promise.all([real(from), real(to)]);
+    const file = (dir) => path.join(dir, "knossos.sqlite");
+    // Nothing to take from on a machine that never scanned anything.
+    if (!(await stat(file(source)).catch(() => null))) return;
+    const theirs = new DatabaseSync(file(source), { readOnly: true });
+    const db = new DatabaseSync(file(dataDir));
     try {
-        const id = (root) =>
-            db
+        const id = (graph, root) =>
+            graph
                 .prepare("SELECT id FROM projects WHERE root_realpath = ?")
                 .get(root)?.id;
-        const [fromId, toId] = [id(source), id(target)];
+        const [fromId, toId] = [id(theirs, fromRoot), id(db, toRoot)];
         if (fromId === undefined || toId === undefined) return;
-        const columns = db
-            .prepare("PRAGMA table_info(annotations)")
-            .all()
-            .map((c) => c.name);
-        const picked = columns
-            .map((c) => (c === "project_id" ? "?" : c))
-            .join(", ");
-        db.prepare(
-            `INSERT OR IGNORE INTO annotations (${columns.join(", ")}) SELECT ${picked} FROM annotations WHERE project_id = ?`,
-        ).run(toId, fromId);
+        const columnsOf = (graph) =>
+            graph
+                .prepare("PRAGMA table_info(annotations)")
+                .all()
+                .map((c) => c.name);
+        const known = new Set(columnsOf(theirs));
+        const columns = columnsOf(db).filter((c) => known.has(c));
+        const insert = db.prepare(
+            `INSERT OR IGNORE INTO annotations (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+        );
+        for (const note of theirs
+            .prepare("SELECT * FROM annotations WHERE project_id = ?")
+            .all(fromId))
+            insert.run(
+                ...columns.map((c) => (c === "project_id" ? toId : note[c])),
+            );
     } finally {
         db.close();
+        theirs.close();
     }
 }
 

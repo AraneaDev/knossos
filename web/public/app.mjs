@@ -132,13 +132,14 @@ export function createPage(o) {
                 return Promise.reject(
                     new Error("the pane server is not proven yet"),
                 );
+            const pageToken = input.press ? page.frame?.pageToken : undefined;
             return o.fetch("/input", {
                 method: "POST",
                 headers: {
                     "content-type": "application/json",
                     "x-knossos-token": o.token,
                 },
-                body: JSON.stringify({ id: o.id, ...input }),
+                body: JSON.stringify({ id: o.id, ...input, pageToken }),
             });
         },
         connect() {

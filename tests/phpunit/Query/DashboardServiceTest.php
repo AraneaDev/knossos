@@ -512,9 +512,10 @@ final class DashboardServiceTest extends KnossosTestCase
             $this->writeCycle($root, 'Cc', 2);
             $this->rescan($pdo, $root);
             $d = (new DashboardService($pdo, cycleLimit: 2))->dashboard($root);
-            assertSame(2, $d['cycles']['count']);
-            assertSame(true, $d['cycles']['truncated']);
-            assertSame(['result_limit'], $d['cycles']['truncation_reasons']);
+            assertSame(3, $d['cycles']['count']);
+            assertSame('complete', $d['sections']['cycles']['state']);
+            assertSame(['found' => 3, 'shown' => 2, 'more' => true], $d['presentation']['cycles.largest']);
+            assertSame([true, ['result_limit']], [$d['cycles']['truncated'], $d['cycles']['truncation_reasons']]);
         } finally {
             $this->removeTempTree($root);
         }
@@ -679,12 +680,11 @@ final class DashboardServiceTest extends KnossosTestCase
             // Larger first among the declared ones.
             assertGreaterThanOrEqual($boundaries['items'][1]['members'], $boundaries['items'][0]['members']);
             $listed = BoundaryLabels::load($pdo, $projectId)->listed(1);
-            assertCount(1, $listed['items']);
-            assertSame(true, $listed['truncated']);
+            assertSame([1, true], [count($listed['items']), $listed['truncated']]);
             // Every declared boundary is named apart from the short list, so one past its cap is still known as declared.
             assertSame(['Core', 'Edge'], $boundaries['declared']);
             assertSame(false, $boundaries['declared_truncated']);
-            assertSame(['items' => [$boundaries['items'][0]], 'truncated' => true, 'declared' => ['Core'], 'declared_truncated' => true], BoundaryLabels::load($pdo, $projectId)->listed(1, 1));
+            assertSame(['items' => [$boundaries['items'][0]], 'items_found' => count($boundaries['items']), 'declared_found' => 2, 'truncated' => true, 'declared' => ['Core'], 'declared_truncated' => true], BoundaryLabels::load($pdo, $projectId)->listed(1, 1));
         } finally {
             $this->removeTempTree($root);
         }

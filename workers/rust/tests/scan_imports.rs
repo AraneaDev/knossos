@@ -529,3 +529,38 @@ fn a_call_through_a_pub_use_reaches_the_type_that_module_re_exports() {
         news("rust:function:crate::pump::root")
     );
 }
+
+#[test]
+fn the_finished_file_scope_is_independent_of_walk_state() {
+    let files = [
+        ("src/visit/scope.rs", include_str!("../src/visit/scope.rs")),
+        ("src/visit/state.rs", include_str!("../src/visit/state.rs")),
+    ];
+    let contributions = scan_fixture("scope-dependencies", &files);
+    assert_eq!(contributions.len(), files.len());
+    let imports = contributions
+        .iter()
+        .flat_map(|file| file["edges"].as_array().unwrap())
+        .filter(|edge| edge["kind"] == "imports")
+        .map(|edge| {
+            (
+                edge["source"].as_str().unwrap(),
+                edge["target"].as_str().unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        !imports.contains(&(
+            "rust:module:crate::visit::scope",
+            "rust:module:crate::visit::state"
+        )),
+        "{imports:?}"
+    );
+    assert!(
+        imports.contains(&(
+            "rust:module:crate::visit::state",
+            "rust:module:crate::visit::scope"
+        )),
+        "{imports:?}"
+    );
+}

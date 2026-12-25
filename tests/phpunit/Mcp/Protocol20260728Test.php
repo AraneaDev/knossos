@@ -30,10 +30,7 @@ use PHPUnit\Framework\Attributes\Group;
 /**
  * Conformance for MCP `2026-07-28`: the stateless revision.
  *
- * The handshake-era behaviour these tests sit beside is covered by McpTest and
- * HttpTest, which are deliberately left untouched — a revision profile that
- * changed legacy output would be a regression, so those files passing unedited
- * is itself part of this suite's assertion.
+ * McpTest and HttpTest cover handshake-era behaviour independently.
  */
 final class Protocol20260728Test extends KnossosTestCase
 {
@@ -305,16 +302,17 @@ final class Protocol20260728Test extends KnossosTestCase
     {
         [$endpoint, $headers] = $this->endpoint();
 
-        // Sessions and the GET stream are gone from this revision; both verbs
-        // that served them answer 405 rather than reaching legacy machinery.
         assertSame(405, $endpoint->handle('GET', $headers, '')['status']);
         assertSame(405, $endpoint->handle('DELETE', $headers, '')['status']);
 
-        // No session is minted, and none is demanded: a first request succeeds
-        // with no handshake and no Mcp-Session-Id in either direction.
-        $body = json_encode(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list', 'params' => [
-            '_meta' => [ProtocolNegotiator::VERSION_META_KEY => self::VERSION],
-        ]], JSON_THROW_ON_ERROR);
+        $discover = json_encode($this->request(1, 'server/discover'), JSON_THROW_ON_ERROR);
+        $reply = $endpoint->handle('POST', $headers + ['Mcp-Method' => 'server/discover'], $discover);
+        self::assertSame(200, $reply['status']);
+        $result = json_decode($reply['body'], true, 512, JSON_THROW_ON_ERROR)['result'];
+        self::assertArrayHasKey('resources', $result['capabilities']);
+        self::assertStringContainsString('verify_test_doubles', $result['instructions']);
+        self::assertArrayNotHasKey('Mcp-Session-Id', $reply['headers']);
+        $body = json_encode($this->request(2, 'tools/list'), JSON_THROW_ON_ERROR);
         $response = $endpoint->handle('POST', $headers + ['Mcp-Method' => 'tools/list'], $body);
         assertSame(200, $response['status']);
         assertSame(false, array_key_exists('Mcp-Session-Id', $response['headers']));

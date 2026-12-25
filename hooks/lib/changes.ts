@@ -8,7 +8,7 @@
  * `test-commands.ts`'s.
  */
 import type { SessionChanges, TouchStatus } from '../../types'
-import { ACCENT, boundaryLabel, HEADING, NO_HUES, STATUS_COLOURS } from './palette'
+import { ACCENT, boundaryLabel, HEADING, NO_HUES, STATUS_COLOURS, TITLE } from './palette'
 import type { Hues } from './palette'
 import { button, clip, segmentsWidth, tinted, wrapGroups } from './rows'
 import { numberWidth, tableHead, tableRow, tableSpec, withDependents } from './table'
@@ -266,7 +266,7 @@ function filesSection(input: ChangesInput, selected: number, columns: number, li
   const head = tableHead('changes-cols', spec, { name: 'file', boundary: 'boundary', numbers: [dependents] })
   rows.push({
     ...head,
-    segments: [...head.segments, ...(tested === 0 ? [] : [{ text: ` ${padStart('tests', TESTS_WIDTH)}`, dim: true }]), ...(origin === 0 ? [] : [{ text: ` ${padEnd('from', ORIGIN_WIDTH)}`, dim: true }])],
+    segments: [...head.segments, ...(tested === 0 ? [] : [{ text: ` ${padStart('TESTS', TESTS_WIDTH)}`, color: TITLE, bold: true }]), ...(origin === 0 ? [] : [{ text: ` ${padEnd('FROM', ORIGIN_WIDTH)}`, color: TITLE, bold: true }])],
   })
   const listed = listedFiles(input)
   const { rows: shown, window } = windowedTable('changes-more', listed, { columns, limit, local: selected, scrolled, walk: 0 }, (files, start) =>
@@ -306,7 +306,7 @@ function testsSection(input: ChangesInput, columns: number, limit: number, hues:
   const title = 'Tests that reach these changes'
   if (input.tests.length === 0) {
     // With some file's reach known, the files none reaches are listed on their own by the press.
-    const said = 'no test reaches these changes'
+    const said = input.truncated ? 'test reach unknown' : 'no test reaches these changes'
     const warn: Segment = input.untested > 0 ? button('untested-none', said, undefined, { color: STATUS_COLOURS.warn }) : { text: said, color: STATUS_COLOURS.warn }
     return { key: 'tests', title, body: [{ key: 'tests-none', segments: [...gutter(false, mark(REACH.untested)), warn] }] }
   }

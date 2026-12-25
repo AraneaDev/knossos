@@ -82,7 +82,7 @@ final class ReviewDiffReportTest extends KnossosTestCase
         $result = $this->queries()->services()->reviewQueries->reviewDiff($this->project, files: ['src/Checkout.php']);
 
         assertSame(
-            ['status', 'changed_files', 'unresolved_files', 'direct_components', 'impacted_components', 'impacted_total', 'git', 'truncation_reasons'],
+            ['answer', 'status', 'changed_files', 'unresolved_files', 'direct_components', 'impacted_components', 'impacted_total', 'git', 'truncation_reasons'],
             array_keys($result->data['change']),
             'The change section is a selection, not the whole impact payload.',
         );
@@ -125,6 +125,13 @@ final class ReviewDiffReportTest extends KnossosTestCase
         $policies = [['id' => 'left-not-right', 'from_boundary' => 'Left', 'deny_targets' => ['Right']]];
 
         $review = ArchitectureQueryService::forDatabase($pdo)->services()->reviewQueries->reviewDiff($project, files: ['src/Checkout.php'], policies: $policies);
+
+        $wide = ArchitectureQueryService::forDatabase($pdo)->services()->reviewQueries->reviewDiff($project, files: ['src/Left.php'], policies: $policies);
+        // 150 direct citations plus the 100 listed policy violations, before the review preview.
+        assertSame(['found' => 250, 'shown' => 100, 'more' => true], $wide->jsonSerialize()['presentation']['evidence']);
+        $compact = (new \Knossos\Mcp\ResultEnricher(new \Knossos\Query\StalenessProbe($pdo)))->enrich($wide, 'review_diff', 'standard');
+        assertSame(['found' => 250, 'shown' => 3, 'more' => true], $compact->jsonSerialize()['presentation']['evidence']);
+        assertSame(250, $compact->meta['evidence_total']);
 
         assertSame(151, $review->data['policy_check']['total_violations']);
         assertSame(1, $review->data['policy_check']['touching_violation_count']);

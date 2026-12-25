@@ -38,6 +38,9 @@ final class FileContextToolTest extends KnossosTestCase
             $envelope = $tools->call('file_context', ['project_id' => $projectId, 'path' => 'src/Core/Greeter.php']);
             assertSame($projectId, $envelope->projectId);
             $file = $envelope->data['file'];
+            $wire = $envelope->jsonSerialize();
+            self::assertArrayNotHasKey('more', $wire['data']['file']['tests']);
+            assertSame(count($file['tests']['items']), $wire['presentation']['file.tests.items']['shown']);
             assertSame(['src/Core/Greeter.php', 'Core', 2], [$file['path'], $file['boundary'], $file['dependents']['count']]);
             assertSame(['tests/GreeterTest.php'], array_column($file['tests']['items'], 'path'));
             // Only the rules whose source is the file's own boundary.

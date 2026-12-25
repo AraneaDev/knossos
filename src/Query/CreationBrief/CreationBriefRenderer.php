@@ -42,24 +42,27 @@ final class CreationBriefRenderer
         if ($body === []) {
             return '';
         }
-        $tail = [];
+        $caution = [];
         if (($staleness['state'] ?? null) === 'stale') {
-            $tail[] = sprintf(
-                'graph is behind (scanned %s ago): %d changed, %d added, %d deleted since the scan',
+            $caution[] = sprintf(
+                'Snapshot only (stale). The graph is behind (scanned %s ago): %d changed, %d added, %d deleted since the scan',
                 SessionBriefRenderer::age(is_int($staleness['age_seconds'] ?? null) ? $staleness['age_seconds'] : null),
                 (int) ($staleness['changed_files_since'] ?? 0),
                 (int) ($staleness['added_files_since'] ?? 0),
                 (int) ($staleness['deleted_files_since'] ?? 0),
             );
         }
-        $kept = self::cut($body, $tail);
+        if (($staleness['state'] ?? null) === 'unverified') {
+            $caution[] = 'Snapshot only (unverified).';
+        }
+        $kept = self::cut($body, $caution);
         if ($full === null || in_array($full, $kept, true)) {
-            return implode("\n", [...$kept, ...$tail]);
+            return implode("\n", [...$caution, ...$kept]);
         }
         $short = self::oneLine(sprintf('gates: %s. Commands: the "gates" list in knossos.json', implode(' · ', array_column($gates, 'name'))));
-        $tail = [$short, ...$tail];
+        $tail = [$short, ...$caution];
 
-        return implode("\n", [...self::cut(array_map(self::oneLine(...), self::body($data, null)), $tail), ...$tail]);
+        return implode("\n", [...$caution, ...self::cut(array_map(self::oneLine(...), self::body($data, null)), $tail), $short]);
     }
 
     /**

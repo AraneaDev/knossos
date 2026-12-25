@@ -49,7 +49,7 @@ export const FIXTURE = {
     // A top hub: the class in src/Result/ResultEnvelope.php, at this place on the Hubs
     // tab (so one `j` fewer marks it). Its blast radius has three rings.
     hub: "ResultEnvelope",
-    hubRank: 6,
+    hubRank: 8,
     // Letters of the hub's name the finder is given; ResultEnvelope must be the first match.
     hubLetters: "ResultEnv",
     // A command that reaches the hub in a few hops: ServeCommand::run in src/Cli/Command/ServeCommand.php.
@@ -57,9 +57,8 @@ export const FIXTURE = {
     // The boundary pair the Boundaries tab marks first: the tests boundary of knossos.json and the
     // namespace boundary it depends on most.
     boundaryPair: "tests → Query",
-    // The first cycle's diagram title, drawn once the cycles have loaded. This graph has no
-    // cycle between types, only ones within one type, so the first is one of those.
-    cycleDrawn: "members · within one type",
+    // The first cycle's diagram title, drawn once the cycles have loaded: the largest cycle between types.
+    cycleDrawn: "CYCLE 1",
     // The Issues tab's Over budget rule: max_php_function_lines in maintainability-budgets.json.
     overBudget: "functions over 127 lines",
     // The small file the hero's turn edits, and the line the edit goes above.
@@ -174,21 +173,22 @@ const openPane = (columns, beat = true) => [
         : { do: "focus", until: String.raw`Overview\s+Hubs\s+Boundaries` },
 ];
 
-/** A row the marker stands on, naming `name`. */
-/** A row the marker stands on, by its name: a one-glyph mark before the name (a kind letter, a change's `~`) is optional. */
-export const marked = (name) => String.raw`›\s*(?:\S\s+)?${lit(name)}\s`;
+/** A row the marker stands on, by its name: a one-glyph mark before the name (a kind letter, a change's `~`) is optional. A panel's edge is the marker's glyph too: before `◇` it heads a detail, and is no marker. */
+export const marked = (name) => String.raw`▎ *(?:[^\s◇] +)?${lit(name)}\s`;
 
 /**
  * The Hubs list with the marker on its row `index` (the first is 0), counted
  * down from the table's header: a `j` that was lost, or not yet drawn, is
- * pressed again rather than leaving the marker short of the hub.
+ * pressed again rather than leaving the marker short of the hub. The marker
+ * stands before a row's boundary (`■`); the edge of a detail beside the list
+ * has the same glyph, after it.
  */
 export const markedRow = (index) =>
-    String.raw`name +boundary +in +out +cross[^\n]*\n(?:[^›\n]*\n){${index}}[^›\n]*›`;
+    String.raw`NAME +BOUNDARY +IN +OUT +CROSS[^\n]*\n(?:[^▎■\n]*■[^\n]*\n){${index}}[^▎■\n]*▎[^■\n]*■`;
 
 /** The finder's field: `f` opens it with the keys in it, checked before typing, so a word can never reach the prompt. */
 const find = (text, fixture, delayMs = 0) => [
-    press("f", String.raw`⌕ Find`),
+    press("f", String.raw`⌕ FIND`),
     { do: "focus", field: true },
     { do: "type", text, delayMs },
     wait(`found ${text}`, marked(FIXTURE[fixture]), { fixture }),
@@ -199,7 +199,10 @@ const find = (text, fixture, delayMs = 0) => [
  * dependents. While they load the title reads `reading…` before the count, or
  * has none, and the page is shorter than it will be.
  */
-export const RINGS_LOADED = String.raw`Blast radius ─+ [\d,]+\+? dependents`;
+export const RINGS_LOADED = String.raw`BLAST RADIUS +[\d,]+\+? dependents`;
+
+/** A file's detail with what depends on it, the last of it to load above the diff. */
+export const FILE_LOADED = String.raw`DEPENDENCIES +used by`;
 
 /**
  * Finds the hub and opens its detail, until its rings have loaded: `End`
@@ -231,7 +234,7 @@ export const PROMPT = `Add a one-line comment above the normalise function in ${
 
 /** Both on screen, in either order: the Hubs list marked on `name`, and the detail beside it, drawn at its own height. */
 const hubBeside = (name) =>
-    String.raw`^(?=[\s\S]*${marked(name)})(?=[\s\S]*Dependencies ─+ used by)`;
+    String.raw`^(?=[\s\S]*${marked(name)})(?=[\s\S]*DEPENDENCIES +used by)`;
 
 const hubDetail = (theme) =>
     pane(
@@ -277,7 +280,7 @@ export const SHOTS = {
             // The marked boundary's card: drawn under the map and beside the list alike.
             wait("boundaries", String.raw`depends on`),
             hold(500),
-            ...openHub(60),
+            ...openHub(110),
             press("End"),
             wait("rings", String.raw`◉ ${lit(FIXTURE.hub)}`, {
                 fixture: "hub",
@@ -297,13 +300,16 @@ export const SHOTS = {
             }),
             press("b", String.raw`depends on`),
             press("Home"),
-            press("6", String.raw`± Changes this session`),
+            press("6", String.raw`± CHANGES THIS SESSION`),
             wait("change listed", marked(FIXTURE.edited), {
                 timeoutMs: 60000,
                 fixture: "edited",
             }),
             press("o"),
-            wait("diff", String.raw`Changed since the session began`),
+            // The diff stands under the file's history and dependents.
+            wait("file detail", FILE_LOADED),
+            press("End"),
+            wait("diff", String.raw`CHANGED SINCE THE SESSION BEGAN`),
             hold(500),
             { do: "cut" },
             wait("turn over", String.raw`esc to interrupt`, {
@@ -315,10 +321,10 @@ export const SHOTS = {
             { do: "resize", size: SIZES.wide },
             { do: "focus" },
             { do: "widen", columns: PANE[SIZES.wide[0]] },
-            press("b", String.raw`± Changes this session`),
+            press("b", String.raw`± CHANGES THIS SESSION`),
             wait(
                 "change and its diff",
-                String.raw`${marked(FIXTURE.edited)}[\s\S]*Changed since the session began`,
+                String.raw`${marked(FIXTURE.edited)}[\s\S]*CHANGED SINCE THE SESSION BEGAN`,
                 { timeoutMs: 60000, fixture: "edited" },
             ),
             wait("from this session", THIS_SESSION, { timeoutMs: 60000 }),
@@ -333,11 +339,11 @@ export const SHOTS = {
         ],
     },
     overview: pane("overview", [
-        wait("overview", String.raw`Cross-boundary flows`),
+        wait("overview", String.raw`CROSS-BOUNDARY FLOWS`),
     ]),
     "overview-light": pane(
         "overview-light",
-        [wait("overview", String.raw`Cross-boundary flows`)],
+        [wait("overview", String.raw`CROSS-BOUNDARY FLOWS`)],
         { theme: "light" },
     ),
     "hubs-detail": hubDetail("dark"),
@@ -369,7 +375,7 @@ export const SHOTS = {
     ]),
     churn: pane("churn", [
         press("8"),
-        wait("churn", String.raw`Churn hotspots`),
+        wait("churn", String.raw`CHURN HOTSPOTS`),
     ]),
     notes: pane("notes", [
         press("9"),
@@ -378,13 +384,13 @@ export const SHOTS = {
     finder: pane("finder", find(FIXTURE.hubLetters, "hub")),
     route: pane("route", [
         ...find(FIXTURE.routeFrom, "routeFrom"),
-        { do: "send", keys: ["Enter"], until: "Blast radius" },
+        { do: "send", keys: ["Enter"], until: "BLAST RADIUS" },
         press("p", String.raw`Route from`),
         { do: "focus", field: true },
         { do: "type", text: FIXTURE.hub },
         wait("target found", marked(FIXTURE.hub), { fixture: "hub" }),
         { do: "send", keys: ["Enter"] },
-        wait("route drawn", String.raw`Route(?: \d+)? ─+ \d+ hops?`),
+        wait("route drawn", String.raw`ROUTE(?: \d+)? +\d+ hops?`),
     ]),
     rings: pane("rings", [
         ...openHub(),
@@ -416,7 +422,7 @@ export const SHOTS = {
         kind: "browser",
         size: [1440, 1360],
         theme: "dark",
-        match: String.raw`Cross-boundary flows`,
+        match: String.raw`CROSS-BOUNDARY FLOWS`,
         still: "overview",
     },
     "note-on-detail": pane("note-on-detail", [

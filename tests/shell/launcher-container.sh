@@ -172,6 +172,97 @@ case $(grep '^call \[exec\]' "$FAKE_DOCKER_STATE/calls") in
     *) fail "scan exec: $(calls)" ;;
 esac
 
+# History targets the named project from another directory and keeps the literal file.
+for sub in history-refresh file-history; do
+    : > "$FAKE_DOCKER_STATE/calls"
+    if [ "$sub" = file-history ]; then
+        set -- "src/Pair.php "
+    else
+        set -- --foreground
+    fi
+    (cd "$PROJECT" && kn "$sub" "$OTHER" "$@" </dev/null >/dev/null 2>&1)
+    case $(grep '^call \[exec\]' "$FAKE_DOCKER_STATE/calls") in
+        *"[-w] [$OTHER] "*"[/opt/knossos/bin/knossos] [$sub] [$OTHER] [$1]") pass "$sub uses its own project and literal arguments" ;;
+        *) fail "$sub exec: $(calls)" ;;
+    esac
+done
+
+# A named worktree selects its own mount, even through a host-only alias.
+mkdir "$OTHER/.git"
+ln -s "$OTHER" "$WORK/checkout alias"
+: > "$FAKE_DOCKER_STATE/calls"
+(cd "$PROJECT" && kn list-projects --json "--path=$WORK/checkout alias" --limit=1 </dev/null >/dev/null 2>&1)
+case $(grep '^call \[exec\]' "$FAKE_DOCKER_STATE/calls") in
+    *"[-w] [$OTHER] "*"[/opt/knossos/bin/knossos] [list-projects] [--json] [--path=$OTHER] [--limit=1]") pass 'list-projects --path selects the physical worktree and preserves option order' ;;
+    *) fail "list-projects exec: $(calls)" ;;
+esac
+
+# An unlisted linked checkout must not inherit the graph of its outer project.
+# Mounting only src hides the marker, and mounting its parent widens access.
+linked="$OTHER/linked"
+mkdir -p "$linked/src"
+printf 'gitdir: ../.git/worktrees/linked\n' > "$linked/.git"
+: > "$FAKE_DOCKER_STATE/calls"
+out=$(cd "$PROJECT" && kn list-projects "--path=$linked/src" --json </dev/null 2>&1); status=$?
+case $out in *"worktree root"*) said=yes ;; *) said=no ;; esac
+if [ "$status" -eq 1 ] && [ "$said" = yes ] && [ "$(count_calls run)" -eq 0 ] && [ "$(count_calls exec)" -eq 0 ]; then
+    pass 'list-projects refuses a hidden linked checkout boundary without widening the mount'
+else
+    fail "hidden linked checkout: $status, $out"
+fi
+: > "$FAKE_DOCKER_STATE/calls"
+(cd "$PROJECT" && kn list-projects "--path=$linked" </dev/null >/dev/null 2>&1)
+if grep -qF "[--mount] [type=bind,source=$linked,target=$linked,readonly]" "$FAKE_DOCKER_STATE/calls" && [ "$(count_calls exec)" -eq 1 ]; then
+    pass 'list-projects accepts the explicit linked worktree root with its marker visible'
+else
+    fail "explicit linked checkout: $(calls)"
+fi
+
+# The two signature checks and both hook forms must see the same boundary.
+ln -s "$linked/src" "$WORK/linked alias"
+mkdir "$linked$NL"
+for sub in verify-test-doubles audit-tests session-brief session-brief-cwd missing-path newline; do
+    : > "$FAKE_DOCKER_STATE/calls"
+    cwd=$PROJECT
+    expected=1
+    case $sub in
+        verify-test-doubles) set -- "$sub" "$WORK/linked alias" Greeter --json ;;
+        audit-tests) set -- "$sub" --json "$linked/src" ;;
+        session-brief) set -- "$sub" "$linked/src"; expected=0 ;;
+        missing-path) set -- audit-tests "$linked/src/gone" ;;
+        newline) set -- session-brief "$linked$NL"; expected=0 ;;
+        session-brief-cwd) cwd="$linked/src"; set -- session-brief --json; expected=0 ;;
+    esac
+    out=$(cd "$cwd" && kn "$@" </dev/null 2>"$WORK/hidden-error"); status=$?
+    if [ "$status" -eq "$expected" ] && [ -z "$out" ] && grep -q 'worktree root' "$WORK/hidden-error" &&
+        [ "$(count_calls run)" -eq 0 ] && [ "$(count_calls exec)" -eq 0 ]; then
+        pass "$sub skips a hidden linked checkout without widening the mount"
+    else
+        fail "$sub hidden linked checkout: $status, $out, $(cat "$WORK/hidden-error")"
+    fi
+done
+
+for sub in session-brief verify-test-doubles audit-tests; do
+    : > "$FAKE_DOCKER_STATE/calls"
+    set -- "$sub" "$linked"
+    if [ "$sub" = verify-test-doubles ]; then set -- "$@" Greeter; fi
+    (cd "$PROJECT" && kn "$@" </dev/null >/dev/null 2>&1)
+    if grep -qF "[-w] [$linked] " "$FAKE_DOCKER_STATE/calls" && [ "$(count_calls exec)" -eq 1 ]; then
+        pass "$sub accepts the explicit linked checkout"
+    else
+        fail "$sub explicit linked checkout: $(calls)"
+    fi
+done
+
+# An id does not ask for a path lookup, even inside a hidden checkout.
+: > "$FAKE_DOCKER_STATE/calls"
+(cd "$linked/src" && kn audit-tests project_example </dev/null >/dev/null 2>&1)
+if grep -qF '[audit-tests] [project_example]' "$FAKE_DOCKER_STATE/calls"; then
+    pass 'a project id still works from a nested checkout'
+else
+    fail "id from a nested checkout: $(calls)"
+fi
+
 # A hook command passes the project as its first argument, from anywhere.
 : > "$FAKE_DOCKER_STATE/calls"
 (cd / && kn session-brief "$PROJECT/src" </dev/null >/dev/null 2>&1)
@@ -947,6 +1038,37 @@ out_call() {
     reset_docker
     out=$(cd "$PROJECT" && TMPDIR="$WORK/tmp" kn "$@" </dev/null 2>&1); status=$?
 }
+for request in relative duplicate missing home; do
+    case $request in
+        relative) out_call list-projects --path=src ;;
+        duplicate) out_call list-projects "--path=$PROJECT" "--path=$OTHER" ;;
+        missing) out_call list-projects "--path=$PROJECT/absent" ;;
+        home) out_call list-projects "--path=$HOME" ;;
+    esac
+    if [ "$status" -eq 1 ] && [ "$(count_calls run)" -eq 0 ] && [ "$(count_calls exec)" -eq 0 ]; then
+        pass "list-projects refuses an invalid worktree before starting a container ($request)"
+    else
+        fail "invalid worktree ($request): $status, $out"
+    fi
+done
+for request in preview execute clients enabled newline; do
+    case $request in
+        preview) out_call repair-client claude ;;
+        execute) out_call repair-client codex --execute ;;
+        clients) out_call doctor --json --clients ;;
+        enabled) out_call doctor --clients=off --clients=yes ;;
+        newline) out_call doctor "--clients=off$NL" ;;
+    esac
+    case $out in *host*) said=yes ;; *) said=no ;; esac
+    if [ "$status" -eq 1 ] && [ "$said" = yes ] && [ "$(count_calls run)" -eq 0 ] && [ "$(count_calls exec)" -eq 0 ]; then
+        pass "client settings stay on the host ($request)"
+    else
+        fail "host command ($request): $status, $out"
+    fi
+done
+out_call doctor --clients --clients=OFF
+if [ "$status" -eq 0 ] && [ "$(count_calls exec)" -eq 1 ]; then pass 'doctor with clients turned off stays available'; else fail "ordinary doctor: $status, $out"; fi
+
 OUT_IN="$PROJECT/out/bundle.json"
 mkdir -p "$PROJECT/out" "$WORK/outside"
 OUT_OUT="$WORK/outside/brief.md"

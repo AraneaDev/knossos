@@ -167,24 +167,17 @@ impl syn::visit::Visit<'_> for Calls<'_, '_> {
         };
         if let Some(callee) = &returning {
             let endpoint = reference("method_of_return", &format!("{callee}::{method}"));
-            self.walk.facts.edge(
-                "calls",
-                &self.enclosing,
-                &endpoint,
-                "probable",
-                node.method.span(),
-            );
+            self.walk
+                .facts
+                .method_call(&self.enclosing, &endpoint, node, false);
         }
         if let Some(target) = &owner {
             // A field declared once per `cfg` holds one of several types.
             for target in target.split(ALTERNATIVE_MARK) {
                 let endpoint = reference("method", &format!("{target}::{method}"));
-                self.walk.facts.speculative_edge(
-                    "calls",
-                    &self.enclosing,
-                    &endpoint,
-                    node.method.span(),
-                );
+                self.walk
+                    .facts
+                    .method_call(&self.enclosing, &endpoint, node, true);
             }
         } else if returning.is_none() {
             self.walk.facts.untyped_call(method);

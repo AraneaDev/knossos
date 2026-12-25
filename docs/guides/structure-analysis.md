@@ -97,8 +97,8 @@ knossos impact-analysis project_... 'Knossos\Scanner\ScannerClient' --json
 sort or filter on `distance` and `path_confidence` yourself. Each entry carries
 the `via` edge that justifies it, with its `origin`, `confidence` and the
 `evidence` location (`path`, `start_line`, `end_line`), so the answer is
-checkable instead of asserted. Over MCP the default `compact` verbosity
-collapses `via` to the edge kind. Ask for `verbosity: "full"`, or use `--json`
+checkable instead of asserted. Over MCP the default `standard` profile
+collapses `via` to the edge kind. Ask for `response_profile: "full"`, or use `--response-profile=full --json`
 on the CLI, to get the whole edge. `counts` breaks the result down
 `by_distance` and `by_confidence`, and `entry_points` lists the ways into the
 system among the dependants: routes, commands and endpoints, and classes

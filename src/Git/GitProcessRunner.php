@@ -204,23 +204,17 @@ final readonly class GitProcessRunner implements GitProcessRunnerInterface
         $hardened = $this->harden($command, $timeoutMs);
         $elapsedMs = (int) ((hrtime(true) - $start) / 1_000_000);
 
+        if ($elapsedMs >= $timeoutMs) {
+            throw new GitTimeout(sprintf('Git %s timed out.', $operation));
+        }
         return $this->execute($hardened, self::remainingBudget($timeoutMs, $elapsedMs), $operation);
     }
 
     /**
      * What is left of `$timeoutMs` once hardening has spent `$elapsedMs` of it.
      *
-     * The deduction is the whole point of timing `harden()`: without it the
-     * enumeration subprocess and the caller's command each get the full budget,
-     * so the two together can take twice what the caller asked for. Kept as a
-     * named function because that invariant is otherwise only observable by
-     * racing two subprocesses, which is not a test anyone should have to write.
-     *
-     * Floored at 1 rather than 0: a budget of zero is indistinguishable from
-     * "no deadline" at a glance, and `execute()` checks process status before
-     * it checks the deadline, so a hardening step that overran still gets one
-     * pass at reaping an already-finished child instead of a guaranteed
-     * timeout.
+     * The caller rejects an exhausted allowance before starting the process.
+     * This helper returns a positive timeout for the runner.
      */
     private static function remainingBudget(int $timeoutMs, int $elapsedMs): int
     {
@@ -568,12 +562,13 @@ final readonly class GitProcessRunner implements GitProcessRunnerInterface
                         $observedExit = $status['exitcode'];
                         break;
                     }
-                    if (hrtime(true) > $deadline) {
-                        throw new RuntimeException(sprintf('Git %s timed out.', $operation));
+                    $remaining = $deadline - hrtime(true);
+                    if ($remaining <= 0) {
+                        throw new GitTimeout(sprintf('Git %s timed out.', $operation));
                     }
                     $read = [$pipes[1], $pipes[2]];
                     $write = $except = [];
-                    @stream_select($read, $write, $except, 0, 100_000);
+                    @stream_select($read, $write, $except, 0, min(100_000, intdiv($remaining, 1000)));
                 }
             } catch (Throwable $error) {
                 proc_terminate($process, 9);

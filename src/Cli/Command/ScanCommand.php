@@ -61,6 +61,7 @@ final class ScanCommand implements CliCommand
                 languageConcurrency: isset($options['language-concurrency'])
                     ? $context->options->integer($options, 'language-concurrency', WorkerExecutionPolicy::DEFAULT_LANGUAGE_CONCURRENCY, 1, WorkerExecutionPolicy::MAX_LANGUAGE_CONCURRENCY)
                     : null,
+                releaseWorkers: true,
             ),
         );
         $context->output($result->jsonSerialize(), $context->options->flag($options, 'json'), $result->summary . "\nProject: " . $result->projectId . "\nSnapshot: " . $result->snapshotId);

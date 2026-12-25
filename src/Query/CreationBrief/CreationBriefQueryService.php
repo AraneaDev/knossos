@@ -12,7 +12,9 @@ use Knossos\Discovery\DiscoveryException;
 use Knossos\Query\AbstractArchitectureQueryService;
 use Knossos\Query\ProjectFile;
 use Knossos\Query\ProjectRelativePath;
+use Knossos\Query\QueryCoverage;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Scan\Conventions\PathParts;
 use Knossos\Scan\Conventions\SupportThreshold;
 use Knossos\Scan\Conventions\TestPathPattern;
@@ -66,14 +68,13 @@ final readonly class CreationBriefQueryService extends AbstractArchitectureQuery
 
         $placement = $readable ? (new Placement($this->pdo))->of($projectId, $relative, $configuration->policies) : ['boundary' => null, 'may_not_use' => []];
         [$basis, $population] = $this->basis($facts, $projectId, $directory, $extension, $role);
-        $neighbours = $basis === null ? [] : Neighbours::rank(
-            PathParts::stem($relative),
-            (new NeighbourCandidates($this->pdo))->of($projectId, $basis['directory'], $extension, $role, $relative, $basis['subtree']),
-        );
+        $candidates = $basis === null ? [] : (new NeighbourCandidates($this->pdo))->of($projectId, $basis['directory'], $extension, $role, $relative, $basis['subtree']);
+        $ranked = Neighbours::ordered(PathParts::stem($relative), $candidates);
+        $neighbours = array_slice($ranked, 0, Neighbours::MAX);
         $conventions = $population === null ? [] : Conventions::shown($population['files'], $population['facts'], $role);
         $expected = self::expectedTest($relative, $basis, $role, $population);
         $test = $expected === null ? null : ['path' => $expected['path'], 'files' => $expected['files'], 'of' => $expected['of']];
-        $goesWith = $this->goesWith($facts, $projectId, $root, $relative, $basis, $directory, $test['path'] ?? null);
+        $goesWith = $readable && $configuration->historyEnabled ? $this->goesWith($facts, $projectId, $root, $relative, $basis, $directory, $test['path'] ?? null) : [];
         $gates = array_values(array_map(
             static fn(ProjectGate $gate): array => ['name' => $gate->name, 'command' => $gate->command],
             array_filter($configuration->gates, static fn(ProjectGate $gate): bool => $gate->appliesTo($relative)),
@@ -96,13 +97,16 @@ final readonly class CreationBriefQueryService extends AbstractArchitectureQuery
             'signature' => $this->signature($placement, $conventions, $gates, $expected['pattern'] ?? null, $goesWith),
         ];
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             sprintf('New file in %s: %d conventions, %d gates.', $placement['boundary'] ?? ($directory === '' ? '.' : $directory), count($conventions), count($gates)),
             $data,
-            [],
-            $warnings,
+            evidence: [],
+            warnings: $warnings,
+            answer: QueryCoverage::search($readable ? [] : ['configuration_unavailable'], true),
+            ranked: ['neighbours' => $ranked],
+            presentation: QueryCoverage::lists($data, ['neighbours' => count($candidates)]) + QueryCoverage::lists($placement, prefix: 'placement.'),
         );
     }
 

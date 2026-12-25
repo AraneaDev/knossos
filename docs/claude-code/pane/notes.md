@@ -12,7 +12,7 @@ How an agent writes, reads and confirms them through the MCP server is in
 The Notes tab is every note in the project, yours and the model's, as a tree of
 where each lives, with the ones that need you first.
 
-![The Notes tab: 109 notes as a tree of the boundaries they live in, each in its colour with its count, the one holding the newest note open on its folders and notes, each with its author, first line and date](../../images/claude-code/notes.png)
+![The Notes tab: 109 notes, the two whose component is gone listed first, then a tree of the boundaries they live in, each in its colour with its count, and the marked note in full below](../../images/claude-code/notes.png)
 
 **Needs you** lists a note on a name the graph no longer holds (`▲`: its
 component was renamed or moved, and the note sits on the old name) and a model

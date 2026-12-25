@@ -90,7 +90,8 @@ interface GraphRepository
     /**
      * Delete the graph rows a scan did not produce, leaving the rest untouched.
      *
-     * @param array<string, array<string, true>> $existing @param array<string, array<string, true>> $desired
+     * @param array<string, array<string, true>> $existing
+     * @param array<string, array<string, mixed>> $desired only keys are compared
      */
     public function pruneGraph(string $projectId, array $existing, array $desired): void;
 

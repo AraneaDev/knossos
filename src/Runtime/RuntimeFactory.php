@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Knossos\Runtime;
 
+use Knossos\Git\HistoryIndex;
+use Knossos\Result\PageStore;
+use Knossos\Roots\AllowedRoots;
 use Knossos\Store\MigrationRunner;
 use Knossos\Store\SqliteConnection;
 use PDO;
@@ -27,18 +30,36 @@ final class RuntimeFactory
      * @param string|null $path defaults to {@see defaultDatabasePath()}
      * @throws \RuntimeException when the data directory cannot be created
      */
-    public function database(?string $path = null): PDO
+    public function database(?string $path = null, int $busyTimeoutMs = SqliteConnection::BUSY_TIMEOUT_MS): PDO
     {
         $path ??= $this->defaultDatabasePath();
         $directory = dirname($path);
         if (!is_dir($directory) && !@mkdir($directory, 0700, true) && !is_dir($directory)) {
             throw new RuntimeException(sprintf('Unable to create data directory: %s', $directory));
         }
-        $pdo = SqliteConnection::open($path);
+        $pdo = SqliteConnection::open($path, $busyTimeoutMs);
         $lockPath = $path === ':memory:' ? null : $path . '.migrate.lock';
         (new MigrationRunner($pdo, $this->installationRoot . '/migrations', $lockPath))->migrate();
 
         return $pdo;
+    }
+
+    /**
+     * Isolate derived history by actual database path, including CLI overrides.
+     *
+     * @param AllowedRoots|list<string> $allowedRoots
+     */
+    public static function historyIndex(PDO $graph, AllowedRoots|array $allowedRoots): HistoryIndex
+    {
+        $path = $graph->query('PRAGMA database_list')->fetchColumn(2);
+        return new HistoryIndex($path ? $path . '.history' : null, $allowedRoots, graph: $graph);
+    }
+
+    /** Locate the optional lazy page cache beside the actual graph, including --db overrides. */
+    public static function pageStore(PDO $graph): PageStore
+    {
+        $path = $graph->query('PRAGMA database_list')->fetchColumn(2);
+        return new PageStore($path ? $path . '.pages.sqlite' : null);
     }
 
     /**

@@ -87,7 +87,7 @@ describe('the blast radius in a component detail', () => {
     Object.assign(untested.rings[0]!, { tests: { count: 0, items: [] } })
     const shown = text(state(untested))
     expect(shown).toContain('▲ no test file reaches it')
-    expect(shown).not.toContain('✗')
+    expect(shown).not.toContain('✕')
   })
 
   it('draws the rings as nested frames, the furthest outermost and the component in the middle, its members in columns', () => {
@@ -129,7 +129,7 @@ describe('the blast radius in a component detail', () => {
     expect(ringsList(ringsInput(state(radius()), 'App\\Store\\StableId', ROOT))[0]?.loc).toEqual({ path: `${ROOT}/src/Near0.php`, line: 3 })
     const rows = paneLayout(pane(state(radius()), view({ selected: 2 })), 100, 80).body
     const marked = rows.flatMap(r => r.segments).find(s => s.press?.id === 'rel:2')
-    expect(marked).toMatchObject({ bg: 'userMessageBackground', bold: true })
+    expect(marked).toMatchObject({ bg: 'selected', bold: true })
   })
 
   it('stays as tall on a short pane as on a tall one, and leaves the footer whole', () => {
@@ -156,8 +156,8 @@ describe('the blast radius in a component detail', () => {
   it('marks the selected member of a narrow list with › in the cell before its mark, as a framed ring does', () => {
     // The walk: the one that uses it (rel:0), then the rings nearest first, Near0 at rel:1.
     const lines = (selected: number) => text(state(radius()), 40, view({ selected })).split('\n')
-    expect(lines(1)).toContain('    ›▲ C Near0')
-    expect(lines(2).find(l => l.includes('C Near1'))).toMatch(/^ {4}› {2}C Near1 /)
+    expect(lines(1)).toContain('    ▎▲ C Near0')
+    expect(lines(2).find(l => l.includes('C Near1'))).toMatch(/^ {4}▎ {2}C Near1 /)
     expect(lines(1).find(l => l.includes('C Near1'))).toMatch(/^ {7}C Near1 /)
   })
 })
@@ -173,7 +173,7 @@ describe('notes on a component detail', () => {
 
   it('offers m to add one in the footer, where it is never scrolled away, and says there is none yet', () => {
     // No blank row inside the card: the line that says there is none, then the way to add one.
-    expect(said(null)).toMatch(/Notes\n *\n {3}No notes on StableId yet\.\n {3}add a note\n/)
+    expect(said(null)).toMatch(/NOTES\n *\n {3}No notes on StableId yet\.\n {3}add a note\n/)
     expect(footerPresses(null)).toContain('note=m')
     // The card's own button is a click under a key of its own (two Buttons may not share one), not a second m.
     expect(presses(null)).toContain('note-card')
@@ -199,7 +199,7 @@ describe('notes on a component detail', () => {
     expect([...presses(note({ phase: 'confirming' })), ...footerPresses(note({ phase: 'confirming' }))]).not.toContain('note=m')
     expect(footerSaid(note({ phase: 'saving' }))).toContain('recording…')
     // A failure is said in the card, and m is offered again.
-    expect(said(note({ phase: 'failed', reason: 'kind must be one of: note.' }))).toContain('\n   No notes on StableId yet.\n   ✗ knossos did not record it: kind must be one of: note.\n   add a note\n')
+    expect(said(note({ phase: 'failed', reason: 'kind must be one of: note.' }))).toContain('\n   No notes on StableId yet.\n   ✕ knossos did not record it: kind must be one of: note.\n   add a note\n')
     expect(footerPresses(note({ phase: 'failed' }))).toContain('note=m')
     // Every footer row fits, however narrow.
     for (const columns of [40, 60, 100, 200]) for (const r of footer(note({ phase: 'confirming', previous: 'x'.repeat(300) }), columns)) expect(rowWidth(r), `${columns}`).toBeLessThanOrEqual(columns)

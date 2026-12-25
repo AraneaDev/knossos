@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace Knossos\Mcp;
 
 use InvalidArgumentException;
+use Knossos\Query\ArchitectureContextService;
+use Knossos\Query\ArchitectureHealthQuery;
 use Knossos\Query\ArchitecturePolicyQueryService;
 use Knossos\Query\FlowQuery;
 use Knossos\Query\QualityGateQueryService;
+use Knossos\Query\ReviewDiffService;
+use Knossos\Result\OperationKinds;
 
 /**
  * The argument rules a tool's service would apply, checked before any work.
@@ -20,6 +24,44 @@ use Knossos\Query\QualityGateQueryService;
  */
 final class ToolArgumentPreflight
 {
+    /**
+     * Check a suggested analytical call without constructing services or dispatching it.
+     * @param array<string, mixed> $arguments
+     */
+    public static function queryProblem(string $tool, array $arguments): ?string
+    {
+        $schema = ToolCatalog::schemaFor($tool);
+        if ($schema === null || OperationKinds::for('tool', $tool) !== 'analytical'
+            || array_diff($schema['required'], array_keys($arguments)) !== []
+            || array_diff(array_keys($arguments), $schema['properties']) !== []) {
+            return 'Check the analytical tool name and required arguments against tools/list.';
+        }
+        try {
+            [$response, $arguments] = ResponseOptions::take($tool, $schema['properties'], $arguments);
+            if (array_key_exists('refresh_if_stale', $arguments) && !is_bool($arguments['refresh_if_stale'])) {
+                return 'refresh_if_stale must be a boolean.';
+            }
+            $values = ToolBindings::read($tool, $arguments, $response);
+            if (in_array($tool, ['test_impact', 'changed_files_impact'], true)
+                && ($values['working_tree'] === ($values['files'] !== []) || (!$values['working_tree'] && $values['base_ref'] !== null))) {
+                return 'Select files or working_tree. Only working_tree accepts base_ref.';
+            }
+            if ($tool === 'architecture_health') {
+                ArchitectureHealthQuery::assertCandidateLimit($values['candidate_limit'], $values['candidates_only']);
+            }
+            if ($tool === 'review_diff') {
+                ReviewDiffService::assertReviewRequest($values['files'], $values['base_ref'], $values['timeout_ms']);
+            }
+            if ($tool === 'architecture_context') {
+                ArchitectureContextService::assertContextRequest($values['task_description'], $values['files'], $values['max_bytes'], $values['timeout_ms']);
+            }
+            self::check($tool, $arguments);
+            return null;
+        } catch (InvalidArgumentException $error) {
+            return $error->getMessage();
+        }
+    }
+
     /**
      * Refuse a call whose enums, flow profile, policies or budgets the service would refuse.
      *

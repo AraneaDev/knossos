@@ -475,3 +475,26 @@ pub fn too_large() -> TextPreview {
         "{targets:?}"
     );
 }
+
+#[test]
+fn call_end_bytes_include_nested_qualified_and_method_calls() {
+    let source = concat!(
+        "\u{feff}#!/usr/bin/env rust-script\r\n// 🌿\r\n",
+        "struct Foo; impl Foo {fn bar(&self) {}} fn f(x:i32)->i32{x} fn g(r:Foo){\r\n",
+        "let _v=\"🌿\";f(f(1));crate::f(\r\n2);r.bar();r.bar();}",
+    );
+    let contributions = scan_fixture("call-end-bytes", &[("src/lib.rs", source)]);
+    let edges = contributions[0]["edges"].as_array().unwrap();
+    let mut ends: Vec<_> = edges
+        .iter()
+        .filter(|edge| edge["kind"] == "calls")
+        .map(|edge| edge["attributes"]["_call_end"].as_u64().unwrap())
+        .collect();
+    ends.sort_unstable();
+    let expected: Vec<_> = source
+        .match_indices(')')
+        .skip(3)
+        .map(|(i, _)| i as u64)
+        .collect();
+    assert_eq!(ends, expected);
+}

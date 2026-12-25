@@ -6,40 +6,31 @@ namespace Knossos\Query;
 
 use Closure;
 use InvalidArgumentException;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Store\EdgeQueries;
-use Knossos\Store\SharedNodeKinds;
 use PDO;
 use Throwable;
 
 /**
- * Ranks where a described feature would fit the structure a project already has.
- *
- * The ranking is lexical and structural: how well the boundary's own name and
- * its members match the description's tokens, plus how self-contained the
- * boundary is. An optional semantic provider re-ranks on top, and any failure
- * there falls back to the deterministic score rather than to no answer — a
- * suggestion that silently depended on an external service would be worse than
- * one that says it ranked without it.
- *
- * Split out of ArchitecturePolicyQueryService, where it was a single 275-line
- * method sitting exactly on the repository's own function-length budget, next to
- * boundary-policy checking, which it shares nothing with beyond the word
- * "boundary".
+ * Rank existing boundaries by name and member matches and by cohesion.
+ * If optional semantic ranking fails, retain the deterministic scores
+ * and report the missing signal.
  */
 final readonly class LocationSuggestionService extends AbstractArchitectureQueryService
 {
-    public function __construct(PDO $pdo, ?Closure $clock, private ?SemanticRanker $semanticRanker = null)
+    public function __construct(PDO $pdo, ?Closure $clock, private ?SemanticRanker $semanticRanker = null, ?RequestBudget $budget = null)
     {
-        parent::__construct($pdo, $clock);
+        parent::__construct($pdo, $clock, $budget);
     }
 
     /** Rank where a described feature would fit the existing structure. */
-    public function suggestLocation(string $projectId, string $featureDescription, int $limit = 5, int $maxMembers = 20_000, int $maxEdges = QueryBounds::MAX_EDGES, int $timeoutMs = 1000, string $rankingMode = 'deterministic'): ResultEnvelope
+    public function suggestLocation(string $projectId, string $featureDescription, int $limit = 5, int $maxMembers = 20_000, int $maxEdges = QueryBounds::MAX_EDGES, int $timeoutMs = 1000, string $rankingMode = 'deterministic', ?ContextRelevance $context = null): ResultEnvelope
     {
         $project = $this->project($projectId);
         $tokens = $this->assertArguments($featureDescription, $limit, $maxMembers, $maxEdges, $timeoutMs, $rankingMode);
-        $deadline = $this->now() + ($timeoutMs * 1_000_000);
+        $deadline = $this->deadline($timeoutMs);
         $truncation = new Truncation();
 
         $boundaryRows = $this->boundaryRows($projectId, $truncation);
@@ -47,10 +38,21 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
             return $this->noBoundariesResult($projectId, $project, $featureDescription, $tokens, $rankingMode, $limit, $maxMembers, $maxEdges, $timeoutMs);
         }
         [$memberRows, $membersByBoundary, $boundariesByNode, $roles] = $this->members($projectId, $maxMembers, $deadline, $truncation);
+        if ($context !== null && $context->excluded !== []) {
+            [$boundaryRows, $membersByBoundary, $boundariesByNode] = $context->eligible($this->pdo, $projectId, $boundaryRows, $membersByBoundary, $boundariesByNode);
+        }
         [$edgesExamined, $cohesion] = $this->cohesion($projectId, array_column($boundaryRows, 'id'), $boundariesByNode, $maxEdges, $deadline, $truncation);
         $candidates = $this->rank($boundaryRows, $membersByBoundary, $roles, $tokens, $cohesion, $deadline, $truncation);
         $ranking = $this->applySemanticRanking($candidates, $featureDescription, $rankingMode, $deadline);
 
+        if ($context !== null && $context->excluded !== []) {
+            $ranking['placement_constraint'] = 'Omitted boundaries and members whose policies restrict dependencies on the selected file.';
+        }
+        if ($context !== null && $context->pairs !== []) {
+            $ranking['tie_break'] = 'Co-edits of matching members after score, confidence and boundary source.';
+            $matches = array_merge([], ...array_column($candidates, 'related_members'));
+            $context->annotate($candidates, ContextRelevance::paths($this->pdo, array_values(array_unique(array_column($matches, 'id')))));
+        }
         return $this->result(
             $projectId,
             $project,
@@ -63,6 +65,7 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
             count($memberRows),
             $edgesExamined,
             $truncation,
+            $context?->generation,
         );
     }
 
@@ -73,10 +76,7 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
      */
     private function assertArguments(string $featureDescription, int $limit, int $maxMembers, int $maxEdges, int $timeoutMs, string $rankingMode): array
     {
-        // A length guard only. Whitespace-only input is left to the token check
-        // below: trimming here reported "   " as needing "between 1 and 2000
-        // characters", which it already has, where the token check says what
-        // is actually wrong with it. Characters, as the schema counts them.
+        // Leave whitespace-only input to the token check below.
         if ($featureDescription === '' || mb_strlen($featureDescription) > 2000) {
             throw new InvalidArgumentException('feature_description must contain between 1 and 2000 characters.');
         }
@@ -224,27 +224,6 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
     }
 
     /**
-     * The file each of these members is declared in, for its evidence: read
-     * for the few members a page cites, not joined to every member read.
-     *
-     * @param list<string> $nodeIds
-     * @return array<string, string>
-     */
-    private function memberPaths(array $nodeIds): array
-    {
-        if ($nodeIds === []) {
-            return [];
-        }
-        $statement = $this->pdo->prepare(
-            'SELECT n.id, f.relative_path FROM nodes n INDEXED BY sqlite_autoindex_nodes_1 JOIN files f ON f.id = n.file_id ' .
-            'WHERE n.id IN (SELECT value FROM json_each(?)) AND ' . SharedNodeKinds::ownedByFileSql('n.kind'),
-        );
-        $statement->execute([json_encode($nodeIds, JSON_THROW_ON_ERROR)]);
-
-        return array_map(strval(...), $statement->fetchAll(PDO::FETCH_KEY_PAIR));
-    }
-
-    /**
      * How self-contained each boundary is: edges wholly inside it against edges touching it.
      *
      * Only dependency relationships count ({@see self::IMPACT_EDGE_KINDS}).
@@ -385,7 +364,7 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
                 'internal_edges' => $cohesion['internal'], 'incident_edges' => $incident,
             ],
             'matched_tokens' => array_map(strval(...), array_keys($matchedTokens)),
-            'related_members' => array_slice($related, 0, 5),
+            'related_members' => $related,
             '_semantic_text' => substr($boundary['name'] . ' ' . implode(' ', array_map(
                 static fn(array $member): string => $member['canonical_name'] . ' ' . $member['display_name'],
                 array_slice($members, 0, 100),
@@ -466,32 +445,36 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
      * @param array<string, list<array<string, mixed>>> $membersByBoundary
      * @param array{limit: int, max_members: int, max_edges: int, timeout_ms: int} $bounds
      */
-    private function result(string $projectId, array $project, string $featureDescription, array $tokens, array $ranking, array $candidates, array $membersByBoundary, array $bounds, int $membersExamined, int $edgesExamined, Truncation $truncation): ResultEnvelope
+    private function result(string $projectId, array $project, string $featureDescription, array $tokens, array $ranking, array $candidates, array $membersByBoundary, array $bounds, int $membersExamined, int $edgesExamined, Truncation $truncation, ?string $generation): ResultEnvelope
     {
         $limit = $bounds['limit'];
         foreach ($candidates as &$candidate) {
             unset($candidate['_semantic_text']);
+            $candidate['reason_code'] = $ranking['applied_mode'] === 'semantic' ? 'semantic_fit' : 'structural_fit';
         }
         unset($candidate);
-        usort($candidates, static fn(array $a, array $b): int => ($b['score'] <=> $a['score'])
-            ?: ($a['boundary']['source'] <=> $b['boundary']['source'])
-            ?: ($a['boundary']['name'] <=> $b['boundary']['name'])
-            ?: ($a['boundary']['id'] <=> $b['boundary']['id']));
-        [$candidates, $cut] = Page::cut($candidates, $limit);
+        usort($candidates, ContextRelevance::compare(...));
+        $found = count($candidates);
+        $reasons = $truncation->reasons();
+        if ($ranking['fallback_reason'] !== null) {
+            $reasons[] = 'semantic_fallback';
+        }
+        $answer = QueryCoverage::search($reasons, $found > 0);
+        [$candidates, $cut] = Page::cut($ranked = $candidates, $limit);
+        foreach ($candidates as $index => $candidate) {
+            $candidates[$index]['related_members'] = array_slice($candidate['related_members'], 0, 5);
+        }
         if ($cut) {
             $truncation->add('result_limit');
         }
-        $paths = $this->memberPaths(array_values(array_unique(array_merge([], ...array_map(static fn(array $candidate): array => array_column($candidate['related_members'], 'id'), $candidates)))));
+        $paths = ContextRelevance::paths($this->pdo, array_values(array_unique(array_merge([], ...array_map(static fn(array $candidate): array => array_column($candidate['related_members'], 'id'), $candidates)))));
         $evidence = [];
+        $presentation = QueryCoverage::lists(['tokens' => $tokens, 'candidates' => $candidates], ['candidates' => $found]);
         foreach ($candidates as $candidateIndex => $candidate) {
+            $presentation += QueryCoverage::lists($candidate, ['related_members' => $candidate['factors']['matching_members']], "candidates.$candidateIndex.");
+            $members = array_column($membersByBoundary[$candidate['boundary']['id']] ?? [], null, 'id');
             foreach ($candidate['related_members'] as $related) {
-                $member = null;
-                foreach ($membersByBoundary[$candidate['boundary']['id']] ?? [] as $candidateMember) {
-                    if ($candidateMember['id'] === $related['id']) {
-                        $member = $candidateMember;
-                        break;
-                    }
-                }
+                $member = $members[$related['id']] ?? null;
                 if ($member !== null && isset($paths[$member['id']])) {
                     $evidence[] = [
                         'candidate_index' => $candidateIndex, 'component_id' => $member['id'], 'path' => $paths[$member['id']],
@@ -508,10 +491,10 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
         if ($candidates === [] || count($candidates[0]['matched_tokens']) < 2) {
             $warnings[] = 'The top candidate has weak lexical evidence; treat the ranking as exploratory.';
         }
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
-            sprintf('Ranked %d existing architecture location candidate%s.', count($candidates), count($candidates) === 1 ? '' : 's')
+            ($answer->state === 'inconclusive' ? QueryCoverage::cause($answer) . ' ' : '') . sprintf('Ranked %d existing architecture location candidate%s.', count($candidates), count($candidates) === 1 ? '' : 's')
                 . ($truncationReasons === [] ? '' : sprintf(' The ranking was truncated (%s).', implode(', ', $truncationReasons)))
                 . (in_array('member_limit', $truncationReasons, true) ? sprintf(' member_limit is a bound of its own, not the time budget: the project has more boundary members than max_members (%d, up to 50000), so that many were scored, shared evenly across the boundaries.', $bounds['max_members']) : ''),
             [
@@ -521,22 +504,25 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
                     'edges_examined' => $edgesExamined, 'truncation_reasons' => $truncationReasons,
                 ],
             ],
-            $evidence,
-            $warnings,
-            $truncation->any(),
+            evidence: $evidence,
+            warnings: $warnings,
+            truncated: $truncation->any(),
+            historyGeneration: $generation,
+            answer: $answer,
+            presentation: $presentation,
+            bounds: $bounds,
+            ranked: ['candidates' => $ranked],
         );
     }
 
     /** The answer when a project has no boundaries to rank between yet. */
     private function noBoundariesResult(string $projectId, array $project, string $featureDescription, array $tokens, string $rankingMode, int $limit, int $maxMembers, int $maxEdges, int $timeoutMs): ResultEnvelope
     {
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             'No architecture boundaries are available for location ranking.',
             ['feature_description' => $featureDescription, 'tokens' => $tokens, 'ranking' => [
-                // No candidates means no ranking was attempted, so no provider
-                // can have been unavailable for it.
                 'requested_mode' => $rankingMode, 'applied_mode' => 'deterministic', 'provider' => null,
                 'fallback_reason' => null,
             ], 'candidates' => [], 'bounds' => [
@@ -546,8 +532,11 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
                 'timeout_ms' => $timeoutMs, 'members_examined' => 0, 'edges_examined' => 0,
                 'truncation_reasons' => [],
             ]],
-            [],
-            ['Scan or configure boundaries before requesting a location suggestion.'],
+            evidence: [],
+            warnings: ['Scan or configure boundaries before requesting a location suggestion.'],
+            answer: Answer::inconclusive('no_boundaries'),
+            presentation: QueryCoverage::lists(['tokens' => $tokens, 'candidates' => []]),
+            bounds: ['limit' => $limit, 'max_members' => $maxMembers, 'max_edges' => $maxEdges, 'timeout_ms' => $timeoutMs],
         );
     }
 
@@ -558,9 +547,7 @@ final readonly class LocationSuggestionService extends AbstractArchitectureQuery
      */
     private function featureTokens(string $description): array
     {
-        // `mb_strtolower`, matching LocationTokenMatcher::words(): ASCII-only lowering left
-        // an accented query token in a case no indexed word is ever written in,
-        // so it could never match the identifier it names.
+        // Match the case folding in LocationTokenMatcher::words().
         $parts = preg_split('/[^\pL\pN]+/u', mb_strtolower($description), -1, PREG_SPLIT_NO_EMPTY);
         if (!is_array($parts)) {
             return [];

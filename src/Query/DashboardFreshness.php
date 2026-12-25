@@ -21,10 +21,11 @@ final class DashboardFreshness
      *
      * @return array<string, mixed>
      */
-    public static function now(PDO $pdo, string $projectId, Closure $boundariesOf): array
+    public static function now(PDO $pdo, string $projectId, Closure $boundariesOf, string $snapshotId = ''): array
     {
         $staleness = (new StalenessProbe($pdo))->snapshot($projectId);
-        $probe = $staleness->staleness ?? [];
+        $probe = $staleness->forScan($snapshotId) ?? [];
+        $drift = $snapshotId === '' || $snapshotId === $staleness->activeScanId ? $staleness->drift : null;
 
         return [
             'state' => (string) ($probe['state'] ?? 'missing'),
@@ -32,7 +33,7 @@ final class DashboardFreshness
             'drift_files' => (int) ($probe['changed_files_since'] ?? 0)
                 + (int) ($probe['added_files_since'] ?? 0)
                 + (int) ($probe['deleted_files_since'] ?? 0),
-        ] + self::drifted($staleness->drift, $boundariesOf);
+        ] + (($probe['added_files_truncated'] ?? false) ? ['added_files_lower_bound' => true] : []) + self::drifted($drift, $boundariesOf);
     }
 
     /**

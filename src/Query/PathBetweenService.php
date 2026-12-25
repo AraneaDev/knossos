@@ -96,6 +96,9 @@ final readonly class PathBetweenService
                     'line' => isset($hop['evidence']['start_line']) ? (int) $hop['evidence']['start_line'] : null,
                 ], $route['hops']),
             ], $flow->data['paths']),
+            'sections' => ['routes' => $flow->answer],
+            'presentation' => ['routes' => $flow->presentation['paths']],
+            'bounds' => $flow->bounds,
             'truncated' => $flow->truncated,
             'truncation_reasons' => $flow->data['bounds']['truncation_reasons'],
         ] + $envelope;

@@ -49,15 +49,16 @@ trait WorkerClients
      */
     public function typescriptWorkerClient(array $environment = []): ProcessScannerClient
     {
+        $worker = ['node', self::repositoryRoot() . '/workers/typescript/bin/worker.js'];
         $coverageDirectory = getenv('KNOSSOS_JS_COVERAGE_DIR');
         if (is_string($coverageDirectory) && $coverageDirectory !== '') {
             $environment['NODE_V8_COVERAGE'] = $coverageDirectory;
+            $worker = [PHP_BINARY, self::repositoryRoot() . '/tests/Fixtures/workers/typescript-coverage.php'];
         }
         $assignments = [];
         foreach ($environment as $name => $value) {
             $assignments[] = $name . '=' . $value;
         }
-        $worker = ['node', self::repositoryRoot() . '/workers/typescript/bin/worker.js'];
         $command = $assignments === [] ? $worker : ['env', ...$assignments, ...$worker];
         return new ProcessScannerClient(
             $command,

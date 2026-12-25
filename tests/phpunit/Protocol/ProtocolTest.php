@@ -130,7 +130,7 @@ final class ProtocolTest extends KnossosTestCase
         $enriched = $base->with(
             staleness: ['state' => 'fresh', 'scanned_at' => '2026-07-19T00:00:00Z', 'age_seconds' => 10],
             nextSteps: [['tool' => 'inspect_component', 'args' => ['component' => 'X'], 'why' => 'drill in']],
-            meta: ['result_bytes' => 123, 'verbosity' => 'compact'],
+            meta: ['result_bytes' => 123, 'response_profile' => 'standard'],
         );
         $json = $enriched->jsonSerialize();
         assertSame('fresh', $json['staleness']['state']);
@@ -266,10 +266,10 @@ final class ProtocolTest extends KnossosTestCase
         );
         $evidence = array_map(fn(int $i): array => ['file' => "f{$i}.php", 'line' => $i], range(1, 10));
         $raw = new ResultEnvelope('project_missing', 's1', 'Dossier.', ['component' => 'App\\X'], $evidence);
-        $out = $enricher->enrich($raw, 'inspect_component', 'compact')->jsonSerialize();
+        $out = $enricher->enrich($raw, 'inspect_component', 'standard')->jsonSerialize();
 
         assertSame(3, count($out['evidence']));               // compacted to top 3
-        assertSame('compact', $out['meta']['verbosity']);
+        assertSame('standard', $out['meta']['response_profile']);
         assertSame(10, $out['meta']['evidence_total']);
         assertSame(3, $out['meta']['evidence_shown']);
         assertSame(true, is_int($out['meta']['result_bytes']));
@@ -289,7 +289,7 @@ final class ProtocolTest extends KnossosTestCase
         $raw = new ResultEnvelope('project_missing', 's1', 'x', [], $evidence);
         $out = $enricher->enrich($raw, 'architecture_summary', 'full')->jsonSerialize();
         assertSame(10, count($out['evidence']));
-        assertSame('full', $out['meta']['verbosity']);
+        assertSame('full', $out['meta']['response_profile']);
         assertSame(false, array_key_exists('next_steps', $out)); // summary has no suggestions
     }
 

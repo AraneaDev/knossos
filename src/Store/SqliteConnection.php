@@ -20,10 +20,13 @@ use PDO;
  */
 final class SqliteConnection
 {
+    /** Connection-level ceiling, also applied before a request knows its project. */
+    public const BUSY_TIMEOUT_MS = 5000;
+
     private function __construct() {}
     /** Open SQLite with WAL, enforced foreign keys, and exceptions on error; waits $busyTimeoutMs ms for a lock. */
 
-    public static function open(string $path, int $busyTimeoutMs = 5000): PDO
+    public static function open(string $path, int $busyTimeoutMs = self::BUSY_TIMEOUT_MS): PDO
     {
         if ($path === '') {
             throw new InvalidArgumentException('SQLite path must not be empty.');
@@ -44,8 +47,8 @@ final class SqliteConnection
         ];
         $pdo = self::connected(PDO::class, 'sqlite:' . $path, $options);
 
-        $pdo->exec('PRAGMA foreign_keys = ON');
         $pdo->exec('PRAGMA busy_timeout = ' . $busyTimeoutMs);
+        $pdo->exec('PRAGMA foreign_keys = ON');
         $pdo->exec('PRAGMA cache_size = -65536');
         $pdo->exec('PRAGMA temp_store = MEMORY');
         if ($path !== ':memory:') {

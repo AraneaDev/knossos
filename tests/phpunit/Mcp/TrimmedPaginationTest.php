@@ -12,7 +12,7 @@ use Knossos\Tests\Phpunit\KnossosTestCase;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
- * A page trimmed to fit `max_chars` points its cursor at the first item it
+ * A page trimmed to fit `max_bytes` points its cursor at the first item it
  * left out. Pointing past the trimmed items, a caller following the cursor
  * never saw them.
  */
@@ -34,11 +34,11 @@ final class TrimmedPaginationTest extends KnossosTestCase
             new ResultEnricher(new StalenessProbe($pdo), new NextStepPlanner()),
         );
 
-        $page = $tools->call('list_diagnostics', ['project_id' => $ids['project'], 'max_chars' => 4000, 'limit' => 50]);
+        $page = $tools->call('list_diagnostics', ['project_id' => $ids['project'], 'max_bytes' => 4000, 'limit' => 50]);
         $shown = count($page->data['diagnostics']);
         self::assertLessThan(50, $shown);
         self::assertSame($shown, $page->data['pagination']['next_offset']);
-        $next = $tools->call('list_diagnostics', ['project_id' => $ids['project'], 'max_chars' => 4000, 'limit' => 50, 'offset' => $shown]);
+        $next = $tools->call('list_diagnostics', ['project_id' => $ids['project'], 'max_bytes' => 4000, 'limit' => 50, 'offset' => $shown]);
         self::assertSame($shown + 1, $next->data['diagnostics'][0]['line']);
     }
 }

@@ -4,6 +4,11 @@ This file is generated from enforced PHP interface docblocks and the isolated PH
 
 ## PHP extension interfaces
 
+### `Knossos\Cancellation\Deadline`
+
+- `spent(): bool`: Report whether work time has expired, leaving only the formatting reserve
+- `remainingMs(): int`: Return whole milliseconds remaining, including the formatting reserve
+
 ### `Knossos\Classification\ClassificationRule`
 
 - `id(): string`: Return the stable identifier recorded as classification provenance
@@ -41,11 +46,11 @@ This file is generated from enforced PHP interface docblocks and the isolated PH
 ### `Knossos\Query\SemanticRanker`
 
 - `id(): string`: Return the stable provider identifier included in ranking provenance
-- `rank(string $featureDescription, array $candidates, int $timeoutMs): array`: Score bounded candidate text without changing deterministic base factors
+- `rank(string $featureDescription, array $candidates, int $timeoutMs): array`: Score only eligible candidate text. History stays local and breaks ties after scoring
 
 ### `Knossos\Scan\ProjectScanner`
 
-- `scan(string $root, Knossos\Scan\ScanOptions $options = {"name":null,"maxFiles":null,"maxFileBytes":null,"explicitBoundaries":null,"mode":null,"cancellation":null,"snapshotRetention":null,"workerTimeoutMs":null,"workerMemoryMb":null,"runEnrichers":false,"lease":null,"startedBy":"cli","progress":null,"languageConcurrency":null}): Knossos\Result\ResultEnvelope`: Build or refresh a project's graph and return the result envelope
+- `scan(string $root, Knossos\Scan\ScanOptions $options = {"name":null,"maxFiles":null,"maxFileBytes":null,"explicitBoundaries":null,"mode":null,"cancellation":null,"snapshotRetention":null,"workerTimeoutMs":null,"workerMemoryMb":null,"runEnrichers":false,"lease":null,"startedBy":"cli","progress":null,"languageConcurrency":null,"releaseWorkers":false}): Knossos\Result\ResultEnvelope`: Build or refresh a project's graph and return the result envelope
 
 ### `Knossos\Scanner\ScannerClient`
 

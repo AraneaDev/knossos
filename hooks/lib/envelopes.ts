@@ -1,4 +1,8 @@
+import type { PageSection, PaneFacts, RetrySource, RecoveryId } from '../../types'
 import type { AllowRoot, Annotate, Claim, BlastRadius, NoteWrite, Notes, NotesExport, NotesImport, BoundaryCouplings, BoundaryRef, BranchDiff, BranchItem, Churn, ComponentDetail, Dashboard, FanIn, FileDetail, GitHead, GraphSearch, Listed, PathBetween, Related, Rescan, ScanProgress, SessionDiff, SessionLedger, SessionRev, TurnBrief, Violation } from '../../types'
+import { paneRecord, UPGRADE } from './coverage'
+export { coverageCaption } from './coverage'
+import { absolute } from './paths'
 import { printableDeep } from './printable'
 import { stalledReason } from './scan-progress'
 
@@ -49,6 +53,9 @@ function parse(
     if (status === 'ok' && !(arrays.every(k => Array.isArray(record[k])) && objects.every(k => isObject(record[k])))) {
       return null
     }
+    if (['ok', 'no-snapshot', 'not-found', 'ambiguous'].includes(status) && [BRIEF, DASH, DETAIL, FILE, LEDGER, STORED, BRANCH, NOTES, CHURN, PATH].includes(statuses)) {
+      return paneRecord(record, statuses === STORED)
+    }
     return record
   } catch {
     return null
@@ -86,6 +93,36 @@ export function parseSessionLedger(stdout: string): SessionLedger | null {
 /** A dashboard from the wrapper's stdout; null for silence or anything unexpected. */
 export function parseDashboard(stdout: string): Dashboard | null {
   return parse(stdout, DASH, DASH_ARRAYS, DASH_OBJECTS) as Dashboard | null
+}
+
+export const validCursor = (cursor: unknown): cursor is string => typeof cursor === 'string' && /^[a-f0-9]{64}$/.test(cursor)
+
+/** Parse a format-2 page from the same trusted command as the initial preview. */
+export function parsePage(stdout: string, d: Dashboard, section: PageSection, cursor: string): Dashboard | null {
+  const page = parse(stdout, DASH, ['rows'], [])
+  const counts = d.presentation?.[section]
+  if (!page || page.status !== 'ok') return null
+  if (!counts || page.cursor !== cursor || page.section !== section ||
+    page.snapshot_id !== d.snapshot_id || page.project_id !== d.project_id || page.total !== counts.found ||
+    page.offset !== counts.shown || counts.shown !== d[section].length) return d
+  const rows = page.rows as Dashboard['hubs']
+  const shown = counts.shown + rows.length
+  const more = shown < counts.found
+  if (!rows.length || shown > counts.found || (more ? !validCursor(page.next) || page.next === cursor : page.next !== null)) return null
+  if (!rows.every(r => r && typeof r.name === 'string' && typeof r.canonical_name === 'string' && typeof r.kind === 'string' &&
+    [r.in_degree, r.out_degree, r.cross_boundary_degree].every(n => Number.isSafeInteger(n) && n >= 0) &&
+    (section !== 'hotspots' || ('score' in r && Number.isSafeInteger(r.score))) &&
+    [r.path, r.boundary].every(s => s == null || typeof s === 'string') &&
+    (r.top_dependents === undefined || (Array.isArray(r.top_dependents) && r.top_dependents.every(s => typeof s === 'string'))))) return null
+  const freshness = page.freshness as PaneFacts['freshness'] | undefined
+  const warn = freshness?.state === 'stale' || (freshness?.state === 'unverified' && d.freshness.state !== 'stale')
+  return {
+    ...d, [section]: [...d[section], ...rows],
+    freshness: warn ? { ...d.freshness, state: freshness.state, age_seconds: freshness.age_seconds ?? null } : d.freshness,
+    presentation: { ...d.presentation, [section]: { ...counts, shown, more } },
+    pages: { ...d.pages, [section]: page.next },
+    pageComplete: more ? undefined : section,
+  }
 }
 
 /**
@@ -148,6 +185,7 @@ export function detailLines(detail: ComponentDetail, name: string): string[] {
       relatedLine('uses', c.uses),
     ]
   }
+  if (detail.status === 'error' && detail.reason) return [detail.reason]
   if (detail.status === 'not-found') return [`No component matched "${name}".`]
   if (detail.status === 'ambiguous') return [`"${name}" names more than one component: ${detail.candidates.join(', ')}`]
   if (detail.status === 'unscanned') return ['No Knossos data for this project. Scan it with knossos scan.']
@@ -155,8 +193,21 @@ export function detailLines(detail: ComponentDetail, name: string): string[] {
 }
 
 /** A file's detail from the wrapper's stdout; null for silence or anything unexpected. */
-export function parseFileDetail(stdout: string): FileDetail | null {
+export function parseFileDetail(stdout: string, request?: { dashboard: Dashboard | null; snapshot: string | null; name: string }): FileDetail | null {
   const parsed = parse(stdout, FILE, [], FILE_OBJECTS) as FileDetail | null
+  const leads = parsed?.historical
+  // A scan can publish between dashboard and file reads. Reject the entire
+  // enriched reply before the loader assigns it the dashboard's provenance.
+  if (request && parsed && (parsed.status === 'ok' || parsed.status === 'not-found') && (leads || parsed.sections?.history)) {
+    const { dashboard, name, snapshot } = request
+    if (!dashboard?.project_root || !dashboard.project_id || !snapshot || dashboard.snapshot_id !== snapshot ||
+      parsed.project_id !== dashboard.project_id || parsed.snapshot_id !== snapshot ||
+      parsed.path !== absolute(dashboard.project_root, name) ||
+      (parsed.status === 'ok' && parsed.file?.path !== name) || (leads && leads.path !== name)) return null
+  }
+  if (leads && (!validLeads(leads.related) || !Array.isArray(leads.history?.reasons) ||
+    !leads.activity || (typeof leads.activity.last_changed_at !== 'string' && leads.activity.last_changed_at !== null) ||
+    leads.related.length !== parsed?.presentation?.history?.shown || (leads.next !== null && !validCursor(leads.next)))) return null
   // The lists are drawn as they come: an `ok` without them is as unexpected as one without the file.
   const file = parsed?.status === 'ok' ? parsed.file : null
   if (file !== null && file !== undefined && !(Array.isArray(file.dependents?.items) && Array.isArray(file.components?.items))) return null
@@ -167,6 +218,7 @@ export function parseFileDetail(stdout: string): FileDetail | null {
 
 /** What the pane says instead of a file's detail, by the status knossos answered with; `path` is the file asked about. */
 export function fileDetailLines(detail: FileDetail, path: string): string[] {
+  if (detail.status === 'error' && detail.reason) return [detail.reason]
   if (detail.status === 'not-found') return [`${path} is not in the graph: never scanned, ignored, or gone before the snapshot.`]
   if (detail.status === 'unscanned') return ['No Knossos data for this project. Scan it with knossos scan.']
   return [`knossos could not read ${path}.`]
@@ -326,6 +378,8 @@ const CHURN = new Set(['ok', 'no-git', 'unreadable', 'unscanned', 'error', 'no-b
 /** The Churn tab's hotspots from the wrapper's stdout; null for silence or anything unexpected (a file without its figures). */
 export function parseChurn(stdout: string): Churn | null {
   const parsed = parse(stdout, CHURN, ['files'], []) as Churn | null
+  const history = parsed?.history
+  if (history !== undefined && (!history || typeof history.state !== 'string' || !Array.isArray(history.reasons) || !history.reasons.every(r => typeof r === 'string'))) return null
   if (parsed === null || parsed.status !== 'ok') return parsed === null ? null : { ...parsed, files: [] }
   const ok = parsed.files.every(f => typeof f.path === 'string' && typeof f.commits === 'number' && typeof f.dependents === 'number' && typeof f.score === 'number')
   return ok ? { ...parsed, files: parsed.files.map(f => ({ ...f, boundary: f.boundary ?? null })) } : null
@@ -503,4 +557,40 @@ export function parseAutostartError(stdout: string): string | null {
   if (!isObject(value)) return null
   const v = value as Record<string, unknown>
   return v.status === 'error' && typeof v.reason === 'string' && v.reason !== '' ? v.reason : null
+}
+
+/** A pane action is chosen locally. Neither a command nor its arguments can come from the reply. */
+export function recoveryAction(source: RetrySource, facts: (Partial<PaneFacts> & { status?: string }) | null | undefined, failed = false): RecoveryId | null {
+  if (facts?.reason === UPGRADE || facts?.status === 'no-binary') return null
+  if (failed || facts?.status === 'error') return `retry:${source}`
+  if (facts?.status === 'not-found' || facts?.status === 'ambiguous') return 'find'
+  if (facts?.status === 'unscanned' || facts?.freshness?.state === 'stale') return 'refresh'
+  if ([facts?.answer, ...Object.values(facts?.sections ?? {})].some(a => a?.reasons?.includes('time_limit'))) return `retry:${source}`
+  return null
+}
+
+/** One bounded page replaces the previous leads. Keep the original graph and window. */
+export function parseHistoryPage(stdout: string, detail: FileDetail, cursor: string): FileDetail | null {
+  const page = parse(stdout, DASH, ['rows'], [])
+  const counts = detail.presentation?.history
+  const historical = detail.historical
+  if (!page || page.status !== 'ok' || !counts || !historical || page.section !== 'history' ||
+      page.cursor !== cursor || page.snapshot_id !== detail.snapshot_id || page.project_id !== detail.project_id ||
+      page.total !== counts.found || page.offset !== counts.shown) return null
+  const related = page.rows as typeof historical.related
+  const shown = counts.shown + related.length
+  const more = shown < counts.found
+  if (!related.length || shown > counts.found || !validLeads(related) ||
+    (more ? !validCursor(page.next) || page.next === cursor : page.next !== null)) return null
+  return {
+    ...detail, historical: { ...historical, related, next: page.next as string | null },
+    freshness: (page.freshness as PaneFacts['freshness'] | undefined) ?? detail.freshness,
+    presentation: { ...detail.presentation, history: { ...counts, shown, more } },
+  }
+}
+
+function validLeads(rows: NonNullable<FileDetail['historical']>['related']): boolean {
+  return Array.isArray(rows) && rows.every(r => r && typeof r.path === 'string' &&
+    [r.seed_commits, r.related_commits, r.union_commits, r.shared_commits].every(n => Number.isSafeInteger(n) && n >= 3) &&
+    r.shared_commits <= Math.min(r.seed_commits, r.related_commits) && r.union_commits === r.seed_commits + r.related_commits - r.shared_commits)
 }

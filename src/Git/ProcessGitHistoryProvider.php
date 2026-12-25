@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Git;
 
+use Closure;
 use Knossos\Scanner\Protocol\RelativePath;
 use RuntimeException;
 use Throwable;
@@ -31,9 +32,11 @@ final readonly class ProcessGitHistoryProvider implements GitHistoryProvider
     private const FEWER_COMMITS_DIVISOR = 10;
 
     private GitProcessRunnerInterface $runner;
+    private Closure $clock;
 
-    public function __construct(int $maxOutputBytes = 2_000_000, int $maxErrorBytes = 65_536, ?GitProcessRunnerInterface $runner = null)
+    public function __construct(int $maxOutputBytes = 2_000_000, int $maxErrorBytes = 65_536, ?GitProcessRunnerInterface $runner = null, ?Closure $clock = null)
     {
+        $this->clock = $clock ?? static fn(): int => hrtime(true);
         $this->runner = $runner ?? new GitProcessRunner($maxOutputBytes, $maxErrorBytes);
     }
 
@@ -46,9 +49,10 @@ final readonly class ProcessGitHistoryProvider implements GitHistoryProvider
         if ($maxCommits < 1 || $maxCommits > 5000) {
             throw new RuntimeException('max_commits must be between 1 and 5000.');
         }
+        $deadline = ($this->clock)() + $timeoutMs * 1_000_000;
         $git = GitCommand::checked($projectRoot, $timeoutMs);
         try {
-            return $this->parse($this->log($git, $sinceDays, $maxCommits + 1, $timeoutMs), $maxCommits);
+            return $this->parse($this->log($git, $sinceDays, $maxCommits + 1, GitTimeout::remaining($deadline, ($this->clock)())), $maxCommits);
         } catch (GitOutputLimitExceeded $tooLarge) {
             // The log grows with the commits asked for and the files each one
             // touched. A tenth of the commits is an answer that says it was
@@ -58,7 +62,7 @@ final readonly class ProcessGitHistoryProvider implements GitHistoryProvider
                 throw $tooLarge;
             }
             try {
-                return ['truncated' => true] + $this->parse($this->log($git, $sinceDays, $fewer, $timeoutMs), $fewer);
+                return ['truncated' => true] + $this->parse($this->log($git, $sinceDays, $fewer, GitTimeout::remaining($deadline, ($this->clock)())), $fewer);
             } catch (GitOutputLimitExceeded) {
                 throw $tooLarge;
             }

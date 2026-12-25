@@ -1,8 +1,28 @@
 {
     "forward": {
+        "schema_version": 2,
         "project_id": "<project>",
         "snapshot_id": "<scan>",
         "summary": "Found 1 plausible static flow.",
+        "answer": {
+            "state": "complete",
+            "reasons": []
+        },
+        "freshness": {
+            "state": "not_applicable"
+        },
+        "presentation": {
+            "paths": {
+                "found": 1,
+                "shown": 1,
+                "more": false
+            },
+            "evidence": {
+                "found": 4,
+                "shown": 4,
+                "more": false
+            }
+        },
         "data": {
             "from": {
                 "id": "<node module frontend/src/components/OrderList.vue>",
@@ -148,9 +168,7 @@
                 "max_paths": 5,
                 "timeout_ms": 3000,
                 "visited_states": 4,
-                "queued_states": 4,
-                "truncation_reason": null,
-                "truncation_reasons": []
+                "queued_states": 4
             }
         },
         "evidence": [
@@ -183,15 +201,42 @@
                 "end_line": 7
             }
         ],
+        "actions": [],
+        "bounds": {
+            "max_depth": 6,
+            "max_paths": 5,
+            "timeout_ms": 3000,
+            "visited_states": 4,
+            "queued_states": 4
+        },
         "warnings": [
             "Flows are plausible statically supported paths, not proof of runtime execution."
-        ],
-        "truncated": false
+        ]
     },
     "reversed": {
+        "schema_version": 2,
         "project_id": "<project>",
         "snapshot_id": "<scan>",
         "summary": "Found 1 plausible static flow.",
+        "answer": {
+            "state": "complete",
+            "reasons": []
+        },
+        "freshness": {
+            "state": "not_applicable"
+        },
+        "presentation": {
+            "paths": {
+                "found": 1,
+                "shown": 1,
+                "more": false
+            },
+            "evidence": {
+                "found": 4,
+                "shown": 4,
+                "more": false
+            }
+        },
         "data": {
             "reversed": true,
             "from": {
@@ -338,9 +383,7 @@
                 "max_paths": 5,
                 "timeout_ms": 3000,
                 "visited_states": 4,
-                "queued_states": 4,
-                "truncation_reason": null,
-                "truncation_reasons": []
+                "queued_states": 4
             }
         },
         "evidence": [
@@ -373,9 +416,16 @@
                 "end_line": 7
             }
         ],
+        "actions": [],
+        "bounds": {
+            "max_depth": 6,
+            "max_paths": 5,
+            "timeout_ms": 3000,
+            "visited_states": 4,
+            "queued_states": 4
+        },
         "warnings": [
             "Flows are plausible statically supported paths, not proof of runtime execution."
-        ],
-        "truncated": false
+        ]
     }
 }

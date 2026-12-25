@@ -11,7 +11,7 @@ description matches the question in front of it, so what arms it is the pointer
 line the brief always emits:
 
 ```text
-Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.
+Use native search by default for direct calls, imports and simple lookups. For two-hop callers on a fresh index, consider list_usages. Verify partial results in source. See the `knossos:graph` skill.
 ```
 
 The brief always prints that line, outside its character budget (see
@@ -24,16 +24,16 @@ Six shapes of question, each with the tool that answers it:
 
 | About to                                     | Ask instead                                |
 | -------------------------------------------- | ------------------------------------------ |
-| grep for callers of a symbol                 | `list_usages`                              |
+| follow callers across two hops               | `list_usages`                              |
 | guess what a change breaks                   | `impact_analysis`                          |
 | read several files to trace a request path   | `explain_flow`                             |
 | decide where a new file belongs              | `suggest_location`                         |
 | eyeball a diff for architectural risk        | `review_diff`                              |
 | work out what a class is and what it touches | `find_component`, then `inspect_component` |
 
-Each row is a question an agent would otherwise answer by reading files and
-inferring from them, which pays for the same derivation once per session and
-returns a claim with nothing behind it. The graph returns a file and a line.
+Use native search for a direct caller or import. For a two-hop question,
+a fresh index can help trace callers across files. The remaining rows
+describe tools available when a graph workflow is requested.
 
 Every project-scoped tool needs a `project_id`. The brief has already put one in
 context; `list_projects` returns it when the brief did not run.

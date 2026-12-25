@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use Closure;
+use Knossos\Git\HistoryIndex;
 use Knossos\Query\Drift\DriftOracle;
 use Knossos\Query\Drift\FirstAnsweringDriftOracle;
 use Knossos\Query\Drift\GitDriftOracle;
@@ -23,16 +24,22 @@ final readonly class StalenessProbe
 {
     private Closure $wallClock;
 
-    private DriftOracle $oracle;
+    private ?DriftOracle $oracle;
 
     /**
      * @param Closure(string): bool|null $rootAdmitted whether a project root may be read; null (the
      *        CLI, the dashboard, the session brief: the user's own process) admits every root
      */
-    public function __construct(private PDO $pdo, ?Closure $wallClock = null, ?DriftOracle $oracle = null, private ?Closure $rootAdmitted = null)
+    public function __construct(private PDO $pdo, ?Closure $wallClock = null, ?DriftOracle $oracle = null, private ?Closure $rootAdmitted = null, private ?HistoryIndex $historyIndex = null, private ?string $continuationTarget = null)
     {
         $this->wallClock = $wallClock ?? static fn(): int => time();
-        $this->oracle = $oracle ?? new FirstAnsweringDriftOracle(new GitDriftOracle($pdo), new WalkDriftOracle($pdo));
+        $this->oracle = $oracle;
+    }
+
+    /** Use the same graph and root authorization as this probe for retained results. */
+    public function continuations(?Closure $admit = null): ContinuationService
+    {
+        return new ContinuationService($this->pdo, $this->rootAdmitted ?? $admit, $this->historyIndex, $this->continuationTarget);
     }
 
     /**
@@ -56,7 +63,7 @@ final readonly class StalenessProbe
      * the graph the verdict describes, and a scan completing in between makes
      * that false without anything observable changing.
      */
-    public function snapshot(string $projectId): StalenessSnapshot
+    public function snapshot(string $projectId, ?RequestBudget $budget = null): StalenessSnapshot
     {
         // 'catalog' and 'server' are scopes, not projects: the tools using them
         // describe the server itself. Probing them found no project row and
@@ -70,20 +77,26 @@ final readonly class StalenessProbe
             return new StalenessSnapshot($projectId, $this->missing(), null);
         }
         $activeScanId = $project['active_scan_id'];
+        $attempt = $this->newerAttemptStatus($projectId, $activeScanId);
+        $running = $attempt === 'running';
         if (!is_string($activeScanId) || $activeScanId === '') {
-            return new StalenessSnapshot($projectId, $this->missing(), null);
+            return new StalenessSnapshot($projectId, $this->missing(), null, scanRunning: $running);
         }
 
         $finishedAt = $this->activeFinishedAt($activeScanId);
         $ageSeconds = $this->age($finishedAt);
-        $newerAttempt = $this->hasNewerAttempt($projectId, $activeScanId);
+        $newerAttempt = $attempt !== null;
         $root = $project['root_realpath'];
         if ($this->rootAdmitted !== null && !($this->rootAdmitted)($root)) {
             // Outside the server's allowed roots no file is read and no git
             // runs. A newer scan attempt is a database fact and still counts.
-            return new StalenessSnapshot($projectId, $this->outsideRoots($newerAttempt, $finishedAt, $ageSeconds), $activeScanId);
+            return new StalenessSnapshot($projectId, $this->outsideRoots($newerAttempt, $finishedAt, $ageSeconds), $activeScanId, scanRunning: $running);
         }
-        $drift = $this->oracle->drift($projectId, $activeScanId, $root, $finishedAt);
+        $oracle = $this->oracle ?? new FirstAnsweringDriftOracle(
+            new GitDriftOracle($this->pdo, budget: $budget),
+            new WalkDriftOracle($this->pdo, budget: $budget),
+        );
+        $drift = $budget?->spent() ? null : $oracle->drift($projectId, $activeScanId, $root, $finishedAt);
         $drifted = $drift?->total();
 
         // 'unverified' when no newer scan attempt exists but content-change
@@ -117,7 +130,7 @@ final readonly class StalenessProbe
             $result['guidance'] = 'Change detection was skipped (project root unavailable or too many files); freshness is unconfirmed. Rescan with scan_project to be certain.';
         }
 
-        return new StalenessSnapshot($projectId, $result, $activeScanId, $drift);
+        return new StalenessSnapshot($projectId, $result, $activeScanId, $drift, $running);
     }
 
     /**
@@ -129,6 +142,7 @@ final readonly class StalenessProbe
     {
         return [
             'state' => $newerAttempt ? 'stale' : 'unverified',
+            'reason' => 'root_denied',
             'scanned_at' => $finishedAt,
             'age_seconds' => $ageSeconds,
             // scan_project refuses a root outside the allowed roots, so the
@@ -190,21 +204,20 @@ final readonly class StalenessProbe
     }
 
     /**
-     * Whether a later scan attempt exists, so a failed rescan is distinguishable from never trying.
+     * The latest outstanding or unsuccessful attempt, including the first scan.
      * A start is stored to the second, so attempts within one second are told apart by the order
      * they were made in (`rowid`), never by their ids, which are hashes.
      */
-    private function hasNewerAttempt(string $projectId, string $activeScanId): bool
+    private function newerAttemptStatus(string $projectId, ?string $activeScanId): ?string
     {
         $statement = $this->pdo->prepare(
             'SELECT id, status FROM scans WHERE project_id = :project ORDER BY started_at DESC, rowid DESC LIMIT 1',
         );
         $statement->execute(['project' => $projectId]);
         $latest = $statement->fetch();
-        if ($latest === false) {
-            return false;
+        if ($latest === false || $latest['id'] === $activeScanId) {
+            return null;
         }
-        return $latest['id'] !== $activeScanId
-            && in_array($latest['status'], ['running', 'failed', 'cancelled'], true);
+        return in_array($latest['status'], ['running', 'failed', 'cancelled'], true) ? $latest['status'] : null;
     }
 }

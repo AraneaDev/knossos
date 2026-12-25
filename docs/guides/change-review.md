@@ -1,6 +1,6 @@
 # Reviewing a change
 
-Four tools answer "what does this change put at risk?" at different widths.
+Four graph tools answer "what does this change put at risk?" at different widths.
 Start with `review_diff`. Reach for `changed_files_impact` when you want its
 impact part on its own, and for `test_impact` and `change_impact` when you want
 the tests or the Git history. They rest on the graph described in
@@ -11,6 +11,7 @@ the tests or the Git history. They rest on the graph described in
 | `review_diff`          | `review-diff`          | Impact, rules, budgets and cycles for a change, in one call. |
 | `changed_files_impact` | `changed-files-impact` | What a set of changed files, or your working tree, touches.  |
 | `test_impact`          | `test-impact`          | Which test files statically exercise the change.             |
+| `file_history`         | `file-history`         | File activity and historical co-change leads.                |
 | `change_impact`        | `change-impact`        | Static blast radius weighted by recent Git churn.            |
 
 Every Git-reading tool here runs `git` read-only in the scanned root: optional
@@ -187,7 +188,7 @@ In Claude Code you can see this without a call: the pane's Changes tab lists
 every file changed since the session began, with the files that depend on it
 and the tests that reach it.
 
-![The Changes tab after a turn edited hooks/lib/paths.ts: the file with its 16 dependents, the tests that reach it nearest first with the command to run them, and its detail with the diff since the session began](../images/claude-code/changes-diff.png)
+![The Changes tab after a turn edited hooks/lib/paths.ts: the file with its 19 dependents, the tests that reach it nearest first with the command to run them, and its detail with the diff since the session began](../images/claude-code/changes-diff.png)
 
 Pass explicit paths when a client already has a change set:
 
@@ -312,6 +313,28 @@ there with dependants still unread, `depth_horizon` joins `truncation_reasons`
 and the summary suggests a larger `max_depth`. A warning is always
 attached reminding you this is a lower bound.
 
+## Files that changed together
+
+Run `knossos file-history . src/Order.php --days=90 --limit=10 --json` or call
+`file_history` with `project_id`, `path`, `days` and `limit`. Use a file inside
+the authorized project. The default window is the indexed range. Choose 1
+through 3,650 days and a preview of 1 through 100 files (default 20).
+
+`data.activity` counts commits and distinct authors and gives the latest
+observed change time. `data.related` ranks files sharing at least three
+eligible commits. A pair with 6 seed commits, 5 related commits and 3 shared
+commits has 8 unique commits and a score of 3/8. Ties favor more shared
+commits, then relative path. A co-change suggests where to look. It establishes
+no dependency, coverage, ownership or cause.
+
+Check `data.history` for the generation, requested and covered days, cutoff,
+exclusions and reasons. Pair counts exclude commits touching over 50 eligible
+files and confirmed formatting edits. Activity includes both. Unclassified
+edits remain eligible. Only complete coverage supports an observed zero.
+If the request exceeds the indexed window, counts cover only that window.
+Follow the `related` continuation action for hidden rows. A replacement
+generation requires a new query.
+
 ## Git change signals and time-aware impact
 
 ![The Churn tab: a scatter of commits in the last 30 days against dependents, and the churn hotspots ranked by commits times dependents](../images/claude-code/churn.png)
@@ -323,24 +346,28 @@ depends on them.
 as `impact_analysis`, then reads recent Git history for the impacted components'
 indexed files.
 
-Inputs include `since_days`, `max_commits`, static `max_depth`/relationship
-filters, a result `limit`, and `timeout_ms`. Per-file signals are recent commit
-count, distinct author email identifiers, and latest author timestamp. The risk
-ranking exposes its simple factors: three points per commit, one per distinct
-author, and a bounded static-proximity weight.
+Inputs include `since_days`, `max_commits`, static `max_depth` and relationship
+filters, a result `limit`, and `timeout_ms`. The ranking gives three points per
+commit, one per distinct author and a bounded weight for proximity to the
+target. Each file carries counts and its latest observed commit time. The
+[local history index](../operate/watch-mode.md#local-git-history) follows
+unambiguous renames and separates deleted and recreated files. These signals
+help prioritize review. They cannot establish risk or ownership.
 
-These are prioritization heuristics. They prove nothing about risk, ownership, code quality,
-or future failure. Renames are not followed, and history outside the selected window is absent. If Git is unavailable or the
-scanned root is not a repository, the tool returns the static impact with zero
-change scores and a reason instead of failing the whole query.
+Read `data.git.state`, `generation`, `head`, `requested_days`, `covered_days`,
+`max_commits` and `reasons` alongside graph freshness. A current generation
+may still have limited coverage. Counts describe only the observed commits.
+A file with no observations has null change weights unless the query covered
+the entire window. A generated or ignored file has null counts and the reason
+`history_excluded`. Eligible files in the same ranking keep their own counts.
+When history is unavailable the ranking uses static
+proximity alone and retains the structural evidence.
 
-When history was read, `git.available` is true and `git.reason` is `null`.
-Otherwise `git.reason` says what stopped it, and the value distinguishes two
-different failures. `unmatched_target` and `ambiguous_target` mean the request
-never resolved to one component, so there is no blast radius to score and
-`risk_ranking` is empty: the first when `symbol` matched nothing, the second when
-it matched several. Every other value still carries the full static impact with
-zero change scores, either `provider_unavailable` when no Git provider is
-configured, or the Git error message itself, truncated to 500 characters. That
-last case is free-form, so read `reason` as a diagnostic string rather than a
-closed set of codes.
+If `git.reason` is `unmatched_target` or `ambiguous_target`, the symbol did
+not resolve to one component. The tool skips history and returns an empty
+`risk_ranking`.
+
+For a history-backed CLI result requested by path, each `continue_result`
+action keeps that path as its `project_id` argument. Pass the target and
+cursor to `knossos continue-result` from the same directory. Replacing the
+path with a bare project ID requires a configured grant.

@@ -5,7 +5,7 @@
  * terminal pane in the same kind of session, and the browser's in Chrome
  * (see page.mjs). Options: options.mjs.
  *
- *     node tools/capture/shoot.mjs [--only=hero,overview] [--out=dir] [--ref=<commit>] [--plugin=dir]
+ *     node tools/capture/shoot.mjs [--only=hero,overview] [--out=dir] [--ref=<commit>] [--plugin=dir] [--notes=dir]
  *
  * The sessions never run in this checkout: the hero's model turn edits a
  * file, so they run in a throwaway git worktree of `--ref`, scanned into a staged
@@ -27,6 +27,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { clearInterval, setInterval } from "node:timers";
 import { cursor, plain, resize, send, snap, type, waitFor } from "./driver.mjs";
+import { borderColumn, focusPane } from "./focus.mjs";
 import { framePage } from "./frame.mjs";
 import { outFor, parseArgs } from "./options.mjs";
 import { shootPage } from "./page.mjs";
@@ -49,79 +50,6 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.join(HERE, "out");
 
 const pad = (n) => String(n).padStart(5, "0");
-
-// eslint-disable-next-line no-control-regex -- matching escape sequences is the point
-const SGR = /\u001b\[([0-9;]*)m/gy;
-
-/**
- * Whether the pane has the keyboard: Claude Code draws a plugin pane's left
- * border dim while the prompt has it, and in the accent colour when the pane
- * does. Read from the first row, at the first `│`.
- */
-export function paneFocused(ansi) {
-    const row = ansi.split("\n")[0] ?? "";
-    let dim = false;
-    for (let i = 0; i < row.length;) {
-        SGR.lastIndex = i;
-        const m = SGR.exec(row);
-        if (m !== null) {
-            const codes = m[1] === "" ? ["0"] : m[1].split(";");
-            for (let c = 0; c < codes.length; c += 1) {
-                const code = codes[c];
-                // 38, 48 and 58 carry a colour: `5;n` or `2;r;g;b`, never a dim.
-                if (["38", "48", "58"].includes(code))
-                    c += codes[c + 1] === "5" ? 2 : 4;
-                else if (code === "0" || code === "22") dim = false;
-                else if (code === "2") dim = true;
-            }
-            i = SGR.lastIndex;
-            continue;
-        }
-        if (row[i] === "│") return !dim;
-        i += 1;
-    }
-    return false;
-}
-
-/** The pane's left border column, from the first row's plain text. */
-const borderColumn = (ansi) => [...plain(ansi).split("\n")[0]].indexOf("│");
-
-/**
- * Gives the pane the keyboard with ctrl+x tab, which Claude Code toggles: it
- * is sent only while the pane (or, with `field`, a field in it, where the
- * terminal cursor then stands) does not have it, and checked again after.
- */
-async function focusPane(session, { field = false, prompt = false } = {}) {
-    const has = async () => {
-        const frame = await snap(session);
-        if (prompt) return !paneFocused(frame);
-        if (!field) return paneFocused(frame);
-        return (await cursor(session)) > borderColumn(frame);
-    };
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-        if (await has()) return;
-        if (prompt) {
-            // Escape is the one key a pane cannot keep: it hands the keyboard back.
-            await send(session, "Escape");
-        } else {
-            await send(session, "C-x");
-            await sleep(100);
-            await send(session, "Tab");
-        }
-        const end = Date.now() + 1500;
-        while (Date.now() < end) {
-            await sleep(150);
-            if (await has()) return;
-        }
-    }
-    const error = new Error(
-        prompt
-            ? "the prompt never got the keyboard back"
-            : `the pane never got the keyboard${field ? " in its field" : ""}`,
-    );
-    error.lastFrame = plain(await snap(session));
-    throw error;
-}
 
 /**
  * The text in Claude Code's prompt: the last line that starts with its `❯`,
@@ -623,10 +551,20 @@ async function shootOne(name, shot, options) {
     }
 }
 
+/** Says which shot failed and why, and keeps the screen it stopped on. */
+async function report(name, error) {
+    process.stderr.write(`${name}: ${error.message}\n`);
+    if (error.lastFrame === undefined) return;
+    await mkdir(OUT, { recursive: true });
+    const file = path.join(OUT, `${name}-failed.txt`);
+    await writeFile(file, error.lastFrame);
+    process.stderr.write(`last frame: ${file}\n`);
+}
+
 export async function main(argv = process.argv.slice(2), shots = SHOTS) {
-    const { only, out, ref, plugin } = parseArgs(argv, shots);
+    const { only, out, ref, plugin, notes } = parseArgs(argv, shots);
     installExitHandlers();
-    let current = null;
+    let failed = 0;
     try {
         // One temp dir holds the run: HOME with the worktree in it, the stage and every session.
         const runDir = await mkdtemp(
@@ -636,27 +574,31 @@ export async function main(argv = process.argv.slice(2), shots = SHOTS) {
         const home = path.join(runDir, "home");
         const worktree = await throwawayWorktree(REPO, { home, ref });
         const base = only.some((s) => shots[s].base === true);
-        const stage = await stageGraph(worktree, { base, tmpRoot: runDir });
+        const stage = await stageGraph(worktree, {
+            base,
+            tmpRoot: runDir,
+            notesFrom: notes,
+        });
         for (const name of only) {
-            current = name;
-            await shootOne(name, shots[name], {
-                worktree,
-                stage,
-                out,
-                run: runDir,
-                home,
-                plugin,
-            });
+            // A failed shot does not cost the others the scan they share.
+            try {
+                await shootOne(name, shots[name], {
+                    worktree,
+                    stage,
+                    out,
+                    run: runDir,
+                    home,
+                    plugin,
+                });
+                process.stdout.write(`${name} done\n`);
+            } catch (error) {
+                failed += 1;
+                await report(name, error);
+            }
         }
-        return 0;
+        return failed === 0 ? 0 : 1;
     } catch (error) {
         process.stderr.write(`${error.message}\n`);
-        if (error.lastFrame !== undefined && current !== null) {
-            await mkdir(OUT, { recursive: true });
-            const file = path.join(OUT, `${current}-failed.txt`);
-            await writeFile(file, error.lastFrame);
-            process.stderr.write(`last frame: ${file}\n`);
-        }
         return 1;
     } finally {
         await runCleanups();

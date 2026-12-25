@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { RescanState } from '../../types'
+import { paneFacts } from '../__tests__/coverage'
+import { NO_CHANGES } from '../lib/session-changes'
+import { refreshDashboard } from './loaders'
 import { noActivity } from '../lib/activity'
 import { LIVE_OFF } from '../lib/live'
 import type { Port } from './port'
@@ -318,6 +321,33 @@ describe('requestRescan', () => {
 
         describe('while the watcher, or another process, scans', () => {
             const lock = answer({ status: 'scan-failed', reason: 'Another scan is using the graph; held 40s', failure_class: 'lock' })
+
+            it.each(['initial', 'retry'])('settles the %s wait after a real dashboard reload before polling', async wait => {
+                const port = rescanPort(lock)
+                const graph = { ...paneFacts, status: 'ok', project_id: 'p', project_root: ROOT, snapshot_id: 's1', freshness: { state: 'fresh' }, hubs: [], hotspots: [], cycles: { count: 0, largest: [] }, trend: [], fan_in: [] }
+                port.values.set('dashboard', graph)
+                port.values.set('changes', NO_CHANGES)
+                port.values.set('brief', null)
+                port.values.set('allow', { phase: 'idle', root: null })
+                port.values.set('sessionStart', 's1')
+                port.values.set('view', { tab: 'hubs', inspect: null })
+                mod.session.snapshot = 's1'
+                if (wait === 'initial') port.values.set('live', { phase: 'scanning' })
+                const run = port.io.process.run
+                port.io.process.run = async (...args) => {
+                    const reply = await run(...args)
+                    if (args[0][2] === 'scan') port.values.set('live', { phase: 'scanning' })
+                    return args[0][2] === 'dashboard' ? { ...reply, stdout: JSON.stringify({ ...graph, snapshot_id: 's2' }) } : reply
+                }
+                requestRescan(port.io)
+                await port.advance(0)
+                expect(port.values.get('rescan')).toMatchObject({ phase: 'scanning' })
+                port.values.set('live', { phase: 'live' })
+                expect(await refreshDashboard(port.io)).toBe(true)
+                await port.advance(1_000)
+                expect(port.values.get('rescan')).toEqual({ phase: 'idle', reason: null })
+                expect(port.runs).toEqual(wait === 'initial' ? ['dashboard'] : ['scan', 'dashboard'])
+            })
 
             it('a press starts no scan of its own, and ends idle once that scan lands', async () => {
                 const port = rescanPort(ok)

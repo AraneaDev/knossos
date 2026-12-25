@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Knossos\Query;
 
+use Closure;
+use InvalidArgumentException;
 use Knossos\Boundary\BoundaryReferences;
 use Knossos\Configuration\ProjectConfigurationLoader;
 use Knossos\Roots\AllowedRoots;
@@ -60,6 +62,33 @@ final readonly class SessionBriefService
     }
 
     /**
+     * Render a resource by exact ID. Never substitute a parent graph or consult
+     * CLI grants. Offline snapshots carry no live project configuration.
+     * @param (Closure(string): bool)|null $admit
+     */
+    public function resource(string $projectId, ?Closure $admit): string
+    {
+        $project = (new ProjectRepository($this->pdo))->find($projectId, ['name', 'root_realpath']);
+        if ($project === null) {
+            throw new InvalidArgumentException('Unknown project.');
+        }
+        $root = (string) $project['root_realpath'];
+        $allowed = $admit !== null && $admit($root) && realpath($root) === $root && is_dir($root);
+        $check = static fn(string $current): bool => $allowed && $current === $root;
+        $snapshot = (new StalenessProbe($this->pdo, rootAdmitted: $check))->snapshot($projectId);
+        $readConfig = $allowed && !is_link($root . '/knossos.json') && !is_link($root . '/knossos.jsonc');
+        return (new SessionBriefRenderer())->resource(
+            $projectId,
+            (string) $project['name'],
+            $snapshot->staleness['state'] ?? 'unverified',
+            $snapshot->scanRunning,
+            $allowed,
+            $readConfig ? $this->rules($root, $projectId) : [],
+            $readConfig ? SessionGates::forRoot($root) : SessionGates::none(),
+        );
+    }
+
+    /**
      * The gathered brief for whatever project contains this path.
      *
      * Public, and separate from {@see self::brief()}, because the rendered
@@ -73,7 +102,7 @@ final readonly class SessionBriefService
      */
     public function gather(string $path): SessionBrief
     {
-        $project = (new ProjectRepository($this->pdo))->resolvePath($path);
+        $project = (new ProjectRepository($this->pdo))->resolvePath($path, static fn(): bool => true);
         if ($project === null) {
             return self::unscanned($path, $this->databasePath);
         }
@@ -96,8 +125,9 @@ final readonly class SessionBriefService
         // arrive. A branch no input can reach reads as a case that has been
         // handled, which is a worse thing for the next reader to believe than
         // an absent one.
+        $snapshot = (new StalenessProbe($this->pdo))->snapshot($projectId);
         /** @var array<string, mixed> $probe */
-        $probe = (new StalenessProbe($this->pdo))->probe($projectId);
+        $probe = $snapshot->staleness;
         $state = (string) $probe['state'];
         $drift = (int) ($probe['changed_files_since'] ?? 0)
             + (int) ($probe['added_files_since'] ?? 0)
@@ -137,6 +167,7 @@ final readonly class SessionBriefService
             $this->missingNotes($projectId),
             $this->checks($projectId),
             SessionGates::forRoot($root),
+            $snapshot->scanRunning,
         );
     }
 
@@ -263,7 +294,11 @@ final readonly class SessionBriefService
     /** The rendered brief for whatever project contains this path. */
     public function brief(string $path): string
     {
-        return (new SessionBriefRenderer())->render($this->gather($path));
+        $brief = $this->gather($path);
+        if ($brief->state === 'unscanned' && $brief->pathExists && (new ProjectRepository($this->pdo))->multipleBelow($brief->path)) {
+            return 'Choose the active worktree and run knossos session-brief with its absolute path.';
+        }
+        return (new SessionBriefRenderer())->render($brief);
     }
 
     /** How many files the scan tracks, which is what makes the unverified verdict concrete. */

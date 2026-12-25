@@ -8,9 +8,9 @@
  *
  * Measured from the pane's edge, in cells:
  *
- *     ── ◇ Title ──────────── note ──      the rule, at MARGIN
- *                                         one blank row
- *     ›▲ name   ...                       marker and mark in the GUTTER
+ *     ▎◇ TITLE                  note       a panel's edge, at MARGIN
+ *     ▎                                    one blank row
+ *     ▎▲ name   ...                       marker and mark in the GUTTER
  *        where   src/File.php:12          the body, at BODY
  */
 import { ACCENT } from './palette'
@@ -24,8 +24,8 @@ export const MARGIN = 2
 export const NARROW_MARGIN = 1
 /**
  * The cells before a card's body, after the margin: the selection marker, a
- * row's mark, and the cell that keeps the mark off the body (`›▲ name`, not
- * `›▲name`).
+ * row's mark, and the cell that keeps the mark off the body (`▎▲ name`, not
+ * `▎▲name`).
  */
 export const GUTTER = 3
 /** Where a card's body starts, from the pane's edge. */
@@ -58,12 +58,12 @@ export const bodyIndent = (extra = 0): Segment => ({ text: spaces(GUTTER + extra
 
 /**
  * The gutter before a body row, the one way a row fills it: the selection
- * marker `›` when `marked`, the row's own one-cell `mark` (a severity, a
+ * marker `▎` when `marked`, the row's own one-cell `mark` (a severity, a
  * rank, a fold, a change) or a blank, then the cell that keeps the mark off
  * the body.
  */
 export function gutter(marked = false, mark?: Segment): Segment[] {
-  return [{ text: marked ? '›' : ' ', color: ACCENT, bold: true }, mark ?? { text: ' ' }, { text: spaces(GUTTER - 2) }]
+  return [{ text: marked ? '▎' : ' ', color: ACCENT, bold: true }, mark ?? { text: ' ' }, { text: spaces(GUTTER - 2) }]
 }
 
 /** `segments` moved in to the body, past an empty gutter. */

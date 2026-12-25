@@ -21,6 +21,7 @@ import { searchArgs } from './finder-actions'
 import { dashboardArgs, LOADERS } from './loaders'
 import type { Ask } from './loaders'
 import { argsOf, importArgs } from './notes-actions'
+import { pageArgs } from './pages'
 import { wrapper } from './port'
 import type { Port } from './port'
 import { STREAM_ARGS } from './scan-stream'
@@ -30,6 +31,7 @@ import { briefArgs, FIRST_SCAN_ARGS, ledgerArgs, watchArgs } from './watcher'
 const REPO = fileURLToPath(new URL('../..', import.meta.url))
 const SCRIPTS = join(process.env.KNOSSOS_PLUGIN_ROOT ?? REPO, 'hooks/scripts')
 const options = { fanInThreshold: 20, enforcePolicies: true, agentNotes: true, watch: true, watchPollMs: 1500, notifications: true }
+const CURSOR = '0123456789abcdef'.repeat(4)
 const REV = '0123456789abcdef0123456789abcdef01234567'
 
 let work: string
@@ -106,6 +108,7 @@ const note = (q: Partial<NotesAsk> & Pick<NotesAsk, 'action'>): Ask => {
  * here as a plain run: the wrapper execs the binary either way.
  */
 const CALLS: { name: string; ask: (io: Port) => Promise<Ask> | Ask; binary: string }[] = [
+  { name: 'pane-page', ask: () => asked('pane-page', pageArgs(CURSOR)), binary: `pane-page @ --cursor=${CURSOR} --json` },
   { name: 'dashboard, streamed', ask: () => asked('dashboard', [...STREAM_ARGS, ...dashboardArgs()]), binary: `dashboard @ ${dashboardArgs().join(' ')} --progress --json` },
   { name: 'dashboard-stored', ask: () => asked('dashboard-stored', dashboardArgs()), binary: `dashboard-stored @ ${dashboardArgs().join(' ')} --json` },
   { name: 'dashboard', ask: () => asked('dashboard', dashboardArgs()), binary: `dashboard @ --fan-in-threshold=20 ${dashboardArgs()[1]} --json` },
@@ -139,7 +142,8 @@ const CALLS: { name: string; ask: (io: Port) => Promise<Ask> | Ask; binary: stri
   { name: 'boundary-couplings', ask: io => LOADERS.couplings.ask(io, { from: 'namespace:App\\Core', to: 'module:hooks (+ts)', snapshot: 's1', root: project } as never), binary: 'boundary-couplings @ --from=namespace:App\\Core --to=module:hooks (+ts) --json' },
   { name: 'session-diff', ask: io => LOADERS.diff.ask(io, { rev: REV, name: 'src/a b.php', root: project } as never), binary: `session-diff @ --rev=${REV} --file=src/a b.php --json` },
   { name: 'component-detail', ask: io => LOADERS.detail.ask(io, { shown: { name: 'App\\Greeter', label: 'Greeter' }, snapshot: 's1' } as never), binary: 'component-detail @ App\\Greeter --json' },
-  { name: 'file-detail', ask: io => LOADERS.detail.ask(io, { shown: { name: 'src/A.php', label: 'A.php', file: true }, snapshot: 's1' } as never), binary: 'file-detail @/src/A.php --json' },
+  { name: 'file-detail', ask: io => LOADERS.detail.ask(io, { shown: { name: 'src/A.php', label: 'A.php', file: true }, snapshot: 's1' } as never), binary: 'file-detail @ --history-file=src/A.php --json' },
+  { name: 'history page', ask: () => asked('pane-page', [...pageArgs(CURSOR), '--history']), binary: `pane-page @ --cursor=${CURSOR} --history --json` },
   { name: 'peek of a file', ask: io => LOADERS.peek.ask(io, { shown: { name: 'src/A.php', label: 'A.php', file: true }, snapshot: 's1' } as never), binary: 'file-detail @/src/A.php --json' },
   { name: 'branch-diff', ask: io => LOADERS.branch.ask(io, { root: project } as never), binary: 'branch-diff @ --json' },
   { name: 'churn', ask: io => LOADERS.churn.ask(io, { root: project } as never), binary: 'churn @ --json' },
@@ -219,6 +223,7 @@ describe('the local and the container wrapper accept and refuse the same argumen
     ['../x'],
     ['src/../../x'],
     ['src/A.php', 'x'],
+    pageArgs(CURSOR),
     ['--fan-in-threshold=20'],
     ['--fan-in-threshold=20', '--boundaries=100'],
     ['--boundaries=100', '--fan-in-threshold=20'],
@@ -325,7 +330,27 @@ describe('the local and the container wrapper accept and refuse the same argumen
     expect(results.some(r => r.includes('refused'))).toBe(true)
   }, 60_000)
 
+  it('passes one literal project-relative history target', async () => {
+    const path = 'src/a b.php \n'
+    for (const variant of ['local', 'container'] as const) {
+      const result = JSON.parse(await outcome(variant, ['file-detail', project, path, '--history'], {})) as { binary: string[][] }
+      expect(result.binary).toEqual([['file-detail', project, '--history-file=' + path, '--json']])
+    }
+  })
+
   it.each([
+    ['file-detail', '../Other.php', '--history'],
+    ['file-detail', '/Other.php', '--history'],
+    ['file-detail', 'File.php', '--history', '--db=/x'],
+    ['pane-page'],
+    ['pane-page', '--cursor='],
+    ['pane-page', `--cursor=${CURSOR.slice(1)}`],
+    ['pane-page', `--cursor=${CURSOR}0`],
+    ['pane-page', `--cursor=${CURSOR.toUpperCase()}`],
+    ['pane-page', `--cursor=${CURSOR.slice(1)}g`],
+    ['pane-page', `--cursor=${CURSOR.slice(1)}\n`],
+    ['pane-page', ...pageArgs(CURSOR), '--db=/x'],
+    ['pane-page', ...pageArgs(CURSOR), ...pageArgs(CURSOR)],
     ['dashboard', '--db=/x'],
     ['dashboard', '--progress'],
     ['dashboard', '--fan-in-threshold=20', '--stream'],

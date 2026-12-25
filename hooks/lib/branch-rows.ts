@@ -9,7 +9,7 @@
  * their own, a file's under its boundary's, and the bar takes no more than
  * a gauge's share of the row.
  */
-import { boundaryColour, FAINT, STATUS_COLOURS } from './palette'
+import { boundaryColour, FAINT, STATUS_COLOURS, TITLE } from './palette'
 import type { Hues } from './palette'
 import { button, clip, segmentsWidth, tintedRow } from './rows'
 import { bar, barRange, dependentsTitle, tierOf } from './table'
@@ -153,7 +153,7 @@ export function changedRows(groups: BranchGroup[], shown: ChangedRow[], start: n
     { text: padStart(dependents, reach) },
   ]
   // The dependents column's title over the figures it heads, keyed apart from the card's own top edge.
-  const head: Row = { key: 'branch-changed-cols', segments: [bodyIndent(pathEnd + tail - reach), { text: padStart(title, reach), dim: true }] }
+  const head: Row = { key: 'branch-changed-cols', segments: [bodyIndent(pathEnd + tail - reach), { text: padStart(title.toUpperCase(), reach), color: TITLE, bold: true }] }
   return [
     head,
     ...shown.map((r, n): Row => {

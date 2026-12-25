@@ -132,7 +132,7 @@ final readonly class PortableGraphImporter
     {
         foreach ($rows as $row) {
             $item = GraphBundleDecoder::object($row, 'edge');
-            $this->insert('edges', ['id' => BundleIdMapBuilder::mappedId($projectId, 'edges', $this->text($item['id'] ?? null)), 'project_id' => $projectId, 'kind' => $this->text($item['kind'] ?? null), 'source_id' => $this->mappedRequired($maps['nodes'], $item['source_id'] ?? null), 'target_id' => $this->mappedRequired($maps['nodes'], $item['target_id'] ?? null), 'file_id' => $this->mappedNullable($maps['files'], $item['file_id'] ?? null), 'start_line' => $this->nullablePositiveInt($item['start_line'] ?? null), 'end_line' => $this->nullablePositiveInt($item['end_line'] ?? null), 'origin' => $this->text($item['origin'] ?? null), 'confidence' => $this->confidence($item['confidence'] ?? null), 'attributes_json' => $this->jsonObject($item['attributes_json'] ?? '{}'), 'owner_key' => $this->text($item['owner_key'] ?? null), 'last_scan_id' => $scanId]);
+            $this->insert('edges', ['id' => BundleIdMapBuilder::mappedId($projectId, 'edges', $this->text($item['id'] ?? null)), 'project_id' => $projectId, 'kind' => $this->text($item['kind'] ?? null), 'source_id' => $this->mappedRequired($maps['nodes'], $item['source_id'] ?? null), 'target_id' => $this->mappedRequired($maps['nodes'], $item['target_id'] ?? null), 'file_id' => $this->mappedNullable($maps['files'], $item['file_id'] ?? null), 'start_line' => $this->nullablePositiveInt($item['start_line'] ?? null), 'end_line' => $this->nullablePositiveInt($item['end_line'] ?? null), 'origin' => $this->text($item['origin'] ?? null), 'confidence' => $this->confidence($item['confidence'] ?? null), 'attributes_json' => $this->edgeAttributes($item), 'owner_key' => $this->text($item['owner_key'] ?? null), 'last_scan_id' => $scanId]);
         }
     }
 
@@ -337,6 +337,50 @@ final readonly class PortableGraphImporter
     private function confidence(mixed $value): string
     {
         return in_array($value, ['certain', 'probable', 'possible'], true) ? $value : throw new InvalidArgumentException('Bundle confidence is invalid.');
+    }
+
+    /**
+     * Usage expansion reads these tuples as typed data, so validate the
+     * order, coordinates, confidence and optional qualifications at import.
+     * @param array<string,mixed> $edge
+     */
+    private function edgeAttributes(array $edge): string
+    {
+        $json = $this->jsonObject($edge['attributes_json'] ?? '{}');
+        $attributes = (array) json_decode($json, false, 64, JSON_THROW_ON_ERROR);
+        if (array_key_exists('_call_end', $attributes) || array_key_exists('_call_inferred', $attributes)) {
+            throw new InvalidArgumentException('Invalid call sites.');
+        }
+        if (!array_key_exists('_call_sites', $attributes)) {
+            return $json;
+        }
+        $sites = $attributes['_call_sites'];
+        if (!in_array($edge['kind'] ?? null, ['calls', 'constructs'], true) || !is_array($sites) || $sites === []) {
+            throw new InvalidArgumentException('Invalid call sites.');
+        }
+        $previous = -1;
+        foreach ($sites as $index => $site) {
+            if (!is_array($site) || !in_array(count($site), [4, 5], true)
+                || !is_int($site[0]) || $site[0] < 1 || !is_int($site[1]) || $site[1] < $site[0]
+                || (count($site) === 5 && !$this->siteQualifications($site[4]))) {
+                throw new InvalidArgumentException('Invalid call sites.');
+            }
+            // Only a leading fallback can have no offset or stand alone.
+            $end = $site[3];
+            if ($end === null ? $index !== 0 : (!is_int($end) || $end <= $previous || count($sites) === 1)) {
+                throw new InvalidArgumentException('Invalid call sites.');
+            }
+            $this->confidence($site[2]);
+            $previous = $end ?? -1;
+        }
+        return $json;
+    }
+
+    /** Qualifications are returned to clients, so reserve internal worker and graph keys. */
+    private function siteQualifications(mixed $attributes): bool
+    {
+        return ($attributes instanceof stdClass || is_array($attributes))
+            && array_intersect(['_call_end', '_call_inferred', '_call_sites'], array_keys((array) $attributes)) === [];
     }
 
     /** Re-encode an attributes object for storage, rejecting anything unencodable. */

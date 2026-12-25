@@ -25,23 +25,23 @@ describe('the detail head card', () => {
 
   it('labels its facts and breaks a signature that does not fit one parameter a line (100 columns)', () => {
     expect(card(SKETCH, 100).map(r => rawText(r).trimEnd())).toEqual([
-      `  ── ◇ MaintenanceCommand::importNotes ${'─'.repeat(41)} method · ■ Cli ──`,
-      '',
-      '     where   src/Cli/Command/MaintenanceCommand.php:119',
-      '     call    importNotes(',
-      '               positionals: array,',
-      '               options: array,',
-      '               context: Knossos\\Cli\\CliCommandContext,',
-      '             ): int',
-      '     name    Knossos\\Cli\\Command\\MaintenanceCommand::importNotes',
+      `  ▎◇ MaintenanceCommand::importNotes ${' '.repeat(46)} method · ■ Cli`,
+      '  ▎',
+      '  ▎  where   src/Cli/Command/MaintenanceCommand.php:119',
+      '  ▎  call    importNotes(',
+      '  ▎            positionals: array,',
+      '  ▎            options: array,',
+      '  ▎            context: Knossos\\Cli\\CliCommandContext,',
+      '  ▎          ): int',
+      '  ▎  name    Knossos\\Cli\\Command\\MaintenanceCommand::importNotes',
     ])
   })
 
   it('keeps a signature that fits on one line, and breaks a full name with no space after a separator (140 and 60 columns)', () => {
-    expect(card(SKETCH, 140).map(r => rawText(r).trimEnd())).toContain(`     call    ${SKETCH.signature}`)
+    expect(card(SKETCH, 140).map(r => rawText(r).trimEnd())).toContain(`  ▎  call    ${SKETCH.signature}`)
     const narrow = card(SKETCH, 60).map(r => rawText(r).trimEnd())
-    expect(narrow).toContain('    name    Knossos\\Cli\\Command\\MaintenanceCommand::')
-    expect(narrow).toContain('            importNotes')
+    expect(narrow).toContain(' ▎  name    Knossos\\Cli\\Command\\MaintenanceCommand::')
+    expect(narrow).toContain(' ▎          importNotes')
     for (const r of card(SKETCH, 60)) expect(rowWidth(r)).toBe(60)
   })
 

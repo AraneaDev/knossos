@@ -291,12 +291,12 @@ final class ResourcesPromptsTest extends KnossosTestCase
         $withPath = $prompts->get('orient', ['path' => 'some/path']);
         $withPathText = $withPath['messages'][0]['content']['text'];
         assertSame('Architecture orientation workflow', $withPath['description']);
-        assertSame(true, str_contains($withPathText, 'Call scan_project with path "some/path"'));
+        assertSame(true, str_contains($withPathText, 'list_projects with path "some/path"'));
         assertSame(true, str_contains($withPathText, 'Call architecture_health'));
 
         $withoutPath = $prompts->get('orient', []);
         $withoutPathText = $withoutPath['messages'][0]['content']['text'];
-        assertSame(true, str_contains($withoutPathText, 'call list_projects to find the project_id'));
+        assertSame(true, str_contains($withoutPathText, 'list_projects with path'));
         assertSame(true, str_contains($withoutPathText, 'Call architecture_health'));
     }
 

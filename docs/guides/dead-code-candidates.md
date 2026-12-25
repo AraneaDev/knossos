@@ -391,7 +391,7 @@ marked `possible`, can fill the first page. `candidate_confidence: "probable"`
 up to 100; left at 0 it is `limit`, which then sizes only the hubs and
 hotspots, so a page of 100 candidates no longer brings 100 hubs and 100
 hotspots with it. `pagination.next_offset` is where the next page starts, null
-on the last one. Over MCP, an answer cut to fit `max_chars` trims the hubs,
+on the last one. Over MCP, an answer cut to fit `max_bytes` trims the hubs,
 hotspots and other lists first and the candidates last, and
 `pagination.next_offset` then points at the first candidate it left out, so
 paging by it skips none. `bounds.candidates_total` says how many there are

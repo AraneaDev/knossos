@@ -32,6 +32,18 @@ use Knossos\Query\Drift\DriftCounts;
 final readonly class StalenessSnapshot
 {
     /**
+     * Only the active snapshot can inherit the measured drift.
+     * @return array<string, mixed>|null
+     */
+    public function forScan(string $snapshotId): ?array
+    {
+        if ($snapshotId !== '' && $this->activeScanId !== $snapshotId) {
+            return ['state' => 'unverified', 'guidance' => 'This snapshot is not the active scan.'];
+        }
+        return $this->staleness;
+    }
+
+    /**
      * @param array<string, mixed>|null $staleness the probe's own result, null for a scope that has no graph
      * @param ?string $activeScanId the scan the verdict describes, or null when
      *        there was none to describe: a scope with no project, a project
@@ -40,6 +52,7 @@ final readonly class StalenessSnapshot
      *        round for a case that has nothing to compare.
      * @param ?DriftCounts $drift what the drift oracle answered, with the
      *        first drifted paths by name; null when it could not answer
+     * @param bool $scanRunning whether a new snapshot is being built, even if none is active yet
      */
-    public function __construct(public string $projectId, public ?array $staleness, public ?string $activeScanId = null, public ?DriftCounts $drift = null) {}
+    public function __construct(public string $projectId, public ?array $staleness, public ?string $activeScanId = null, public ?DriftCounts $drift = null, public bool $scanRunning = false) {}
 }

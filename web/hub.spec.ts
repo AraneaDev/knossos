@@ -130,14 +130,14 @@ describe('Hub', () => {
     const { frame } = dark[0]!
     expect(frame.theme).toBe('dark')
     // The page's own ink and ground, a hover card's and a hotkey's accent, whatever the rows name.
-    expect(frame.colours).toEqual({ ground: '#1e1e1e', text: '#ffffff', card: '#373737', suggestion: THEMES.dark.suggestion })
+    expect(frame.colours).toEqual({ ground: '#08090b', text: '#edf3f6', card: THEMES.dark.panel, suggestion: THEMES.dark.suggestion })
     // Every segment's look comes resolved: no theme key reaches the page.
     const looks = [...frame.body, ...frame.footer].flatMap(row => row.segments.flatMap(s => [s.look.color, s.look.background]))
     expect(looks.filter(v => v !== undefined).length).toBeGreaterThan(0)
     for (const value of looks) if (value !== undefined) expect(value).toMatch(/^#[0-9a-f]{6}$/)
     hub.setTheme('dark', 'light')
     await vi.waitFor(() => expect(dark.at(-1)!.frame.theme).toBe('light'))
-    expect(dark.at(-1)!.frame.colours.text).toBe('#000000')
+    expect(dark.at(-1)!.frame.colours.text).toBe('#08090b')
     expect(dark.at(-1)!.frame.colours.ground).toBe('#ffffff')
     expect(hub.rowsOf('dark').length).toBeGreaterThan(0)
     hub.disconnect('dark')

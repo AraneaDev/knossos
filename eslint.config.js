@@ -47,7 +47,7 @@ export default [
         },
     },
     {
-        files: ["tools/*.mjs"],
+        files: ["tools/*.mjs", "scripts/*.mjs"],
         languageOptions: {
             ecmaVersion: 2024,
             sourceType: "module",

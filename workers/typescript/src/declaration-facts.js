@@ -236,7 +236,9 @@ export class DeclarationFacts {
                 ? undefined
                 : this.context.declaredIds.get(builder);
         if (builderId !== undefined)
-            this.context.addEdge("calls", builderId, id, node);
+            this.context.addEdge("calls", builderId, id, node, {
+                _call_inferred: true,
+            });
         if (kept && this.overridesSupertypeMember(node)) {
             const fact = this.context.accumulator.nodesById.get(id);
             fact.attributes = { ...fact.attributes, overrides: true };

@@ -479,7 +479,7 @@ final class BriefCommandTest extends KnossosTestCase
         try {
             [, $one] = $this->runJson('dashboard', [$root], ['boundaries' => ['1']]);
             assertSame(['Core'], $one['boundary_matrix']['boundaries']);
-            assertSame(true, $one['boundary_matrix']['boundaries_truncated']);
+            assertSame(true, $one['presentation']['boundary_matrix.boundaries']['more']);
             assertSame(['status' => 'error'], $this->runJson('dashboard', [$root], ['boundaries' => ['101']])[1]);
             assertSame(['status' => 'error'], $this->runJson('dashboard', [$root], ['boundaries' => ['0']])[1]);
         } finally {
@@ -608,11 +608,11 @@ final class BriefCommandTest extends KnossosTestCase
         file_put_contents($directory . '/a.php', "<?php\n");
         $router = new CliCommandRouter(self::repositoryRoot(), new CliOptionParser(), new CliHelpRenderer(), 'test');
         try {
-            foreach ([['graph-search', [$directory], ['query' => ['a']]], ['file-context', [$directory . '/a.php'], []], ['branch-diff', [$directory], []]] as [$command, $positionals, $options]) {
+            foreach ([['dashboard', [$directory], []], ['graph-search', [$directory], ['query' => ['a']]], ['file-context', [$directory . '/a.php'], []], ['branch-diff', [$directory], []]] as [$command, $positionals, $options]) {
                 ob_start();
                 $status = $router->route($command, $positionals, $options + ['json' => ['true']]);
                 $out = json_decode((string) ob_get_clean(), true);
-                assertSame([0, 'unscanned'], [$status, $out['status']], $command);
+                assertSame([0, 'unscanned', 2, 'inconclusive', ['missing_graph']], [$status, $out['status'], $out['pane_format'], $out['answer']['state'], $out['answer']['reasons']], $command);
             }
             assertFalse(is_dir($directory . '/.knossos'));
         } finally {
@@ -626,7 +626,7 @@ final class BriefCommandTest extends KnossosTestCase
         $root = $this->scannedFixtureOnDisk();
         try {
             [$status, $out] = $this->runJson('churn', [$root], []);
-            assertSame([0, 'no-git'], [$status, $out['status']]);
+            assertSame([0, 'unreadable', 'absent', null], [$status, $out['status'], $out['history']['state'], $out['commits']]);
             [$status, $out] = $this->runJson('blast-radius', [$root], ['component' => ['App\\Greeter::greet']]);
             assertSame([0, 'ok', 3], [$status, $out['status'], count($out['rings'])]);
             [$status, $out] = $this->runJson('path-between', [$root], ['from' => ['App\\Caller::run'], 'to' => ['App\\Greeter::greet']]);
@@ -661,7 +661,7 @@ final class BriefCommandTest extends KnossosTestCase
                 ob_start();
                 $status = $router->route($command, [$directory], $options + ['json' => ['true']]);
                 $out = json_decode((string) ob_get_clean(), true);
-                assertSame([0, 'unscanned'], [$status, $out['status']], $command);
+                assertSame([0, 'unscanned', in_array($command, ['churn', 'blast-radius', 'path-between', 'notes'], true)], [$status, $out['status'], isset($out['pane_format'])], $command);
             }
             assertFalse(is_dir($directory . '/.knossos'));
         } finally {

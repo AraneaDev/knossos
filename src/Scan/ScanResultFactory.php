@@ -6,6 +6,7 @@ namespace Knossos\Scan;
 
 use Knossos\Reconciliation\{Milliseconds, ReconciliationResult};
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 
 /**
  * Builds the envelope a scan returns.
@@ -109,7 +110,7 @@ final readonly class ScanResultFactory
         if ($reasons !== []) {
             $data['degraded_reasons'] = $reasons;
         }
-        return new ResultEnvelope(
+        return ResultFactory::operation(
             $result->projectId,
             $result->scanId,
             self::summaryLine($result, $degraded, $leftOut),

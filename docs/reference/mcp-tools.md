@@ -22,14 +22,15 @@ Annotations: read-only `yes`; destructive `no`; idempotent `yes`; open-world `no
 
 ## `list_projects`
 
-Start here to find a project_id. Lists scanned projects with freshness and graph size so you can pick the right project_id before any other call.
+Find a project_id using path for the active allowed worktree. Omit path only for offline inventory, which can include unrelated or inaccessible projects.
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `limit` | integer | no | minimum=1; maximum=100; default=50 | none |
 | `offset` | integer | no | minimum=0; maximum=100000; default=0 | none |
+| `path` | string | no | minLength=1 | Absolute worktree directory or subdirectory. Ask which root to use if ambiguous. |
 | `include_roots` | boolean | no | default=false | none |
 
 Annotations: read-only `yes`; destructive `no`; idempotent `yes`; open-world `no`.
@@ -57,8 +58,8 @@ See a project's scan history. Use to find an older snapshot id to diff against o
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `limit` | integer | no | minimum=1; maximum=100; default=20 | none |
@@ -68,12 +69,12 @@ Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`
 
 ## `snapshot_diff`
 
-See what changed architecturally between two scans. Use after a rescan to review added/removed components and relationships instead of eyeballing a code diff. `test_findings` counts the test findings each side has that the other lacks (`not_recorded` when a side kept none), counted as distinct keys rather than the dashboard's one row per finding; `bounds.changes_truncated` says whether the graph's own changes were cut; `suppressions_invalid` says why a malformed knossos.json suppressed nothing.
+Compare added, removed and changed graph facts between two scans. Read presentation for omitted rows. The test_findings section counts distinct keys and reports findings_not_recorded in sections.test_findings.reasons when a side kept none. suppressions_invalid explains configuration errors.
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `from_snapshot` | string | yes | minLength=1 | none |
@@ -88,14 +89,14 @@ Check architecture budgets against a baseline in CI. Use to fail a build on regr
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `baseline_snapshot` | string | yes | minLength=1 | none |
 | `budgets` | object | yes | none | none |
 | `policies` | array | no | maxItems=50 | none |
-| `sarif` | boolean | no | default=false | none |
+| `sarif` | boolean | no | default=false | Include the whole SARIF log. If it exceeds the response budget, meta.omitted_artifacts lists sarif and actions gives the CLI export command. |
 | `propose_baseline` | boolean | no | default=false | none |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
@@ -106,8 +107,8 @@ See how architecture metrics moved over recent scans. Use for release notes or t
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `limit` | integer | no | minimum=2; maximum=20; default=10 | none |
@@ -115,14 +116,27 @@ See how architecture metrics moved over recent scans. Use for release notes or t
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 
+## `continue_result`
+
+Read the next retained rows for one section of the original snapshot. Use a cursor from its actions within ten minutes. Does not rescan or extend a search.
+
+| Input | Type | Required | Constraints/default | Description |
+| --- | --- | --- | --- | --- |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
+| `project_id` | string | yes | minLength=1 | none |
+| `cursor` | string | yes | minLength=1 | none |
+
+Annotations: read-only `yes`; destructive `no`; idempotent `yes`; open-world `no`.
+
 ## `find_component`
 
 Locate a component by name when you are unsure of its exact canonical path, or by the file that declares it. Returns ranked candidates; a function or method comes with `signature`, the line to call it by (parameters, types, return). Use before inspect_component when the name is ambiguous.
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `name` | string | yes | minLength=1 | none |
@@ -136,8 +150,8 @@ Get the full dossier for one component (its roles, boundary, containment, relati
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `component` | string | yes | minLength=1 | none |
@@ -153,8 +167,8 @@ List every usage site of a symbol with file:line evidence: one row per occurrenc
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `symbol` | string | yes | minLength=1 | none |
@@ -171,8 +185,8 @@ Get a one-call overview of the codebase by language, node kind, and relationship
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `limit` | integer | no | minimum=1; maximum=100; default=50 | none |
@@ -185,8 +199,8 @@ Render a compact markdown orientation brief (boundaries, entry points, key hubs)
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=1000; maximum=20000; default=4000 | Brief size budget; whole sections are omitted (and reported) to fit. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 
@@ -198,8 +212,8 @@ Find the largest or longest files. Use to spot refactor targets without shelling
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `path_contains` | string | no | minLength=1; maxLength=1000 | none |
@@ -217,8 +231,8 @@ List the files, or the classes and functions, no test reaches through the graph:
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `granularity` | string | no | default="files"; enum=files, components | files lists whole files no test reaches, largest first; components lists each class, function and method. |
@@ -236,8 +250,8 @@ What a file about to be created should look like: the boundary it lands in and w
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `path` | string | yes | minLength=1 | The file to create, relative to the project root or absolute under it. It need not exist. |
@@ -250,8 +264,8 @@ List test doubles that no longer match the code they replace and assertions that
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `path_prefix` | string | no | minLength=1 | none |
@@ -272,8 +286,8 @@ List the rules audit_tests reports, with each one's category, tier (scan or on_r
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 
 Annotations: read-only `yes`; destructive `no`; idempotent `yes`; open-world `no`.
 
@@ -283,8 +297,8 @@ List every test double of one class, interface or trait, each with its stored fi
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `symbol` | string | yes | minLength=1; maxLength=500 | The canonical or display name, matched exactly; a name several types share is an error listing their canonical names. |
@@ -297,8 +311,8 @@ Check the JSON and YAML fixture files under test and fixture directories against
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `paths` | array | no | maxItems=50 | Project-relative fixture files or directories to check instead of every fixture; each JSON or YAML file under one is checked. |
@@ -313,8 +327,8 @@ Write a mock template of one class, interface or trait from its stored signature
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `symbol` | string | yes | minLength=1; maxLength=500 | The canonical or display name, matched exactly; a name several types share is an error listing their canonical names. |
@@ -324,14 +338,30 @@ Write a mock template of one class, interface or trait from its stored signature
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 
+## `file_history`
+
+Show indexed activity and related files with at least three eligible shared commits. Ranked by shared commits divided by commits touching either file. Historical leads alone establish no structural dependency. Check coverage and exclusions before drawing conclusions.
+
+| Input | Type | Required | Constraints/default | Description |
+| --- | --- | --- | --- | --- |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
+| `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
+| `project_id` | string | yes | minLength=1 | none |
+| `path` | string | yes | minLength=1 | Existing file relative to the project root or absolute under it. Use forward slashes and preserve filename whitespace. |
+| `days` | integer | no | minimum=1; maximum=3650 | Defaults to the indexed history window. Longer requests report limited coverage. |
+| `limit` | integer | no | minimum=1; maximum=100; default=20 | Maximum related files in the preview. |
+
+Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
+
 ## `file_context`
 
 One file's architectural context in one short answer: its boundary and the declared rules that bind it, how many files depend on it (and the closest few), the tests that reach it, and its latest commits. Call it before editing a file you have not read about, instead of grepping for its callers.
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `path` | string | yes | minLength=1 | The file, relative to the project root or absolute under it. |
@@ -344,8 +374,8 @@ The scan diagnostics of the active graph (compiler and worker errors, warnings, 
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `severity` | string | no | enum=error, warning, info | none |
@@ -361,8 +391,8 @@ List durable annotations recorded on components, each with its author (user or m
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `component` | string | no | minLength=1 | none |
@@ -378,8 +408,8 @@ Answer 'how does A reach B?' Traces evidence-backed static paths between two com
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `from` | string | yes | minLength=1 | none |
@@ -400,8 +430,8 @@ Before editing a symbol, find everything that depends on it. Answers 'what break
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `symbol` | string | yes | minLength=1 | none |
@@ -417,12 +447,12 @@ Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`
 
 ## `dependency_cycles`
 
-Find circular dependencies. Use before a refactor to see which modules are tangled, instead of tracing imports by hand. Lists the largest cycles first, a page at a time: pass pagination.next_offset as offset for the next. Compact names every member of each cycle; verbosity full adds the relationships that close it.
+Find circular dependencies. Use before a refactor to see which modules are tangled, instead of tracing imports by hand. Lists the largest cycles first, a page at a time: pass pagination.next_offset as offset for the next. Standard names every member of each cycle; response_profile full adds the relationships that close it.
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `edge_kinds` | array | no | maxItems=23 | none |
@@ -445,8 +475,8 @@ Rank the structural hotspots, hubs, and likely-dead code. Use to decide where cl
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `edge_kinds` | array | no | maxItems=23 | none |
@@ -458,7 +488,7 @@ Rank the structural hotspots, hubs, and likely-dead code. Use to decide where cl
 | `include_external` | boolean | no | default=false | Include external/unresolved symbols (builtins, vendor targets) in hubs and hotspots. |
 | `include_tests` | boolean | no | default=false | Include test-role components in hubs and hotspots. |
 | `candidate_confidence` | string | no | default="possible"; enum=probable, possible | Report only dead-code candidates at this confidence or above; probable leaves out framework-invoked members. |
-| `candidate_offset` | integer | no | minimum=0; maximum=100000; default=0 | Skip this many dead-code candidates, to page past the first page; pagination.next_offset says where the next page starts, also when max_chars cut this one short. |
+| `candidate_offset` | integer | no | minimum=0; maximum=100000; default=0 | Skip this many dead-code candidates, to page past the first page; pagination.next_offset says where the next page starts, also when max_bytes cut this one short. |
 | `candidate_limit` | integer | no | minimum=0; maximum=1000; default=0 | How many dead-code candidates one page lists; 0 means the value of limit. At most 100, or 1000 with candidates_only. Set it to page through the candidates without paging the hubs and hotspots too. |
 | `candidates_only` | boolean | no | default=false | Answer with the dead-code candidates alone, each as component, kind, path, line, reachability, confidence and reason_code, plus their tallies: no hubs, hotspots or histogram are computed or sent, and candidate_limit may go to 1000. |
 | `path_prefix` | string | no | maxLength=1000 | Only list dead-code candidates under this project-relative path; the candidate counts then describe that part. |
@@ -475,8 +505,8 @@ Verify declared boundary rules still hold. Use to confirm a change did not intro
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `policies` | array | no | maxItems=50 | none |
@@ -493,8 +523,8 @@ Decide where new code for a feature belongs. Ranks existing boundaries by lexica
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `feature_description` | string | yes | minLength=1; maxLength=2000 | none |
@@ -512,8 +542,8 @@ Blend static blast radius with recent Git churn to prioritize review. Use when y
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `symbol` | string | yes | minLength=1 | none |
@@ -529,12 +559,12 @@ Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`
 
 ## `changed_files_impact`
 
-Map changed files to the components they affect, to scope review or tests to what a change touches. Pass either files, or working_tree: true (optionally with base_ref) to let Git supply them. bounds.truncation_reasons names each bound that cut the answer (time_limit, result_limit, direct_component_limit, changed_file_limit).
+Map changed files to the components they affect, to scope review or tests to what a change touches. Pass either files, or working_tree: true (optionally with base_ref) to let Git supply them. Read answer.reasons for unfinished work and presentation for omitted rows.
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `files` | array | no | maxItems=50 | Explicit changed paths (repo-relative). Mutually exclusive with working_tree. |
@@ -550,12 +580,12 @@ Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`
 
 ## `test_impact`
 
-Map a change set to the test files that statically exercise it, ranked by distance. Use to run the relevant tests first in an edit-test loop; the list is a lower bound, so the full suite still has to run. A `launches` hop (a test driving a script in another process) costs no depth; when the search stops at max_depth with dependants unread, bounds.truncation_reasons names depth_horizon.
+Map a change set to the test files that statically exercise it, ranked by distance. Use to run the relevant tests first in an edit-test loop; the list is a lower bound, so the full suite still has to run. A `launches` hop (a test driving a script in another process) costs no depth; when the search stops at max_depth with dependants unread, answer.reasons includes depth_horizon. Read presentation for observed and displayed test counts.
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `files` | array | no | maxItems=50 | none |
@@ -571,12 +601,12 @@ Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`
 
 ## `review_diff`
 
-One-call architectural review of a change set: blast radius, boundary-policy violations touching the change, quality-gate delta vs the last snapshot, and cycles the change participates in. Defaults to the working tree; policies/budgets default to knossos.json. The change's dependants are read by one walk from all its components; limit caps only the change.impacted_components listed, change.impacted_total counts them all (direct components apart), and the policy and cycle sections match the whole set; cycles_touching_change lists at most 100 cycles and cycles_total counts them all once its search finished. A change whose reading was cut (its time share, Git's or the components' cap) is status truncated, with change.truncation_reasons naming the bounds; so are policy_check and cycles_touching_change when their own check was cut (the policy counts then lower bounds, the cycle section without cycles_total), and quality_gate when the budget ran out before it finished (no passed).
+One-call architectural review of a change set: blast radius, boundary-policy violations touching the change, quality-gate delta vs the last snapshot, and cycles the change participates in. Defaults to the working tree; policies/budgets default to knossos.json. The change's dependants are read by one walk from all its components; limit caps only the change.impacted_components listed, change.impacted_total counts them all (direct components apart), and the policy and cycle sections match the whole set; cycles_touching_change lists at most 100 cycles and cycles_total counts them all once its search finished. Read answer.state and answer.reasons in each section. Unfinished counts are lower bounds. An optional check without a baseline reports not_evaluated.
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `base_ref` | string | no | minLength=1; maxLength=200 | none |
@@ -587,7 +617,7 @@ One-call architectural review of a change set: blast radius, boundary-policy vio
 | `max_depth` | integer | no | minimum=1; maximum=8; default=4 | none |
 | `limit` | integer | no | minimum=1; maximum=100; default=100 | none |
 | `min_confidence` | string | no | default="possible"; enum=certain, probable, possible | none |
-| `timeout_ms` | integer | no | minimum=1; maximum=30000; default=15000 | Budget for the whole review, in milliseconds. The quality gate runs last with what the other sections left; once that is spent it reports status truncated (reason time_limit) instead of a verdict. |
+| `timeout_ms` | integer | no | minimum=1; maximum=30000; default=15000 | Budget for the whole review, in milliseconds. The quality gate runs last with what the other sections left; once that is spent its answer is inconclusive with reason time_limit. |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 
@@ -597,11 +627,11 @@ Assemble a bounded, task-shaped evidence bundle (summary + likely location + imp
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | compact (default) trims evidence to a preview; full returns all evidence. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `project_id` | string | yes | minLength=1 | none |
 | `task_description` | string | no | maxLength=2000 | none |
 | `files` | array | no | maxItems=50 | none |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | none |
 | `timeout_ms` | integer | no | minimum=1; maximum=5000; default=1500 | none |
 | `include_source` | boolean | no | default=false | Inline bounded source snippets (≤40 lines each) for the included dossiers, read from the working tree. |
 
@@ -613,8 +643,8 @@ Render the current graph as Mermaid or PlantUML source. Use to embed an up-to-da
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `format` | string | no | default="mermaid"; enum=mermaid, plantuml | none |
@@ -633,8 +663,8 @@ List the architecture boundaries and sample members. Use to learn how the codeba
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `source` | string | no | enum=explicit, inferred | none |
@@ -649,8 +679,8 @@ Search components by name, attribute, role, or the text of a note on them, with 
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `verbosity` | string | no | default="compact"; enum=compact, full | full returns all evidence; compact a preview. |
-| `max_chars` | integer | no | minimum=4000; maximum=100000; default=30000 | Result size budget; evidence is trimmed first. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `query` | string | yes | minLength=1 | none |

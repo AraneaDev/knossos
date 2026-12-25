@@ -32,6 +32,7 @@ Unknown keys are an error. These are the keys:
 | Key                         | Shape                           | What it does                                                           |
 | --------------------------- | ------------------------------- | ---------------------------------------------------------------------- |
 | `ignores`                   | up to 100 strings               | Relative patterns to skip, on top of the built-in exclusions.          |
+| `history`                   | object                          | [Local Git history](../operate/watch-mode.md#local-git-history).       |
 | `limits`                    | object                          | Discovery and worker bounds, below.                                    |
 | `boundaries`                | up to 50 objects                | Named groups of components, by path or by PHP namespace.               |
 | `frameworks`                | up to 20 strings                | Hints for static analysis of a supported framework.                    |

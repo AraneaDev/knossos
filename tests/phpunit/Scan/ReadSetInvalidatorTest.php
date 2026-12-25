@@ -187,6 +187,23 @@ final class ReadSetInvalidatorTest extends KnossosTestCase
         assertSame([], self::sortedKeys(ReadSetInvalidator::invalidated($cached, self::discovered($all), self::noProbe())));
     }
 
+    /** A root-dependent re-export can change under a direct reader even when its own bytes stay fixed. */
+    #[Group('scan')]
+    public function testAnIncompleteDirectReadPropagatesOnlyToItsImmediateReaders(): void
+    {
+        $cached = self::cached([
+            'caller.rs' => self::row('caller.rs', ['shared.rs' => self::hash('shared.rs')], 'knossos.rust'),
+            'shared.rs' => ['reads_incomplete' => true] + self::row('shared.rs', [], 'knossos.rust'),
+            'other.rs' => self::row('other.rs', ['caller.rs' => self::hash('caller.rs')], 'knossos.rust'),
+        ]);
+        $files = self::discovered(['caller.rs', 'shared.rs', 'other.rs']);
+        $added = ['knossos.rust' => ['root.rs']];
+        $direct = ['knossos.rust' => true];
+
+        assertSame(['caller.rs', 'shared.rs'], self::sortedKeys(ReadSetInvalidator::invalidated($cached, $files, self::noProbe(), $added, directReads: $direct)));
+        assertSame([], self::sortedKeys(ReadSetInvalidator::invalidated($cached, $files, self::noProbe(), directReads: $direct)));
+    }
+
     /** An owner the caller already knows is stale is rebuilt, and so are its readers. */
     #[Group('scan')]
     public function testAForcedOwnerReachesItsReaders(): void

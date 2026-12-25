@@ -72,6 +72,20 @@ final class WorkerExecutionPolicyTest extends TestCase
         assertSame(10_000, $limits->requestTimeoutMs);
     }
 
+    public function testDenseRustContributionFitsWithoutIncreasingTotalOutputOrOtherWorkers(): void
+    {
+        $policy = new WorkerExecutionPolicy(7_500);
+        $rust = $policy->limits('rust');
+
+        // ripgrep's crates/core/flags/defs.rs contributes 3,114,324 bytes.
+        $this->assertGreaterThanOrEqual(3_114_324, $rust->maxLineBytes);
+        assertSame(4_000_000, $rust->maxLineBytes);
+        assertSame($rust->maxLineBytes, $policy->metadata()['rust_max_line_bytes']);
+        assertSame(7_500, $rust->requestTimeoutMs);
+        assertSame(20_000_000, $rust->maxOutputBytes);
+        assertSame(2_000_000, $policy->limits('typescript')->maxLineBytes);
+    }
+
     // ----- metadata() -----
 
     public function testMetadataReturnsExpectedStructure(): void
@@ -155,7 +169,7 @@ final class WorkerExecutionPolicyTest extends TestCase
         }
     }
 
-    public function testPackagedTypescriptDescriptorCarriesItsOwnBatchBounds(): void
+    public function testPackagedDescriptorsCarryTheirOwnBatchBounds(): void
     {
         // Pins the production constants themselves, not just the parameterised
         // helper the runner tests use. Without this, deleting the override
@@ -163,13 +177,14 @@ final class WorkerExecutionPolicyTest extends TestCase
         // with a fully green suite.
         $descriptors = self::packagedDescriptors();
 
+        assertSame(4_000_000, WorkerExecutionPolicy::SCAN_BATCH_SOURCE_BYTES);
         assertSame(2_000, $descriptors['typescript']->scanBatchFiles);
         assertSame(3_000_000, $descriptors['typescript']->scanBatchSourceBytes);
-        // The other two keep the defaults, so a change to either is deliberate.
+
         assertSame(WorkerExecutionPolicy::SCAN_BATCH_FILES, $descriptors['php']->scanBatchFiles);
-        assertSame(WorkerExecutionPolicy::SCAN_BATCH_SOURCE_BYTES, $descriptors['php']->scanBatchSourceBytes);
+        assertSame(1_800_000, $descriptors['php']->scanBatchSourceBytes);
         assertSame(WorkerExecutionPolicy::SCAN_BATCH_FILES, $descriptors['python']->scanBatchFiles);
-        assertSame(WorkerExecutionPolicy::SCAN_BATCH_SOURCE_BYTES, $descriptors['python']->scanBatchSourceBytes);
+        assertSame(1_800_000, $descriptors['python']->scanBatchSourceBytes);
     }
 
     public function testTypescriptTakesAWiderFileCapThanTheDefault(): void

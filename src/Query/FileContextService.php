@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use Knossos\Classification\ManifestEntryPointRule;
+use Knossos\Configuration\ProjectConfigurationLoader;
 use Knossos\Git\GitCommand;
 use Knossos\Git\{GitProcessRunner, GitProcessRunnerInterface};
 use PDO;
@@ -42,9 +43,10 @@ final readonly class FileContextService
     /**
      * @param PDO $pdo an existing, migrated graph database
      * @param GitProcessRunnerInterface|null $git how git is run; the hardened runner unless a test stands in
-     * @param QueryServices|null $services the query services to read through; null wires them against `$pdo` per call
+     * @param QueryServices|null $services pane services for the current root
+     * @param ChangeImpactQueryService|null $changes the test query already bound to this MCP request
      */
-    public function __construct(private PDO $pdo, ?GitProcessRunnerInterface $git = null, private ?QueryServices $services = null)
+    public function __construct(private PDO $pdo, ?GitProcessRunnerInterface $git = null, private ?QueryServices $services = null, private ?ChangeImpactQueryService $changes = null)
     {
         $this->git = $git ?? new GitProcessRunner();
     }
@@ -56,23 +58,54 @@ final readonly class FileContextService
      */
     public function context(string $path): array
     {
+        return $this->withCoverage($path)[0];
+    }
+
+    /**
+     * File detail with the test walk's own verdict and observed counts.
+     * @return array<string, mixed>
+     */
+    public function pane(string $path): array
+    {
+        [$result, $tests, $boundaries] = $this->withCoverage($path);
+        if ($tests === null) {
+            return $result;
+        }
+        unset($result['file']['tests']['more']);
+        $file = $result['file'];
+        $found = $tests->presentation['test_files']['found'] + $tests->presentation['test_files_via_wiring']['found'];
+        $warnings = TestRelevance::rankingWarnings($tests);
+        return $result + [
+            ...($warnings === [] ? [] : ['warnings' => $warnings]),
+            'sections' => ['file' => \Knossos\Result\Answer::complete(), 'tests' => $tests->answer],
+            'presentation' => QueryCoverage::lists($file['tests'], ['items' => $found], 'file.tests.')
+                + QueryCoverage::lists($file['dependents'], ['top' => $file['dependents']['count'], 'boundaries' => $boundaries], 'file.dependents.'),
+            'bounds' => $tests->bounds,
+        ];
+    }
+
+    /**
+     * Keep the test search and boundary count available before the pane preview.
+     * @return array{array<string, mixed>, ?\Knossos\Result\ResultEnvelope, int, array<string, list<mixed>>}
+     */
+    public function withCoverage(string $path): array
+    {
         $detail = (new FileDetailService($this->pdo))->detail($path);
         $base = ['status' => $detail['status'], 'path' => $detail['path'], 'project_id' => $detail['project_id'], 'snapshot_id' => $detail['snapshot_id'], 'file' => null];
         $file = $detail['file'] ?? null;
         if ($detail['status'] !== 'ok' || !is_array($file)) {
-            return $base;
+            return [$base, null, 0, []];
         }
         $projectId = (string) $detail['project_id'];
         $relative = (string) $file['path'];
         $root = substr((string) $detail['path'], 0, -strlen($relative) - 1);
-        $tests = ($this->services ?? QueryServices::wire($this->pdo))->changeQueries->testImpact($projectId, [$relative], limit: self::NAMED, timeoutMs: self::TESTS_TIMEOUT_MS);
+        $changes = $this->changes ?? $this->services->changeQueries ?? QueryServices::wire($this->pdo)->changeQueries;
+        $tests = $changes->testImpact($projectId, [$relative], limit: self::NAMED, timeoutMs: self::TESTS_TIMEOUT_MS);
         // Tests that reach the file by a call first, then those that only build the application.
-        $listed = array_slice(array_map(
-            static fn(array $t): array => ['path' => (string) $t['path'], 'distance' => (int) $t['distance']],
-            [...$tests->data['test_files'] ?? [], ...$tests->data['test_files_via_wiring'] ?? []],
-        ), 0, self::NAMED);
+        $rows = array_map(TestRelevance::summary(...), [...$tests->ranked['test_files'] ?? [], ...$tests->ranked['test_files_via_wiring'] ?? []]);
+        $listed = array_slice($rows, 0, self::NAMED);
 
-        return ['file' => [
+        return [['file' => [
             'path' => $relative,
             'language' => $file['language'],
             'lines' => $file['lines'],
@@ -86,7 +119,11 @@ final readonly class FileContextService
             'entered_by' => $this->enteredBy($projectId, $relative),
             'tests' => ['items' => $listed, 'more' => $tests->truncated],
             'commits' => $this->commits($root, $relative),
-        ]] + $base;
+        ]] + $base, $tests, count($file['dependents']['boundaries']), [
+            'file.dependents.top' => array_column($file['dependents']['items'], 'path'),
+            'file.dependents.boundaries' => $file['dependents']['boundaries'],
+            'file.tests.items' => $rows,
+        ]];
     }
 
     /**
@@ -126,6 +163,9 @@ final readonly class FileContextService
     public function commits(string $root, string $relative): array
     {
         try {
+            if (!ProjectConfigurationLoader::load($root, [$root])->historyEnabled) {
+                return [];
+            }
             $out = $this->git->run([...GitCommand::in($root), 'log', '-n', (string) self::COMMITS, '--format=%h%x1f%ct%x1f%s', '--', $relative], self::GIT_TIMEOUT_MS, 'file context');
         } catch (Throwable) {
             return [];

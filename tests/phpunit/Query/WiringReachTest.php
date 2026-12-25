@@ -53,15 +53,45 @@ final class WiringReachTest extends KnossosTestCase
     }
 
     #[Group('query')]
+    public function testLongerStructuralPathBeatsWiringWithoutChangingItsDependants(): void
+    {
+        [$pdo, $projectId, $root] = $this->wired([
+            'src/Core/Inner.php' => 'final class Inner { public static function run() { return (new Target())->run(); } }',
+            'src/Core/Outer.php' => 'final class Outer { public static function run() { return Inner::run(); } }',
+        ]);
+        try {
+            $file = $root . '/tests/AppTest.php';
+            file_put_contents($file, str_replace('Wiring::wire()', 'Wiring::wire() + [\App\Outer::run()]', (string) file_get_contents($file)));
+            file_put_contents($root . '/tests/WrapperTest.php', '<?php namespace App\Tests; class WrapperTest extends \PHPUnit\Framework\TestCase { public function testWrap(): void { (new AppTest())->testIt(); } }');
+            (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root);
+            $found = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->testImpact($projectId, files: ['src/Core/Target.php']);
+            self::assertSame(['tests/TargetTest.php', 'tests/AppTest.php'], array_column($found->data['test_files'], 'path'));
+            self::assertSame(3, $found->data['test_files'][1]['distance']);
+            self::assertSame('calls', $found->data['test_files'][1]['edge_kind']);
+            self::assertSame(['tests/WrapperTest.php'], array_column($found->data['test_files_via_wiring'], 'path'));
+            self::assertSame('wiring', $found->data['test_files_via_wiring'][0]['reason_code']);
+            self::assertSame('calls', $found->data['test_files'][0]['edge_kind']);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    #[Group('query')]
     public function testATestReachingTheChangeOnlyThroughACompositionRootIsReportedApart(): void
     {
         [$pdo, $projectId, $root] = $this->wired();
         try {
             $found = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->testImpact($projectId, files: ['src/Core/Target.php']);
+            $mixed = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->testImpact($projectId, files: ['src/Core/Target.php', 'missing.php']);
+            assertStringContainsString('At least 1 test file', $mixed->summary);
+            assertStringContainsString('Some supplied paths did not resolve', $mixed->summary);
             assertSame(['tests/TargetTest.php'], array_column($found->data['test_files'], 'path'));
             assertSame(['tests/AppTest.php'], array_column($found->data['test_files_via_wiring'], 'path'));
             assertSame(1, $found->data['bounds']['test_files_via_wiring_found']);
             assertStringContainsString('1 more reach it only through a composition root', $found->summary);
+            $only = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->testImpact($projectId, files: ['src/Core/Alpha.php']);
+            self::assertSame(1, $only->presentation['test_files_via_wiring']['found'] ?? null);
+            self::assertStringNotContainsString('0 test', $only->summary);
         } finally {
             $this->removeTempTree($root);
         }

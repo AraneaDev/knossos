@@ -72,7 +72,8 @@ function misfits(rows: Row[], columns: number): string[] {
       // A path shows its file name (the directory beside it is plain text), whole, or cut from its front keeping its end.
       const name = s.press.label.slice(s.press.label.lastIndexOf('/') + 1)
       const cut = (label.endsWith('…') && s.press.label.startsWith(label.slice(0, -1))) || (label.startsWith('…') && name.endsWith(label.slice(1)))
-      if (label.trim() !== s.press.label.trim() && label.trim() !== name && !cut) out.push(`${row.key}: button shows "${label}" for "${s.press.label}"`)
+      // A stat tile shows its label in capitals.
+      if (label.trim() !== (row.key.startsWith('tiles-') ? s.press.label.toUpperCase() : s.press.label).trim() && label.trim() !== name && !cut) out.push(`${row.key}: button shows "${label}" for "${s.press.label}"`)
     }
   }
   return out

@@ -20,7 +20,7 @@ use Throwable;
  *
  * ToolService scored 73% under mutation testing. Beyond the argument defaults
  * pinned elsewhere, what survived was the common request handling every tool
- * shares: the verbosity check, the missing- and unknown-argument reports, and
+ * shares: the response_profile check, the missing- and unknown-argument reports, and
  * the arm that catches a tool nobody offers. Each is a message an agent reads to
  * correct its own call, so the message is the contract.
  */
@@ -28,21 +28,21 @@ final class ToolServiceInputGuardsTest extends KnossosTestCase
 {
     /** Verbosity is accepted as exactly the two values advertised, whitespace aside. */
     #[Group('mcp')]
-    public function testVerbosityIsAcceptedOnlyAsCompactOrFull(): void
+    public function testOnlyDeclaredResponseProfilesAreAccepted(): void
     {
         [$tools, $project] = $this->tools();
 
-        foreach (['compact', 'full', '  full  '] as $accepted) {
-            $result = $tools->call('architecture_summary', ['project_id' => $project, 'verbosity' => $accepted]);
+        foreach (['minimal', 'standard', 'detailed', 'full', '  full  '] as $accepted) {
+            $result = $tools->call('architecture_summary', ['project_id' => $project, 'response_profile' => $accepted]);
             assertSame($project, $result->projectId, $accepted);
         }
 
         foreach (['brief', 'COMPACT', 'Full', ''] as $refused) {
             $error = captureThrows(
-                fn() => $tools->call('architecture_summary', ['project_id' => $project, 'verbosity' => $refused]),
+                fn() => $tools->call('architecture_summary', ['project_id' => $project, 'response_profile' => $refused]),
                 Throwable::class,
             );
-            assertSame('verbosity must be "compact" or "full".', $error->getMessage(), var_export($refused, true));
+            assertSame('response_profile must be minimal, standard, detailed, or full.', $error->getMessage(), var_export($refused, true));
         }
     }
 

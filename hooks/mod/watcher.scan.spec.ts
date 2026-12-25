@@ -1,3 +1,4 @@
+import { paneFacts } from '../__tests__/coverage'
 import { describe, expect, it } from 'vitest'
 import { streamsDashboard } from '../__tests__/streamed'
 import type { TurnBrief } from '../../types'
@@ -15,7 +16,7 @@ const QUIET_MS = 1000 + 300 + 250
 
 /** An `ok` turn brief over `a.ts`, with nothing to say to the model unless `over` adds it. */
 const brief = (over: Partial<TurnBrief> = {}): TurnBrief => ({
-    status: 'ok',
+    ...paneFacts, status: 'ok',
     project_root: ROOT,
     project_id: 'p1',
     snapshot_id: 's1',

@@ -132,22 +132,28 @@ final readonly class GraphSearchService
         $nodeLabels = $labels->forNodes(array_values(array_filter(array_column($results, 'id'))));
         $fileLabels = $labels->forFiles($id, array_values(array_column(array_filter($results, static fn(array $r): bool => $r['type'] === 'file'), 'path')));
 
-        return ['results' => array_map(static fn(array $r): array => [
-            'type' => $r['type'],
-            'name' => $r['name'],
-            'canonical_name' => $r['canonical_name'],
-            'kind' => $r['kind'],
-            'path' => $r['path'],
-            'line' => $r['line'],
-            'boundary' => $r['type'] === 'file' ? ($fileLabels[(string) $r['path']] ?? null) : ($nodeLabels[(string) $r['id']] ?? null),
-        ], $results), 'notes' => array_map(static fn(array $note): array => [
-            'canonical_name' => $note['component'],
-            'kind' => $note['kind'],
-            'author' => $note['author'],
-            'text' => $note['text'],
-            'written' => $note['written'],
-            'component_status' => 'missing',
-        ], $core->data['notes_without_component']), 'truncated' => $core->truncated || $cutComponents || $cutFiles] + $base;
+        $reasons = $core->answer->reasons ?? [];
+        if ($cutComponents || $cutFiles || $core->truncated) {
+            $reasons[] = 'candidate_limit';
+        }
+        return ['sections' => ['results' => QueryCoverage::search($reasons, $results !== [])],
+            'presentation' => ['results' => \Knossos\Result\Presentation::list(count($found) + count($ranked) + count($coreFiles), count($results))],
+            'results' => array_map(static fn(array $r): array => [
+                'type' => $r['type'],
+                'name' => $r['name'],
+                'canonical_name' => $r['canonical_name'],
+                'kind' => $r['kind'],
+                'path' => $r['path'],
+                'line' => $r['line'],
+                'boundary' => $r['type'] === 'file' ? ($fileLabels[(string) $r['path']] ?? null) : ($nodeLabels[(string) $r['id']] ?? null),
+            ], $results), 'notes' => array_map(static fn(array $note): array => [
+                'canonical_name' => $note['component'],
+                'kind' => $note['kind'],
+                'author' => $note['author'],
+                'text' => $note['text'],
+                'written' => $note['written'],
+                'component_status' => 'missing',
+            ], $core->data['notes_without_component']), 'truncated' => $core->truncated || $cutComponents || $cutFiles] + $base;
     }
 
     /**

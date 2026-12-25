@@ -8,12 +8,12 @@ scans run with networking disabled.
 
 CLI commands use the following automation contract:
 
-| Code | Meaning                                                                                                                                          |
-| ---: | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-|  `0` | The command completed and every evaluated gate passed.                                                                                           |
-|  `1` | The command completed, but an evaluated health or quality gate failed (`quality-gate`, `check-architecture`, `doctor`, `maintain-database`).     |
-|  `2` | The command could not run: usage, configuration, validation, runtime, or infrastructure error.                                                   |
-|  `3` | The command completed, but its list is incomplete: a bound or time limit cut it (`dead-code`, `diagnostics`). The output says `truncated: true`. |
+| Code | Meaning                                                                                                                                                                                   |
+| ---: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+|  `0` | The command completed and every evaluated gate passed.                                                                                                                                    |
+|  `1` | The command completed, but an evaluated health or quality gate failed (`quality-gate`, `check-architecture`, `doctor`, `maintain-database`).                                              |
+|  `2` | The command could not run: usage, configuration, validation, runtime, or infrastructure error.                                                                                            |
+|  `3` | The command completed, but its list is incomplete: a bound or time limit cut it (`dead-code`, `diagnostics`). Check `answer.reasons` and `presentation` for stopped work and hidden rows. |
 
 Do not treat code `2` as a quality finding. It means the result could not be
 evaluated reliably and the job should fail visibly.
@@ -33,6 +33,13 @@ at `.data.sarif`; extract it without changing the original command status:
 ```sh
 jq '.data.sarif' artifacts/quality-gate.json > artifacts/knossos.sarif
 ```
+
+The CLI export includes every observed finding, even beyond a display limit.
+Check the section answers for any unfinished analysis and preserve the original
+gate exit code when extracting the report. If the full SARIF log exceeds the
+MCP response budget, `meta.omitted_artifacts` includes `sarif`. An authorized
+caller can follow the CLI action with the original budget and policy files.
+Never publish an omitted report as an empty successful scan.
 
 GitHub can upload this file with `github/codeql-action/upload-sarif`. GitLab
 should retain it as an ordinary job artifact unless a separately configured

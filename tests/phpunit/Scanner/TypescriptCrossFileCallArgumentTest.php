@@ -51,12 +51,19 @@ final class TypescriptCrossFileCallArgumentTest extends KnossosTestCase
         foreach ($contributions as $contribution) {
             foreach ($contribution->edges as $edge) {
                 if ($edge->kind === 'calls' && str_contains($edge->targetReference, '.{object}')) {
+                    $attributes = $edge->attributes;
+                    $end = $attributes['_call_end'] ?? null;
+                    self::assertIsInt($end);
+                    $source = file_get_contents(self::repositoryRoot() . '/tests/Fixtures/ts-cross-file-call-arguments/' . $edge->evidence->relativePath);
+                    self::assertIsString($source);
+                    self::assertSame(')', $source[$end]);
+                    unset($attributes['_call_end']);
                     $calls[] = sprintf(
                         '%s %s -> %s %s',
                         $edge->confidence->value,
                         $edge->sourceReference,
                         substr($edge->targetReference, (int) strrpos($edge->targetReference, '#') + 1),
-                        json_encode($edge->attributes, JSON_THROW_ON_ERROR),
+                        json_encode($attributes, JSON_THROW_ON_ERROR),
                     );
                 }
             }

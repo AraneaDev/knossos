@@ -7,20 +7,21 @@
  */
 import type { AllowState, KnossosView, PaneTab } from '../../types'
 import { askPrompt, SORTS, subjectOf } from '../lib/pane-list'
-import { noGraphOf, SCAN_PROMPT } from '../lib/empty-state'
+import { noGraphOf, refusedRoot, SCAN_PROMPT } from '../lib/empty-state'
 import { TABS } from '../lib/chrome'
 import { nextFilter } from '../lib/notes-view'
 import { confirmAllow, offerAllow } from './allow-actions'
 import { confirmNote, startNote, submitNote, typeNote } from './annotate-actions'
 import { openHunk, pageDiff } from './diff-actions'
-import { closeFinder, openFinder, openOrMove, startRoute, submitQuery, typeQuery } from './finder-actions'
-import { request } from './loaders'
+import { closeFinder, openFinder, openOrMove, retrySearch, startRoute, submitQuery, typeQuery } from './finder-actions'
+import { request, retryRead, readPage } from './loaders'
 import { moveCell, moveSelection, openEditTarget, openFile, openFilter, openPeeked, openRelated, openRow, openStat, showAllFiles, submitFilter, toggleUntested, typeFilter, unfoldCycle } from './navigate-actions'
 import { askFlag, askMove, askRemove, askImport, confirm as confirmNotes, confirmImport, confirmMarked, exportNotes, editMarked, openNotesFilter, submitNotesFilter, submitReason, typeNotesFilter, typeReason } from './notes-actions'
 import { say } from './port'
 import type { Port } from './port'
 import { currentInput } from './input'
 import type { Handlers } from './input'
+import { viewKey } from './recovery'
 import { mod } from './state'
 import { requestRescan } from './watcher'
 import type { RenderSurface } from 'claude-code'
@@ -32,7 +33,7 @@ async function copyTestCommand(io: Port, surface?: RenderSurface): Promise<void>
   if (command === null) return
   const copied = await io.ui.copy({ text: command, ...(surface === undefined ? {} : { surface }) })
   const tests = input?.changes.tests.length ?? 0
-  await say(io, copied.isCopied ? `✓ copied the command for ${tests === 1 ? '1 test' : `${tests} tests`}` : '✗ the surface refused the copy', copied.isCopied ? 'ok' : 'alert')
+  await say(io, copied.isCopied ? `✓ copied the command for ${tests === 1 ? '1 test' : `${tests} tests`}` : '✕ the surface refused the copy', copied.isCopied ? 'ok' : 'alert')
 }
 
 /** Copies the marked row's canonical name (a file's path) onto the clipboard of the surface the press came from. */
@@ -43,7 +44,7 @@ async function copySubject(io: Port, surface?: RenderSurface): Promise<void> {
   // A cycle copies its chain, said by its name in the toast; anything else its full name.
   const text = subject.copy ?? subject.canonical
   const copied = await io.ui.copy({ text, ...(surface === undefined ? {} : { surface }) })
-  await say(io, copied.isCopied ? `✓ copied ${subject.name}` : '✗ the surface refused the copy', copied.isCopied ? 'ok' : 'alert')
+  await say(io, copied.isCopied ? `✓ copied ${subject.name}` : '✕ the surface refused the copy', copied.isCopied ? 'ok' : 'alert')
 }
 
 /**
@@ -71,17 +72,26 @@ async function askScan(io: Port): Promise<void> {
 }
 
 /** What a press on the pane does, then the couplings of the cell it leaves marked, when it marks one. */
-async function pressPane(io: Port, id: string, surface?: RenderSurface): Promise<void> {
-  await pressAction(io, id, surface)
+async function pressPane(io: Port, id: string, surface?: RenderSurface, binding?: string): Promise<void> {
+  await pressAction(io, id, surface, binding)
+  if (pagePress(id) || id.startsWith('retry:') || id === 'refresh') return
   await request(io, 'couplings')
   await request(io, 'branch')
   await request(io, 'peek')
+  // A refresh can publish or retire the index without moving HEAD.
+  if (id === 'tab:churn' || id === 'tabkey:churn') await io.state.churn.update(c => c?.phase === 'done' && c.answer?.history ? null : c)
   await request(io, 'churn')
   await request(io, 'notes')
 }
 
 /** What one press does: `rest` is what follows the colon of a prefixed id (`row:3` gives `3`), `id` the whole id. */
-type Press = (io: Port, rest: string, surface: RenderSurface | undefined, id: string) => unknown
+type Press = (io: Port, rest: string, surface: RenderSurface | undefined, id: string, binding?: string) => unknown
+
+const retries = new Map<string, Press>([
+  ['search', retrySearch],
+  ...(['dashboard', 'detail', 'rings', 'route', 'branch', 'couplings', 'notes', 'churn'] as const)
+    .map((key): [string, Press] => [key, io => retryRead(io, key)]),
+])
 
 /** A view change a press makes, as a press. */
 const viewing = (change: (v: KnossosView, rest: string) => KnossosView): Press => (io, rest) => io.state.view.update(v => change(v, rest))
@@ -163,6 +173,12 @@ export const PRESSES: ReadonlyMap<string, Press> = new Map<string, Press>([
   ['clear', viewing(v => ({ ...v, filter: '', filtering: false, degree: null, selected: 0 }))],
   ['sort', viewing(v => ({ ...v, sort: SORTS[(SORTS.indexOf(v.sort) + 1) % SORTS.length] ?? 'in', selected: 0 }))],
   ['rescan', io => requestRescan(io)],
+  ['refresh', async io => {
+    if (refusedRoot(await io.state.brief.read(), await io.state.rescan.read())) return offerAllow(io)
+    requestRescan(io)
+  }],
+  ...(['page:', 'restart:', 'rerun:'] as const).map((prefix): [string, Press] => [prefix, (io, _, __, id, binding) => readPage(io, id, binding)]),
+  ['retry:', (io, rest, surface, id) => retries.get(rest)?.(io, rest, surface, id)],
   ['copy', (io, _, surface) => copySubject(io, surface)],
   ['ask', io => askClaude(io)],
   // The no-data pane's one action: the person's press sends it, as "Ask Claude" does.
@@ -180,8 +196,12 @@ export const PRESSES: ReadonlyMap<string, Press> = new Map<string, Press>([
  */
 const SAME_AS: Readonly<Record<string, string>> = { 'tabkey:': 'tab:', drifted: 'drift', 'prev:': 'next:', 'mark:': 'next:', 'fold:': 'unfold:', 'untested-row': 'untested', 'untested-none': 'untested', 'note-card': 'note', scan: 'rescan' }
 
+const pagePress = (id: string) => /^(page|restart|rerun):(hubs|hotspots)$/.test(id) || id === 'page:history'
+
 /** Which entry of {@link PRESSES} a press on `id` runs, and what follows the colon; null for an id that does nothing. */
 export function pressOf(id: string): { key: string; rest: string } | null {
+  if (/^(page|restart|rerun):/.test(id) && !pagePress(id)) return null
+  if (id.startsWith('retry:') && !retries.has(id.slice(6))) return null
   const cut = id.indexOf(':')
   const named = cut < 0 ? id : id.slice(0, cut + 1)
   const key = Object.hasOwn(SAME_AS, named) ? SAME_AS[named]! : named
@@ -189,12 +209,13 @@ export function pressOf(id: string): { key: string; rest: string } | null {
 }
 
 /** What a press on the pane does, by the pressed element's id; `surface` is where the press came from. */
-async function pressAction(io: Port, id: string, surface?: RenderSurface): Promise<unknown> {
+async function pressAction(io: Port, id: string, surface?: RenderSurface, binding?: string): Promise<unknown> {
   const press = pressOf(id)
   if (press === null) return undefined
+  if (pagePress(id) && (!binding || (await io.state.view.read()).showKeys)) return undefined
   // The key list stands in for the whole pane: any other press (a tab, find, a row) closes it first.
   if (press.key !== 'keys' && press.key !== 'keys-close' && (await io.state.view.read()).showKeys) await io.state.view.update(v => ({ ...v, showKeys: false }))
-  return PRESSES.get(press.key)!(io, press.rest, surface, id)
+  return PRESSES.get(press.key)!(io, press.rest, surface, id, binding)
 }
 
 /** Into the field `field` (the finder's, a note's, the hubs filter's, the Notes tab's): what was typed, kept at once. */
@@ -207,11 +228,23 @@ function submitFrom(io: Port, field: string, text: string): Promise<void> {
   return field === 'find' ? submitQuery(io, text) : field === 'note' ? submitNote(io, text) : field === 'notes-filter' ? submitNotesFilter(io, text) : field === 'notes-reason' ? submitReason(io, text) : submitFilter(io, text)
 }
 
+/** A help or clipboard action leaves the same read pending. Only changes to the selection invalidate it. */
+async function trackSelection(io: Port, action: () => Promise<void>): Promise<void> {
+  if (!mod.loads.retries.size) return action()
+  const key = async () => {
+    const view = await io.state.view.read()
+    return JSON.stringify([viewKey(view), view.finding ? (await io.state.search.read()).query.trim() : null])
+  }
+  const before = await key()
+  await action()
+  if (before !== await key()) mod.loads.selection++
+}
+
 /** What the pane's elements do, for the pane drawn through `io`: each action's failure (a teardown under it) is swallowed. */
 export function handlersOf(io: Port): Handlers {
   return {
-    press: (id, surface) => void pressPane(io, id, surface).catch(() => undefined),
-    type: (field, value) => void typeInto(io, field, value).catch(() => undefined),
-    submit: (field, value) => void submitFrom(io, field, value).catch(() => undefined),
+    press: (id, surface, binding) => void trackSelection(io, () => pressPane(io, id, surface, binding)).catch(() => undefined),
+    type: (field, value) => void trackSelection(io, () => typeInto(io, field, value)).catch(() => undefined),
+    submit: (field, value) => void trackSelection(io, () => submitFrom(io, field, value)).catch(() => undefined),
   }
 }

@@ -321,3 +321,85 @@ fn a_cargo_test_target_outside_tests_is_test_code_with_what_it_declares() {
     );
     assert_eq!(Some(false), marked("src/lib.rs", "::real"));
 }
+
+#[test]
+fn integration_module_macro_arguments_keep_each_imported_call_site() {
+    let source = r#"use crate::util::{Dir, Cmd, normalize};
+case!(demo, |dir: Dir, mut cmd: Cmd| {
+    let expected = "🌿";
+    compare!(normalize(expected), normalize(&cmd.stdout()));
+});
+"#;
+    let contributions = scan_fixture_with(
+        "integration-macro-calls",
+        &[
+            ("Cargo.toml", "[package]\nname = \"sample\"\nautotests = false\n[[test]]\nname = \"suite\"\npath = \"tests/suite.rs\"\n"),
+            ("tests/suite.rs", "mod checks; mod util;"),
+            ("tests/checks.rs", source),
+            ("tests/util.rs", "pub struct Dir; pub struct Cmd; pub fn normalize(_: &str) {}"),
+        ],
+        &serde_json::json!({"config_files":["Cargo.toml"]}),
+    );
+    let edges = contributions
+        .iter()
+        .find(|c| c["owner_key"] == "knossos.rust:file:tests/checks.rs")
+        .unwrap()["edges"]
+        .as_array()
+        .unwrap();
+    let sites: Vec<_> = edges
+        .iter()
+        .filter(|e| {
+            e["kind"] == "calls"
+                && e["target"] == "rust:function:tests::util::normalize"
+                && e["source"] == "rust:module:tests::checks"
+                && e["confidence"] == "probable"
+        })
+        .map(|e| {
+            (
+                e["evidence"]["start_line"].as_u64().unwrap(),
+                e["attributes"]["_call_end"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        sites,
+        vec![
+            (4, source.find("), normalize").unwrap() as u64),
+            (4, source.find("));").unwrap() as u64)
+        ],
+        "{edges:#?}"
+    );
+}
+
+#[test]
+fn shared_and_explicit_targets_do_not_borrow_a_call_from_one_parent() {
+    let source = "fn probe() {} fn run() { crate::probe(); }";
+    let contributions = scan_fixture_with(
+        "shared-target-calls",
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"sample\"\n[[test]]\nname = \"own\"\npath = \"tests/own.rs\"\n",
+            ),
+            ("tests/alpha.rs", "mod shared; mod own; fn probe() {}"),
+            ("tests/beta.rs", "mod shared; fn probe() {}"),
+            ("tests/shared.rs", source),
+            ("tests/own.rs", source),
+        ],
+        &serde_json::json!({"config_files":["Cargo.toml"]}),
+    );
+    for name in ["shared", "own"] {
+        let module = format!("rust:function:tests::{name}");
+        assert_eq!(
+            targets_of(&contributions, "calls", &format!("{module}::run")),
+            vec![format!("{module}::probe")]
+        );
+    }
+    let shared = contributions
+        .iter()
+        .find(|c| c["owner_key"] == "knossos.rust:file:tests/shared.rs")
+        .unwrap();
+    for parent in ["tests/alpha.rs", "tests/beta.rs"] {
+        assert!(shared["reads"][parent].is_string(), "{shared:#?}");
+    }
+}

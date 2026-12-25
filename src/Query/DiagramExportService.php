@@ -9,6 +9,7 @@ use Knossos\Query\Diagram\DiagramRenderer;
 use Knossos\Query\Diagram\MermaidRenderer;
 use Knossos\Query\Diagram\PlantUmlRenderer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Scanner\Protocol\ConfidenceRank;
 use Knossos\Store\EdgeQueries;
 
@@ -123,7 +124,7 @@ final readonly class DiagramExportService extends AbstractArchitectureQueryServi
                 ];
             }
         }
-        return new ResultEnvelope(
+        return ResultFactory::operation(
             $projectId,
             $project['active_scan_id'],
             sprintf('Exported %d nodes and %d relationships as %s source.', count($nodes), count($edges), $format),

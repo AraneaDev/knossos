@@ -89,53 +89,53 @@ describe('the boundaries tile and the Boundaries title', () => {
   it('say 28 declared and 6 inferred, adding up to the 34 the tab lists', () => {
     const d = CASES.both
     expect(tileText(d, 60)).toBe('9,214 components   28 boundaries +6 inferred   0 cycles\n40 max degree   0 issues   0 drifted')
-    expect(tileText(d, 100)).toBe('9,214          │ 28 +6 inferred     │ 0          │ 40             │ 0          │ 0')
-    expect(tileText(d, 140)).toBe('9,214                 │ 28 +6 inferred            │ 0                 │ 40                    │ 0                │ 0')
+    expect(tileText(d, 100)).toBe('9,214 │ 28 +6 inferred │ 0 │ 40 │ 0 │ 0')
+    expect(tileText(d, 140)).toBe('9,214 │ 28 +6 inferred │ 0 │ 40 │ 0 │ 0')
     // Narrow, the edges go before the counts do.
-    expect(titleText(d, 60)).toBe('Boundaries                28 declared · 6 inferred')
-    expect(titleText(d, 100)).toBe('Boundaries                                 28 declared · 6 inferred · 9,214 edges across')
-    expect(titleText(d, 140)).toBe('Boundaries                        28 declared · 6 inferred ──    ── ◈ A d00 ──────────────────────────────────── ■ 10 components')
+    expect(titleText(d, 60)).toBe('BOUNDARIES                     28 declared · 6 inferred')
+    expect(titleText(d, 100)).toBe('BOUNDARIES                                      28 declared · 6 inferred · 9,214 edges across')
+    expect(titleText(d, 140)).toBe('BOUNDARIES                             28 declared · 6 inferred     ◈ A d00                                           ■ 10 components')
   })
 
   it('say only the declared figure when no inferred boundary labels a component', () => {
     const d = CASES.declared
     expect(tileText(d, 60)).toBe('9,214 components   28 boundaries   0 cycles\n40 max degree   0 issues   0 drifted')
-    expect(tileText(d, 100)).toBe('9,214           │ 28              │ 0           │ 40              │ 0          │ 0')
-    expect(tileText(d, 140)).toBe('9,214                  │ 28                     │ 0                 │ 40                    │ 0                 │ 0')
-    expect(titleText(d, 60)).toBe('Boundaries        28 declared · 9,214 edges across')
-    expect(titleText(d, 100)).toBe('Boundaries                                              28 declared · 9,214 edges across')
-    expect(titleText(d, 140)).toBe('Boundaries                28 declared · 9,214 edges across ──    ── ◈ A d00 ──────────────────────────────────── ■ 10 components')
+    expect(tileText(d, 100)).toBe('9,214 │ 28 │ 0 │ 40 │ 0 │ 0')
+    expect(tileText(d, 140)).toBe('9,214 │ 28 │ 0 │ 40 │ 0 │ 0')
+    expect(titleText(d, 60)).toBe('BOUNDARIES             28 declared · 9,214 edges across')
+    expect(titleText(d, 100)).toBe('BOUNDARIES                                                   28 declared · 9,214 edges across')
+    expect(titleText(d, 140)).toBe('BOUNDARIES                     28 declared · 9,214 edges across     ◈ A d00                                           ■ 10 components')
   })
 
   it('count the listed boundaries as today when none is declared, with no note', () => {
     const d = CASES.inferred
     expect(tileText(d, 60)).toBe('9,214 components   6 boundaries   0 cycles   40 max degree\n0 issues   0 drifted')
-    expect(tileText(d, 100)).toBe('9,214           │ 6               │ 0           │ 40              │ 0          │ 0')
-    expect(tileText(d, 140)).toBe('9,214                  │ 6                      │ 0                 │ 40                    │ 0                 │ 0')
-    expect(titleText(d, 60)).toBe('Boundaries              6 boundaries · 9,214 edges\nPer boundary                          edges across')
-    expect(titleText(d, 100)).toBe('Boundaries                                                    6 boundaries · 9,214 edges\nPer boundary                                                                edges across')
-    expect(titleText(d, 140)).toBe('Boundaries                      6 boundaries · 9,214 edges ──    ── ▥ Per boundary ──────────────────────────────── edges across')
+    expect(tileText(d, 100)).toBe('9,214 │ 6 │ 0 │ 40 │ 0 │ 0')
+    expect(tileText(d, 140)).toBe('9,214 │ 6 │ 0 │ 40 │ 0 │ 0')
+    expect(titleText(d, 60)).toBe('BOUNDARIES                   6 boundaries · 9,214 edges\nPER BOUNDARY                               edges across')
+    expect(titleText(d, 100)).toBe('BOUNDARIES                                                         6 boundaries · 9,214 edges\nPER BOUNDARY                                                                     edges across')
+    expect(titleText(d, 140)).toBe('BOUNDARIES                           6 boundaries · 9,214 edges     ▥ PER BOUNDARY                                       edges across')
   })
 
   it('stay as they were from a knossos that does not count the inferred boundaries, never reading the missing count as none', () => {
     const d = CASES.older
     expect(tileText(d, 60)).toBe('9,214 components   28 boundaries   0 cycles\n40 max degree   0 issues   0 drifted')
-    expect(tileText(d, 100)).toBe('9,214           │ 28              │ 0           │ 40              │ 0          │ 0')
-    expect(tileText(d, 140)).toBe('9,214                  │ 28                     │ 0                 │ 40                    │ 0                 │ 0')
-    expect(titleText(d, 60)).toBe('Boundaries      34 boundaries · 9,214 edges across')
-    expect(titleText(d, 100)).toBe('Boundaries                                            34 boundaries · 9,214 edges across')
-    expect(titleText(d, 140)).toBe('Boundaries              34 boundaries · 9,214 edges across ──    ── ◈ A d00 ──────────────────────────────────── ■ 10 components')
+    expect(tileText(d, 100)).toBe('9,214 │ 28 │ 0 │ 40 │ 0 │ 0')
+    expect(tileText(d, 140)).toBe('9,214 │ 28 │ 0 │ 40 │ 0 │ 0')
+    expect(titleText(d, 60)).toBe('BOUNDARIES           34 boundaries · 9,214 edges across')
+    expect(titleText(d, 100)).toBe('BOUNDARIES                                                 34 boundaries · 9,214 edges across')
+    expect(titleText(d, 140)).toBe('BOUNDARIES                   34 boundaries · 9,214 edges across     ◈ A d00                                           ■ 10 components')
   })
 
   it('mark as a floor only the figure whose own list was cut', () => {
     // The matrix holding fewer axes than label components leaves the dashboard's own counts exact.
-    expect(titleText(cut(CASES.both, {}, true), 100)).toBe('Boundaries                                 28 declared · 6 inferred · 9,214 edges across')
-    expect(titleText(cut(CASES.both, { inferred_truncated: true }), 100)).toBe('Boundaries                                28 declared · 6+ inferred · 9,214 edges across')
-    expect(tileText(cut(CASES.both, { inferred_truncated: true }), 100)).toBe('9,214          │ 28 +6+ inferred     │ 0          │ 40             │ 0          │ 0')
+    expect(titleText(cut(CASES.both, {}, true), 100)).toBe('BOUNDARIES                                      28 declared · 6 inferred · 9,214 edges across')
+    expect(titleText(cut(CASES.both, { inferred_truncated: true }), 100)).toBe('BOUNDARIES                                     28 declared · 6+ inferred · 9,214 edges across')
+    expect(tileText(cut(CASES.both, { inferred_truncated: true }), 100)).toBe('9,214 │ 28 +6+ inferred │ 0 │ 40 │ 0 │ 0')
     expect(boundaryCountText(boundariesInput(cut(CASES.declared, { declared_truncated: true }))!)).toBe('28+ declared')
     expect(boundaryCountText(boundariesInput(cut(CASES.inferred, { inferred_truncated: true }))!)).toBe('6+ boundaries')
     // An older knossos: the axes, a floor when the matrix holds fewer than label components.
-    expect(titleText(cut(CASES.older, {}, true), 100)).toBe('Boundaries                                           34+ boundaries · 9,214 edges across')
+    expect(titleText(cut(CASES.older, {}, true), 100)).toBe('BOUNDARIES                                                34+ boundaries · 9,214 edges across')
   })
 
   it('say one boundary as one', () => {
@@ -149,9 +149,9 @@ describe('the boundaries tile and the Boundaries title', () => {
       tileRows(stats, width, 'medium')
         .filter(r => r.key.endsWith('-value'))
         .map(plainText)
-    // 72 holds every tile and the note on one line; at 70 the note goes and the tiles stay on that line, their figures whole.
-    expect(band(72)).toEqual(['9,214      │ 28 +6 inferred │ 0      │ 40         │ 0      │ 0'])
-    expect(band(70)).toEqual(['9,214       │ 28          │ 0      │ 40         │ 0      │ 0'])
+    // 87 holds every tile and the note on one line; at 83 the note goes and the tiles stay on that line, their figures whole.
+    expect(band(87)).toEqual(['9,214 │ 28 +6 inferred │ 0 │ 40 │ 0 │ 0'])
+    expect(band(83)).toEqual(['9,214 │ 28 │ 0 │ 40 │ 0 │ 0'])
     // Narrow, a line too short for the figure, its label and the note keeps the figure and its label.
     expect(tileRows(stats, 24, 'narrow').map(plainText)).toEqual(['9,214 components', '28 boundaries   0 cycles', '40 max degree   0 issues', '0 drifted'])
   })

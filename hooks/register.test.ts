@@ -1,8 +1,8 @@
+import { ledgerFacts, paneFacts, stopped } from './__tests__/coverage'
 import { describe, expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { RenderPropsOf } from 'claude-code'
 import { ROOT, START, TURN, brief, dashboard, edit, world } from './__tests__/world'
-
 const BAND_PROPS: RenderPropsOf['AbovePrompt'] = {
   hasSurvey: false,
   isWorking: false,
@@ -67,7 +67,7 @@ const paneDashboard = (over: Record<string, unknown> = {}) =>
 /** What `component-detail --json` prints for a component that exists. */
 const detailOf = (name: string) =>
   JSON.stringify({
-    status: 'ok',
+    ...paneFacts, status: 'ok',
     path: ROOT,
     name,
     project_id: 'p1',
@@ -204,7 +204,7 @@ const fullDetailOf = (name: string) =>
 /** What `file-detail --json` prints for a file two others depend on (fourteen in all). */
 const fileDetailOf = (path: string) =>
   JSON.stringify({
-    status: 'ok',
+    ...paneFacts, status: 'ok',
     path: `${ROOT}/${path}`,
     project_id: 'p1',
     snapshot_id: 's1',
@@ -252,9 +252,9 @@ function drawn(text: string): string {
   return text.replace(/\[((?:\\.|[^\]\\])*)\]\(file:[^)]*\)/g, (_, label: string) => label.replace(/\\(.)/g, '$1'))
 }
 
-/** A card's text without its frame and the glyph before its title: the rule's dashes, corners and sides as single spaces. */
+/** A card's text without its edge and the glyph before its title, every run of blanks as one space. */
 function titled(text: string | undefined): string {
-  return (text ?? '').replace(/[╭╮╰╯│]/g, ' ').replace(/─+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^[◆▤◎≡▦▥◈⇄↻!±✓∿◇←→✎Δ] /u, '')
+  return (text ?? '').replace(/[▎│]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^[◆▤◎≡▦▥◈⇄↻!±✓∿◇←→✎Δ] /u, '')
 }
 
 const PANE_PROPS = {
@@ -278,10 +278,10 @@ function nodeOf(tree: unknown, key: string): { props?: Record<string, unknown>; 
   return undefined
 }
 
-/** What the footer says after an action, while it lasts: its `✓` or `✗` line; undefined when it says nothing. */
+/** What the footer says after an action, while it lasts: its `✓` or `✕` line; undefined when it says nothing. */
 async function said(ui: Awaited<ReturnType<typeof mountPane>>): Promise<string | undefined> {
   // The footer's word says what happened; a card's verdict (`✓ 0`) is a figure.
-  return (await ui.findAll({ type: 'Text' })).map(t => t.text).find(t => /^[✓✗] [^\d\s]/.test(t))
+  return (await ui.findAll({ type: 'Text' })).map(t => t.text).find(t => /^[✓✕] [^\d\s]/.test(t))
 }
 
 /** The narrow pane's stat tiles as one line of text: every row of the wrapped line, joined. */
@@ -436,7 +436,7 @@ describe('knossos mod', () => {
     const touched = brief({ changed_files: Array.from({ length: 30 }, (_, i) => path(i)), impact: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [path(i), { path: path(i), dependent_files: 300 - i, boundaries: bounds.slice(0, 4), boundary: bounds[i % 12] }])), tests: Array.from({ length: 30 }, (_, i) => ({ path: `tests/${name(i)}Test.php`, distance: 1 })) })
     const placed = (i: number) => ({ name: name(i), canonical_name: `App\\${name(i)}`, kind: 'method', path: path(i), line: i + 1, boundary: bounds[i % 12] })
     const branched = JSON.stringify({
-      status: 'no-snapshot',
+      ...paneFacts, status: 'no-snapshot',
       branch: 'feat/a-branch-with-a-very-long-name-indeed',
       default_branch: 'origin/main',
       merge_base: { rev: 'fd137146c3bbdbe4a2ef4756cd2394a670441a58', at: 1_790_953_266 },
@@ -451,15 +451,15 @@ describe('knossos mod', () => {
       },
       files: { count: 9_000, items: Array.from({ length: 8 }, (_, i) => ({ path: path(i), added: 12_000 + i, deleted: 9_000 + i, dependents: 900 - i, boundary: bounds[i % 12] })) },
     })
-    const found = JSON.stringify({ status: 'ok', query: 'x', truncated: true, results: Array.from({ length: 20 }, (_, i) => ({ type: i % 2 === 0 ? 'component' : 'file', ...placed(i), ...(i % 2 === 0 ? {} : { name: path(i), canonical_name: path(i), kind: 'file', line: null }) })) })
-    const churned = JSON.stringify({ status: 'ok', days: 30, head: 'a'.repeat(40), commits: 500, truncated: true, files: Array.from({ length: 40 }, (_, i) => ({ path: path(i), commits: 90 - i, dependents: 900 - i * 20, score: (90 - i) * (900 - i * 20), boundary: bounds[i % 12] })) })
+    const found = JSON.stringify({ ...paneFacts, status: 'ok', query: 'x', truncated: true, results: Array.from({ length: 20 }, (_, i) => ({ type: i % 2 === 0 ? 'component' : 'file', ...placed(i), ...(i % 2 === 0 ? {} : { name: path(i), canonical_name: path(i), kind: 'file', line: null }) })) })
+    const churned = JSON.stringify({ ...paneFacts, status: 'ok', days: 30, head: 'a'.repeat(40), commits: 500, truncated: true, files: Array.from({ length: 40 }, (_, i) => ({ path: path(i), commits: 90 - i, dependents: 900 - i * 20, score: (90 - i) * (900 - i * 20), boundary: bounds[i % 12] })) })
     const ringed = JSON.stringify({
-      status: 'ok',
+      ...paneFacts, status: 'ok',
       component: { ...placed(0), kind: 'class' },
       truncated: true,
       rings: [1, 2, 3].map(hop => ({ hop, count: 1_500, tested: 700, items: Array.from({ length: 12 }, (_, i) => ({ ...placed(i + hop * 12), tested: i % 2 === 0 })), tests: { count: 400, items: Array.from({ length: 12 }, (_, i) => ({ path: `tests/${name(i)}Test.php`, hop })) } })),
     })
-    const routed = JSON.stringify({ status: 'ok', from: placed(0), to: placed(7), reversed: true, truncated: true, routes: Array.from({ length: 5 }, (_, r) => ({ nodes: Array.from({ length: 7 }, (_, i) => placed(i + r)), hops: Array.from({ length: 6 }, (_, i) => ({ kind: 'dispatches', confidence: 'possible', path: path(i), line: i + 1 })) })) })
+    const routed = JSON.stringify({ ...paneFacts, status: 'ok', from: placed(0), to: placed(7), reversed: true, truncated: true, routes: Array.from({ length: 5 }, (_, r) => ({ nodes: Array.from({ length: 7 }, (_, i) => placed(i + r)), hops: Array.from({ length: 6 }, (_, i) => ({ kind: 'dispatches', confidence: 'possible', path: path(i), line: i + 1 })) })) })
     const w = world(on, { dashboard: [{ stdout: big }], brief: [{ stdout: touched }], detail: [{ stdout: fullDetailOf('Router') }], file: [{ stdout: fileDetailOf(path(0)) }], branch: [{ stdout: branched }], search: [{ stdout: found }], churn: [{ stdout: churned }], rings: [{ stdout: ringed }], route: [{ stdout: routed }] })
     await $.session.start(START)
     await w.clock.settle()
@@ -520,7 +520,7 @@ describe('knossos mod', () => {
     const touched = brief({ changed_files: [path], impact: { [path]: { path, dependent_files: 123_456, boundaries: ['Core', 'Http'], boundary: 'Core' } } })
     const placed = (n: (typeof nodes)[number]) => ({ ...n, path, line: 123_456 })
     const branched = JSON.stringify({
-      status: 'ok',
+      ...paneFacts, status: 'ok',
       branch: `feat/${long}`,
       default_branch: 'origin/main',
       merge_base: { rev: 'fd137146c3bbdbe4a2ef4756cd2394a670441a58', at: 1_790_953_266 },
@@ -962,7 +962,7 @@ describe('knossos mod', () => {
     await edit($, `${ROOT}/src/Router.php`)
     await $.turn.complete(TURN)
     await w.clock.settle()
-    expect(await bandText($)).toMatch(/^knossos · 1 file → 41 dependents · as of 0s ago · reaching Core, Http details/)
+    expect(await bandText($)).toMatch(/^宮 knossos · 1 file → 41 dependents · as of 0s ago · reaching Core, Http details/)
   })
 
   test('a threshold that is not a positive number falls back to 20', { options: { fanInThreshold: 0 } }, async ($, on) => {
@@ -1127,9 +1127,9 @@ describe('knossos mod', () => {
     await w.clock.settle()
     expect(w.calls.filter(c => c[2] === 'dashboard').length).toBe(before + 1)
     const ui = await mountPane($)
-    expect((await ui.find({ key: 'title' }))?.text).toMatch(/fresh 1s {3}rescan$/)
+    expect((await ui.find({ key: 'title' }))?.text).toMatch(/● fresh 1s {2}rescan$/)
     await w.clock.advance(5_000)
-    expect((await ui.find({ key: 'title' }))?.text).toMatch(/fresh 6s {3}rescan$/)
+    expect((await ui.find({ key: 'title' }))?.text).toMatch(/fresh 6s {2}rescan$/)
     await ui.unmount()
   })
 
@@ -1141,14 +1141,14 @@ describe('knossos mod', () => {
     await slash($, '')
     await w.clock.settle()
     const ui = await mountPane($)
-    expect((await ui.find({ key: 'title' }))?.text).toMatch(/refresh failed 11s {3}rescan$/)
+    expect((await ui.find({ key: 'title' }))?.text).toMatch(/refresh failed 11s {2}rescan$/)
     await ui.press({ key: 'tab:hubs' })
     expect((await ui.find({ key: 'hub-0' }))?.text).toContain('Router')
     await ui.unmount()
   })
 
   test('a walk cut short marks hubs and hotspots partial', async ($, on) => {
-    const w = world(on, { dashboard: [{ stdout: paneDashboard({ hubs_truncated: true, hubs_truncation_reasons: ['time_limit'] }) }] })
+    const w = world(on, { dashboard: [{ stdout: paneDashboard({ answer: stopped, sections: { hubs: stopped } }) }] })
     await $.session.start(START)
     await w.clock.settle()
     const ui = await mountPane($)
@@ -1256,16 +1256,16 @@ describe('knossos mod', () => {
     await w.clock.settle()
     for (const surface of ['terminal', 'desktop'] as const) {
       const ui = await mountPane($, surface)
-      expect((await ui.find({ key: 'title' }))?.text).toMatch(/^ repo +(\d+ · narrow +)?fresh 1s {3}rescan$/)
+      expect((await ui.find({ key: 'title' }))?.text).toMatch(/^ 宮 {2}repo +(\d+ · narrow +)?● fresh 1s {2}rescan$/)
       // The header is two rows, the title and the tabs: no summary line under them.
       expect(await ui.find({ key: 'summary' })).toBeUndefined()
       // Narrow, the stat tiles are a line of figures under the tabs.
       expect(await tilesLine(ui)).toMatch(/^1 cycle +12 max degree +4 issues +0 drifted$/)
       expect(await ui.find({ key: 'top-0' })).toBeUndefined()
-      expect(titled((await ui.find({ key: 'session-head' }))?.text)).toMatch(/^This session +nothing changed yet$/)
+      expect(titled((await ui.find({ key: 'session-head' }))?.text)).toMatch(/^THIS SESSION +nothing changed yet$/)
       await ui.press({ key: 'tab:hubs' })
       // The marked row is tinted to the card's edge: the spaces that carry the tint end it. Narrow, it stands on a one-cell margin.
-      expect((await ui.find({ key: 'hub-0' }))?.text).toMatch(/^ › +C Router .*41/)
+      expect((await ui.find({ key: 'hub-0' }))?.text).toMatch(/^ ▎ +C Router .*41/)
       // A hotspot that is not a hub is listed once, marked.
       expect((await ui.find({ key: 'hub-1' }))?.text).toMatch(/✦ C Kernel/)
       await ui.press({ key: 'tab:overview' })
@@ -1305,7 +1305,7 @@ describe('knossos mod', () => {
 
   test('truncated counts read as lower bounds', async ($, on) => {
     const cycles = { count: 50, truncated: true, truncation_reasons: ['cycle_limit'], largest: [] }
-    const w = world(on, { dashboard: [{ stdout: paneDashboard({ cycles, dead_code_candidates: 100, dead_code_truncated: true }) }] })
+    const w = world(on, { dashboard: [{ stdout: paneDashboard({ cycles, dead_code_candidates: 100, answer: stopped, sections: { cycles: stopped, dead_code: stopped } }) }] })
     await $.session.start(START)
     await w.clock.settle()
     const ui = await mountPane($)
@@ -1364,8 +1364,8 @@ describe('knossos mod', () => {
       expect((await ui.find({ key: 'tab:hubs' }))?.props.dimColor).toBe(true)
       await ui.press({ key: 'tab:hubs' })
       expect((await ui.find({ key: 'tab:hubs' }))?.props.dimColor).toBeUndefined()
-      expect((await ui.find({ key: 'hub-head' }))?.text).toMatch(/name +in out cross *$/)
-      expect((await ui.find({ key: 'hub-0' }))?.text).toMatch(/^ › +C Router .*41 +3 +2 *$/)
+      expect((await ui.find({ key: 'hub-head' }))?.text).toMatch(/NAME +IN OUT CROSS *$/)
+      expect((await ui.find({ key: 'hub-0' }))?.text).toMatch(/^ ▎ +C Router .*41 +3 +2 *$/)
       expect((await ui.find({ key: 'hub-1' }))?.text).toMatch(/✦ C Kernel/)
       await ui.press({ key: 'tab:boundaries' })
       expect((await ui.find({ key: 'pane' }))?.text).toContain('sends no boundary map')
@@ -1386,10 +1386,10 @@ describe('knossos mod', () => {
     expect((await ui.find({ key: 'up' }))?.props.hotkey).toBe('k')
     expect((await ui.find({ key: 'open' }))?.props.hotkey).toBe('o')
     await ui.press({ key: 'up' })
-    expect((await ui.find({ key: 'hub-0' }))?.text).toMatch(/^ ›/)
+    expect((await ui.find({ key: 'hub-0' }))?.text).toMatch(/^ ▎/)
     await ui.press({ key: 'down' })
     expect((await ui.find({ key: 'hub-0' }))?.text).toMatch(/^ {2}/)
-    expect((await ui.find({ key: 'hub-1' }))?.text).toMatch(/^ ›/)
+    expect((await ui.find({ key: 'hub-1' }))?.text).toMatch(/^ ▎/)
     await ui.press({ key: 'open' })
     await w.clock.settle()
     expect((await ui.find({ key: 'detail' }))?.text).toContain('App\\Kernel')
@@ -1404,16 +1404,16 @@ describe('knossos mod', () => {
     const ui = await mountPane($)
     await ui.press({ key: 'tab:hubs' })
     expect(await $.ui.focus({ requestId: 'knossos', key: 'row:1' } as never)).toEqual({})
-    expect((await ui.find({ key: 'hub-1' }))?.text).toMatch(/^ ›/)
+    expect((await ui.find({ key: 'hub-1' }))?.text).toMatch(/^ ▎/)
     // Onto a tab: the marker stays on the list.
     await $.ui.focus({ requestId: 'knossos', key: 'tab:hubs' } as never)
-    expect((await ui.find({ key: 'hub-1' }))?.text).toMatch(/^ ›/)
+    expect((await ui.find({ key: 'hub-1' }))?.text).toMatch(/^ ▎/)
     // Enter on the focused row presses it.
     await ui.press({ key: 'row:1' })
     await w.clock.settle()
     expect((await ui.find({ key: 'detail' }))?.text).toContain('App\\Kernel')
     await ui.press({ key: 'back' })
-    expect((await ui.find({ key: 'hub-1' }))?.text).toMatch(/^ ›/)
+    expect((await ui.find({ key: 'hub-1' }))?.text).toMatch(/^ ▎/)
     await ui.unmount()
   })
 
@@ -1663,7 +1663,7 @@ describe('knossos mod', () => {
     const first = JSON.stringify({ ...(JSON.parse(policedDashboard()) as object), cycles: cycles(12, []) })
     const later = JSON.stringify({ ...(JSON.parse(policedDashboard()) as object), snapshot_id: 's2', cycles: { ...cycles(13, []), largest: [{ size: 2, members: ['New', 'Cycle'] }, ...cycles(13, []).largest.slice(0, 9)] } })
     // Since the session began: the Router changed by this session, the Kernel by someone else.
-    const ledger = JSON.stringify({ status: 'ok', since: 's1', complete: true, files: { 'src/Router.php': { status: 'changed', dependents: 41, boundaries: ['Http'], boundary: 'core', tests: 0 }, 'src/Kernel.php': { status: 'changed', dependents: 3, boundaries: [], boundary: 'core', tests: 0 } }, files_truncated: false, tests: [], tests_truncated: false })
+    const ledger = JSON.stringify({ ...ledgerFacts, status: 'ok', since: 's1', complete: true, files: { 'src/Router.php': { status: 'changed', dependents: 41, boundaries: ['Http'], boundary: 'core', tests: 0 }, 'src/Kernel.php': { status: 'changed', dependents: 3, boundaries: [], boundary: 'core', tests: 0 } }, files_truncated: false, tests: [], tests_truncated: false })
     const w = world(on, { dashboard: [{ stdout: first }, { stdout: later }], brief: [{ stdout: turn }], ledger: [{ stdout: ledger }], bashOutput: committing, git: committed, watch: [[{ event: 'ready', project_id: 'p1', snapshot_id: 's1', files: 3, scanned: false }]] })
     await $.session.start(START)
     await w.clock.settle()
@@ -1838,7 +1838,7 @@ describe('knossos mod', () => {
     await slash($, '')
     await slash($, '')
     await w.clock.settle()
-    expect((await ui.find({ key: 'title' }))?.text).toMatch(/stale 2h {3}rescan$/)
+    expect((await ui.find({ key: 'title' }))?.text).toMatch(/stale 2h {2}rescan$/)
     expect(w.scanRuns()).toEqual([])
     await ui.unmount()
   })
@@ -1869,7 +1869,7 @@ describe('knossos mod', () => {
         // Nothing runs inside the press: the scan starts on a timer.
         expect(w.scanRuns()).toEqual([])
         await w.clock.settle()
-        expect((await ui.find({ key: 'title' }))?.text).toMatch(/scanning… · stale \d+[smh] $/)
+        expect((await ui.find({ key: 'title' }))?.text).toMatch(/scanning… · stale \d+[smh]$/)
         expect(await ui.find({ key: 'rescan' })).toBeUndefined()
         await w.clock.advance(1000)
         await w.clock.settle()
@@ -1878,7 +1878,7 @@ describe('knossos mod', () => {
         expect(w.scanRuns()[0]).toEqual(['sh', expect.stringMatching(/\/hooks\/scripts\/knossos-run\.sh$/), 'scan', ROOT, '--stream'])
         expect(w.dashboardRuns().length).toBeGreaterThan(before)
       }
-      expect((await ui.find({ key: 'title' }))?.text).toMatch(/fresh 1s {3}rescan$/)
+      expect((await ui.find({ key: 'title' }))?.text).toMatch(/● fresh 1s {2}rescan$/)
       expect((await ui.find({ key: 'rescan' }))?.props.hotkey).toBe('r')
       await ui.unmount()
     }
@@ -1894,13 +1894,13 @@ describe('knossos mod', () => {
     const loads = w.dashboardRuns().length
     await ui.press({ key: 'rescan' })
     await w.clock.settle()
-    expect((await ui.find({ key: 'title' }))?.text).toMatch(/not an allowed root +scan failed /)
+    expect((await ui.find({ key: 'title' }))?.text).toMatch(/not an allowed root +✕ scan failed /)
     expect((await ui.find({ key: 'hub-0' }))?.text).toContain('Router')
     expect(w.dashboardRuns().length).toBe(loads)
     // Still stale, so it can be tried again; silence is a failure too.
     await ui.press({ key: 'rescan' })
     await w.clock.settle()
-    expect((await ui.find({ key: 'title' }))?.text).toMatch(/knossos said nothing +scan failed /)
+    expect((await ui.find({ key: 'title' }))?.text).toMatch(/knossos said nothing +✕ scan failed /)
     expect(w.scanRuns()).toHaveLength(2)
     await ui.unmount()
   })
@@ -2018,7 +2018,7 @@ describe('knossos mod', () => {
     expect(text).toContain('asks again shortly')
     expect(text).not.toContain('has not scanned')
     expect(await ui.find({ key: 'scan-ask' })).toBeUndefined()
-    expect(await ui.findAll({ type: 'Button' })).toEqual([])
+    expect((await ui.findAll({ type: 'Button' })).map(button => button.key)).toEqual(['retry:dashboard'])
     // Retried on its own while the pane shows it, not only at the next turn's end: after two misses, five seconds on.
     await w.clock.advance(6_000)
     expect(w.dashboardRuns()).toHaveLength(3)
@@ -2049,7 +2049,7 @@ describe('knossos mod', () => {
     await w.clock.settle()
     const detail = (await ui.find({ key: 'detail' }))?.text
     expect(detail).toContain('App\\Router')
-    expect(titled(detail)).toMatch(/Dependencies used by 1 · uses 0.*Kernel/)
+    expect(titled(detail)).toMatch(/DEPENDENCIES used by 1 · uses 0.*Kernel/)
     expect(w.detailRuns()).toEqual([
       ['sh', expect.stringMatching(/\/hooks\/scripts\/knossos-run\.sh$/), 'component-detail', ROOT, 'App\\Router'],
     ])
@@ -2152,12 +2152,12 @@ describe('knossos mod', () => {
         await ui.press({ key: 'tab:hubs' })
         const grid = (await ui.findAll({ type: 'Box' })).some(b => typeof b.key === 'string' && b.key.includes('|'))
         expect(grid, `${surface} ${bodyColumns}`).toBe(bodyColumns > 130)
-        // A title set into a rule at every width; wide, the list and the marked row's detail side by side.
+        // A title behind its glyph at every width; wide, the list and the marked row's detail side by side.
         const keyed = (await ui.findAll({ type: 'Box' })).find(b => typeof b.key === 'string' && (bodyColumns > 130 ? b.key.startsWith('hubs-head|peek-') : b.key === 'hubs-head'))
         const text = keyed?.text ?? ''
         const head = text
-        // Every card is a title set into a rule, at every width, on the pane's margin: one cell narrow, two from medium on.
-        expect(head.indexOf('── '), `${surface} ${bodyColumns}: ${head}`).toBe(bodyColumns < 80 ? 1 : 2)
+        // The glyph stands after the cell a panel's edge would take, on the pane's margin: one cell narrow, two from medium on.
+        expect(head.indexOf('◎ HUBS AND HOTSPOTS'), `${surface} ${bodyColumns}: ${head}`).toBe(bodyColumns < 80 ? 2 : 3)
         await ui.unmount()
       }
     }
@@ -2191,7 +2191,7 @@ describe('knossos mod', () => {
     const ui = await $.ui.mount({ plugin: 'knossos', surface: 'terminal', component: 'Pane', requestId: 'knossos', props: { ...PANE_PROPS, bodyColumns: 100, scroll: { offset: 0, bodyRows: 20 } } })
     await ui.press({ key: 'tab:hubs' })
     for (let i = 0; i < 25; i++) await ui.press({ key: 'down' })
-    expect((await ui.find({ key: 'hub-25' }))?.text).toMatch(/›/)
+    expect((await ui.find({ key: 'hub-25' }))?.text).toMatch(/▎/)
     expect((await ui.find({ key: 'hub-window' }))?.text).toMatch(/\d+ above ↑/)
     await ui.unmount()
   })
@@ -2377,20 +2377,20 @@ describe('knossos mod', () => {
       expect((await ui.find({ key: 'tab:issues' }))?.text).toBe(' 5³ ')
       await ui.press({ key: 'tab:issues' })
       const text = drawn((await ui.find({ key: 'pane' }))?.text ?? '')
-      expect(titled(text)).toMatch(/Policy violations *✗ 2/)
+      expect(titled(text)).toMatch(/POLICY VIOLATIONS *✕ 2/)
       expect(text).toContain('Kernel::boot')
       expect(text).toContain('Kernel.php:12')
-      expect(titled(text)).toMatch(/Diagnostics *✗ 1 error ✗/)
+      expect(titled(text)).toMatch(/DIAGNOSTICS *✕ 1 error ✕/)
       expect(text).toContain('PHP001 Syntax error')
-      expect(titled(text)).toMatch(/Dead code *4 · first 1/)
+      expect(titled(text)).toMatch(/DEAD CODE *4 · first 1/)
       expect(text).toContain('Router::unused')
       expect(text).toContain('src/Http/Router.php')
-      expect((await ui.find({ key: 'pol-0' }))?.text).toMatch(/^ ›/)
+      expect((await ui.find({ key: 'pol-0' }))?.text).toMatch(/^ ▎/)
       // The marker walks the diagnostics after the violations, then the dead code.
       await ui.press({ key: 'down' })
-      expect((await ui.find({ key: 'diag-0' }))?.text).toMatch(/^ ›/)
+      expect((await ui.find({ key: 'diag-0' }))?.text).toMatch(/^ ▎/)
       await ui.press({ key: 'down' })
-      expect((await ui.find({ key: 'dead-0' }))?.text).toMatch(/^ ›/)
+      expect((await ui.find({ key: 'dead-0' }))?.text).toMatch(/^ ▎/)
       await ui.press({ key: 'tab:overview' })
       await ui.unmount()
     }
@@ -2399,7 +2399,7 @@ describe('knossos mod', () => {
     await ui.press({ key: 'row:0' })
     await w.clock.settle()
     expect(w.detailRuns()[0]?.slice(4)).toEqual(['App\\Core\\Kernel::boot'])
-    expect((await ui.find({ key: 'detail' }))?.text).toMatch(/Dependencies ─+ used by 2/)
+    expect((await ui.find({ key: 'detail' }))?.text).toMatch(/DEPENDENCIES +used by 2/)
     await ui.unmount()
   })
 
@@ -2410,11 +2410,11 @@ describe('knossos mod', () => {
     for (const surface of ['terminal', 'desktop'] as const) {
       const ui = await mountPane($, surface)
       await ui.press({ key: 'tab:cycles' })
-      expect(titled((await ui.find({ key: 'cycle-diagram-head' }))?.text)).toMatch(/^Cycle 1 +3 members · crosses 2 boundaries$/)
+      expect(titled((await ui.find({ key: 'cycle-diagram-head' }))?.text)).toMatch(/^CYCLE 1 +3 members · crosses 2 boundaries$/)
       expect((await ui.find({ key: 'cycle-legend' }))?.text?.trim()).toBe('■ Core  ■ Http  ╫ crosses a boundary')
-      expect(titled((await ui.find({ key: 'cycles-head' }))?.text)).toMatch(/^Cycles +1 · largest first$/)
+      expect(titled((await ui.find({ key: 'cycles-head' }))?.text)).toMatch(/^CYCLES +1 · largest first$/)
       // Most members are in Http: the cycle's line names it, and how many other boundaries it reaches.
-      expect((await ui.find({ key: 'cycle-0' }))?.text).toMatch(/^ › {2}cycle 1 · 3 members · ■ Http \+1 boundary *$/)
+      expect((await ui.find({ key: 'cycle-0' }))?.text).toMatch(/^ ▎ {2}cycle 1 · 3 members · ■ Http \+1 boundary *$/)
       // Each member a box whose name opens it; the marked one on the tint.
       expect((await ui.find({ key: 'row:0' }))?.props.label).toBe('Kernel::boot')
       expect(await ui.find({ key: 'row:0-bg' })).toBeDefined()
@@ -2519,7 +2519,7 @@ describe('knossos mod', () => {
       await w.clock.settle()
       expect(titled((await wide.find({ key: 'detail-head' }))?.text)).toMatch(/^Router +class · ■ Http$/)
       expect(titled(drawn((await wide.find({ key: 'detail-place' }))?.text ?? ''))).toBe('where src/Http/Router.php:3')
-      expect(titled((await wide.find({ key: 'hood-head' }))?.text)).toMatch(/^Dependencies used by 2 · uses 1 · edges$/)
+      expect(titled((await wide.find({ key: 'hood-head' }))?.text)).toMatch(/^DEPENDENCIES used by 2 · uses 1 · edges$/)
       // Each neighbour a box whose name opens it, its count on its edge; the centre between them.
       expect((await wide.find({ key: 'rel:0' }))?.props.label).toBe('Kernel')
       expect((await wide.find({ key: 'rel:2' }))?.props.label).toBe('Request')
@@ -2636,7 +2636,7 @@ describe('knossos mod', () => {
   test('f finds any component or file by its letters, after a pause in the typing, and Enter or a click opens a match', async ($, on) => {
     const found = (query: string) =>
       JSON.stringify({
-        status: 'ok',
+        ...paneFacts, status: 'ok',
         query,
         truncated: false,
         results: [
@@ -2681,7 +2681,7 @@ describe('knossos mod', () => {
       await w.clock.settle()
       await ui.press({ key: 'row:1' })
       await w.clock.settle()
-      expect(w.fileRuns().at(-1)?.at(-1)).toBe('src/Query/DashboardService.php')
+      expect(w.fileRuns().at(-1)?.at(4)).toBe('src/Query/DashboardService.php')
       await ui.press({ key: 'back' })
       // x closes it; an empty Enter closes it too.
       await ui.press({ key: 'find' })
@@ -2699,7 +2699,7 @@ describe('knossos mod', () => {
   test('the Branch tab compares the branch with its merge base only while open, once per graph, and opens what it lists', async ($, on) => {
     const item = (name: string, boundary: string) => ({ name, canonical_name: `App\\${name}`, kind: 'class', path: `src/${name}.php`, line: 4, boundary })
     const diff = JSON.stringify({
-      status: 'no-snapshot',
+      ...paneFacts, status: 'no-snapshot',
       branch: 'feat/x',
       default_branch: 'main',
       merge_base: { rev: 'fd137146c3bbdbe4a2ef4756cd2394a670441a58', at: 1_790_953_266 },
@@ -2730,7 +2730,7 @@ describe('knossos mod', () => {
       // The verdict first: how many things to look at, then a row each, the worst first.
       expect(text).toContain('▲ 2 things to look at')
       // What changed, by boundary, each folded until opened: o on Http's row, then on its file.
-      expect(titled(text)).toMatch(/What changed +4 files/)
+      expect(titled(text)).toMatch(/WHAT CHANGED +4 files/)
       expect(text).not.toContain('src/Http/Router.php')
       await ui.press({ key: 'row:0' })
       await w.clock.settle()
@@ -2741,7 +2741,7 @@ describe('knossos mod', () => {
       expect(drawn((await ui.find({ key: 'pane' }))?.text ?? '')).toMatch(/src\/Http\/Router\.php +\+30 +−2 +12(?![\d,])/)
       await ui.press({ key: 'row:3' })
       await w.clock.settle()
-      expect(w.fileRuns().at(-1)?.at(-1)).toBe('src/Http/Router.php')
+      expect(w.fileRuns().at(-1)?.at(4)).toBe('src/Http/Router.php')
       await ui.press({ key: 'back' })
       // o on the boundary again folds it: its file is gone from the tab.
       await ui.press({ key: 'row:2' })
@@ -2769,7 +2769,7 @@ describe('knossos mod', () => {
       await ui.press({ key: 'tab:hubs' })
       const order = async () => {
         const names: (string | undefined)[] = []
-        for (const i of [0, 1, 2]) names.push((await ui.find({ key: `hub-${i}` }))?.text.replace(/^[›◆✦\s]+/, '').split(/\s+/)[1])
+        for (const i of [0, 1, 2]) names.push((await ui.find({ key: `hub-${i}` }))?.text.replace(/^[▎◆✦\s]+/, '').split(/\s+/)[1])
         return names
       }
       expect(await order()).toEqual(['Router', 'Request', 'Kernel'])
@@ -2806,11 +2806,11 @@ describe('knossos mod', () => {
       // The diagnostic and the two violations count among the issues, beside the dead code.
       expect(await tilesLine(ui)).toMatch(/^1,234 components +2 boundaries .*7 issues +0 drifted$/)
       await ui.unmount()
-      // From the medium tier the tiles say the figures, and the languages are chips in the title row.
+      // From the medium tier the tiles say the figures, and the languages are quiet words in the title row.
       const wide = await $.ui.mount({ plugin: 'knossos', surface, component: 'Pane', requestId: 'knossos', props: { ...PANE_PROPS, bodyColumns: 140, scroll: { offset: 0, bodyRows: 40 } } })
-      expect((await wide.findAll({ type: 'Text' })).filter(t => t.props.backgroundColor === 'userMessageBackground').map(t => t.text).slice(0, 2)).toEqual([' PHP ', ' TS '])
-      expect((await wide.find({ key: 'tiles-0-label' }))?.text).toMatch(/components +│ boundaries +│ cycles? +│ .*│ issues +│ drifted +│ *$/)
-      expect((await wide.find({ key: 'tiles-0-value' }))?.text).toMatch(/1,234 +│ 2 +│ .*│ ✗ 7 +│ 0 +│ *$/)
+      expect((await wide.find({ key: 'title' }))?.text).toMatch(/ PHP TS /)
+      expect((await wide.find({ key: 'tiles-0-label' }))?.text).toMatch(/▎ +COMPONENTS +▎ +BOUNDARIES +▎ +CYCLES? +▎.*▎ +ISSUES +▎ +DRIFTED *$/)
+      expect((await wide.find({ key: 'tiles-0-value' }))?.text).toMatch(/▎ +1,234 +▎ +2 +▎.*▎ +✕ 7 +▎ +0 *$/)
       await wide.unmount()
     }
   })
@@ -2821,7 +2821,7 @@ describe('knossos mod', () => {
     await w.clock.settle()
     const term = await mountPane($, 'terminal')
     await term.press({ key: 'tab:boundaries' })
-    expect(titled((await term.find({ key: 'bounds-head' }))?.text)).toMatch(/^Boundaries +3 boundaries · 232 edges$/)
+    expect(titled((await term.find({ key: 'bounds-head' }))?.text)).toMatch(/^BOUNDARIES +3 boundaries · 232 edges$/)
     const grid = await term.find({ type: 'Raster' })
     expect(grid?.key).toBe('raster-heat')
     // The axis letters, each boundary's cells (one row each, or two or three when the pane has rows to spare) and the legend's two rows.
@@ -3064,8 +3064,8 @@ describe('knossos mod', () => {
         } else {
           expect(w.copies.at(-1)).toEqual({ text: '/repo/src/Core/Kernel.php:12', surface })
           // The footer says how the command failed; a toast names it and where to set another.
-          expect(await said(ui)).toBe('✗ code did not start · path copied')
-          expect((await ui.findAll({ type: 'Text', text: '✗ code did not start · path copied' })).map(t => t.props.color)).toContain('error')
+          expect(await said(ui)).toBe('✕ code did not start · path copied')
+          expect((await ui.findAll({ type: 'Text', text: '✕ code did not start · path copied' })).map(t => t.props.color)).toContain('error')
           expect(String(w.toasts.at(-1))).toContain('/plugin configure knossos@knossos')
         }
         await ui.press({ key: 'tab:overview' })
@@ -3129,15 +3129,15 @@ describe('knossos mod', () => {
       expect((await ui.find({ key: 'tab:changes' }))?.text).toBe(' 6² ')
       await ui.press({ key: 'tab:changes' })
       const text = drawn((await ui.find({ key: 'pane' }))?.text ?? '')
-      expect(titled(text)).toMatch(/Changes this session +2 turns/)
+      expect(titled(text)).toMatch(/CHANGES THIS SESSION +2 turns/)
       expect(text).toMatch(/2 files → 45 dependents reaching ■ Http ■ Core/)
-      expect(drawn((await ui.find({ key: 'change-0' }))?.text ?? '')).toMatch(/^ ›~ src\/Router\.php +■ Http .*42 *$/)
+      expect(drawn((await ui.find({ key: 'change-0' }))?.text ?? '')).toMatch(/^ ▎~ src\/Router\.php +■ Http .*42 *$/)
       expect(drawn((await ui.find({ key: 'change-1' }))?.text ?? '')).toMatch(/^ {2}\+ src\/Kernel\.php +■ Core .*3 *$/)
       // Each test once, at its nearest distance.
-      expect(titled(text)).toMatch(/Tests that reach these changes +2 · nearest first/)
+      expect(titled(text)).toMatch(/TESTS THAT REACH THESE CHANGES +2 · nearest first/)
       expect(drawn((await ui.find({ key: 'test-0' }))?.text ?? '')).toMatch(/tests\/Core\/KernelTest\.php +1 *$/)
       expect(drawn((await ui.find({ key: 'test-1' }))?.text ?? '')).toMatch(/tests\/Http\/RouterTest\.php +1 *$/)
-      expect(text).toMatch(/run {3}vendor\/bin\/phpunit --filter\s+'\(KernelTest\|RouterTest\)'/)
+      expect(text).toMatch(/run {3}vendor\/bin\/phpunit --filter[\s▎]+'\(KernelTest\|RouterTest\)'/)
       // `t` copies the test command, as on Overview; `c` copies the marked file, as on every list.
       await ui.press({ key: 'tests' })
       await w.clock.settle()
@@ -3362,20 +3362,20 @@ describe('knossos mod', () => {
         await w.clock.settle()
         const text = drawn((await ui.find({ key: 'detail' }))?.text ?? '')
         expect(titled(text), `${tab} ${key}`).toMatch(/Router\.php +■ Http/)
-        expect(titled(text)).toMatch(/Dependencies used by 14 · uses 0 · edges/)
+        expect(titled(text)).toMatch(/DEPENDENCIES used by 14 · uses 0 · edges/)
         // The marked dependent: a box by its name, on the tint, its count on its edge.
         expect((await ui.find({ key: 'row:0' }))?.props.label).toBe('Kernel.php')
         expect(await ui.find({ key: 'row:0-bg' })).toBeDefined()
         expect(text).toMatch(/Kernel\.php +├─* 6 /)
-        expect(titled(text)).toMatch(/Declares 2 components/)
+        expect(titled(text)).toMatch(/DECLARES 2 components/)
         await ui.press({ key: 'back' })
         // Back on the tab, the marker stands where the detail was opened from.
-        expect((await ui.find({ key: 'change-0' }))?.text, `${tab} ${key}`).toMatch(/^ ›/)
+        expect((await ui.find({ key: 'change-0' }))?.text, `${tab} ${key}`).toMatch(/^ ▎/)
       }
       await ui.unmount()
     }
     // Read once per snapshot, by its path under the project root.
-    expect(w.fileRuns()).toEqual([['sh', expect.stringMatching(/knossos-run\.sh$/), 'file-detail', ROOT, 'src/Router.php']])
+    expect(w.fileRuns()).toEqual([['sh', expect.stringMatching(/knossos-run\.sh$/), 'file-detail', ROOT, 'src/Router.php', '--history']])
     const ui = await mountPane($)
     await ui.press({ key: 'tab:changes' })
     await ui.press({ key: 'open' })
@@ -3383,7 +3383,7 @@ describe('knossos mod', () => {
     // From the detail, a dependent opens as its own file detail, a component as a component's.
     await ui.press({ key: 'row:1' })
     await w.clock.settle()
-    expect(w.fileRuns().at(-1)?.slice(2)).toEqual(['file-detail', ROOT, 'tests/Http/RouterTest.php'])
+    expect(w.fileRuns().at(-1)?.slice(2)).toEqual(['file-detail', ROOT, 'tests/Http/RouterTest.php', '--history'])
     await ui.press({ key: 'back' })
     await ui.press({ key: 'tab:changes' })
     await ui.press({ key: 'open' })
@@ -3417,7 +3417,7 @@ describe('knossos mod', () => {
       expect(await tilesLine(ui)).toContain('2 drifted')
       expect(await ui.find({ key: 'drift-head' })).toBeUndefined()
       await ui.press({ key: 'drifted' })
-      expect(drawn((await ui.find({ key: 'drift-0' }))?.text ?? '')).toMatch(/^ ›− src\/Gone\.php +■ Core *$/)
+      expect(drawn((await ui.find({ key: 'drift-0' }))?.text ?? '')).toMatch(/^ ▎− src\/Gone\.php +■ Core *$/)
       // A deleted file has nothing for the editor; the changed one does.
       expect(await ui.find({ key: 'edit' })).toBeUndefined()
       await ui.press({ key: 'down' })
@@ -3426,7 +3426,7 @@ describe('knossos mod', () => {
       expect(w.editorRuns().at(-1)).toEqual(['code', '-g', '/repo/src/Router.php'])
       await ui.press({ key: 'open' })
       await w.clock.settle()
-      expect(titled(drawn((await ui.find({ key: 'detail' }))?.text ?? ''))).toMatch(/Dependencies used by 14/)
+      expect(titled(drawn((await ui.find({ key: 'detail' }))?.text ?? ''))).toMatch(/DEPENDENCIES used by 14/)
       await ui.press({ key: 'back' })
       // `d` hides them again; a tab switch does too.
       await ui.press({ key: 'drift' })
@@ -3450,19 +3450,19 @@ describe('knossos mod', () => {
       const ui = await $.ui.mount({ plugin: 'knossos', surface, component: 'Pane', requestId: 'knossos', props: { ...PANE_PROPS, bodyColumns: 100, scroll: { offset: 0, bodyRows: 40 } } })
       // The tab is the session's, not the surface's: start each on the Overview.
       await ui.press({ key: 'tab:overview' })
-      // The languages are chips in the title row: no summary line.
+      // The languages are in the title row: no summary line.
       expect(await ui.find({ key: 'summary' })).toBeUndefined()
-      expect((await ui.find({ key: 'title' }))?.text).toMatch(/ PHP {3}TS /)
-      expect(await ui.find({ key: 'tiles-top' })).toBeDefined()
+      expect((await ui.find({ key: 'title' }))?.text).toMatch(/ PHP TS /)
+      expect(await ui.find({ key: 'tiles-0-label' })).toBeDefined()
       // The drifted tile's label is the press that lists them, as the summary's was.
-      expect((await ui.find({ key: 'drifted' }))?.props.label).toBe('drifted')
+      expect((await ui.find({ key: 'drifted' }))?.props.label).toBe('DRIFTED')
       await ui.press({ key: 'drifted' })
       expect(drawn((await ui.find({ key: 'drift-0' }))?.text ?? '')).toMatch(/src\/Router\.php/)
       await ui.press({ key: 'drift' })
       // Off the Overview `d` lists them.
       await ui.press({ key: 'tab:hubs' })
       expect((await ui.find({ key: 'drift' }))?.props.hotkey).toBe('d')
-      expect(await ui.find({ key: 'tiles-top' })).toBeUndefined()
+      expect(await ui.find({ key: 'tiles-0-label' })).toBeUndefined()
       await ui.unmount()
     }
   })
@@ -3480,10 +3480,10 @@ describe('knossos mod', () => {
       // Wide, the list stands beside the marked row's detail: the files under the components, the detail framed beside them.
       expect(boxes.some(b => typeof b.key === 'string' && b.key.startsWith('files-head|'))).toBe(true)
       const head = boxes.find(b => typeof b.key === 'string' && b.key.startsWith('hub-head|'))
-      expect(head?.text).toMatch(/in +out +cross +where +/)
+      expect(head?.text).toMatch(/IN +OUT +CROSS +WHERE +/)
       await ui.press({ key: 'row:12' })
       await w.clock.settle()
-      expect(titled(drawn((await ui.find({ key: 'detail' }))?.text ?? ''))).toMatch(/Dependencies used by/)
+      expect(titled(drawn((await ui.find({ key: 'detail' }))?.text ?? ''))).toMatch(/DEPENDENCIES used by/)
       await ui.press({ key: 'back' })
       await ui.unmount()
     }
@@ -3561,12 +3561,12 @@ describe('knossos mod', () => {
     for (const surface of ['terminal', 'desktop'] as const) {
       for (const bodyRows of [24, 80]) {
         const ui = await $.ui.mount({ plugin: 'knossos', surface, component: 'Pane', requestId: 'knossos', props: { ...PANE_PROPS, bodyColumns: 100, scroll: { offset: 0, bodyRows } } })
-        expect(titled((await ui.find({ key: 'health-head' }))?.text)).toMatch(/^Health over time +6 snapshots$/)
-        expect((await ui.find({ key: 'health-0' }))?.text).toMatch(/^ +cycles +[▁-█]+ +3 +1–4 /)
-        expect((await ui.find({ key: 'health-1' }))?.text).toMatch(/^ +gate unreferenced +[▁-█]+ +4 +4–9 /)
+        expect(titled((await ui.find({ key: 'health-head' }))?.text)).toMatch(/^HEALTH OVER TIME +6 snapshots$/)
+        expect((await ui.find({ key: 'health-0' }))?.text).toMatch(/^ +▎ +cycles +[▁-█]+ +3 +1–4 /)
+        expect((await ui.find({ key: 'health-1' }))?.text).toMatch(/^ +▎ +gate unreferenced +[▁-█]+ +4 +4–9 /)
         // The gate's count is named apart from the dead-code tile, which counts the listed candidates.
         expect((await ui.find({ key: 'health-said' }))?.text).toContain("gate unreferenced: the quality gate's count, wider than the dead-code list")
-        expect((await ui.find({ key: 'health-3' }))?.text).toMatch(/^ +diagnostics +▁+ +0 +no change /)
+        expect((await ui.find({ key: 'health-3' }))?.text).toMatch(/^ +▎ +diagnostics +▁+ +0 +no change /)
         expect(await ui.find({ type: 'Raster' })).toBeUndefined()
         expect((await ui.find({ key: 'tiles-0-value' }))?.text).toMatch(/[▁-█]{5}/)
         await ui.unmount()
@@ -3580,12 +3580,12 @@ describe('knossos mod', () => {
     await $.session.start(START)
     await w.clock.settle()
     const ui = await mountPane($)
-    expect(titled((await ui.find({ key: 'session-head' }))?.text)).toMatch(/^This session +nothing changed yet$/)
+    expect(titled((await ui.find({ key: 'session-head' }))?.text)).toMatch(/^THIS SESSION +nothing changed yet$/)
     await edit($, `${ROOT}/src/Router.php`)
     await $.turn.complete(TURN)
     await w.clock.settle()
     expect((await ui.find({ key: 'session-said' }))?.text).toContain('1 file · 41 dependents · 1 test reaches them')
-    expect((await ui.find({ key: 'session-open' }))?.text).toMatch(/^ › +Changes/)
+    expect((await ui.find({ key: 'session-open' }))?.text).toMatch(/^ ▎ +Changes/)
     expect((await ui.find({ key: 'tests' }))?.props.hotkey).toBe('t')
     // The way to Changes has no file: `e` is not offered.
     expect(await ui.find({ key: 'edit' })).toBeUndefined()
@@ -3594,7 +3594,7 @@ describe('knossos mod', () => {
     expect(w.copies.at(-1)?.text).toBe('npx vitest run hooks/lib/band.spec.ts')
     await ui.press({ key: 'open' })
     expect((await ui.find({ key: 'tab:changes-bg' }))?.props.backgroundColor).toBe('selectionBg')
-    expect((await ui.find({ key: 'change-0' }))?.text).toMatch(/^ ›~ src\/Router\.php/)
+    expect((await ui.find({ key: 'change-0' }))?.text).toMatch(/^ ▎~ src\/Router\.php/)
     await ui.press({ key: 'tab:overview' })
     await ui.unmount()
   })
@@ -3625,7 +3625,7 @@ describe('the live watcher', () => {
     expect(w.watcher.starts).toHaveLength(1)
     expect(w.watcher.starts[0]?.slice(2)).toEqual(['watch', ROOT, '--poll-ms=1000'])
     const ui = await mountPane($)
-    expect((await ui.find({ key: 'title' }))?.text).toMatch(/live · \d+s {3}rescan$/)
+    expect((await ui.find({ key: 'title' }))?.text).toMatch(/◍ live · \d+s {2}rescan$/)
     await ui.unmount()
     // Its own ready names the snapshot the dashboard already has: no second load.
     expect(w.dashboardRuns()).toHaveLength(1)
@@ -3643,7 +3643,7 @@ describe('the live watcher', () => {
     w.watchSend({ event: 'scan_completed', mode: 'incremental', snapshot_id: 's2', parsed_files: 1 })
     await w.clock.advance(100)
     expect(w.dashboardRuns()).toHaveLength(2)
-    expect((await ui.find({ key: 'title' }))?.text).toMatch(/live · \d+s {3}rescan$/)
+    expect((await ui.find({ key: 'title' }))?.text).toMatch(/◍ live · \d+s {2}rescan$/)
     await ui.unmount()
   })
 
@@ -3652,7 +3652,7 @@ describe('the live watcher', () => {
     await $.session.start(START)
     await w.clock.settle()
     const ui = await mountPane($)
-    expect((await ui.find({ key: 'title' }))?.text).toMatch(/following · \d+s {3}rescan$/)
+    expect((await ui.find({ key: 'title' }))?.text).toMatch(/◍ following · \d+s {2}rescan$/)
     w.watchSend({ event: 'snapshot', snapshot_id: 's9' })
     await w.clock.advance(100)
     expect(w.dashboardRuns()).toHaveLength(2)
@@ -3794,7 +3794,7 @@ describe('the live watcher', () => {
     await $.session.start(START)
     await w.clock.settle()
     const ui = await mountPane($)
-    expect((await ui.find({ key: 'title' }))?.text).toMatch(/live · \d+s {3}rescan$/)
+    expect((await ui.find({ key: 'title' }))?.text).toMatch(/◍ live · \d+s {2}rescan$/)
     await $.session.end({ reason: 'resume', sessionId: 'x', resume: { id: 'x' } } as never)
     await w.clock.settle()
     // Nothing watches now: the header says so at once, and a brief in the gap scans for itself.
@@ -3807,7 +3807,7 @@ describe('the live watcher', () => {
     // The resumed session is watched again, from the next tick.
     await w.clock.advance(1_100)
     expect(w.watcher.starts).toHaveLength(2)
-    expect((await ui.find({ key: 'title' }))?.text).toMatch(/live · \d+s {3}rescan$/)
+    expect((await ui.find({ key: 'title' }))?.text).toMatch(/◍ live · \d+s {2}rescan$/)
     await ui.unmount()
   })
 
@@ -3839,7 +3839,7 @@ describe('the live watcher', () => {
     await $.session.start(START)
     await w.clock.settle()
     const ui = await mountPane($)
-    expect((await ui.find({ key: 'title' }))?.text).toMatch(/live · \d+s {3}rescan$/)
+    expect((await ui.find({ key: 'title' }))?.text).toMatch(/◍ live · \d+s {2}rescan$/)
     await ui.unmount()
   })
 
@@ -3874,7 +3874,7 @@ describe('the live watcher', () => {
   })
 
   const LEDGER = JSON.stringify({
-    status: 'ok',
+    ...ledgerFacts, status: 'ok',
     path: ROOT,
     project_root: ROOT,
     project_id: 'p1',
@@ -3928,7 +3928,7 @@ describe('the live watcher', () => {
   })
 
   test("a scan record that does not reach back to the session's start says so with the date, and lists every change since the oldest point it holds", async ($, on) => {
-    const reached = JSON.stringify({ ...(JSON.parse(LEDGER) as object), complete: false, reached: { snapshot_id: 's1b', at: 1_791_100_000 } })
+    const reached = JSON.stringify({ ...(JSON.parse(LEDGER) as object), answer: stopped, sections: { history: { state: 'partial', reasons: ['history_gap'] } }, reached: { snapshot_id: 's1b', at: 1_791_100_000 } })
     const w = world(on, { dashboard: [{ stdout: paneDashboard() }], watch: [[READY]], ledger: [{ stdout: reached }] })
     await $.session.start(START)
     await w.clock.settle()
@@ -3947,7 +3947,7 @@ describe('the live watcher', () => {
   })
 
   test("a scan record from an older knossos that names no point it reaches falls back to the turns, with the session's start date", async ($, on) => {
-    const older = JSON.stringify({ ...(JSON.parse(LEDGER) as object), complete: false, files: {}, tests: [] })
+    const older = JSON.stringify({ ...(JSON.parse(LEDGER) as object), answer: stopped, sections: { history: { state: 'partial', reasons: ['history_gap'] } }, files: {}, tests: [] })
     const w = world(on, { dashboard: [{ stdout: paneDashboard() }], watch: [[READY]], ledger: [{ stdout: older }] })
     await $.session.start(START)
     await w.clock.settle()
@@ -4132,7 +4132,7 @@ describe('the live watcher', () => {
       expect(code?.props).toMatchObject({ format: 'diff', path: 'src/Router.php', wrap: 'truncate-end' })
       expect(code?.props.source).toBe('@@ -3,3 +3,4 @@ final class Router\n {\n-    // old\n+    // new\n+    // more\n }')
       const text = (await ui.findAll({ type: 'Text' })).map(t => t.text).join('\n')
-      expect(text).toContain('Changed since the session began')
+      expect(text).toContain('CHANGED SINCE THE SESSION BEGAN')
       expect(text).toMatch(/\+2[\s\S]*−1/)
       // Below the files that depend on it.
       const keys = (await ui.findAll({})).map(e => e.key).filter((k): k is string => k !== undefined)
@@ -4338,7 +4338,7 @@ describe('the live watcher', () => {
 
   test("a deleted file's detail still shows its change, whole as removed, and a new snapshot reads it again", async ($, on) => {
     const gone = JSON.stringify({ ...(JSON.parse(ROUTER_DIFF) as object), kind: 'deleted', diff: '@@ -1,2 +0,0 @@\n-<?php\n-final class Router {}\n' })
-    const notFound = JSON.stringify({ status: 'not-found', path: `${ROOT}/src/Router.php`, file: null })
+    const notFound = JSON.stringify({ ...paneFacts, status: 'not-found', path: `${ROOT}/src/Router.php`, file: null })
     const later = paneDashboard({ snapshot_id: 's3' })
     const w = world(on, { dashboard: [{ stdout: paneDashboard() }, { stdout: paneDashboard({ snapshot_id: 's2' }) }, { stdout: later }], watch: [[READY]], ledger: [{ stdout: LEDGER }], head: [{ stdout: HEAD }], diff: [{ stdout: gone }], file: [{ stdout: notFound }] })
     await $.session.start(START)
@@ -4433,9 +4433,9 @@ describe("the pane's header, marked rows, hover cards and heat map cells", () =>
       const ui = await wide($, surface)
       const title = (await ui.find({ key: 'title' }))?.text ?? ''
       // The width gauge sits before the pill while there is room for it.
-      expect(title).toMatch(/^ {2}repo {2}feat\/pane · 0123456 {3}PHP {3}TS +(wide ━+▮ +\d+ +)?fresh 1s {3}rescan$/)
-      const pill = (await ui.findAll({ type: 'Text' })).find(t => t.text === ' fresh 1s ')
-      expect(pill?.props).toMatchObject({ backgroundColor: 'success', color: 'inverseText', bold: true })
+      expect(title).toMatch(/^ {2}宮 {2}knossos {2}repo {2}feat\/pane · 0123456 {2}PHP TS +(wide ━+▮ +\d+ +)?● fresh 1s {2}rescan$/)
+      const pill = (await ui.findAll({ type: 'Text' })).find(t => t.text === '● fresh 1s')
+      expect(pill?.props).toMatchObject({ color: 'success', bold: true })
       await ui.unmount()
     }
     expect(w.headRuns()).toHaveLength(1)
@@ -4450,12 +4450,12 @@ describe("the pane's header, marked rows, hover cards and heat map cells", () =>
     await $.session.start(START)
     await w.clock.settle()
     for (const surface of ['terminal', 'desktop'] as const) {
-      // Tall enough for everything: blank rows above the name, between it and the tabs, and before the rule; the bar the last row of the pane.
+      // Tall enough for everything: blank rows between the name and the tabs, and between them and the page; the bar the last row of the pane.
       const tall = await $.ui.mount({ plugin: 'knossos', surface, component: 'Pane', requestId: 'knossos', props: { ...WIDE, scroll: { offset: 0, bodyRows: 80 } } })
       // On Hubs, whose list gives rows back to a short pane.
       await tall.press({ key: 'tab:hubs' })
       const rows = ((await tall.find({ key: 'pane' }))!.children as { key?: unknown; props?: { key?: unknown; position?: unknown } }[]).filter(c => c.props?.position !== 'absolute').map(c => String(c.key ?? c.props?.key))
-      expect(rows.slice(0, 6)).toEqual(['head-top', 'title', 'head-gap', 'tabs', 'head-end', 'head-rule'])
+      expect(rows.slice(0, 6)).toEqual(['title', 'head-gap', 'tabs', 'gap-hubs|peek-gap-detail', 'hubs-head|peek-detail-above', 'hubs-under|peek-detail-head'])
       expect(rows).toHaveLength(80)
       expect(rows.at(-1)).toBe('keys')
       expect(await tall.find({ key: 'bar' })).toBeUndefined()
@@ -4484,11 +4484,11 @@ describe("the pane's header, marked rows, hover cards and heat map cells", () =>
     await $.session.start(START)
     await w.clock.settle()
     const ui = await wide($)
-    expect((await ui.find({ key: 'title' }))?.text).toMatch(/^ +repo +(wide ━+▮ +\d+ +)?fresh 1s {3}rescan$/)
+    expect((await ui.find({ key: 'title' }))?.text).toMatch(/^ +宮 +(knossos +)?repo +(wide ━+▮ +\d+ +)?● fresh 1s {2}rescan$/)
     await ui.press({ key: 'tab:hubs' })
     await ui.press({ key: 'open' })
     await w.clock.settle()
-    expect((await ui.find({ key: 'title' }))?.text).toMatch(/^ +repo › Hubs › Router +(wide ━+▮ +\d+ +)?fresh 1s {3}rescan$/)
+    expect((await ui.find({ key: 'title' }))?.text).toMatch(/^ +宮 +(knossos +)?repo › Hubs › Router +(wide ━+▮ +\d+ +)?● fresh 1s {2}rescan$/)
     await ui.unmount()
   })
 
@@ -4499,11 +4499,11 @@ describe("the pane's header, marked rows, hover cards and heat map cells", () =>
     for (const surface of ['terminal', 'desktop'] as const) {
       const ui = await wide($, surface)
       await ui.press({ key: 'tab:hubs' })
-      expect((await ui.find({ key: 'row:0-bg' }))?.props.backgroundColor).toBe('userMessageBackground')
+      expect((await ui.find({ key: 'row:0-bg' }))?.props.backgroundColor).toBe('selectionBg')
       expect(await ui.find({ key: 'row:1-bg' })).toBeUndefined()
       await ui.press({ key: 'down' })
       expect(await ui.find({ key: 'row:0-bg' })).toBeUndefined()
-      expect((await ui.find({ key: 'row:1-bg' }))?.props.backgroundColor).toBe('userMessageBackground')
+      expect((await ui.find({ key: 'row:1-bg' }))?.props.backgroundColor).toBe('selectionBg')
       await ui.press({ key: 'tab:overview' })
       await ui.unmount()
     }
@@ -4541,7 +4541,7 @@ describe("the pane's header, marked rows, hover cards and heat map cells", () =>
   test('the marked heat map cell is read on a timer, spelled out, and l steps it to the next dependency', async ($, on) => {
     const couplings = (from: string, to: string, edges: number) =>
       JSON.stringify({
-        status: 'ok',
+        ...paneFacts, status: 'ok',
         from,
         to,
         snapshot_id: 's1',
@@ -4588,7 +4588,7 @@ describe("the pane's header, marked rows, hover cards and heat map cells", () =>
 
   test("the Changes tab draws the session's scans as a timeline over the files", async ($, on) => {
     const ledger = JSON.stringify({
-      status: 'ok',
+      ...ledgerFacts, status: 'ok',
       since: 's1',
       snapshot_id: 's3',
       complete: true,
@@ -4619,7 +4619,7 @@ describe("the pane's header, marked rows, hover cards and heat map cells", () =>
 describe('round 13: churn, blast radius, routes, notifications and notes', () => {
   const ringItem = (name: string, tested: boolean) => ({ name, canonical_name: `App\\${name}`, kind: 'class', path: `src/${name}.php`, line: 3, boundary: 'Core', tested })
   const RINGS = JSON.stringify({
-    status: 'ok',
+    ...paneFacts, status: 'ok',
     component: { name: 'Greeter', canonical_name: 'App\\Greeter', kind: 'class', boundary: 'Core' },
     truncated: false,
     rings: [
@@ -4630,7 +4630,7 @@ describe('round 13: churn, blast radius, routes, notifications and notes', () =>
   })
 
   test('the Churn tab reads the history while open, once per commit the checkout is at, and opens what it ranks', async ($, on) => {
-    const churned = JSON.stringify({ status: 'ok', days: 30, head: 'a'.repeat(40), commits: 12, truncated: false, files: [{ path: 'src/Http/Router.php', commits: 9, dependents: 12, score: 108, boundary: 'Http' }, { path: 'src/Core/Kernel.php', commits: 3, dependents: 2, score: 6, boundary: 'Core' }] })
+    const churned = JSON.stringify({ ...paneFacts, status: 'ok', days: 30, head: 'a'.repeat(40), commits: 12, truncated: false, files: [{ path: 'src/Http/Router.php', commits: 9, dependents: 12, score: 108, boundary: 'Http' }, { path: 'src/Core/Kernel.php', commits: 3, dependents: 2, score: 6, boundary: 'Core' }] })
     const head = (rev: string) => ({ stdout: JSON.stringify({ status: 'ok', rev, branch: 'main' }) })
     const w = world(on, { dashboard: [{ stdout: issuesDashboard() }], churn: [{ stdout: churned }], head: [head('a'.repeat(40)), head('a'.repeat(40)), head('b'.repeat(40))], file: [{ stdout: fileDetailOf('src/Http/Router.php') }] })
     await $.session.start(START)
@@ -4643,7 +4643,7 @@ describe('round 13: churn, blast radius, routes, notifications and notes', () =>
     await w.clock.settle()
     expect(w.churnRuns()).toHaveLength(1)
     const text = drawn((await ui.find({ key: 'pane' }))?.text ?? '')
-    expect(titled(text)).toMatch(/Churn hotspots 2 files · by commits × dependents/)
+    expect(titled(text)).toMatch(/CHURN HOTSPOTS 2 files · by commits × dependents/)
     expect(text).toMatch(/1 src\/Http\/\s*Router\.php/)
     // Kept for the commit: another visit, or a turn that left the checkout where it was, reads nothing.
     await ui.press({ key: 'tab:overview' })
@@ -4653,7 +4653,7 @@ describe('round 13: churn, blast radius, routes, notifications and notes', () =>
     // The marked file opens as its detail.
     await ui.press({ key: 'row:0' })
     await w.clock.settle()
-    expect(w.fileRuns().at(-1)?.at(-1)).toBe('src/Http/Router.php')
+    expect(w.fileRuns().at(-1)?.at(4)).toBe('src/Http/Router.php')
     await ui.press({ key: 'back' })
     await $.turn.complete(TURN)
     await w.clock.settle()
@@ -4693,9 +4693,9 @@ describe('round 13: churn, blast radius, routes, notifications and notes', () =>
   })
 
   test('p picks where a route ends in the finder and draws it; b goes back to the detail it began on', async ($, on) => {
-    const found = JSON.stringify({ status: 'ok', query: 'kern', truncated: false, results: [{ type: 'file', name: 'src/Core/Kernel.php', canonical_name: 'src/Core/Kernel.php', kind: 'file', path: 'src/Core/Kernel.php', line: null, boundary: 'Core' }, { type: 'component', name: 'Kernel', canonical_name: 'App\\Core\\Kernel', kind: 'class', path: 'src/Core/Kernel.php', line: 4, boundary: 'Core' }] })
+    const found = JSON.stringify({ ...paneFacts, status: 'ok', query: 'kern', truncated: false, results: [{ type: 'file', name: 'src/Core/Kernel.php', canonical_name: 'src/Core/Kernel.php', kind: 'file', path: 'src/Core/Kernel.php', line: null, boundary: 'Core' }, { type: 'component', name: 'Kernel', canonical_name: 'App\\Core\\Kernel', kind: 'class', path: 'src/Core/Kernel.php', line: 4, boundary: 'Core' }] })
     const node = (name: string) => ({ name, canonical_name: `App\\${name}`, kind: 'class', boundary: 'Core' })
-    const routed = JSON.stringify({ status: 'ok', from: node('Greeter'), to: node('Kernel'), reversed: false, truncated: false, routes: [{ nodes: [node('Greeter'), node('Router'), node('Kernel')], hops: [{ kind: 'calls', confidence: 'certain', path: 'src/Greeter.php', line: 7 }, { kind: 'constructs', confidence: 'certain', path: 'src/Router.php', line: 9 }] }] })
+    const routed = JSON.stringify({ ...paneFacts, status: 'ok', from: node('Greeter'), to: node('Kernel'), reversed: false, truncated: false, routes: [{ nodes: [node('Greeter'), node('Router'), node('Kernel')], hops: [{ kind: 'calls', confidence: 'certain', path: 'src/Greeter.php', line: 7 }, { kind: 'constructs', confidence: 'certain', path: 'src/Router.php', line: 9 }] }] })
     const w = world(on, { dashboard: [{ stdout: paneDashboard() }], detail: [{ stdout: fullDetailOf('Greeter') }], search: [{ stdout: found }], route: [{ stdout: routed }] })
     await $.session.start(START)
     await w.clock.settle()
@@ -4723,8 +4723,8 @@ describe('round 13: churn, blast radius, routes, notifications and notes', () =>
     await ui.press({ key: 'back' })
     await w.clock.settle()
     const back = drawn((await ui.find({ key: 'detail' }))?.text ?? '')
-    expect(back).toMatch(/Overview › Greeter +(medium ━*▮─* wide +\d+\/131 +)?fresh/)
-    expect(back).not.toContain('Route ›')
+    expect(back).toMatch(/Overview › Greeter +(medium ━*▮─* wide +\d+\/131 +)?● fresh/)
+    expect(back).not.toContain('Route ▎')
     await ui.unmount()
   })
 
@@ -4798,7 +4798,7 @@ describe('a turn that changed files only through the shell', () => {
   const violation = { policy_id: 'no-http-in-domain', source: 'src/Domain/A.php', target: 'src/Http/B.php', source_boundaries: [], target_boundaries: [] }
   const shelled = brief({ changed_files: ['src/Domain/A.php'], impact: {}, policy: { status: 'evaluated', total: 1, violations: [violation], truncated: false } })
   /** The scan ledger once the watcher took the command's change in: one file, changed by the scan that made s2. */
-  const ledger = JSON.stringify({ status: 'ok', since: 's1', complete: true, files: { 'src/Domain/A.php': { status: 'changed', dependents: 1, boundaries: [], boundary: null, scans: ['s2'] } }, files_truncated: false, tests: [], tests_truncated: false })
+  const ledger = JSON.stringify({ ...ledgerFacts, status: 'ok', since: 's1', complete: true, files: { 'src/Domain/A.php': { status: 'changed', dependents: 1, boundaries: [], boundary: null, scans: ['s2'] } }, files_truncated: false, tests: [], tests_truncated: false })
 
   test('a file a Bash command wrote while the watcher ran is briefed at the turn end, and its violation reaches the model', async ($, on) => {
     const w = world(on, { watch: [[READY]], bashMs: 1_000, brief: [{ stdout: shelled }], ledger: [{ stdout: ledger }], appendRows: true })

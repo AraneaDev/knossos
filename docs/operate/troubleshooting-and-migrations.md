@@ -28,7 +28,44 @@ Do not repeatedly force full mode as a substitute for investigating a stable
 diagnostic. Normal operation should use `auto`, which verifies fingerprints and
 selects safe incremental work.
 
-### What an incremental scan reuses
+## Client repair
+
+For a missing or non-executable MCP launcher, run these checks as the
+profile owner from the intended Knossos source checkout. Automatic repair
+requires its executable `tools/mcp-serve`. The packaged native release uses
+a different launcher layout and reports `manual` for a stale checkout command.
+Substitute `claude` for `codex` to inspect a Claude Code repair.
+
+```sh
+./bin/knossos doctor --clients --json
+./bin/knossos repair-client codex --json
+```
+
+The second command previews a single change. Automatic repair covers a
+missing checkout `tools/mcp-serve` command with explicit data and roots
+paths in recognized user settings. It needs Python 3.11+ and POSIX ownership
+checks. For a permission error, check the executable and directory access.
+Handle custom commands, installed wrappers, remote endpoints, project
+registrations and ambiguous settings manually. Diagnosis never runs a
+custom launcher.
+
+After reviewing the preview, close clients and settings editors. If you
+authorize the replacement, run `./bin/knossos repair-client codex --execute --json`.
+It saves a private backup beside the profile and checks the new command
+in isolation. Keep the reported backup name private. A `restored` result
+means verification failed and the original settings are back. On
+`conflict`, inspect both versions before retrying.
+
+To undo a repair, close the client and save a private copy of the current
+profile. Compare it locally with the reported `.knossos-*.bak` file beside
+`~/.claude.json` or `$CODEX_HOME/config.toml` (default
+`~/.codex/config.toml`). If only the launcher changed, copy the backup
+contents back to the original file, preserving private permissions. If
+other settings changed, restore only the original command. Check any
+custom ACLs separately. Run doctor again and
+[verify in a new session](../agents/clients.md#check-a-fresh-connection).
+
+## What an incremental scan reuses
 
 An incremental scan produces the same graph a full scan of the same files
 would. It rescans every changed file, and every cached file that read a changed

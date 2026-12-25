@@ -41,6 +41,7 @@ cat > "$BARE/claude" <<'CLAUDE'
 line='call'
 for a in "$@"; do line="$line [$a]"; done
 printf '%s\n' "$line" >> "$CLAUDE_LOG"
+if [ "${FAIL_MCP_ADD:-}" = 1 ] && [ "$1" = mcp ]; then exit 1; fi
 CLAUDE
 chmod +x "$BARE/claude"
 CLAUDE_LOG="$WORK/claude.log"
@@ -225,6 +226,22 @@ if grep -qxF "        \"$PROJECT\"" "$INST2/roots.json" 2>/dev/null && ! grep -q
 else
     fail "allow-root: $(cat "$INST2/roots.json" 2>&1), $(calls)"
 fi
+
+# Either fallback command must register exactly the same environment as an automatic install.
+for reason in absent failed; do
+    reset_docker
+    fallback="$WORK/user's fallback $reason"
+    if [ "$reason" = absent ]; then mv "$BARE/claude" "$BARE/claude.off"; fi
+    out=$(FAIL_MCP_ADD=1 ci "$fallback" --version=1.0.0 --no-roots); status=$?
+    if [ "$reason" = absent ]; then mv "$BARE/claude.off" "$BARE/claude"; fi
+    hint=$(printf '%s\n' "$out" | sed -n 's/^.*\(claude mcp add .*\)$/\1/p')
+    : > "$CLAUDE_LOG"
+    if [ "$status" -eq 0 ] && [ -n "$hint" ] && PATH="$BARE" sh -c "$hint"; then
+        expect_claude "call [mcp] [add] [knossos] [-s] [user] [-e] [KNOSSOS_DATA_DIR=$fallback/data dir] [-e] [KNOSSOS_ROOTS_FILE=$fallback/install dir/roots.json] [--] [$fallback/bin dir/knossos] [serve]" "the Claude fallback preserves data and roots paths ($reason)"
+    else
+        fail "Claude fallback ($reason): $out"
+    fi
+done
 
 # ---- refusals that change nothing -------------------------------------------------------------
 

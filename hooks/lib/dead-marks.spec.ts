@@ -32,14 +32,14 @@ const head = (title: string) => (d: Dashboard, columns: number): string | undefi
   rows(d, columns)
     .map(plainText)
     .find(l => l.includes(title))
-const deadHead = head('Dead code')
-const markedHead = head('Marked, not counted')
+const deadHead = head('DEAD CODE')
+const markedHead = head('MARKED, NOT COUNTED')
 
 describe('marked dead code', () => {
   it('keeps the Dead code card to the candidates: its note counts only them', () => {
     // Wide, the marks' card stands beside it on the same line: only the Dead code card's own part is read.
-    const own = deadHead(dash(), 300)!.split('Marked, not counted')[0]
-    expect(own).toMatch(/Dead code +9 · ● 2 probable · ◐ 1 tests only · first 2 · m method/)
+    const own = deadHead(dash(), 300)!.split('MARKED, NOT COUNTED')[0]
+    expect(own).toMatch(/DEAD CODE +9 · ◕ 2 probable · ◐ 1 tests only · first 2 · m method/)
     expect(own).not.toMatch(/intentional|false positive|lost/)
     const dead = rows(dash(), 120).filter(r => /^dead-\d+$/.test(r.key)).map(plainText)
     expect(dead).toHaveLength(2)
@@ -47,9 +47,9 @@ describe('marked dead code', () => {
   })
 
   it('gives the marks a card of their own, its title counting what they hid', () => {
-    expect(markedHead(dash(), 120)).toMatch(/Marked, not counted +✓ 3 intentional · ≠ 1 false positive · ▲ 1 lost$/)
+    expect(markedHead(dash(), 120)).toMatch(/MARKED, NOT COUNTED +✓ 3 intentional · ≠ 1 false positive · ▲ 1 lost$/)
     // Too narrow for the counts, the card still says what it is.
-    expect(markedHead(dash(), 40)).toMatch(/Marked, not counted/)
+    expect(markedHead(dash(), 40)).toMatch(/MARKED, NOT COUNTED/)
   })
 
   it('lists each mark in that card, marked by its kind and followed by its note, lost ones first', () => {
@@ -72,7 +72,7 @@ describe('marked dead code', () => {
     // The marker on a mark is drawn in the marks' card, each row pressing its own place in the walk.
     const onMark = issueRows(issuesInput(dash()), 3, 120)
     expect(findRow(onMark, 'marked-1')!.segments.find(s => s.press)?.press?.id).toBe('row:3')
-    expect(plainText(findRow(onMark, 'marked-1')!)).toMatch(/^›/)
+    expect(plainText(findRow(onMark, 'marked-1')!)).toMatch(/^▎/)
   })
 
   it('fits every width with marks listed', () => {

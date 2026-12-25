@@ -35,7 +35,7 @@ describe('the Churn tab', () => {
 
   it('ranks the files by commits times dependents, the nine highest by their rank, each opening its file', () => {
     const t = text(state(answer(12)))
-    expect(t).toMatch(/Churn hotspots +12 files · by commits × dependents/)
+    expect(t).toMatch(/CHURN HOTSPOTS +12 files · by commits × dependents/)
     expect(t).toMatch(/1 src\/a\/rather\/deep\/directory\/Service0\.php .* 30 +300/)
     expect(t).toMatch(/9 src\/a\/rather\/deep\/directory\/Service8\.php/)
     // The tenth has no rank: only nine are marked on the scatter.

@@ -9,7 +9,7 @@ namespace Knossos\Scan;
  * every owner that must be rebuilt.
  *
  * A rebuilt owner counts as a change to its own file, and so queues its
- * readers, unless its scanner's reads name every file its facts came from or
+ * readers, unless the owner has complete direct reads or
  * the cache holds its surface, which the scan compares once the file is
  * rebuilt ({@see SurfaceChanges}). The
  * walk holds what it has visited, so each owner, read group and scanner is
@@ -41,7 +41,7 @@ final class InvalidationWalk
     /** @var array<string, true> scanners rebuilt whole */
     private array $rebuiltScanners = [];
 
-    /** @param array<string, true> $directReads scanner ids whose rebuilt owners do not count as a change to their own file */
+    /** @param array<string, true> $directReads scanner ids whose owners with complete reads can skip propagation */
     public function __construct(
         private readonly CachedReads $cached,
         private readonly ReadIndex $index,
@@ -58,10 +58,12 @@ final class InvalidationWalk
             return false;
         }
         $this->invalidated[$owner] = true;
-        $ownPath = $this->cached->rows[$owner]['file_path'];
-        $scanner = $this->cached->rows[$owner]['scanner_id'];
-        if (!isset($this->directReads[$scanner]) && ($this->cached->rows[$owner]['surface'] ?? null) === null) {
-            $this->change($ownPath);
+        $row = $this->cached->rows[$owner];
+        $scanner = $row['scanner_id'];
+        // An inferred Rust module can re-export a different item when its declaring root changes.
+        $direct = isset($this->directReads[$scanner]) && !($row['reads_incomplete'] ?? false);
+        if (!$direct && ($row['surface'] ?? null) === null) {
+            $this->change($row['file_path']);
         }
         $this->dueIncomplete($scanner);
 

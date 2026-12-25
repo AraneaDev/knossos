@@ -122,8 +122,14 @@ final readonly class WorkerExecutionPolicy
     }
     /** The resource caps applied to a worker process. */
 
-    public function limits(): WorkerLimits
+    public function limits(?string $language = null): WorkerLimits
     {
+        // Dense Rust implementations can produce a single 3.1 MB contribution
+        // from 246 KB of source. Splitting a batch cannot divide one file.
+        if ($language === 'rust') {
+            return new WorkerLimits(requestTimeoutMs: $this->requestTimeoutMs, maxLineBytes: 4_000_000);
+        }
+
         return new WorkerLimits(requestTimeoutMs: $this->requestTimeoutMs);
     }
 
@@ -145,6 +151,7 @@ final readonly class WorkerExecutionPolicy
             'request_timeout_ms' => $limits->requestTimeoutMs,
             'maximum_request_timeout_ms' => self::MAX_REQUEST_TIMEOUT_MS,
             'max_line_bytes' => $limits->maxLineBytes,
+            'rust_max_line_bytes' => $this->limits('rust')->maxLineBytes,
             'max_output_bytes' => $limits->maxOutputBytes,
             'max_stderr_bytes' => $limits->maxStderrBytes,
             'max_scan_batch_halvings' => self::MAX_SCAN_BATCH_HALVINGS,

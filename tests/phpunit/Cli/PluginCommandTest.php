@@ -471,7 +471,7 @@ final class PluginCommandTest extends KnossosTestCase
     {
         $root = self::repositoryRoot();
         $found = glob($root . '/hooks/register.tsx') ?: [];
-        foreach (['/hooks/lib', '/hooks/mod'] as $directory) {
+        foreach (['/hooks/kit', '/hooks/lib', '/hooks/mod'] as $directory) {
             $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root . $directory, \FilesystemIterator::SKIP_DOTS));
             foreach ($files as $file) {
                 $found[] = $file->getPathname();
@@ -495,7 +495,7 @@ final class PluginCommandTest extends KnossosTestCase
      */
     private static function isModSource(string $path): bool
     {
-        return preg_match('~^/hooks/(register\.tsx|lib/.+\.ts|mod/.+\.tsx?)$~', $path) === 1;
+        return preg_match('~^/hooks/(register\.tsx|kit/.+\.(ts|json)|lib/.+\.ts|mod/.+\.tsx?)$~', $path) === 1;
     }
 
     /**

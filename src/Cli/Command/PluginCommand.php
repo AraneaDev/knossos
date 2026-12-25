@@ -41,7 +41,7 @@ final class PluginCommand implements CliCommand
     private const STALE_SKILLS = ['/skills/knossos', '/skills/ask-the-graph'];
 
     /** The directories a materialised plugin needs, in creation order. */
-    private const DIRECTORIES = ['/.claude-plugin', '/hooks', '/hooks/lib', '/hooks/mod', '/hooks/scripts', '/skills', '/skills/graph', '/types'];
+    private const DIRECTORIES = ['/.claude-plugin', '/hooks', '/hooks/kit', '/hooks/lib', '/hooks/mod', '/hooks/scripts', '/skills', '/skills/graph', '/types'];
 
     /**
      * Copied verbatim from the installation root into a materialised plugin,

@@ -1,3 +1,4 @@
+import { paneFacts } from '../__tests__/coverage'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { AllowState, Dashboard, RescanState } from '../../types'
 import { NO_CHANGES } from '../lib/session-changes'
@@ -9,7 +10,7 @@ import { mod, reset } from './state'
 const ROOT = '/work/app'
 const options = { fanInThreshold: 20, enforcePolicies: true, agentNotes: true, watch: false, watchPollMs: 1000, notifications: true }
 const GRAPH = {
-    status: 'ok',
+    ...paneFacts, status: 'ok',
     path: ROOT,
     project_root: ROOT,
     project_id: 'p1',

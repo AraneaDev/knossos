@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 /// This worker's own semantic version, independent of the core's `version.txt`.
-pub const VERSION: &str = "0.7.2";
+pub const VERSION: &str = "0.7.3";
 
 /// The core protocol version this worker speaks.
 pub const PROTOCOL_VERSION: &str = "1.0";
@@ -156,4 +156,8 @@ pub struct Contribution {
     /// probed and not found. Serialises as `{}` when the file read nothing
     /// beyond itself.
     pub reads: BTreeMap<String, Option<String>>,
+    /// The listed reads cannot cover every future change in module placement.
+    /// The core must revisit this owner when Rust inputs change.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub reads_partial: bool,
 }

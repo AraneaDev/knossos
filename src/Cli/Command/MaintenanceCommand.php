@@ -25,7 +25,7 @@ final class MaintenanceCommand implements CliCommand
     public function allowedOptions(string $command): array
     {
         return match ($command) {
-            'doctor' => ['db', 'json'],
+            'doctor' => ['db', 'json', 'clients'],
             'remove-project', 'move-project' => ['db', 'json', 'execute'],
             'export-notes' => ['db', 'json', 'file'],
             'import-notes' => ['db', 'json', 'file', 'execute'],
@@ -55,6 +55,18 @@ final class MaintenanceCommand implements CliCommand
      */
     private function doctor(array $options, CliCommandContext $context): int
     {
+        if ($context->options->flag($options, 'clients')) {
+            $clients = DoctorService::clients($context->installationRoot(), $context->databasePath());
+            $lines = [];
+            foreach ($clients['clients'] as $name => $details) {
+                $lines[] = $name . ' (user)';
+                foreach ($details as $field => $value) {
+                    $lines[] = sprintf('  %s: %s', $field, $value ?? 'unknown');
+                }
+            }
+            $context->output($clients, $context->options->flag($options, 'json'), implode("\n", $lines));
+            return $clients['ok'] ? CliCommand::EXIT_OK : CliCommand::EXIT_GATE_FAILED;
+        }
         $report = (new DoctorService($context->database(), $context->installationRoot(), $context->databasePath()))->run();
         $text = ($report['ok'] ? 'Knossos doctor: healthy' : 'Knossos doctor: problems found')
             . ($report['warnings'] > 0 ? sprintf(', %d warning(s)', $report['warnings']) : '') . "\n";

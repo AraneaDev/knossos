@@ -451,21 +451,31 @@ choose_root() {
 # Register the MCP server with Claude Code, pointing at the launcher. Without a
 # claude on PATH, say how to do it later.
 register_mcp() {
+    log "For optional Codex or generic MCP setup, use $LAUNCHER with argument serve, KNOSSOS_DATA_DIR=$DATA_DIR and KNOSSOS_ROOTS_FILE=$ROOTS_FILE."
+    log 'Restart the client and confirm server_info in a fresh session.'
+    # The roots file governs. Use exactly the same arguments in the manual command.
+    set -- "$NAME" -s "$SCOPE" -e "KNOSSOS_DATA_DIR=$DATA_DIR" -e "KNOSSOS_ROOTS_FILE=$ROOTS_FILE" -- "$LAUNCHER" serve
     if command -v claude >/dev/null 2>&1; then
         say 'Registering the MCP server with Claude Code...'
-        claude mcp remove "$NAME" -s "$SCOPE" >/dev/null 2>&1 </dev/null || true
-        # No --allow-root: the roots file governs. KNOSSOS_ROOTS_FILE is set
-        # too, so the server reads the file named here.
-        if claude mcp add "$NAME" -s "$SCOPE" \
-            -e "KNOSSOS_DATA_DIR=$DATA_DIR" -e "KNOSSOS_ROOTS_FILE=$ROOTS_FILE" -- \
-            "$LAUNCHER" serve </dev/null; then
+        # An existing registration may be custom. Never remove it to make room.
+        if claude mcp add "$@" </dev/null; then
             log "registered as '$NAME' (scope: $SCOPE)"
-        else
-            warn "registering the MCP server failed; run: claude mcp add $NAME -s $SCOPE -- \"$LAUNCHER\" serve"
+            return
         fi
+        message='registering the MCP server failed. To retry, run'
+        reporter=warn
     else
-        log "Claude CLI not found; register the MCP server later with: claude mcp add $NAME -s $SCOPE -- \"$LAUNCHER\" serve"
+        message='Claude CLI not found. To register the MCP server later, run'
+        reporter=log
     fi
+    hint='claude mcp add'
+    for argument do
+        case "$argument" in
+            *[!A-Za-z0-9._-]*) hint="$hint '$(printf '%s' "$argument" | sed "s/'/'\\\\''/g")'" ;;
+            *) hint="$hint $argument" ;;
+        esac
+    done
+    "$reporter" "$message $hint"
 }
 
 # The PATH hint and the last line, for both modes.

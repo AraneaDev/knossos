@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use InvalidArgumentException;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use PDO;
 
 /**
@@ -75,7 +77,7 @@ final readonly class FileMetricsQueryService extends AbstractArchitectureQuerySe
             'line_count' => (int) $row['line_count'],
         ], $statement->fetchAll());
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             sprintf('%d of %d files by %s %s.', count($files), $total, $sortBy, $order),
@@ -88,9 +90,12 @@ final readonly class FileMetricsQueryService extends AbstractArchitectureQuerySe
                 'sort_by' => $sortBy,
                 'order' => $order,
             ],
-            [],
-            [],
-            $offset + count($files) < $total,
+            evidence: [],
+            warnings: [],
+            truncated: $offset + count($files) < $total,
+            answer: Answer::complete(),
+            presentation: QueryCoverage::lists(['files' => $files], ['files' => $total]),
+            bounds: ['limit' => $limit, 'offset' => $offset],
         );
     }
 

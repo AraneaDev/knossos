@@ -1,3 +1,4 @@
+import { paneFacts } from '../__tests__/coverage'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Dashboard, KnossosView } from '../../types'
 import { BASELINES_KEY } from '../lib/baseline'
@@ -15,7 +16,7 @@ type Hub = { name: string; canonical_name: string; kind: string; in_degree: numb
 
 const dashboard = (snapshot: string | null, over: { cycles?: Cycle[]; hubs?: Hub[] } = {}): Dashboard =>
     ({
-        status: 'ok',
+        ...paneFacts, status: 'ok',
         path: ROOT,
         project_root: ROOT,
         project_id: 'p1',
@@ -215,6 +216,14 @@ describe('refreshing the dashboard', () => {
         expect(values.get('refresh')).toEqual({ fetchedAt: 7, failed: true })
     })
 
+    it('keeps the previous snapshot and its age when an incompatible refresh asks for an upgrade', async () => {
+        const old = dashboard('s0')
+        const over = fakePort({ dashboard: old, refresh: { fetchedAt: 7, failed: false } }, { dashboard: json({ ...dashboard('s2'), pane_format: 1 }) })
+        await expect(refreshDashboard(over.io)).resolves.toBe(false)
+        expect(over.values.get('dashboard')).toBe(old)
+        expect(over.values.get('refresh')).toEqual({ fetchedAt: 7, failed: true, upgrade: expect.stringMatching(/upgrade/i) })
+    })
+
     it('keeps good figures over an error envelope, but stores the error when there were none', async () => {
         const old = dashboard('s0')
         const over = fakePort({ dashboard: old, refresh: { fetchedAt: 7, failed: false } }, { dashboard: json({ status: 'error', message: 'boom' }) })
@@ -324,7 +333,7 @@ describe('refreshing the dashboard', () => {
         const shown = { name: 'App\\Kernel', label: 'Kernel' }
         const { io, values, runs, advance } = fakePort({ view: view({ inspect: shown }) }, { dashboard: json(dashboard('s2')) })
         await refreshDashboard(io)
-        expect(values.get('detail')).toEqual({ snapshot_id: 's2', name: 'App\\Kernel', detail: null, phase: 'loading' })
+        expect(values.get('detail')).toEqual({ snapshot_id: 's2', name: 'App\\Kernel', detail: null, phase: 'loading', loadingGeneration: 1, project: '["p1","/work/app"]' })
         await advance()
         const asked = runs.filter(r => r[2] !== 'dashboard').map(r => [r[2], ...r.slice(4)])
         expect(asked).toEqual(

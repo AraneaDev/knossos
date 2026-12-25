@@ -71,7 +71,7 @@ function benchmarkBudgetErrors(mixed $budgets): array
     }
     $errors = [];
     foreach ($budgets['sizes'] as $size => $limits) {
-        if (!is_string($size) || !is_array($limits)) {
+        if (!is_string($size) || str_contains($size, '/') || in_array($size, ['.', '..'], true) || !is_array($limits)) {
             $errors[] = sprintf('sizes.%s must be an object of limits.', (string) $size);
             continue;
         }
@@ -129,11 +129,13 @@ function benchmarkViolations(string $size, array $limits, array $actual, bool $m
 {
     $violations = [];
     foreach (BENCHMARK_METRICS as $metric) {
-        if ((float) $actual[$metric] > (float) $limits[$metric]) {
+        if (budgetNumberError($metric, $actual[$metric] ?? null, 0) !== null || ($metric !== 'peak_rss_mb' && $actual[$metric] == 0)) {
+            $violations[] = "$size.$metric was not measured";
+        } elseif ((float) $actual[$metric] > (float) $limits[$metric]) {
             $violations[] = sprintf('%s.%s %.2f exceeds %.2f', $size, $metric, $actual[$metric], $limits[$metric]);
         }
     }
-    if ($memoryMeasurable && (float) $actual['peak_rss_mb'] <= 0.0) {
+    if ($memoryMeasurable && in_array($actual['peak_rss_mb'] ?? null, [0.0, 0], true)) {
         $violations[] = sprintf('%s.peak_rss_mb was not measured: /proc reported no resident memory for the scans', $size);
     }
 
@@ -185,4 +187,294 @@ function benchmarkScenarioParseError(string $scenario, int $round, int $expected
         is_int($parsed) ? (string) $parsed : 'an unknown number of',
         $expected,
     );
+}
+
+/** A missing command sample invalidates the peak for the whole run.
+ * @param non-empty-list<int> $samples
+ */
+function benchmarkPeak(array $samples): int
+{
+    return min($samples) > 0 ? max($samples) : 0;
+}
+
+const BENCHMARK_PHASES = ['cold', 'warm', 'incremental'];
+
+/** These caps must apply to every cold, unchanged and edited sample. */
+const BENCHMARK_COSTS = [
+    'history' => ['refresh_seconds', 'query_seconds', 'peak_rss_bytes', 'sidecar_bytes', 'git_calls'],
+    'combined' => ['scan_seconds', 'first_useful_seconds', 'elapsed_seconds', 'query_seconds', 'peak_rss_bytes', 'storage_bytes', 'git_calls', 'overlap_rss_bytes'],
+];
+
+/**
+ * Reject mismatched corpora, incomplete caps and misspelled metrics before timing.
+ *
+ * @return list<string>
+ */
+function benchmarkHistoryErrors(array $history, array $sizes): array
+{
+    if (($history['schema_version'] ?? null) !== 1) {
+        return ['expected history schema_version 1'];
+    }
+    $errors = [];
+    foreach ($sizes as $name => $size) {
+        if (($history['sizes'][$name]['source_files'] ?? null) !== 3 * $size['files_per_language']) {
+            $errors[] = "sizes.$name.source_files does not match the structural corpus.";
+        }
+        foreach (BENCHMARK_COSTS as $group => $metrics) {
+            $key = "costs.$name.$group";
+            $limits = budgetAt($history, $key);
+            foreach ($metrics as $metric) {
+                $error = budgetNumberError("$key.$metric", $limits[$metric] ?? null, 0);
+                if ($error !== null) {
+                    $errors[] = $error;
+                }
+            }
+            if (is_array($limits) && array_diff(array_keys($limits), $metrics) !== []) {
+                $errors[] = "$key contains unknown metrics.";
+            }
+        }
+    }
+    return $errors;
+}
+
+/**
+ * Check one scheduled comparison, including the uncapped disabled control.
+ *
+ * @return list<string>
+ */
+function benchmarkPhaseViolations(string $name, array $caps, array $sample): array
+{
+    $required = array_fill_keys(BENCHMARK_COSTS['combined'], null);
+    $violations = benchmarkCostViolations("disabled.$name", $required, $sample['disabled'] ?? []);
+    foreach (array_keys(BENCHMARK_COSTS) as $group) {
+        array_push($violations, ...benchmarkCostViolations("$group.$name", $caps[$group], $sample[$group] ?? []));
+    }
+    return $violations;
+}
+
+/**
+ * Each required metric represents positive work on this seeded corpus.
+ * A null upper bound requires the sample without limiting its magnitude.
+ * In particular, a lost RSS sample cannot pass a memory cap as zero.
+ *
+ * @return list<string>
+ */
+function benchmarkCostViolations(string $name, array $limits, array $actual): array
+{
+    if ($actual === []) {
+        return ["$name was not measured"];
+    }
+    $violations = [];
+    foreach ($limits as $metric => $limit) {
+        $value = $actual[$metric] ?? null;
+        if (budgetNumberError($metric, $value, 0) !== null || $value <= 0) {
+            $violations[] = "$name.$metric was not measured";
+        } elseif ($limit !== null && $value > $limit) {
+            $violations[] = "$name.$metric $value exceeds $limit";
+        }
+    }
+    return $violations;
+}
+
+/**
+ * Run a command under a wall-clock and peak-RSS measurement, killing it past the timeout.
+ *
+ * @return array{exit_code: int, stdout: string, stderr: string, seconds: float, peak_rss_bytes: int}
+ */
+function runMeasured(array $command, float $timeoutSeconds): array
+{
+    return measureCommands(['command' => $command], $timeoutSeconds)['command'];
+}
+
+/**
+ * Sample simultaneous resident sets. A sum of independent high-water marks
+ * can overcharge sequential work, while their maximum hides concurrent work.
+ *
+ * @param array<string,list<string>> $commands
+ * @return array<string,array<string,mixed>>
+ */
+function measureCommands(array $commands, float $timeoutSeconds): array
+{
+    $processes = $pipes = $runs = [];
+    $peak = $overlap = 0;
+    $started = hrtime(true);
+    try {
+        foreach ($commands as $name => $command) {
+            $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes[$name], dirname(__DIR__, 2));
+            if (!is_resource($process)) {
+                throw new RuntimeException('Unable to start benchmark command.');
+            }
+            $processes[$name] = $process;
+            foreach ($pipes[$name] as $pipe) {
+                stream_set_blocking($pipe, false);
+            }
+            $runs[$name] = ['stdout' => '', 'stderr' => '', 'peak_rss_bytes' => 0];
+        }
+        while ($processes !== []) {
+            $rss = [];
+            foreach ($processes as $name => $process) {
+                $status = proc_get_status($process);
+                $rss[$name] = processTreeRss((int) $status['pid']);
+                $runs[$name]['peak_rss_bytes'] = max($runs[$name]['peak_rss_bytes'], $rss[$name]);
+                $runs[$name]['stdout'] .= stream_get_contents($pipes[$name][1]);
+                $runs[$name]['stderr'] .= stream_get_contents($pipes[$name][2]);
+                $elapsed = (hrtime(true) - $started) / 1e9;
+                if (!$status['running']) {
+                    $runs[$name]['exit_code'] = $status['exitcode'];
+                    $runs[$name]['seconds'] = round($elapsed, 6);
+                    proc_close($process);
+                    unset($processes[$name]);
+                } elseif ($elapsed > $timeoutSeconds) {
+                    throw new RuntimeException(sprintf('Benchmark command exceeded %.1f seconds.', $timeoutSeconds));
+                }
+            }
+            $peak = max($peak, array_sum($rss));
+            if (count($rss) > 1 && min($rss) > 0) {
+                $overlap = max($overlap, array_sum($rss));
+            }
+            if ($processes !== []) {
+                usleep(5_000);
+            }
+        }
+    } finally {
+        foreach ($processes as $process) {
+            proc_terminate($process, 9);
+            proc_close($process);
+        }
+    }
+    foreach ($runs as $name => $run) {
+        $runs[$name]['group_peak_rss_bytes'] = $peak;
+        $runs[$name]['overlap_rss_bytes'] = $overlap;
+    }
+    return $runs;
+}
+
+/** Peak resident memory across a process and its children, since scanners fan out into workers. */
+function processTreeRss(int $pid): int
+{
+    if ($pid <= 0) {
+        return 0;
+    }
+    $rss = 0;
+    $status = @file_get_contents(sprintf('/proc/%d/status', $pid));
+    if (is_string($status) && preg_match('/^VmRSS:\s+(\d+)\s+kB$/m', $status, $match)) {
+        $rss += (int) $match[1] * 1024;
+    }
+    $children = @file_get_contents(sprintf('/proc/%d/task/%d/children', $pid, $pid));
+    if (is_string($children)) {
+        foreach (preg_split('/\s+/', trim($children)) ?: [] as $child) {
+            if ($child !== '') {
+                $rss += processTreeRss((int) $child);
+            }
+        }
+    }
+
+    return $rss;
+}
+
+/**
+ * Validate the entire schedule before comparing any samples. A baseline-only
+ * run establishes variation. Match by iteration even when arm order reverses.
+ *
+ * @param list<array<string,mixed>> $schedule
+ * @param array<string,string> $builds
+ * @param list<array<string,mixed>> $samples
+ * @return list<array<string,mixed>>
+ */
+function benchmarkComparison(array $schedule, array $builds, string $environment, array $samples): array
+{
+    if (!$schedule || !preg_match('/^[a-f0-9]{64}$/D', $environment)
+        || !in_array(array_keys($builds), [['baseline'], ['baseline', 'candidate']], true)) {
+        throw new InvalidArgumentException('Missing schedule, environment or build.');
+    }
+    foreach ($builds as $sha) {
+        if (!preg_match('/^[a-f0-9]{40}$/D', $sha)) {
+            throw new InvalidArgumentException('Invalid analyzer revision.');
+        }
+    }
+    $planned = [];
+    foreach ($schedule as $spec) {
+        $id = $spec['scenario'] ?? null;
+        if (!is_string($id) || $id === '' || isset($planned[$id])
+            || !is_string($spec['cache'] ?? null) || $spec['cache'] === ''
+            || !is_int($spec['workers'] ?? null) || $spec['workers'] < 1
+            || !in_array($spec['unit'] ?? null, ['ms', 'bytes', 'files/s', 'calls'], true)
+            || !preg_match('/^[a-f0-9]{64}$/D', $spec['corpus'] ?? '')) {
+            throw new InvalidArgumentException('Invalid or duplicate scenario.');
+        }
+        $planned[$id] = $spec;
+    }
+    $series = [];
+    foreach ($samples as $row) {
+        $id = $row['scenario'] ?? '';
+        $arm = $row['arm'] ?? '';
+        $i = $row['iteration'] ?? null;
+        $value = $row['value'] ?? null;
+        if (!isset($planned[$id], $builds[$arm]) || ($row['analyzer'] ?? null) !== $builds[$arm]
+            || ($row['environment'] ?? null) !== $environment || !in_array($i, [1, 2, 3], true)
+            || isset($series[$id][$arm][$i]) || (!is_int($value) && !is_float($value))
+            || !is_finite($value) || $value < 0 || ($value == 0 && $planned[$id]['unit'] !== 'bytes')) {
+            throw new InvalidArgumentException('Invalid or duplicate sample for ' . $id);
+        }
+        foreach ($planned[$id] as $key => $expected) {
+            if (($row[$key] ?? null) !== $expected) {
+                throw new InvalidArgumentException("Incompatible $key for $id");
+            }
+        }
+        $series[$id][$arm][$i] = $value;
+    }
+    $report = [];
+    foreach ($planned as $id => $spec) {
+        $values = $series[$id] ?? [];
+        foreach ($builds as $arm => $sha) {
+            $runs = $values[$arm] ?? [];
+            if (count($runs) !== 3) {
+                throw new InvalidArgumentException("Missing samples for $arm $id");
+            }
+            sort($runs);
+            $spec[$arm] = ['median' => $runs[1], 'min' => $runs[0], 'max' => $runs[2], 'spread' => $runs[2] - $runs[0]];
+        }
+        if (isset($builds['candidate'])) {
+            $spec += benchmarkDifferences($spec, $values);
+        }
+        $report[] = $spec;
+    }
+
+    return $report;
+}
+
+/**
+ * Use the median matched difference, with support from two individual pairs.
+ * Only elapsed time and storage or memory costs have predeclared thresholds.
+ *
+ * @param array<string,mixed> $spec
+ * @param array<string,array<int,int|float>> $values
+ * @return array<string,mixed>
+ */
+function benchmarkDifferences(array $spec, array $values): array
+{
+    $floor = ['ms' => 10, 'bytes' => 1_048_576][$spec['unit']] ?? INF;
+    $deltas = [];
+    $better = $worse = 0;
+    foreach ([1, 2, 3] as $i) {
+        $before = $values['baseline'][$i];
+        $delta = $values['candidate'][$i] - $before;
+        $deltas[] = $delta;
+        $better += (int) (-$delta >= max($floor, $before * 0.05));
+        $worse += (int) ($delta >= max($floor, $before * 0.10));
+    }
+    $sorted = $deltas;
+    sort($sorted);
+    $median = $sorted[1];
+    $base = $spec['baseline']['median'];
+    $spread = max($spec['baseline']['spread'], $spec['candidate']['spread']);
+
+    return [
+        'differences' => $deltas,
+        'medianDifference' => $median,
+        'percent' => $base > 0 ? $median / $base * 100 : null,
+        'uncertain' => abs($median) <= $spread,
+        'flag' => $better >= 2 && -$median >= $base * 0.05 ? 'improvement'
+            : ($worse >= 2 && $median >= $base * 0.10 ? 'regression' : null),
+    ];
 }

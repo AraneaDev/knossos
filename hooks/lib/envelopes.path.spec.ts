@@ -1,3 +1,4 @@
+import { paneFacts } from '../__tests__/coverage'
 import { describe, expect, it } from 'vitest'
 import { parsePathBetween } from './envelopes'
 
@@ -5,7 +6,7 @@ const node = (name: string, kind = 'class') => ({ name, canonical_name: `App\\${
 const hop = (type = 'calls') => ({ type })
 const route = (names: string[]) => ({ nodes: names.map(n => node(n)), hops: names.slice(1).map(() => hop()) })
 const envelope = (over: Record<string, unknown> = {}) => ({
-    status: 'ok',
+    ...paneFacts, status: 'ok',
     path: '/r',
     from: node('Controller'),
     to: node('Repository'),
@@ -29,7 +30,7 @@ describe('parsePathBetween', () => {
     })
 
     it('reversed and truncated are true only when the answer says true', () => {
-        const yes = parse({ reversed: true, truncated: true })
+        const yes = parse({ reversed: true, answer: { state: 'partial', reasons: ['depth_horizon'] } })
         expect(yes?.reversed).toBe(true)
         expect(yes?.truncated).toBe(true)
         const loose = parse({ reversed: 'yes', truncated: 1 })
@@ -38,8 +39,9 @@ describe('parsePathBetween', () => {
     })
 
     it.each(['not-found', 'ambiguous', 'unscanned', 'error', 'no-binary'])('a %s answer is kept with empty route fields and its own fields', status => {
-        const parsed = parsePathBetween(JSON.stringify({ status, path: '/r', candidates: ['A', 'B'], from: node('X'), reversed: true, routes: [route(['X', 'Y'])], truncated: true }))
-        expect(parsed).toEqual({ status, path: '/r', candidates: ['A', 'B'], from: null, to: null, reversed: false, routes: [], truncated: false })
+        const facts = ['not-found', 'ambiguous'].includes(status) ? paneFacts : {}
+        const parsed = parsePathBetween(JSON.stringify({ ...facts, status, path: '/r', candidates: ['A', 'B'], from: node('X'), reversed: true, routes: [route(['X', 'Y'])], truncated: true }))
+        expect(parsed).toEqual({ ...facts, status, path: '/r', candidates: ['A', 'B'], from: null, to: null, reversed: false, routes: [], truncated: false })
     })
 
     it.each([

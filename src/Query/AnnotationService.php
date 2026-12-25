@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use InvalidArgumentException;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Store\SqliteTransactions;
 use RuntimeException;
 
@@ -124,7 +126,7 @@ final readonly class AnnotationService extends AbstractArchitectureQueryService
             return $this->preview($projectId, $target, $kind, 'upsert', ['value' => $value]);
         }
         if ($kept) {
-            return new ResultEnvelope(
+            return ResultFactory::operation(
                 $projectId,
                 $target['project']['active_scan_id'],
                 sprintf('Nothing written: %s already holds a different model %s; pass replace: true to replace it, or include its text to extend it.', $target['canonical'], $kind),
@@ -273,7 +275,7 @@ final readonly class AnnotationService extends AbstractArchitectureQueryService
             return (string) $row['value'];
         });
 
-        return new ResultEnvelope(
+        return ResultFactory::operation(
             $projectId,
             $project['active_scan_id'],
             $execute
@@ -451,7 +453,7 @@ final readonly class AnnotationService extends AbstractArchitectureQueryService
      */
     private function preview(string $projectId, array $target, string $kind, string $action, ?array $annotation, ?string $summary = null): ResultEnvelope
     {
-        return new ResultEnvelope(
+        return ResultFactory::operation(
             $projectId,
             $target['project']['active_scan_id'],
             $summary ?? sprintf('Preview only, nothing written: would %s %s annotation on %s; pass execute to write it.', $action, $kind, $target['canonical']),
@@ -469,7 +471,7 @@ final readonly class AnnotationService extends AbstractArchitectureQueryService
      */
     private function executed(string $projectId, array $target, string $kind, string $action, string $verb, ?array $annotation, ?string $summary = null): ResultEnvelope
     {
-        return new ResultEnvelope(
+        return ResultFactory::operation(
             $projectId,
             $target['project']['active_scan_id'],
             $summary ?? sprintf('%s %s annotation on %s.', $verb, $kind, $target['canonical']),
@@ -525,7 +527,7 @@ final readonly class AnnotationService extends AbstractArchitectureQueryService
         $statement->bindValue(':offset', $offset, \PDO::PARAM_INT);
         $statement->execute();
         $rows = $statement->fetchAll();
-        [$rows, $truncated] = Page::cut($rows, $limit);
+        [$rows, $truncated] = Page::cut($observed = $rows, $limit);
         $reasons = (new AnnotationNotes($this->pdo))->staleness($projectId, $rows);
         $missingNames = array_values(array_map(static fn(array $row): string => (string) $row['canonical_name'], array_filter($rows, static fn(array $row): bool => $row['component_status'] === 'missing')));
         $suggested = (new NoteMoveSuggestions($this->pdo))->forMissing($projectId, $missingNames);
@@ -537,15 +539,19 @@ final readonly class AnnotationService extends AbstractArchitectureQueryService
 
         $missing = count(array_filter($rows, static fn(array $row): bool => $row['component_status'] === 'missing'));
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             sprintf('Found %d annotation%s', count($rows), count($rows) === 1 ? '' : 's')
                 . ($missing === 0 ? '.' : sprintf(', %d on a component the graph no longer has.', $missing)),
             ['annotations' => $rows, 'pagination' => ['offset' => $offset, 'next_offset' => $truncated ? $offset + $limit : null]],
-            [],
-            [],
-            $truncated,
+            evidence: [],
+            warnings: [],
+            truncated: $truncated,
+            answer: Answer::complete(),
+            ranked: ['annotations' => $observed],
+            presentation: QueryCoverage::lists(['annotations' => $rows], ['annotations' => count($rows) + (int) $truncated]),
+            bounds: ['limit' => $limit, 'offset' => $offset],
         );
     }
 

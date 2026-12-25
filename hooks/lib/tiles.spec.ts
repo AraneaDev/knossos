@@ -39,21 +39,21 @@ describe('stat tiles', () => {
     expect(rows.flatMap(r => r.segments).find(s => s.text === '3')).toMatchObject({ color: 'error', bold: true })
   })
 
-  it('sit on one line, a rule between each, when every tile fits at its own width', () => {
-    const rows = tileRows(STATS, 100, 'medium')
-    expect(rows.map(r => r.key)).toEqual(['tiles-top', 'tiles-0-value', 'tiles-0-label', 'tiles-end'])
-    for (const r of rows) expect(rowWidth(r)).toBe(100)
-    expect(plainText(rows[2]!)).toMatch(/^components +│ boundaries +│ cycles +│ max degree +│ dead code +│ drifted +│ policy +│ diagnostics$/)
+  it('sit on one line, side by side, when every tile fits at its own width', () => {
+    const rows = tileRows(STATS, 130, 'medium')
+    expect(rows.map(r => r.key)).toEqual(['tiles-0-label', 'tiles-0-value'])
+    for (const r of rows) expect(rowWidth(r)).toBe(130)
+    expect(plainText(rows[0]!)).toBe('COMPONENTS │ BOUNDARIES │ CYCLES │ MAX DEGREE │ DEAD CODE │ DRIFTED │ POLICY │ DIAGNOSTICS')
   })
 
-  it('wrap onto as few lines as hold them, the same number on each, their rules in columns', () => {
+  it('wrap onto as few lines as hold them, the same number on each, their edges in columns', () => {
     const { per, widths } = tileSlots(STATS, 76)
     expect(per).toBe(4)
     expect(new Set(widths).size).toBeLessThanOrEqual(2)
     const rows = tileRows(STATS, 80, 'medium')
-    expect(rows.map(r => r.key)).toEqual(['tiles-top', 'tiles-0-value', 'tiles-0-label', 'tiles-gap-1', 'tiles-1-value', 'tiles-1-label', 'tiles-end'])
-    const rules = (key: string) => [...rawText(rows.find(r => r.key === key)!)].flatMap((ch, i) => (ch === '│' ? [i] : []))
-    expect(rules('tiles-0-value')).toEqual(rules('tiles-1-label'))
+    expect(rows.map(r => r.key)).toEqual(['tiles-0-label', 'tiles-0-value', 'tiles-gap-1', 'tiles-1-label', 'tiles-1-value'])
+    const edges = (key: string) => [...rawText(rows.find(r => r.key === key)!)].flatMap((ch, i) => (ch === '▎' ? [i] : []))
+    expect(edges('tiles-0-value')).toEqual(edges('tiles-1-label'))
   })
 
   it('colour a figure only when it deviates, and spread the band across the wide pane', () => {
@@ -90,20 +90,20 @@ describe('stat tiles', () => {
       for (const r of rows) expect(rowWidth(r), `${columns} ${r.key}`).toBeLessThanOrEqual(columns)
       expect(rows.map(rawText).join('\n'), `${columns}`).toMatch(/9,186 (components )?\+12/)
     }
-    // The delta follows the figure, a space apart, on the tile's first line.
-    expect(rawText(tileRows(moved, 140, 'wide').find(r => r.key === 'tiles-0-value')!)).toMatch(/^│ 9,186 \+12 +│ 2 \+1 +│ 3 −2 +│ 165 ±0 +│ 0 +│$/)
+    // The delta follows the figure, a space apart, on the figure's line.
+    expect(plainText(tileRows(moved, 140, 'wide').find(r => r.key === 'tiles-0-value')!)).toBe('9,186 +12 │ 2 +1 │ 3 −2 │ 165 ±0 │ 0')
   })
 
-  it('draw nothing without figures, and frame themselves as a bare section', () => {
+  it('draw nothing without figures, and stand on the margin as a bare section', () => {
     expect(tileRows([], 100, 'medium')).toEqual([])
     expect(tilesBlock([], 'medium').make(96, 0)).toBeNull()
     const section = tilesBlock(STATS, 'medium').make(96, 0)!
     expect(section.bare).toBe(true)
-    // The band fills the width between the margins; the card frame sets it on the margin, as every card's rows, at every tier.
+    // The tiles fill the width between the margins; the card frame sets them on the margin, as every card's rows, at every tier.
     expect(rowWidth(section.body[0]!)).toBe(96)
     const framed = (columns: number, tier: Tier) => cardRows(tilesBlock(STATS, tier).make(cardInner(columns, tier), 0)!, columns, tier).map(rawText)
-    expect(framed(100, 'medium')[0]).toMatch(/^ {2}╭─{94}╮ {2}$/)
-    expect(framed(140, 'wide').at(-1)).toMatch(/^ {2}╰─{134}╯ {2}$/)
+    expect(framed(100, 'medium')[0]).toMatch(/^ {2}▎ {2}COMPONENTS .* {2}$/)
+    expect(framed(140, 'wide').at(-1)).toMatch(/^ {2}▎ {2}9,026 .* {2}$/)
     expect(framed(60, 'narrow').every(text => /^ \S/.test(text) && text.length === 60)).toBe(true)
   })
 
@@ -125,8 +125,8 @@ describe('a delta', () => {
 })
 
 describe('a tile\'s hue', () => {
-    it('colours an untoned figure in its hue, and lets a tone win', () => {
-        const at = (stat: Stat) => tileRows([stat], 60, 'medium').flatMap(r => r.segments).find(s => s.text === stat.value)
+    it('colours the edge of an untoned tile in its hue, and lets a tone win', () => {
+        const at = (stat: Stat) => tileRows([stat], 60, 'medium').flatMap(r => r.segments).find(s => s.text === '▎')
         expect(at({ key: 'components', label: 'components', value: '9,008', hue: 'suggestion' })).toMatchObject({ color: 'suggestion' })
         expect(at({ key: 'cycles', label: 'cycles', value: '2', hue: 'success', tone: 'warn' })).toMatchObject({ color: STATUS_COLOURS.warn })
     })

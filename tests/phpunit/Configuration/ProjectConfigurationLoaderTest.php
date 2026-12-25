@@ -33,21 +33,11 @@ final class ProjectConfigurationLoaderTest extends \Knossos\Tests\Phpunit\Knosso
         return $this->tempDir;
     }
 
-    /**
-     * A project root outside $tempDir, cleaned immediately.
-     *
-     * The boundary tests need two roots in one test — one at the limit, one over
-     * it — and tearDown only removes the last $tempDir, so the second would leak.
-     */
+    /** Each boundary case gets a separate root cleaned by ScratchSpace after the test. */
     private static function isolatedRoot(string $filename, string $contents): string
     {
-        $root = self::scratchPath('knossos-bound');
-        mkdir($root, 0o777, true);
+        $root = self::scratchDirectory('knossos-bound');
         file_put_contents($root . '/' . $filename, $contents);
-        register_shutdown_function(static function () use ($root, $filename): void {
-            @unlink($root . '/' . $filename);
-            @rmdir($root);
-        });
 
         return $root;
     }

@@ -31,7 +31,7 @@ final class CompositionRoots
      * @param list<string> $nodeIds
      * @return array<string, true>
      */
-    public static function of(PDO $pdo, string $projectId, array $nodeIds): array
+    public static function of(PDO $pdo, string $projectId, array $nodeIds, ?RequestBudget $budget = null): array
     {
         if ($nodeIds === []) {
             return [];
@@ -42,7 +42,7 @@ final class CompositionRoots
             . "AND 2 * COUNT(DISTINCT CASE WHEN e.kind = 'calls' AND t.kind IN ('method', 'function') AND t.origin != 'derived' THEN e.target_id END) "
             . "< COUNT(DISTINCT CASE WHEN e.kind IN ('constructs', 'injects') AND t.origin != 'derived' THEN e.target_id END)";
         $roots = [];
-        foreach (ChunkedInQuery::rows($pdo, $sql, array_values(array_unique($nodeIds)), [$projectId], [self::MIN_SERVICES], PDO::FETCH_COLUMN) as $id) {
+        foreach (ChunkedInQuery::rows($pdo, $sql, array_values(array_unique($nodeIds)), [$projectId], [self::MIN_SERVICES], PDO::FETCH_COLUMN, stopReason: $budget?->checkpoint()) as $id) {
             $roots[(string) $id] = true;
         }
 

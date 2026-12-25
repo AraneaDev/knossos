@@ -108,7 +108,7 @@ describe('the card frame', () => {
       // A body that opens and closes on blank rows of its own, with two running inside it.
       const rows = stackRows([card('a', [blankRow('a-0'), line('a-1', 'x'), blankRow('a-2'), blankRow('a-3'), line('a-4', 'y'), blankRow('a-5')]), card('b', [line('b-0', 'z')])], columns, tier)
       expect(rows.map(r => (isBlank(r) ? '_' : r.key.endsWith('-head') ? 'T' : 'x')).join('')).toBe('_T_x_x_T_x')
-      for (const r of rows.filter(r => r.key.endsWith('-head'))) expect(rawText(r)).toMatch(new RegExp(`^ {${margin}}── \\S.* ── {${margin}}$|^ {${margin}}── \\S.*── {${margin}}$`))
+      for (const r of rows.filter(r => r.key.endsWith('-head'))) expect(rawText(r)).toMatch(new RegExp(`^ {${margin + 3}}\\S`))
       for (const r of rows.filter(r => !isBlank(r) && !r.key.endsWith('-head'))) expect(rawText(r).search(/\S/)).toBe(margin)
       for (const r of rows) expect(rowWidth(r) === columns || isBlank(r), r.key).toBe(true)
     })
@@ -118,23 +118,22 @@ describe('the card frame', () => {
     for (const [columns, margin] of [[60, 1], [100, 2], [140, 2]] as const) {
       const rows = cardRows({ key: 'policy', title: 'Policy violations', note: [{ text: '✓ 0' }], body: [], empty: 'none' }, columns, tierOf(columns))
       expect(rows).toHaveLength(1)
-      expect(rawText(rows[0]!), `${columns}`).toMatch(new RegExp(`^ {${margin}}── ! Policy violations ─+ ✓ 0 ── {${margin}}$`))
+      expect(rawText(rows[0]!), `${columns}`).toMatch(new RegExp(`^ {${margin + 1}}! POLICY VIOLATIONS +✓ 0 {${margin}}$`))
     }
   })
 
-  it('sets the count at the right end of the title rule', () => {
+  it('sets the count against the right edge of the title row', () => {
     const [head] = cardRows({ key: 'c', title: 'Blast radius', note: [{ text: '17 dependents' }], body: [] }, 100, 'medium')
-    expect(rawText(head!)).toMatch(/^ {2}── Blast radius ─+ 17 dependents ── {2}$/)
-    expect(plainText(head!)).toMatch(/^Blast radius +17 dependents$/)
+    expect(rawText(head!)).toMatch(/^ {5}BLAST RADIUS +17 dependents {2}$/)
+    expect(plainText(head!)).toMatch(/^ {3}BLAST RADIUS +17 dependents$/)
   })
 
-  it('stands two cards side by side with their rules four cells apart, at every wide width', () => {
+  it('stands two cards side by side four cells apart, at every wide width', () => {
     expect(GRID_GAP).toBe(4)
     for (const columns of [131, 140, 200]) {
       const rows = arrange({ left: [block(card('l', [line('l-0', 'x')]))], right: [block(card('r', [line('r-0', 'y'), line('r-1', 'z')]))] }, columns, 40)
       const head = rows.find(r => r.key === 'l-head|r-head')!
-      expect(rawText(head)).toMatch(/── {4}──/)
-      expect(rawText(head).indexOf('──')).toBe(MARGIN)
+      expect([head.inset, head.insetRight]).toEqual([MARGIN, MARGIN])
       // The shorter card runs out in blank space: no blank row doubled where it ends, and no row past the pane.
       for (const r of rows) expect(rowWidth(r)).toBeLessThanOrEqual(columns)
     }

@@ -32,9 +32,9 @@ final class AnonymousVendorOverrides
      * @param list<string>|null $classes the anonymous classes' ids
      * @return array<string, list<string>> method id => class id
      */
-    public static function of(PDO $pdo, string $projectId, ?array $classes = null): array
+    public static function of(PDO $pdo, string $projectId, ?array $classes = null, ?RequestBudget $budget = null): array
     {
-        if ($classes === []) {
+        if ($classes === [] || ($budget !== null && $budget->stopReason() !== null)) {
             return [];
         }
         [$index, $seed] = $classes === null ? ['', ''] : [' INDEXED BY edges_project_source_idx', ' AND e.source_id IN (' . implode(', ', array_fill(0, count($classes), '?')) . ')'];
@@ -54,6 +54,8 @@ final class AnonymousVendorOverrides
         }
 
         // A project supertype's member is the contract: reached through it, or not at all.
-        return array_diff_key($found, SupertypeMethods::of($pdo, $projectId, array_keys($found)));
+        $projectOverrides = SupertypeMethods::of($pdo, $projectId, array_keys($found), $budget);
+        // An interrupted supertype check cannot prove a vendor override.
+        return $budget?->stopReason() === null ? array_diff_key($found, $projectOverrides) : [];
     }
 }

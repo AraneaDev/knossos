@@ -69,6 +69,13 @@ body {
     flex: none;
 }
 
+/* The rows are taller than the font's glyphs, which would leave a panel's
+ * edge in dashes: it is drawn as a line the row's full height instead. */
+.edge {
+    -webkit-text-fill-color: transparent;
+    box-shadow: inset 0.25ch 0 currentColor;
+}
+
 button {
     font: inherit;
     color: inherit;
@@ -89,10 +96,6 @@ input:focus-visible {
 
 .hot {
     color: var(--suggestion);
-}
-
-button.dim .hot {
-    opacity: 0.6;
 }
 
 button.hidden {
@@ -285,6 +288,10 @@ body {
     min-height: 0;
     height: auto;
     overflow-y: auto;
+    /* Room above the first row and below the last, which the grid's height leaves out. Its colour stands apart: the first
+     * frame brings --ground, and the grid is measured before that. */
+    border-block: 10px solid transparent;
+    border-block-color: var(--ground);
     background: var(--ground);
     clip-path: polygon(
         0 0,

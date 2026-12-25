@@ -31,6 +31,9 @@ import { promisify } from "node:util";
 import { tmuxArgv, tmux } from "./driver.mjs";
 import { THEMES } from "./frame.mjs";
 
+/** This checkout: the repository the throwaway worktree is made from. */
+const CHECKOUT = path.resolve(import.meta.dirname, "..", "..");
+
 const run = promisify(execFile);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const cleanups = [];
@@ -409,6 +412,7 @@ const SESSION_ENV = [
     "CLAUDE_CONFIG_DIR",
     "KNOSSOS_DATA_DIR",
     "KNOSSOS_ROOTS_FILE",
+    "KNOSSOS_BIN",
     "COLORTERM",
     "CLAUDE_CODE_TMUX_TRUECOLOR",
     "ENABLE_CLAUDEAI_MCP_SERVERS",
@@ -449,6 +453,8 @@ export async function createSession({
         CLAUDE_CONFIG_DIR: configDir,
         KNOSSOS_DATA_DIR: dataCopy,
         KNOSSOS_ROOTS_FILE: path.join(dataCopy, "roots.json"),
+        // The checkout's own Knossos: an installed release may be older than the pane it has to answer.
+        KNOSSOS_BIN: path.join(CHECKOUT, "bin", "knossos"),
         COLORTERM: "truecolor",
         // Inside tmux Claude Code drops to 256 colours unless told the multiplexer passes truecolor on.
         CLAUDE_CODE_TMUX_TRUECOLOR: "1",
@@ -473,11 +479,22 @@ export async function createSession({
     await mkdir(configDir, { recursive: true });
     await mkdir(homeDir, { recursive: true });
     await copyData(dataDir, dataCopy);
-    if (command === undefined)
-        await cp(
-            path.join(os.homedir(), ".claude", ".credentials.json"),
-            path.join(configDir, ".credentials.json"),
+    if (command === undefined) {
+        // Without the refresh token, so the capture can never replace the real login.
+        const { claudeAiOauth: login } = JSON.parse(
+            await readFile(
+                path.join(os.homedir(), ".claude", ".credentials.json"),
+                "utf8",
+            ),
         );
+        delete login.refreshToken;
+        delete login.refreshTokenExpiresAt;
+        await writeFile(
+            path.join(configDir, ".credentials.json"),
+            JSON.stringify({ claudeAiOauth: login }),
+            { mode: 0o600 },
+        );
+    }
     // Pre-seed what a first run would ask for, so no dialog waits on a key press,
     // and the one-time auto mode notice, so it never shows in a shot.
     await writeFile(
@@ -486,7 +503,13 @@ export async function createSession({
             hasCompletedOnboarding: true,
             hasSeenAutoDefaultNotice: true,
             theme,
-            projects: { [project]: { hasTrustDialogAccepted: true } },
+            // A worktree's trust is asked for the repository it belongs to: this one.
+            projects: Object.fromEntries(
+                [project, CHECKOUT].map((dir) => [
+                    dir,
+                    { hasTrustDialogAccepted: true },
+                ]),
+            ),
         }),
     );
     // No tips under the spinner: a tip is Claude Code's advice, not the session's work.

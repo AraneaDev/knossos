@@ -7,7 +7,8 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { keysBlock } from './chrome'
+import { besideRows } from './cards'
+import { keysBlock, padded } from './chrome'
 
 const DOCS = fileURLToPath(new URL('../../docs/claude-code/pane/index.md', import.meta.url))
 
@@ -62,5 +63,20 @@ describe('the key list and the key table in the documentation', () => {
         seen.set(id, what)
       }
     }
+  })
+})
+
+describe('padded', () => {
+  it('keeps an empty field, the note about to be typed, and drops only empty text', () => {
+    const field = { text: '', field: { id: 'note', value: '', placeholder: 'what to remember' } }
+    expect(padded({ key: 'note-field', segments: [{ text: 'note' }, { text: '' }, field] }, 2).segments).toEqual([{ text: '  ' }, { text: 'note' }, field])
+  })
+})
+
+describe('besideRows', () => {
+  it('keeps an empty field in the left column', () => {
+    const field = { text: '', field: { id: 'filter', value: '', placeholder: 'part of a name' } }
+    const [row] = besideRows([{ key: 'l', segments: [field] }], [{ key: 'r', segments: [{ text: 'right' }] }], 10, 1)
+    expect(row!.segments[0]).toEqual(field)
   })
 })

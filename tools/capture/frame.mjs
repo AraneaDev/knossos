@@ -88,7 +88,23 @@ html, body { margin: 0; background: ${colours.background}; }
     term.open(document.getElementById("terminal"));
     // tmux ends the last row with a newline too; writing it would scroll the first row away.
     const text = frame.replace(/\\n$/, "").replace(/\\n/g, "\\r\\n");
-    term.write(text + "\\u001b[?25l", () => { window.ready = true; });
+    term.write(text + "\\u001b[?25l", () => {
+        // A block's edge is a glyph, and the font leaves gaps between the rows: a line is drawn over it.
+        const screen = document.querySelector(".xterm-screen");
+        const { width, height } = screen.getBoundingClientRect();
+        const cell = { width: width / term.cols, height: height / term.rows };
+        for (let y = 0; y < term.rows; y += 1) {
+            const line = term.buffer.active.getLine(term.buffer.active.viewportY + y);
+            for (let x = 0; x < term.cols; x += 1) {
+                const at = line?.getCell(x);
+                if (at?.getChars() !== "▎" || !at.isFgRGB()) continue;
+                const edge = document.createElement("div");
+                edge.style.cssText = "position:absolute;z-index:9;left:" + x * cell.width + "px;top:" + y * cell.height + "px;width:" + cell.width / 4 + "px;height:" + cell.height + "px;background:#" + at.getFgColor().toString(16).padStart(6, "0");
+                screen.append(edge);
+            }
+        }
+        window.ready = true;
+    });
 })();
 </script>
 </body>

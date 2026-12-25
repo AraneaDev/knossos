@@ -11,9 +11,9 @@ const texts = (rows: Row[]) => rows.map(r => r.segments.map(s => s.text).join(''
 describe('the body and its gutter, one way', () => {
   it('fills the gutter with the marker, the row mark and the cell that keeps the mark off the body', () => {
     expect(gutter().map(s => s.text).join('')).toBe('   ')
-    expect(gutter(true).map(s => s.text).join('')).toBe('›  ')
-    expect(gutter(true, { text: '▲' }).map(s => s.text).join('')).toBe('›▲ ')
-    expect(gutter(false, { text: '✗' }).map(s => s.text).join('')).toBe(' ✗ ')
+    expect(gutter(true).map(s => s.text).join('')).toBe('▎  ')
+    expect(gutter(true, { text: '▲' }).map(s => s.text).join('')).toBe('▎▲ ')
+    expect(gutter(false, { text: '✕' }).map(s => s.text).join('')).toBe(' ✕ ')
     expect(gutter(true).reduce((n, s) => n + s.text.length, 0)).toBe(GUTTER)
   })
 

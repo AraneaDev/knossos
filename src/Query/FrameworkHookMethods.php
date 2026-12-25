@@ -66,7 +66,7 @@ final class FrameworkHookMethods
      * @param list<string> $methodIds
      * @return array<string, string> hook method id => declaring class id
      */
-    public static function among(PDO $pdo, string $projectId, array $methodIds): array
+    public static function among(PDO $pdo, string $projectId, array $methodIds, ?RequestBudget $budget = null): array
     {
         if ($methodIds === []) {
             return [];
@@ -78,11 +78,12 @@ final class FrameworkHookMethods
             "SELECT e.source_id, e.target_id, n.display_name FROM edges e JOIN nodes n ON n.id = e.target_id WHERE e.project_id = ? AND e.kind = 'contains' AND n.kind = 'method' AND e.target_id IN (%s)",
             $methodIds,
             [$projectId],
+            stopReason: $budget?->checkpoint(),
         ) as $row) {
             $classOf[(string) $row['target_id']] = (string) $row['source_id'];
             $nameOf[(string) $row['target_id']] = (string) $row['display_name'];
         }
-        $graph = InheritanceGraph::load($pdo, $projectId, array_values(array_unique($classOf)));
+        $graph = InheritanceGraph::load($pdo, $projectId, array_values(array_unique($classOf)), ancestorsOnly: true, budget: $budget);
         $hooks = [];
         foreach ($classOf as $method => $class) {
             $bases = [];

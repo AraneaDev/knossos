@@ -73,7 +73,7 @@ and [HTTP authorization specification](https://modelcontextprotocol.io/specifica
 | Path/project-code attack        | Existing allowed-root canonicalization, read-only mounts, no target execution, worker isolation, and stable diagnostics apply unchanged.                                                                                        | Git history may expose author emails in results to an already authorized client.                                                                              |
 
 Allowed roots bound what the server reads from disk as well as what it scans.
-`file_context`, `change_impact`, `changed_files_impact`, `test_impact`,
+`file_context`, `file_history`, `change_impact`, `changed_files_impact`, `test_impact`,
 `review_diff` and `architecture_context` with `include_source` refuse a
 project whose root lies outside them with `KNOSSOS_UNSAFE_PATH`. Tools that
 answer from the graph alone still answer for every project in the database,
@@ -181,7 +181,7 @@ if it is yours, or to remove the lock file if it is not.
 
 Every query that reads a project's git state runs `git` inside the scanned
 project: `changed_files_impact`, `test_impact`, `review_diff` and
-`change_impact`, and also churn, branch and session diffs, file context, drift
+`change_impact`, `file_history`, and also churn, branch and session diffs, file context, drift
 detection and `doctor`. All of them go through `GitProcessRunner`.
 
 Git reads that repository's `.git/config` (and, for filters, its

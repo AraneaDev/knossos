@@ -6,6 +6,8 @@
 import type { AllowState, BranchState, ChurnState, CouplingState, Dashboard, Feedback, GitHead, KnossosView, LiveState, NotesState, NoteState, RefreshState, RescanState, RingsState, RouteState, SearchState, SessionChanges, TurnBrief } from '../../types'
 import { boundariesInput, couplingView, markedCell } from './boundaries'
 import type { BoundariesInput, CouplingView } from './boundaries'
+import { paneCaption, paneCoverage, projectOf, snapshotCaution } from './coverage'
+import { recoveryAction, validCursor } from './envelopes'
 import { changesInput, lookAtOf } from './changes'
 import { NO_CHANGES } from './session-changes'
 import { driftInput } from './files'
@@ -83,6 +85,10 @@ export type PaneInputArgs = {
 /** Everything the pane draws, from state (see {@link PaneInputArgs}). */
 export function paneInput(args: PaneInputArgs): PaneInput {
   const { dashboard: d, brief, refresh, rescan, view, now, terminal, detail = null, allow = null, session = NO_CHANGES, sessionRoot = null, pythons = new Set<string>(), live = LIVE_OFF, extras = {}, peek = null } = args
+  const project = projectOf(d)
+  const search = extras.search?.project && extras.search.project !== project
+    ? { query: '', for: null, phase: 'idle' as const, answer: null } : extras.search
+  const churn = extras.churn?.project && extras.churn.project !== project ? null : extras.churn
   const items = mergeRanked(d)
   const summary = summaryParts(d, items.length)
   const briefPolicy = brief?.status === 'ok' ? brief.policy : null
@@ -98,13 +104,47 @@ export function paneInput(args: PaneInputArgs): PaneInput {
   const motion = extras.motion ?? NO_MOTION
   const allowing = allowInput(brief, rescan, allow)
   const route = view.route ?? null
+  const canRescan = rescan.phase !== 'scanning' && !scansElsewhere(live)
+  const onTab = !view.showKeys && !view.finding && !detail && !route && !view.drift
+  const hotspots = churnInput(churn ?? null, d.project_root)
+  const dashboardTab = onTab && !['branch', 'churn', 'notes', 'changes'].includes(view.tab)
+  const { caption, answer, section } = dashboardTab ? paneCoverage(d, view.tab) : { caption: '', answer: undefined, section: undefined }
+  let coverage = caption
+  if (onTab && view.tab === 'changes') {
+    // Refreshing the dashboard does not refresh the turn's test search.
+    coverage = changes.sinceStart || session.answer || !brief
+      ? paneCaption(session, view.tab)
+      : (snapshotCaution(brief) + paneCaption(brief, view.tab)).trim()
+  }
+  if (onTab && view.tab === 'churn') coverage = hotspots.limitation || (hotspots.said ? '' : paneCaption(churn?.answer, view.tab))
+  const id = recoveryAction('dashboard', { freshness: d.freshness, answer }, refresh.failed)
+  const recovery = !refresh.upgrade && !view.showKeys && id && (id !== 'refresh' || canRescan) ? id : undefined
+  if (refresh.failed) coverage = ['dashboard · refresh failed', refresh.fetchedAt === null ? 'age unknown' : '', coverage].filter(Boolean).join(' · ')
+  else if (recovery === 'refresh') coverage = ['stale snapshot', coverage].filter(Boolean).join(' · ')
+  const cuts = dashboardTab && view.tab === 'hubs' && !refresh.upgrade && !refresh.failed && !view.filtering
+    ? (['hubs', 'hotspots'] as const).filter(k => d.presentation?.[k]?.more && d.pages?.[k] !== undefined) : []
+  // A rerun replaces both rankings, so offer every usable page before restarting.
+  const usable = cuts.find(k => !d.pageExpired?.[k] && validCursor(d.pages?.[k]))
+  const expired = cuts.find(k => d.pageExpired?.[k])
+  const page = usable ?? expired ?? cuts[0]
+  const action = usable ? 'page' : expired ? 'restart' : 'rerun'
+  if (page && section !== page) {
+    const counts = d.presentation![page]!
+    coverage = [coverage, page, `Showing ${counts.shown} of ${counts.found}`].filter(Boolean).join(' · ')
+  }
+  const done = dashboardTab && view.tab === 'hubs' && d.pageComplete
+  if (done && !coverage) coverage = `${done} · Showing ${d[done].length} of ${d[done].length}`
   return {
+    pageBinding: page ? JSON.stringify([project, d.snapshot_id, page, action, d.pages?.[page]]) : undefined,
+    pageAction: page ? `${action}:${page}` : undefined,
     project: baseName(d.project_root ?? d.path) || (d.project_root ?? d.path),
+    coverage: refresh.upgrade || coverage,
+    recovery,
     status: paneStatus(d, refresh, rescan, now, live),
     // Always on offer, fresh or not: freshness is the snapshot's own account,
     // and a person who knows the code moved should not have to wait for it to
     // agree. Only a scan already running, a rescan or the watcher's, holds it back.
-    canRescan: rescan.phase !== 'scanning' && !scansElsewhere(live),
+    canRescan,
     summary,
     languages: languagesOf(d),
     tab: view.tab,
@@ -140,10 +180,10 @@ export function paneInput(args: PaneInputArgs): PaneInput {
     target: view.target ?? null,
     couplings: shownCouplings(boundaries, view, d.snapshot_id ?? null, extras.couplings ?? null),
     lit,
-    finder: view.finding === true && extras.search !== undefined && extras.search !== null ? finderInput(extras.search, d.project_root, view.picking?.label ?? null, (view.moving ?? null) !== null) : null,
+    finder: view.finding === true && search ? finderInput(search, d.project_root, view.picking?.label ?? null, (view.moving ?? null) !== null) : null,
     branch: branchInput(extras.branch ?? null, d.project_root, view.folds ?? []),
     peek,
-    churn: churnInput(extras.churn ?? null, d.project_root),
+    churn: hotspots,
     notes: notesInput(extras.notes ?? null, view.notesFilter ?? 'all', view.notesText ?? '', view.tab === 'notes' && (view.filtering ?? false), view.notesAsk ?? null, view.folds ?? [], view.notesImport ?? null),
     route: route === null ? null : routeInput(extras.route ?? null, route.from, route.to, route.index, d.project_root),
   }

@@ -24,6 +24,7 @@
  * Colours are theme keys: connectors in `subtle`, labels on them in
  * `inactive`, a highlighted path in the accent, a forbidden one in `error`.
  */
+import { SEVERITY } from './marks'
 import { ACCENT, FAINT, HEADING, SELECTED_BG, STATUS_COLOURS } from './palette'
 import { cells, fit, padEnd, spaces } from './text'
 import { GUTTER } from './spacing'
@@ -355,7 +356,7 @@ const PAIR_EDGE = 6
  * policy, the arrow and its label are in `error`, marked `✕`.
  */
 export function pairDiagram(from: DiagramNode, to: DiagramNode, label: string, width: number, forbidden = false, key = 'pair'): { rows: Row[]; canvas: Canvas } {
-  const said = forbidden ? `✕ ${label}` : label
+  const said = forbidden ? `${SEVERITY.error.glyph} ${label}` : label
   const edge = cells(said) + 2 + PAIR_EDGE
   const room = Math.max(2, Math.floor((width - edge - 1) / 2) - 4)
   const lw = boxWidth(Math.min(room, LABEL_MAX, cells(from.label)))

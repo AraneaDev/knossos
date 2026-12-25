@@ -29,7 +29,7 @@ final class CreationBriefToolTest extends KnossosTestCase
             $tool = $definitions['creation_brief'];
             self::assertSame(self::DESCRIPTION, $tool['description']);
             self::assertSame(['project_id', 'path'], $tool['inputSchema']['required']);
-            foreach (['project_id', 'path', 'verbosity'] as $property) {
+            foreach (['project_id', 'path', 'response_profile'] as $property) {
                 self::assertArrayHasKey($property, $tool['inputSchema']['properties']);
             }
             self::assertFalse($tool['inputSchema']['additionalProperties']);

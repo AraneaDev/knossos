@@ -6,7 +6,7 @@
 import type { Dashboard, LiveState, RefreshState, RescanState, ScanProgress } from '../../types'
 import { formatAge } from './band'
 import { countLabel } from './envelopes'
-import { boundaryCounts, declaredOf, HEADING, STAT_HUES } from './palette'
+import { boundaryCounts, declaredOf, STAT_HUES } from './palette'
 import type { Tone } from './palette'
 import { grouped, plural } from './text'
 import { LIVE_OFF, scansElsewhere } from './live'
@@ -123,14 +123,14 @@ export function statsOf(d: Dashboard, summary: string[], policy: string | null, 
     ...(d.summary === undefined
       ? []
       : [
-          ...counted(summary[0], 'components', { hue: STAT_HUES.components, ...moved('components'), ...series(t => t.components), ...listing('components', figureOf(summary[0])) }),
-          ...counted(summary[1], summary[1]?.endsWith('boundary') ? 'boundary' : 'boundaries', { hue: STAT_HUES.boundaries, ...listing('boundaries', figureOf(summary[1])), ...inferredNote(d) }),
+          ...counted(summary[0], 'components', { ...moved('components'), ...series(t => t.components), ...listing('components', figureOf(summary[0])) }),
+          ...counted(summary[1], summary[1]?.endsWith('boundary') ? 'boundary' : 'boundaries', { ...listing('boundaries', figureOf(summary[1])), ...inferredNote(d) }),
         ]),
     // Cycles between types only: the ones inside one type show on the Cycles tab alone.
     { key: 'cycles', label: d.cycles.count === 1 && !d.cycles.truncated ? 'cycle' : 'cycles', value: cycles, hue: STAT_HUES.cycles, ...series(t => t.cycles), ...moved('cycles', true), ...(above(cycles) ? { tone: 'warn' as const } : {}), ...listing('cycles', cycles) },
-    ...(maxDegree === null ? [] : [{ key: 'degree', label: 'max degree', value: String(maxDegree), hue: STAT_HUES.degree, ...series(t => t.max_degree), ...moved('max_degree') }]),
+    ...(maxDegree === null ? [] : [{ key: 'degree', label: 'max degree', value: String(maxDegree), ...series(t => t.max_degree), ...moved('max_degree') }]),
     issuesTile(d, policy, diagnostics, listing),
-    { key: 'drifted', label: 'drifted', value: grouped(drifted), hue: STAT_HUES.drifted, ...(drifted > 0 ? { tone: 'accent' as const } : {}), ...(drift ? { press: 'drifted' } : {}) },
+    { key: 'drifted', label: 'drifted', value: grouped(drifted), ...(drifted > 0 ? { tone: 'accent' as const } : {}), ...(drift ? { press: 'drifted' } : {}) },
   ]
 }
 
@@ -166,8 +166,8 @@ function issuesTile(d: Dashboard, policy: string | null, diagnostics: number | n
   const value = worst === null ? figure : `${worst.glyph} ${figure}`
   const tone = worst === SEVERITY.error ? { tone: 'alert' as const } : worst === SEVERITY.warn ? { tone: 'warn' as const } : {}
   // The clean colour only while there are none: dead code or functions over budget alone carry no tone, and are not clean.
-  const hue = total === 0 && !floor ? STAT_HUES.issues : HEADING
-  return { key: 'issues', label: total === 1 && !floor ? 'issue' : 'issues', value, hue, ...tone, ...listing('issues', value) }
+  const hue = total === 0 && !floor ? STAT_HUES.issues : undefined
+  return { key: 'issues', label: total === 1 && !floor ? 'issue' : 'issues', value, ...(hue === undefined ? {} : { hue }), ...tone, ...listing('issues', value) }
 }
 
 /**

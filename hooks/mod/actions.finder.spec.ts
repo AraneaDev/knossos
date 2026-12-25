@@ -1,3 +1,4 @@
+import { paneFacts } from '../__tests__/coverage'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Dashboard, KnossosView, SearchState } from '../../types'
 import { NO_CHANGES } from '../lib/session-changes'
@@ -10,7 +11,7 @@ const ROOT = '/work/app'
 const options = { fanInThreshold: 20, enforcePolicies: true, agentNotes: true, watch: false, watchPollMs: 1000, notifications: true }
 
 const dashboard = {
-    status: 'ok',
+    ...paneFacts, status: 'ok',
     path: ROOT,
     project_root: ROOT,
     project_id: 'p1',
@@ -32,7 +33,7 @@ const view = (over: Partial<KnossosView> = {}): KnossosView => ({ inspect: null,
 
 const GREETER = { type: 'component', name: 'Greeter', canonical_name: 'App\\Greeter', kind: 'class', path: 'src/Greeter.php', line: 3, boundary: 'core' }
 /** The wrapper's stdout for a search that found `results`. */
-const found = (results: unknown[]) => JSON.stringify({ status: 'ok', results })
+const found = (results: unknown[]) => JSON.stringify({ ...paneFacts, status: 'ok', results })
 const EMPTY_SEARCH: SearchState = { query: '', for: null, phase: 'idle', answer: null }
 
 /**
@@ -192,7 +193,7 @@ describe('typing into the finder', () => {
     })
 
     it('answers a query of only spaces as nothing to search, without asking the wrapper', async () => {
-        const { io, values, runSearch, runs } = fakePort({ search: { query: 'x', for: 'x', phase: 'idle', answer: { status: 'ok', results: [], truncated: false } } })
+        const { io, values, runSearch, runs } = fakePort({ search: { query: 'x', for: 'x', phase: 'idle', answer: { ...paneFacts, status: 'ok', results: [], truncated: false } } })
         handlersOf(io).type('find', '   ')
         await settle()
         await runSearch()
@@ -249,7 +250,7 @@ describe('Enter in the finder', () => {
     })
 
     it('opens the marked match at once when the answer for that text is already in', async () => {
-        const answer = { status: 'ok', results: [GREETER], truncated: false }
+        const answer = { ...paneFacts, status: 'ok', results: [GREETER], truncated: false }
         const { io, values, searchTimers, runs } = fakePort({ view: view({ finding: true, selected: 0 }), search: { query: 'greet', for: 'greet', phase: 'idle', answer } })
         mod.search.findFrom = 4
         handlersOf(io).submit('find', 'greet')
@@ -283,7 +284,7 @@ describe('Enter in the finder', () => {
     })
 
     it('pressed while the same text is searched again, waits for that answer rather than opening the last one', async () => {
-        const stale = { status: 'ok', results: [{ ...GREETER, name: 'OldGreeter', canonical_name: 'App\\OldGreeter' }], truncated: false }
+        const stale = { ...paneFacts, status: 'ok', results: [{ ...GREETER, name: 'OldGreeter', canonical_name: 'App\\OldGreeter' }], truncated: false }
         const { io, values, runSearch } = fakePort({ view: view({ finding: true, selected: 0 }), search: { query: 'greet', for: 'greet', phase: 'searching', answer: stale } }, async () => found([GREETER]))
         handlersOf(io).submit('find', 'greet')
         await settle()

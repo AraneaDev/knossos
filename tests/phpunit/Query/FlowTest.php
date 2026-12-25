@@ -97,6 +97,8 @@ final class FlowTest extends KnossosTestCase
         assertSame(2, count($flow->data['paths'][0]['hops']));
         assertSame(3, $flow->data['paths'][0]['score']['minimum_confidence']);
         assertSame(true, $flow->truncated);
+        self::assertSame('complete', $flow->answer?->state);
+        self::assertSame('Found 2 plausible static flows. Showing 1 of 2 paths.', $flow->summary);
         assertSame('path_limit', $flow->data['bounds']['truncation_reason']);
         assertSame('src/Checkout.php', $flow->evidence[0]['path']);
         assertContains('--routes_to', $flow->data['paths'][0]['hops'][0]['explanation']);

@@ -101,6 +101,16 @@ final class AllowedRoots
         return $this->configPath;
     }
 
+    /** Check whether a child can rely on a process grant without the mutable roots file. */
+    public function staticallyAllows(string $root): bool
+    {
+        try {
+            return (new RootGuard($this->staticRoots))->resolve($root) === $root;
+        } catch (RootException) {
+            return false;
+        }
+    }
+
     /**
      * Each root with its origin and whether it exists, for `server_info`.
      *

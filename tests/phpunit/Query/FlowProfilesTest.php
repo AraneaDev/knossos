@@ -282,8 +282,8 @@ final class FlowProfilesTest extends KnossosTestCase
 
     /**
      * With no profiled edge and no pin the answer is the one this query gave
-     * before profiles existed, plus the new fields: recorded in the golden
-     * file from the code before this change, with ids normalised.
+     * before profiles existed, inside the version 2 analytical envelope.
+     * The fixture normalises generated ids.
      */
     public function testNoProfilesLeavesOutputUnchanged(): void
     {

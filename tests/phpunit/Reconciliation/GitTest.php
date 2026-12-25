@@ -87,7 +87,7 @@ final class GitTest extends KnossosTestCase
 
         $fallback = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->changeImpact($ids['project'], $ids['invoice'], 90, 500, 4, 100, [], 'possible', 1000);
         assertSame(false, $fallback->data['git']['available']);
-        assertSame(0, $fallback->data['risk_ranking'][0]['change_signals']['commit_count']);
+        assertSame(null, $fallback->data['risk_ranking'][0]['change_signals']['commit_count']);
         assertContains('provider_unavailable', implode(' ', $fallback->warnings));
         assertThrows(fn() => $query->services()->changeQueries->changeImpact($ids['project'], $ids['invoice'], sinceDays: 0, maxCommits: 500, maxDepth: 4, limit: 100, edgeKinds: [], minConfidence: 'possible', timeoutMs: 1000), InvalidArgumentException::class);
         assertThrows(fn() => $query->services()->changeQueries->changeImpact($ids['project'], $ids['invoice'], sinceDays: 90, maxCommits: 0, maxDepth: 4, limit: 100, edgeKinds: [], minConfidence: 'possible', timeoutMs: 1000), InvalidArgumentException::class);

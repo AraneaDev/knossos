@@ -79,7 +79,7 @@ describe('the cycle diagram', () => {
     const drawn = cycleDiagram(nodes(4, 1).map(n => ({ ...n, label: n.key })), [{ crosses: true }, { crosses: false }, { crosses: false }, { crosses: false }], 80)
     expect(text(drawn.rows)).toMatch(/│ n0 ├─+╫─+►│ n1 ├/)
     const segments = drawn.rows.flatMap(r => r.segments)
-    expect(segments.find(s => s.text === 'n1')).toMatchObject({ bold: true, bg: 'userMessageBackground' })
+    expect(segments.find(s => s.text === 'n1')).toMatchObject({ bold: true, bg: 'selected' })
     expect(segments.find(s => s.text.includes('╫'))?.color).toBe('warning')
     expect(segments.filter(s => s.color === 'suggestion').length).toBeGreaterThan(2)
   })

@@ -19,16 +19,11 @@ use PDO;
  * and edge limits), the trend to 20 snapshots and the fan-in map to 500 files.
  * The trend computes the archives its cache misses only until 18 s into the
  * read (`trend_truncated` when it left some out), keeping what it computed.
- * A bound never reads as an exact figure: `cycles.truncated` with its
- * `truncation_reasons`, `hubs_truncated` with `hubs_truncation_reasons` (the
- * degree walk stopped at its node, edge or time limit, so hubs and hotspots
- * rank only what it reached), `dead_code_truncated` (the candidate search ran
- * out of time, so the total is a floor), `fan_in_truncated` and
- * `freshness.drifted_truncated` (the drift oracle names only the first 20
- * drifted files) say when a number or list was cut short.
+ * PaneCoverage projects the internal preview fields into answer states
+ * and observed list sizes before dispatch.
  *
- * Hubs and hotspots are always the top 50, enough to fill a tall pane; that
- * page is the design, not a truncation, so it never sets `hubs_truncated`.
+ * Hubs and hotspots initially show the top 50. The pane can load the
+ * omitted rows from that ranking until its local handles expire.
  * Each carries its degrees, how many other files depend on it
  * (`dependent_files`) and the one boundary the pane labels it with (see
  * {@see BoundaryLabels}). The same holds for the other pages: the 10 largest
@@ -124,13 +119,13 @@ final readonly class DashboardService
      *
      * @return array<string, mixed>
      */
-    public function dashboard(string $path, int $fanInThreshold = 20, int $boundaryAxes = self::BOUNDARY_AXES): array
+    public function dashboard(string $path, int $fanInThreshold = 20, int $boundaryAxes = self::BOUNDARY_AXES, ?PanePages $pages = null): array
     {
         return PaneProject::answer(
             $this->pdo,
             $path,
             self::unscanned(),
-            fn(array $project, array $envelope): array => $this->dashboardOf($project, (string) $envelope['path'], $fanInThreshold, $boundaryAxes),
+            fn(array $project, array $envelope): array => $this->dashboardOf($project, (string) $envelope['path'], $fanInThreshold, $boundaryAxes, $pages),
         );
     }
 
@@ -155,7 +150,7 @@ final readonly class DashboardService
             if ($picture['scan_id'] === $project['snapshot_id']) {
                 // The labels the picture was read with: counting them anew reads every membership, ten seconds of disk when cold.
                 $known = array_column($dashboard['freshness']['drifted'] ?? [], 'boundary', 'path');
-                $dashboard['freshness'] = DashboardFreshness::now($this->pdo, $project['id'], static fn(): array => $known);
+                $dashboard['freshness'] = DashboardFreshness::now($this->pdo, $project['id'], static fn(): array => $known, $project['snapshot_id']);
             } else {
                 // A scan has landed since: the figures are behind the graph, however fresh the graph is.
                 $age = $dashboard['freshness']['age_seconds'] ?? null;
@@ -184,7 +179,7 @@ final readonly class DashboardService
      *
      * @return array<string, mixed>
      */
-    private function dashboardOf(array $project, string $absolute, int $fanInThreshold, int $boundaryAxes): array
+    private function dashboardOf(array $project, string $absolute, int $fanInThreshold, int $boundaryAxes, ?PanePages $pages): array
     {
         // Real time, not the injected clock: the pane's limit the trend's deadline serves is. Only the
         // remaining duration is handed on; the trend measures it on the injected clock, as its other bounds.
@@ -194,10 +189,10 @@ final readonly class DashboardService
         $queries = QueryServices::wire($this->pdo, $this->clock);
         $this->progress?->begin('health');
         $labels = BoundaryLabels::load($this->pdo, $id);
-        $freshness = DashboardFreshness::now($this->pdo, $id, static fn(array $paths): array => $labels->forFiles($id, $paths));
+        $freshness = DashboardFreshness::now($this->pdo, $id, static fn(array $paths): array => $labels->forFiles($id, $paths), $project['snapshot_id']);
         // The cycles are listed from the edges health reads and the cycle search it runs for its hotspots: one read and one search.
         $listing = new CycleListing(limit: $this->cycleLimit, withinType: true);
-        $healthResult = $queries->healthQueries->architectureHealth($id, limit: self::TOP, timeoutMs: $this->healthTimeoutMs, candidateTimeoutMs: max(5000, $this->healthTimeoutMs), cycleListing: $listing);
+        $healthResult = $queries->healthQueries->architectureHealth($id, limit: self::TOP, timeoutMs: $this->healthTimeoutMs, candidateTimeoutMs: max(5000, $this->healthTimeoutMs), cycleListing: $listing, pages: $pages);
         $health = $healthResult->data;
         $hubLimits = array_values(array_diff($health['bounds']['truncation_reasons'], ['result_limit']));
         // Already ordered by the cycle search: the cycles between types largest first, then those inside one type.
@@ -250,10 +245,10 @@ final readonly class DashboardService
             // What a mark took out of that total, and the marks themselves, so intentional code reads as such instead of vanishing.
             'dead_code_marked' => (new DeadCodeMarks($this->pdo))->of($id, ['intentional' => $health['bounds']['annotated_intentional'], 'false_positive' => $health['bounds']['annotated_false_positives']]),
             'cycles' => [
-                'count' => count($cycles),
+                'count' => $cycleSearch->presentation['cycles']['found'] - $cycleSearch->data['bounds']['within_type_total'],
                 'truncated' => $cycleSearch->truncated,
                 'truncation_reasons' => $cycleSearch->data['bounds']['truncation_reasons'],
-                'within_type' => count($inside),
+                'within_type' => $cycleSearch->data['bounds']['within_type_total'],
                 'within_type_truncated' => $cycleSearch->data['bounds']['within_type_truncated'],
                 // The largest of each kind, so the cycles inside one type show however many others there are.
                 'largest' => array_map(
@@ -283,10 +278,12 @@ final readonly class DashboardService
 
         // Last, so the time the trend may spend on archives its cache misses is what the rest left of the read's.
         $this->progress?->begin('trend');
-        $dashboard = array_replace($dashboard, $this->trendOf($queries, $id, $started));
+        $trend = $this->trendOf($queries, $id, $started);
+        $dashboard = array_replace($dashboard, $trend);
+        $dashboard += PaneCoverage::dashboard($dashboard, $healthResult, $cycleSearch, count($fanIn));
         (new DashboardPictures($this->pdo))->put($id, $project['snapshot_id'], self::options($fanInThreshold, $boundaryAxes), $dashboard, time());
 
-        return $dashboard;
+        return $pages?->attach($dashboard, $healthResult, self::options($fanInThreshold, $boundaryAxes)) ?? $dashboard;
     }
 
     /**
@@ -296,17 +293,19 @@ final readonly class DashboardService
      * {@see self::$trendDeadlineMs} into the read that began at `$started`
      * (an hrtime() reading).
      *
-     * @return array{trend: list<array<string, mixed>>, trend_limit: mixed, trend_truncated: bool, deltas: array<string, mixed>|null}
+     * @return array{trend_answer: array<string, mixed>, trend: list<array<string, mixed>>, trend_limit: mixed, trend_truncated: bool, deltas: array<string, mixed>|null}
      */
     private function trendOf(QueryServices $queries, string $id, int $started): array
     {
         $timeoutMs = max(0, $this->trendDeadlineMs - intdiv(hrtime(true) - $started, 1_000_000));
-        $trends = $queries->gateQueries->architectureTrends($id, self::TREND_POINTS, timeoutMs: $timeoutMs)->data;
+        $result = $queries->gateQueries->architectureTrends($id, self::TREND_POINTS, timeoutMs: $timeoutMs);
+        $trends = $result->data;
         $trend = self::trend($trends['series']);
         // The live graph past the rows the trend reads a snapshot whole within: its point is missing, and this says why.
         $activePoint = array_values(array_filter($trends['series'], static fn(array $point): bool => ($point['active'] ?? false) === true))[0] ?? null;
 
         return [
+            'trend_answer' => $result->answer?->jsonSerialize() ?? throw new \LogicException(),
             'trend' => $trend,
             'trend_limit' => $activePoint['reason'] ?? null,
             // Archives the trend had no time for are left out of it, not drawn as zero; their figures come on a later read.
@@ -335,7 +334,7 @@ final readonly class DashboardService
      * @param list<array<string, mixed>> $components
      * @return array<string, int>
      */
-    private function dependentFiles(array $components): array
+    public function dependentFiles(array $components): array
     {
         $ids = self::idsOf($components);
         if ($ids === []) {
@@ -361,7 +360,7 @@ final readonly class DashboardService
      * @param list<array<string, mixed>> $components
      * @return array<string, array{path: string, line: int|null}>
      */
-    private function places(array $components): array
+    public function places(array $components): array
     {
         $ids = self::idsOf($components);
         if ($ids === []) {
@@ -494,7 +493,7 @@ final readonly class DashboardService
      * @param list<array<string, mixed>> $components
      * @return array<string, list<string>>
      */
-    private function topDependents(array $components): array
+    public function topDependents(array $components): array
     {
         $ids = self::idsOf($components);
         if ($ids === []) {

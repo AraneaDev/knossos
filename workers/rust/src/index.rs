@@ -142,6 +142,8 @@ pub(crate) enum Prepared {
     Parsed {
         /// Project-relative path.
         relative: String,
+        /// Bytes syn strips before tokenizing (BOM and shebang).
+        prefix: usize,
         /// The parsed syntax tree.
         parsed: syn::File,
         /// SHA-256 hex of the raw bytes `parsed` came from.
@@ -531,6 +533,11 @@ fn prepare_one(root: &Path, relative: &str, max_file_bytes: u64) -> Prepared {
     match parse_source(&bytes) {
         Ok(parsed) => Prepared::Parsed {
             relative: relative.to_owned(),
+            prefix: if bytes.starts_with(b"\xef\xbb\xbf") {
+                3
+            } else {
+                0
+            } + parsed.shebang.as_ref().map_or(0, String::len),
             parsed,
             content_hash,
         },

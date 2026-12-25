@@ -25,16 +25,36 @@ export default defineConfig({
         },
     },
     test: {
-        include: [
-            "hooks/lib/**/*.spec.ts",
-            "hooks/mod/**/*.spec.ts",
-            "tools/*.spec.mjs",
-            "website/.vitepress/*.spec.mjs",
-            "tools/capture/*.spec.mjs",
-            "tools/eval/*.spec.mjs",
-            "web/**/*.spec.ts",
-            "web/**/*.spec.mjs",
-            "tui/**/*.spec.ts",
+        // A foreground history refresh has a fixed wall-clock budget. Run its
+        // integration fixture before other specs compete for the same CPU.
+        projects: [
+            {
+                extends: true,
+                test: {
+                    name: "history-replay",
+                    include: ["tools/eval/corpus-replay.spec.mjs"],
+                    sequence: { groupOrder: 0 },
+                },
+            },
+            {
+                extends: true,
+                test: {
+                    name: "suite",
+                    include: [
+                        "hooks/lib/**/*.spec.ts",
+                        "hooks/mod/**/*.spec.ts",
+                        "tools/*.spec.mjs",
+                        "website/.vitepress/*.spec.mjs",
+                        "tools/capture/*.spec.mjs",
+                        "tools/eval/*.spec.mjs",
+                        "web/**/*.spec.ts",
+                        "web/**/*.spec.mjs",
+                        "tui/**/*.spec.ts",
+                    ],
+                    exclude: ["tools/eval/corpus-replay.spec.mjs"],
+                    sequence: { groupOrder: 1 },
+                },
+            },
         ],
         environment: "node",
         // A knossos scan a spec runs starts no detached metrics warmer, which would outlive the run.

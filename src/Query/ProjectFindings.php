@@ -75,10 +75,10 @@ final readonly class ProjectFindings
         return [
             'components' => array_sum($kinds),
             'kinds' => self::top($kinds, 'kind', 'count'),
-            'kinds_truncated' => count($kinds) > self::CATEGORIES,
+            'kinds_found' => count($kinds), 'kinds_truncated' => count($kinds) > self::CATEGORIES,
             'files' => array_sum($languages),
             'languages' => self::top($languages, 'language', 'files'),
-            'languages_truncated' => count($languages) > self::CATEGORIES,
+            'languages_found' => count($languages), 'languages_truncated' => count($languages) > self::CATEGORIES,
         ];
     }
 
@@ -113,9 +113,13 @@ final readonly class ProjectFindings
         $statement = $this->pdo->prepare(
             'SELECT d.severity, d.code, d.message, f.relative_path, d.start_line, d.owner_key FROM diagnostics d LEFT JOIN files f ON f.id = d.file_id '
             . "WHERE d.project_id = :project AND d.severity IN ('error', 'warning') "
-            . "ORDER BY CASE d.severity WHEN 'error' THEN 0 ELSE 1 END, f.relative_path, d.start_line, d.code, d.id LIMIT :limit",
+            // The ID incorporates the scan. Break ties by the displayed message and source before applying the page limit.
+            . "ORDER BY CASE d.severity WHEN 'error' THEN 0 ELSE 1 END, f.relative_path, d.start_line, d.code, "
+            . "CASE WHEN length(d.message) > :width THEN substr(d.message, 1, :width - 1) || '…' ELSE d.message END, "
+            . "length(d.message) > :width, substr(d.owner_key, 1, instr(d.owner_key || ':', ':') - 1), d.id LIMIT :limit",
         );
         $statement->bindValue(':project', $projectId);
+        $statement->bindValue(':width', self::MESSAGE, PDO::PARAM_INT);
         $statement->bindValue(':limit', self::DIAGNOSTICS, PDO::PARAM_INT);
         $statement->execute();
 

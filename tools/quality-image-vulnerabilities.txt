@@ -56,13 +56,17 @@ CVE-2026-116591	github.com/klauspost/compress
 # First reported by the v1.0.0 release gate on 2026-12-16 (published 2026-12-10):
 # Go stdlib, fixed in 1.26.12 and 1.27.5, and golang.org/x/net, fixed in 0.64.0.
 # All three pinned Go tools carry them: Trivy 0.77.0 (stdlib 1.27.4, x/net 0.62.0),
-# cosign 3.1.6 (1.27.3, 0.62.0) and docker compose 5.8.1 (1.27.4, 0.60.0). These
-# are the latest releases of each, and none is built with the fixed versions yet.
-# Prune these lines once a release of each tool is, and the image installs it.
+# cosign 3.1.6 (1.27.3, 0.62.0) and docker compose 5.8.1 (1.27.4, 0.60.0).
+# Prune these lines once the image installs tools built with the fixed versions.
 CVE-2026-97044	golang.org/x/net
-CVE-2026-97047	golang.org/x/net
 CVE-2026-97044	stdlib
-CVE-2026-97047	stdlib
 CVE-2026-97048	stdlib
 CVE-2026-97049	stdlib
 CVE-2026-97053	stdlib
+# The 2026-12-22 packaging scan found GO-2026-7038 in Trivy 0.77.0 and
+# docker compose 5.8.1 (Go 1.27.4) and cosign 3.1.6 (Go 1.27.3). Malicious
+# JSON can make encoding/json consume excessive CPU time and
+# memory. Accept this risk only in the quality (test) image because these
+# binaries embed the affected stdlib and never ship in the runtime image.
+# Remove once all three use Go 1.27.5 or later and the scan clears.
+CVE-2026-97050	stdlib

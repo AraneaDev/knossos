@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { paneInput } from '../hooks/lib/pane-input'
+import { paneLayout } from '../hooks/lib/layout'
+import { fixtureDashboard } from '../web/fixtures/helpers'
+import { pageRow } from '../web/page-rows'
 import { cardPlace } from '../hooks/lib/place'
 import { cells } from '../hooks/lib/text'
 import type { Frame } from '../web/hub'
@@ -16,6 +20,22 @@ const row = (key: string, ...segments: PageSegment[]): PageRow => ({ key, segmen
 const frame = (body: PageRow[], footer: PageRow[] = [], pinned = false): Frame => ({ type: 'frame', body, footer, pinned, theme: 'dark', colours })
 
 describe('screenOf', () => {
+  it('paints a partial search and a shortened list separately with the last good age', () => {
+    const dashboard = fixtureDashboard('/work/app')
+    const answer = { state: 'partial', reasons: ['edge_limit'] } as const
+    const input = paneInput({
+      dashboard: { ...dashboard, answer, sections: { hubs: answer }, presentation: { hubs: { found: 5, shown: 2, more: true } } },
+      brief: null, refresh: { failed: true, fetchedAt: 1000 }, rescan: { phase: 'idle', reason: null },
+      view: { tab: 'hubs', filter: '', filtering: false, sort: 'in', inspect: null, selected: 0, isBandHidden: false, showKeys: false },
+      now: 61000, terminal: true,
+    })
+    const layout = paneLayout(input, 100, 30)
+    const screen = screenOf(frame(layout.body.map(r => pageRow(r, () => undefined, 100))), { columns: 100, rows: 30 }, none)
+    const text = screen.lines.map(strip).join(' ')
+    expect(text).toContain('Partial · edge limit · Showing 2 of at least 5')
+    expect(text).toContain('refresh failed 1m')
+  })
+
   it("fills every line to the terminal width on the theme's ground", () => {
     const screen = screenOf(frame([row('a', seg('hello'))]), { columns: 10, rows: 2 }, none)
     expect(strip(screen.lines[0]!)).toBe('hello     ')
@@ -145,10 +165,11 @@ describe('screenOf', () => {
     expect(line).not.toContain('48;2;16;16;32')
   })
 
-  it('dims the hotkey of a dim press', () => {
+  it('keeps the hotkey of a dim press in the full accent', () => {
     const hubs = seg('Hubs', { columns: 7, press: { id: 'p', hotkey: '2', label: 'Hubs', title: 'Hubs', dim: true } })
     const line = screenOf(frame([row('a', hubs)]), { columns: 8, rows: 1 }, none).lines[0]!
-    expect(line).toContain(`${ESC}[2m${ESC}[38;2;255;170;0;`)
+    expect(line).toContain(`${ESC}[38;2;255;170;0;`)
+    expect(line).not.toContain(`${ESC}[2m`)
   })
 
   it('keeps the footer of an unpinned frame taller than the terminal', () => {

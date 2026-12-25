@@ -900,6 +900,17 @@ adding its `src/main.rs` or `src/lib.rs`, rescans the whole crate. A Rust file
 that does not parse keeps an attributed row with no reads: it has no facts,
 so nothing but its own bytes can change it.
 
+For a Rust target inferred from its path, such as `tests/checks.rs`, the worker
+lists the roots that declare it as a module. A single declaring root determines
+what `crate` names. Another root can add a declaration at any time, even when
+the file previously had no parent. When a lookup consults the declaring
+root or searches for a parent through `super`, the worker marks the inferred
+target `reads_partial: true` so Rust input changes refresh its contribution.
+The core also refreshes readers of that target because its re-exports can
+change even when the file itself stays the same. Targets that never consult
+their parent keep ordinary direct reads.
+Explicit manifest targets keep their own roots.
+
 A file discovery hashes for the first time reaches every owner that read it
 while discovery left it out, whatever bytes that read saw: the Rust index
 holds no file discovery left out, and a Python importer names what such a

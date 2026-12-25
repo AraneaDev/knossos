@@ -490,3 +490,91 @@ fn a_binary_childs_super_resolves_the_same_when_only_the_binary_is_requested() {
         ));
     }
 }
+
+#[test]
+fn an_inferred_target_is_rebuilt_when_another_root_starts_or_stops_declaring_it() {
+    let files = [
+        ("tests/alpha.rs", "fn probe() {}"),
+        ("tests/beta.rs", "fn probe() {}"),
+        (
+            "tests/shared.rs",
+            "fn probe() {} fn run() { crate::probe(); }",
+        ),
+        ("src/other.rs", "fn unrelated() {}"),
+    ];
+    let root = project("inferred-target-parents", &files);
+    let params = serde_json::json!({"source_files": sources(&files)});
+    let child = "tests/shared.rs";
+    let mut cached = scan(&root, &[child], &params);
+    for (edited, declaration, target) in [
+        ("tests/alpha.rs", "mod shared;", "alpha"),
+        ("tests/beta.rs", "mod shared;", "shared"),
+        ("tests/alpha.rs", "", "beta"),
+        ("tests/beta.rs", "", "shared"),
+    ] {
+        let contents = format!("{declaration}fn probe() {{}}");
+        std::fs::write(root.join(edited), &contents).unwrap();
+        let reads = &cached.of(child)["reads"];
+        assert!(reads.get("src/other.rs").is_none());
+        // The core rebuilds an owner with incomplete reads on any Rust edit,
+        // otherwise only when the bytes it recorded for this path change.
+        if cached.of(child)["reads_partial"] == true
+            || reads
+                .get(edited)
+                .is_some_and(|hash| *hash != sha256_hex(&contents))
+        {
+            cached = scan(&root, &[child], &params);
+        }
+        let clean = scan(
+            &root,
+            &["tests/alpha.rs", "tests/beta.rs", child, "src/other.rs"],
+            &params,
+        );
+        assert!(clean.of("src/other.rs").get("reads_partial").is_none());
+        assert!(calls(
+            &clean,
+            "tests::shared::run",
+            &format!("tests::{target}::probe")
+        ));
+        assert_eq!(cached.of(child), clean.of(child), "after editing {edited}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn only_inferred_targets_that_consult_their_parent_need_partial_reads() {
+    let files = [
+        ("member/Cargo.toml", "[package]\nname = \"member\"\n[[test]]\nname = \"explicit\"\npath = \"tests/explicit.rs\"\n"),
+        ("member/tests/smoke.rs", "fn smoke() {}"),
+        ("member/tests/local.rs", "fn helper() {} fn run() { helper(); }"),
+        ("member/tests/explicit.rs", "fn run() { crate::probe(); }"),
+        ("member/tests/import.rs", "use crate::util::probe; fn run() { probe(); }"),
+        ("member/tests/parent.rs", "fn run() { super::probe(); }"),
+        ("member/tests/mac.rs", "case!(demo, || { check!(crate::probe()); });"),
+    ];
+    let root = project("inferred-target-reads", &files);
+    let paths = sources(&files);
+    let requested: Vec<_> = paths.iter().map(String::as_str).collect();
+    let answer = scan(
+        &root,
+        &requested,
+        &serde_json::json!({"config_files":["member/Cargo.toml"]}),
+    );
+    let _ = std::fs::remove_dir_all(&root);
+    for name in ["smoke", "local", "explicit"] {
+        assert!(
+            answer
+                .of(&format!("member/tests/{name}.rs"))
+                .get("reads_partial")
+                .is_none(),
+            "{name}"
+        );
+    }
+    for name in ["import", "parent", "mac"] {
+        assert_eq!(
+            answer.of(&format!("member/tests/{name}.rs"))["reads_partial"],
+            true,
+            "{name}"
+        );
+    }
+}

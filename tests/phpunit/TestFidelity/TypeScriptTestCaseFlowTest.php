@@ -254,6 +254,43 @@ final class TypeScriptTestCaseFlowTest extends KnossosTestCase
             '  expect(spy).toHaveBeenCalledTimes(1);',
             '});',
         ];
+        assertSame([
+            '5:run' => ['toHaveBeenCalledWith:9:2', 'toHaveBeenNthCalledWith:10:1', 'lastCalledWith:11:1:spread', 'toBeCalledWith:12:0', 'nthCalledWith:13:2'],
+            '6:send' => ['toHaveBeenCalledWith:14:1'],
+            '7:run' => ['toHaveBeenCalledWith:15:2'],
+        ], $this->matchers($path, $lines));
+    }
+
+    public function testAliasedAndNamespaceImportsOnlyMatchTheMockOfTheirOwnModule(): void
+    {
+        $lines = [
+            "import { expect, it, vi } from 'vitest';",
+            "import { start as boot } from '../src/engine';",
+            "import * as ids from '../src/ids';",
+            "import { start } from '../src/missing';",
+            "vi.mock('../src/ids', () => ({ next: vi.fn(), start: vi.fn() }));",
+            "vi.mock('../src/engine', () => ({ start: vi.fn() }));",
+            "it('uses both', () => {",
+            "  expect(vi.mocked(boot)).toHaveBeenCalledWith('fast');",
+            '  expect(ids.next).toHaveBeenNthCalledWith(2, 1, 3);',
+            '  expect(ids.gen).toHaveBeenCalledWith(1);',
+            '  expect(start).toHaveBeenCalledWith(1);',
+            '});',
+        ];
+
+        assertSame([
+            '5:next' => ['toHaveBeenNthCalledWith:9:2'],
+            '5:start' => [],
+            '6:start' => ['toHaveBeenCalledWith:8:1'],
+        ], $this->matchers('tests/imports.test.ts', $lines));
+    }
+
+    /**
+     * @param list<string> $lines
+     * @return array<string, array<array-key, string>>
+     */
+    private function matchers(string $path, array $lines): array
+    {
         $nodes = array_merge([], ...array_map(
             static fn(ScanContribution $c): array => $c->nodes,
             $this->scanTypeScript(self::PRODUCT + [$path => implode("\n", $lines) . "\n"]),
@@ -277,10 +314,6 @@ final class TypeScriptTestCaseFlowTest extends KnossosTestCase
             }
         }
 
-        assertSame([
-            '5:run' => ['toHaveBeenCalledWith:9:2', 'toHaveBeenNthCalledWith:10:1', 'lastCalledWith:11:1:spread', 'toBeCalledWith:12:0', 'nthCalledWith:13:2'],
-            '6:send' => ['toHaveBeenCalledWith:14:1'],
-            '7:run' => ['toHaveBeenCalledWith:15:2'],
-        ], $matchers);
+        return $matchers;
     }
 }

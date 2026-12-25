@@ -14,6 +14,10 @@ use PDO;
  */
 final class NodeQueries
 {
+    /** A node aliased as source, including named files without a files row. */
+    public const SOURCE_PATH = "(CASE WHEN source.kind = 'file' AND source.file_id IS NULL AND source.owner_key = '" . NamedFileOwner::KEY .
+        "' THEN source.canonical_name ELSE (SELECT relative_path FROM files WHERE id = source.file_id) END)";
+
     /**
      * The canonical names of the nodes among `$ids`, by id.
      *

@@ -317,7 +317,11 @@ impl Walk<'_> {
         Some(match self.declarations.get(&target) {
             Some(1) => Some((target, false)),
             Some(_) => None,
-            None => Some((target, true)),
+            None => {
+                let exported = self.exported(target.clone());
+                let confirmed = exported != target && self.declarations.get(&exported) == Some(&1);
+                Some((target, !confirmed))
+            }
         })
     }
 
@@ -351,6 +355,7 @@ impl Walk<'_> {
     /// than where the graph places them. The nearest ancestor so declared
     /// decides; with none, the container is itself.
     pub(super) fn super_base(&self, container: &str) -> String {
+        self.crate_module.record_lookup();
         let mut prefix = container;
         loop {
             if let Some(declared) = self.layout.declared_at.get(prefix) {
@@ -387,10 +392,10 @@ impl Walk<'_> {
     /// name its root (see [`Walk::library_path`]).
     pub(super) fn anchor_crate(&self, path: &str) -> String {
         if path == "crate" {
-            return self.crate_module.clone();
+            return self.crate_module.get().to_owned();
         }
         match path.strip_prefix("crate::") {
-            Some(rest) => format!("{}::{rest}", self.crate_module),
+            Some(rest) => format!("{}::{rest}", self.crate_module.get()),
             None => self.library_path(path).unwrap_or_else(|| path.to_owned()),
         }
     }
@@ -472,8 +477,8 @@ impl Walk<'_> {
     pub(super) fn in_project(&self, path: &str) -> bool {
         let head = path.split("::").next().unwrap_or(path);
         head == self.crate_root()
-            || head == self.crate_module.split("::").next().unwrap_or("")
             || self.layout.is_project_root(head)
+            || head == self.crate_module.get().split("::").next().unwrap_or("")
     }
 
     /// A path headed by the crate name of one of the project's libraries,

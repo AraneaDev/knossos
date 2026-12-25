@@ -29,7 +29,7 @@ abstract readonly class AbstractArchitectureQueryService
      * stands for. Flow and impact cross it as an identity step, not as a call.
      */
     public const IDENTITY_EDGE_KIND = 'represents';
-    protected const FLOW_EDGE_KINDS = [
+    public const FLOW_EDGE_KINDS = [
         'routes_to', 'calls', 'dispatches', 'handles', 'listens_to', 'constructs',
         'injects', 'binds', 'observes', 'depends_on', 'imports', 'uses_middleware',
         'calls_endpoint', 'resolves_to', 'launches', self::IDENTITY_EDGE_KIND,
@@ -61,6 +61,7 @@ abstract readonly class AbstractArchitectureQueryService
     public function __construct(
         protected PDO $pdo,
         protected ?Closure $clock = null,
+        protected ?RequestBudget $budget = null,
     ) {}
 
     /**
@@ -97,7 +98,7 @@ abstract readonly class AbstractArchitectureQueryService
             throw new InvalidArgumentException(sprintf('Project not found: %s', $projectId));
         }
         if (!is_string($project['active_scan_id']) || $project['active_scan_id'] === '') {
-            throw new InvalidArgumentException(sprintf('Project has no active snapshot: %s', $projectId));
+            throw new MissingGraph($projectId);
         }
 
         return $project;
@@ -264,6 +265,12 @@ abstract readonly class AbstractArchitectureQueryService
     {
         return BoundaryAliases::split(self::decode($json));
     }
+    /** Bound every section by both its own cap and the request's absolute deadline. */
+    protected function deadline(int $timeoutMs): int
+    {
+        return $this->budget?->deadline($timeoutMs) ?? $this->now() + $timeoutMs * 1_000_000;
+    }
+
     /** The clock, injectable so time-dependent results are testable. */
 
     protected function now(): int
@@ -516,7 +523,13 @@ abstract readonly class AbstractArchitectureQueryService
     protected static function decode(string $json): array
     {
         $decoded = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
-        return is_array($decoded) ? $decoded : [];
+        // Per-call coordinates are internal to list_usages. Graph traversals
+        // still describe one collapsed edge with the winning evidence.
+        if (is_array($decoded)) {
+            unset($decoded['_call_sites']);
+            return $decoded;
+        }
+        return [];
     }
 
     /**

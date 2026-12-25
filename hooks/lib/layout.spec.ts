@@ -30,7 +30,7 @@ import { findRow, plainText, rawText } from './__tests__/plain-text'
 import { wrapGroups } from './rows'
 import { compact, fitStart, shortName } from './text'
 import { gitLabel, paneLayout, shrinkRows, statsOf, titleRow } from './layout'
-import { CHIP_BG, languageColour, STAT_HUES, STATUS_COLOURS } from './palette'
+import { STAT_HUES, STATUS_COLOURS } from './palette'
 import { busy, dotGlyph, isBusy, NO_MOTION, spinGlyph } from './motion'
 import type { Motion } from './motion'
 import { chainGroups, cyclesInput } from './cycles'
@@ -246,12 +246,12 @@ describe('paneRows', () => {
 
   it('draws the header with the project, the status and the rescan action', () => {
     const rows = paneRows(input(), 60)
-    // Narrow: the name and the status as a pill in its colour, the rescan beside it; no summary line under it.
-    expect(plainText(row(rows, 'title')!)).toMatch(/^ Knossos-MCP +(60 · narrow +)?stale 11h {3}r: rescan$/)
-    expect(row(rows, 'title')!.segments.find(s => s.text === ' stale 11h ')).toMatchObject({ bg: 'warning', color: 'inverseText', bold: true })
+    // Narrow: the mark, the name and the status in its colour, the rescan beside it; no summary line under it.
+    expect(plainText(row(rows, 'title')!)).toMatch(/^ 宮 {2}Knossos-MCP +(60 · narrow +)?▲ stale 11h {2}r: rescan$/)
+    expect(row(rows, 'title')!.segments.find(s => s.text === '▲ stale 11h')).toMatchObject({ color: 'warning', bold: true })
     expect(row(rows, 'summary')).toBeUndefined()
     // Narrow: no row above the name, one between it and the tabs, then a blank row and a rule before the first card.
-    expect(rows.slice(0, 5).map(r => r.key)).toEqual(['title', 'head-gap', 'tabs', 'head-end', 'head-rule'])
+    expect(rows.slice(0, 5).map(r => r.key)).toEqual(['title', 'head-gap', 'tabs', 'head-end', 'coverage'])
     const press = row(rows, 'title')!.segments.find(s => s.press)?.press
     expect(press).toEqual({ id: 'rescan', label: 'rescan', hotkey: 'r' })
   })
@@ -283,11 +283,11 @@ describe('paneRows', () => {
   it('marks the selected row and keeps the marker inside the list', () => {
     const rows = paneRows(input({ tab: 'hubs', selected: 1 }), 60)
     // Each hub's kind before its name: C for a class.
-    expect(plainText(row(rows, 'hub-1')!)).toMatch(/^› {2}C ArchitectureQueryService/)
+    expect(plainText(row(rows, 'hub-1')!)).toMatch(/^▎ {2}C ArchitectureQueryService/)
     expect(plainText(row(rows, 'hub-0')!)).toMatch(/^ {3}C StableId/)
     const past = paneRows(input({ tab: 'hubs', selected: 99 }), 60)
     const last = input().items.length - 1
-    expect(plainText(row(past, `hub-${last}`)!).startsWith('›')).toBe(true)
+    expect(plainText(row(past, `hub-${last}`)!).startsWith('▎')).toBe(true)
   })
 
   it('names the kinds its rows show in the Hubs note, where the note has room', () => {
@@ -324,7 +324,7 @@ describe('paneRows', () => {
     expect(numbers.map(s => (s.dim === true ? 'dim' : s.color))).toEqual(['text', 'dim', 'dim'])
     const byCross = row(paneRows(input({ tab: 'hubs', sort: 'cross' }), 90), 'hub-0')!.segments.filter(s => /^ +[\d,]+$/.test(s.text))
     expect(byCross.map(s => (s.dim === true ? 'dim' : s.color))).toEqual(['dim', 'dim', 'text'])
-    expect(row(rows, 'hub-0')!.segments.find(s => s.text === '›')).toMatchObject({ color: 'suggestion' })
+    expect(row(rows, 'hub-0')!.segments.find(s => s.text === '▎')).toMatchObject({ color: 'suggestion' })
   })
 
   it('measures on the Overview and lists nothing: the components and files are on Hubs', () => {
@@ -341,7 +341,7 @@ describe('paneRows', () => {
     for (const gone of ['Most depended on', 'Last turn', 'Files most depended on', 'Look at now']) expect(text).not.toContain(gone)
     // Nothing changed this session and no chart sent: nothing to walk, and the session card is one line.
     expect(listFor(input())).toEqual([])
-    expect(plainText(row(paneRows(input(), 60), 'session-head')!)).toMatch(/^This session +nothing changed yet$/)
+    expect(plainText(row(paneRows(input(), 60), 'session-head')!)).toMatch(/^THIS SESSION +nothing changed yet$/)
   })
 
   it('draws the health rows only from five snapshots, and the tiles a sparkline only from five that move', () => {
@@ -354,7 +354,7 @@ describe('paneRows', () => {
     const moving = dash({ trend: [1, 2, 2, 3, 2].map((c, i) => ({ snapshot_id: `s${i}`, cycles: c, max_degree: 100 + i })) })
     const rows = paneRows(input({}, moving), 60, 24)
     expect(textOf(rows)).toContain('2 cycles ▁▅▅█▅')
-    expect(plainText(row(rows, 'health-head')!)).toMatch(/^Health over time +5 snapshots$/)
+    expect(plainText(row(rows, 'health-head')!)).toMatch(/^HEALTH OVER TIME +5 snapshots$/)
     // Each figure its own row on the same axis, the newest value after it; an older knossos sends no dead code or diagnostics.
     expect(plainText(row(rows, 'health-0')!)).toMatch(/^ {3}cycles +[▁-█]+ +2 +1–3 *$/)
     expect(plainText(row(rows, 'health-1')!)).toMatch(/^ {3}max degree +[▁-█]+ +104 +100–104 *$/)
@@ -365,7 +365,7 @@ describe('paneRows', () => {
   it('names a policy violation in the error colour', () => {
     const rows = paneRows(input({}, dash(), brief({ policy: { status: 'evaluated', total: 3, violations: [], truncated: false } })), 60)
     // The violations join the dead code in the issues figure, 55 and 3, which takes the error colour.
-    const seg = rows.filter(r => r.key.startsWith('tiles-line')).flatMap(r => r.segments).find(s => s.text === '✗ 58')
+    const seg = rows.filter(r => r.key.startsWith('tiles-line')).flatMap(r => r.segments).find(s => s.text === '✕ 58')
     expect(seg?.color).toBe('error')
   })
 
@@ -412,7 +412,7 @@ describe('tabRows', () => {
     expect(plainText(strip!)).toBe(' Overview    Hubs    Boundaries    Cycles    Issues    Changes    Branch    Churn    Notes ')
     // A little narrower, one cell between the names.
     expect(plainText(tabRows('hubs', 90, true)[0]!)).toBe(' Overview   Hubs   Boundaries   Cycles   Issues   Changes   Branch   Churn   Notes ')
-    expect(strip!.segments.find(s => s.press?.id === 'tab:hubs')).toMatchObject({ text: ' Hubs ', bg: 'selectionBg' })
+    expect(strip!.segments.find(s => s.press?.id === 'tab:hubs')).toMatchObject({ text: ' Hubs ', bg: 'selected', color: 'suggestion', bold: true })
     expect(strip!.segments.find(s => s.press?.id === 'tab:overview')).toMatchObject({ text: ' Overview ', dim: true })
     expect(strip!.segments.find(s => s.press?.id === 'tab:overview')?.bg).toBeUndefined()
     // Counts ride on the name as superscript badges.
@@ -635,12 +635,11 @@ const widthsFit = (rows: Row[], columns: number) => {
 describe('the header summary', () => {
   it('counts components, declared boundaries and languages when knossos reports them', () => {
     expect(summaryParts(full(), 6)).toEqual(['7,878 components', '2 boundaries', '41 drifted', 'PHP JS RS'])
-    // The figures are the tiles'; the languages are chips in the title row, from the medium tier.
+    // The figures are the tiles'; the languages are quiet words in the title row, from the medium tier.
     expect(row(paneRows(fullInput(), 60), 'summary')).toBeUndefined()
     const title = row(paneRows(fullInput(), 100), 'title')!
-    expect(title.segments.filter(s => s.bg === 'userMessageBackground').map(s => s.text)).toEqual([' PHP ', ' JS ', ' RS '])
-    expect(title.segments.find(s => s.text === ' PHP ')?.color).toBe(languageColour('php'))
-    expect(row(paneRows(fullInput(), 60), 'title')!.segments.some(s => s.text === ' PHP ')).toBe(false)
+    expect(title.segments.find(s => s.text === 'PHP JS RS')).toMatchObject({ dim: true })
+    expect(row(paneRows(fullInput(), 60), 'title')!.segments.some(s => s.text.includes('PHP'))).toBe(false)
   })
   it('falls back to hubs, cycles and dead code from an older knossos', () => {
     expect(summaryParts(dash(), 6)).toEqual(['6 hubs', '2 cycles', '55 dead code (12 probable)', '41 drifted'])
@@ -685,52 +684,52 @@ describe('the issues tab', () => {
     })
   }
   it('names the kinds its rows show in the Dead code note, where the note has room', () => {
-    const head = textOf(paneRows(fullInput({ tab: 'issues' }), 200)).split('\n').find(l => l.includes('Dead code'))
-    expect(head).toMatch(/Dead code +55 · ● 12 probable · ◐ 9 tests only · first 2 · m method · f function/)
+    const head = textOf(paneRows(fullInput({ tab: 'issues' }), 200)).split('\n').find(l => l.includes('DEAD CODE'))
+    expect(head).toMatch(/DEAD CODE +55 · ◕ 12 probable · ◐ 9 tests only · first 2 · m method · f function/)
   })
 
   it('keeps the marks on dead-code rows whose names are all short', () => {
     const short = (name: string, confidence: string) => ({ name, canonical_name: `App\\${name}`, kind: 'method', boundary: 'core', reachability: 'unreferenced', confidence, path: 'a.php', line: 1 })
     const rows = paneRows(fullInput({ tab: 'issues' }, full({ dead_code: [short('oldOne', 'probable'), short('otherOne', 'possible')] })), 140)
-    expect(plainText(row(rows, 'dead-0')!)).toMatch(/● ∅ m oldOne/)
+    expect(plainText(row(rows, 'dead-0')!)).toMatch(/◕ ∅ m oldOne/)
     expect(plainText(row(rows, 'dead-1')!)).toMatch(/○ ∅ m otherOne/)
   })
 
   it('marks each dead-code candidate with its kind, and leaves an unknown kind blank', () => {
     const text = textOf(paneRows(fullInput({ tab: 'issues' }), 100))
     expect(text).toMatch(/○ ∅ m FactCollector::beforeTraverse/)
-    expect(text).toMatch(/● ◐ f helper/)
+    expect(text).toMatch(/◕ ◐ f helper/)
   })
 
   it('marks an info diagnostic with a note mark and names all three in the card note', () => {
     const text = textOf(paneRows(fullInput({ tab: 'issues' }), 100))
-    expect(text).toMatch(/Diagnostics +✗ 1 error · ▲ 1 warning · ◦ 1 note/)
+    expect(text).toMatch(/DIAGNOSTICS +✕ 1 error · ▲ 1 warning · ◦ 1 note/)
   })
 
   it('lists violations, diagnostics, dead code, the complexity hotspots and the files over budget, each with its place', () => {
     const text = textOf(paneRows(fullInput({ tab: 'issues' }), 100))
-    expect(text).toMatch(/Policy violations +✗ 7/)
-    expect(text).toContain('›✗ ArchitectureQueryService::fileMetrics → ■ FactCollector ■ core …hitectureQueryService.php:191')
+    expect(text).toMatch(/POLICY VIOLATIONS +✕ 7/)
+    expect(text).toContain('▎✕ ArchitectureQueryService::fileMetrics → ■ FactCollector ■ core …hitectureQueryService.php:191')
     expect(text).toContain('+6 more')
-    expect(text).toMatch(/Diagnostics +✗ 1 error · ▲ 1 warning · ◦ 1 note/)
-    expect(text).toMatch(/✗ TS2307 Cannot find module/)
+    expect(text).toMatch(/DIAGNOSTICS +✕ 1 error · ▲ 1 warning · ◦ 1 note/)
+    expect(text).toMatch(/✕ TS2307 Cannot find module/)
     expect(text).toMatch(/scanner\.ts:14$/m)
     // The note is the legend for the two marks before each name.
-    expect(text).toMatch(/Dead code +55 · ● 12 probable · ◐ 9 tests only · first 2/)
-    // How sure the scan is (● probable, ○ possible) in the gutter, where every issue's mark stands, then what reaches it (◐ tests only, ∅ nothing).
+    expect(text).toMatch(/DEAD CODE +55 · ◕ 12 probable · ◐ 9 tests only · first 2/)
+    // How sure the scan is (◕ probable, ○ possible) in the gutter, where every issue's mark stands, then what reaches it (◐ tests only, ∅ nothing).
     expect(text).toContain('\n ○ ∅ m FactCollector::beforeTraverse ■ php-worker …/php/src/FactCollector.php:108\n')
-    expect(text).toMatch(/● ◐ f helper/)
+    expect(text).toMatch(/◕ ◐ f helper/)
     expect(text).not.toContain('◇')
-    expect(text).toMatch(/Complexity hotspots +lines × dependents/)
+    expect(text).toMatch(/COMPLEXITY HOTSPOTS +lines × dependents/)
     expect(text).toMatch(/workers\/typescript\/src\/scanner\.js .*━+ +4,986 +20/)
-    expect(text).toMatch(/Over budget +▲ 3 functions over 205 lines/)
+    expect(text).toMatch(/OVER BUDGET +▲ 3 functions over 205 lines/)
     expect(text).toMatch(/▲ src\/Scan\/ProjectScanService\.php +2 +260/)
     expect(text).toContain('+2 more')
   })
   it('shows the certainty and reachability columns on every dead-code row or on none', () => {
     for (const columns of [30, 40, 50, 60, 90, 100, 140]) {
       const rows = [0, 1].map(i => plainText(row(paneRows(fullInput({ tab: 'issues' }), columns), `dead-${i}`)!))
-      const certain = /[●○]/
+      const certain = /[◕○]/
       const reach = /[◐∅]/
       const shown = rows.map(r => certain.test(r) && reach.test(r))
       expect(rows.every(r => certain.test(r) === reach.test(r)), `${columns} columns: ${rows.join(' | ')}`).toBe(true)
@@ -760,7 +759,7 @@ describe('the issues tab', () => {
       'src/Scan/ProjectScanService.php',
     ])
     const rows = paneRows(input, 90)
-    expect(plainText(row(rows, 'dead-0')!)).toMatch(/^›/)
+    expect(plainText(row(rows, 'dead-0')!)).toMatch(/^▎/)
     expect(row(rows, 'dead-1')!.segments.find(s => s.press)?.press?.id).toBe('row:4')
     expect(row(rows, 'pol-0')!.segments.find(s => s.press)?.press?.id).toBe('row:0')
   })
@@ -775,16 +774,16 @@ describe('the issues tab', () => {
   })
   it('says what it cannot know from an older knossos, and when no policy is declared', () => {
     const old = textOf(paneRows(input({ tab: 'issues' }), 60))
-    expect(old).toMatch(/Policy violations +not reported/)
-    expect(old).toMatch(/Diagnostics +not reported/)
+    expect(old).toMatch(/POLICY VIOLATIONS +not reported/)
+    expect(old).toMatch(/DIAGNOSTICS +not reported/)
     const undeclared = full({ policy: { status: 'not_evaluated', total: 0, truncated: false, truncation_reasons: [], items: [] } })
-    expect(textOf(paneRows(fullInput({ tab: 'issues' }, undeclared), 60))).toMatch(/Policy violations +no policies declared/)
+    expect(textOf(paneRows(fullInput({ tab: 'issues' }, undeclared), 60))).toMatch(/POLICY VIOLATIONS +no policies declared/)
     expect(issuesList(issuesInput(undeclared))).toHaveLength(7)
   })
   it('says the policies are unreadable, with the reason, when knossos.json could not be read', () => {
     const broken = full({ policy: { status: 'config_invalid', message: 'knossos.json: unexpected token at line 3', total: 0, truncated: false, truncation_reasons: [], items: [] } as unknown as Dashboard['policy'] })
     expect(issuesInput(broken).policy?.unreadable).toBe('knossos.json: unexpected token at line 3')
-    expect(textOf(paneRows(fullInput({ tab: 'issues' }, broken), 90))).toMatch(/Policy violat… +policies unreadable: knossos\.json: unexpected token at line 3\n/)
+    expect(textOf(paneRows(fullInput({ tab: 'issues' }, broken), 90))).toMatch(/POLICY VIOLATIONS +policies unreadable: knossos\.json: unexpected token at line 3\n/)
     // No reason sent: the pane still says why it checked nothing.
     const silent = full({ policy: { status: 'config_invalid', message: 42, total: 0, truncated: false, truncation_reasons: [], items: [] } as unknown as Dashboard['policy'] })
     expect(issuesInput(silent).policy?.unreadable).toBe('knossos.json could not be read')
@@ -794,7 +793,7 @@ describe('the issues tab', () => {
     const unread = brief({ policy: { status: 'config_invalid', message: 'bad rule', total: 0, violations: [], truncated: false } as unknown as TurnBrief['policy'] })
     const older = input({ tab: 'issues' }, dash(), unread)
     expect(older.issues.policy).toEqual({ evaluated: false, total: '0', count: 0, items: [], unreadable: 'bad rule' })
-    expect(textOf(paneRows(older, 90))).toMatch(/Policy violations +policies unreadable: bad rule/)
+    expect(textOf(paneRows(older, 90))).toMatch(/POLICY VIOLATIONS +policies unreadable: bad rule/)
     // The dashboard's own evaluated check stands.
     expect(paneInput({ dashboard: full(), brief: unread, refresh: FETCHED, rescan: IDLE, view: view(), now: 0, terminal: true }).issues.policy).not.toHaveProperty('unreadable')
   })
@@ -836,7 +835,7 @@ describe('the issues tab', () => {
 
   it('reads a policy total cut short as a floor', () => {
     const cut = full({ policy: { status: 'evaluated', total: 100, truncated: true, truncation_reasons: ['time_limit'], items: [] } })
-    expect(textOf(paneRows(fullInput({ tab: 'issues' }, cut), 60))).toContain('✗ 100+')
+    expect(textOf(paneRows(fullInput({ tab: 'issues' }, cut), 60))).toContain('✕ 100+')
     expect(issueCount(issuesInput(cut)).plus).toBe(true)
   })
 })
@@ -848,14 +847,14 @@ describe('the cycles tab', () => {
   it('draws the marked cycle as boxes in a serpentine, each member in its boundary colour, the crossings marked', () => {
     const rows = paneRows(fullInput({ tab: 'cycles' }), 100)
     const text = textOf(rows)
-    expect(text).toMatch(/Cycle 1 +5 members · crosses 2 boundaries/)
-    expect(text).toMatch(/All cycles +2 · largest first/)
+    expect(text).toMatch(/CYCLE 1 +5 members · crosses 2 boundaries/)
+    expect(text).toMatch(/ALL CYCLES +2 · largest first/)
     // Each member a box, the first marked: its frame and its label in the accent, its inside tinted.
     expect(text).toContain('│ Index::_add_instances')
     const drawn = rows.filter(r => r.key.split('|').some(k => k.startsWith('diagram-0-')))
     expect(drawn.length).toBeGreaterThan(5)
     const label = (name: string) => drawn.flatMap(r => r.segments).find(s => s.text === name)
-    expect(label('Index::_add_instances')).toMatchObject({ bold: true, bg: 'userMessageBackground', press: { id: 'row:0' } })
+    expect(label('Index::_add_instances')).toMatchObject({ bold: true, bg: 'selected', press: { id: 'row:0' } })
     // Spanning two boundaries: every member's frame in its own boundary's colour (a pressable label keeps the engine's), the hop into core marked.
     const frames = new Set(drawn.flatMap(r => r.segments).filter(s => /[╭╮╰╯]/.test(s.text)).map(s => s.color))
     expect([...frames].filter(c => /_FOR_SUBAGENTS_ONLY$/.test(c ?? '')).length).toBe(2)
@@ -863,8 +862,8 @@ describe('the cycles tab', () => {
     expect(drawn.flatMap(r => r.segments).some(s => s.text.includes('╫') || s.text.includes('╪'))).toBe(true)
     expect(plainText(row(rows, 'cycle-legend')!)).toBe('   ■ python-worker  ■ core  ╫ crosses a boundary') // at the body, over the boxes
     // The list under it names each cycle, the marked one tinted.
-    expect(plainText(row(rows, 'cycle-0')!)).toBe('›  cycle 1 · 5 members · ■ python-worker +1 boundary')
-    expect(row(rows, 'cycle-0')!.tint).toBe('userMessageBackground')
+    expect(plainText(row(rows, 'cycle-0')!)).toBe('▎  cycle 1 · 5 members · ■ python-worker +1 boundary')
+    expect(row(rows, 'cycle-0')!.tint).toBe('selected')
   })
   it('falls back to the chain as text and a member a row below fifty columns', () => {
     const rows = paneRows(fullInput({ tab: 'cycles' }), 40)
@@ -873,15 +872,15 @@ describe('the cycles tab', () => {
     expect(text).toContain('→ ↻')
     expect(rows.some(r => r.key.startsWith('diagram-'))).toBe(false)
     expect(row(rows, 'member-0')!.segments.find(s => s.press)?.press?.id).toBe('row:0')
-    expect(plainText(row(rows, 'member-0')!).startsWith('›')).toBe(true)
+    expect(plainText(row(rows, 'member-0')!).startsWith('▎')).toBe(true)
   })
   it('draws a cycle from an older knossos plain, and the members knossos did not list as one box', () => {
     const text = textOf(paneRows(fullInput({ tab: 'cycles', selected: 6 }), 100))
     expect(text).toContain('│ visit')
-    expect(text).toMatch(/Cycle 2 +4 members/)
+    expect(text).toMatch(/CYCLE 2 +4 members/)
     const long = full({ cycles: { count: 60, truncated: true, truncation_reasons: ['result_limit'], largest: [{ size: 50, members: [], nodes: [{ name: 'a', canonical_name: 'a', kind: 'function', boundary: null }], nodes_truncated: true }] } })
     const cut = textOf(paneRows(fullInput({ tab: 'cycles' }, long), 100))
-    expect(cut).toMatch(/Cycles +60\+ · 1 shown · largest first/)
+    expect(cut).toMatch(/CYCLES +60\+ · 1 shown · largest first/)
     expect(cut).toContain('│ +49 more')
   })
   it('walks members: j and k name the box they move to, o opens a member, c copies it, q asks how to break its cycle', () => {
@@ -915,7 +914,7 @@ describe('the cycles tab', () => {
     expect(press(at(3, 60), 'j')).toBe('next:10')
     expect(press(at(10, 60), 'j')).toBe('next:9')
     expect(press(at(10, 60), 'o')).toBe('unfold:0:4')
-    expect(at(10, 60).flatMap(r => r.segments).find(s => s.text.includes('… 5 more …'))).toMatchObject({ press: { id: 'fold:0:4' }, bg: 'userMessageBackground' })
+    expect(at(10, 60).flatMap(r => r.segments).find(s => s.text.includes('… 5 more …'))).toMatchObject({ press: { id: 'fold:0:4' }, bg: 'selected' })
     // Unfolded, or wide enough, every member.
     expect(raw(at(4, 60, [0]))).toMatch(/[│┤├] A::m5/)
     expect(raw(at(0, 200))).toMatch(/[│┤├] A::m5/)
@@ -956,8 +955,8 @@ describe('the detail view', () => {
     expect(raw).toMatch(/─ 4 ─+►│ BoundaryLabels/)
     // Nineteen use it and two are listed: the rest as one box.
     expect(raw).toContain('│ +17 more')
-    expect(plainText(row(rows, 'hood-head')!)).toMatch(/^Dependencies +used by 19 · uses 2 · edges$/)
-    expect(textOf(rows)).toMatch(/Notes\n *\n {3}note {3}Read-only: it never scans\.\n {3}change the note\n/) // a labelled fact, then the way to change it, no blank row between
+    expect(plainText(row(rows, 'hood-head')!)).toMatch(/^DEPENDENCIES +used by 19 · uses 2 · edges$/)
+    expect(textOf(rows)).toMatch(/NOTES\n *\n {3}note {3}Read-only: it never scans\.\n {3}change the note\n/) // a labelled fact, then the way to change it, no blank row between
   })
   it("marks an agent's note apart from the person's, the person's first", () => {
     const answer = detailAnswer({
@@ -966,7 +965,7 @@ describe('the detail view', () => {
         { kind: 'note', value: 'Reached from the dashboard tab only.', author: 'model' },
       ],
     })
-    expect(textOf(paneRows(detailPane(answer), 140))).toMatch(/Notes\n *\n {3}note {3}Read-only: it never scans\.\n {3}note {3}\(agent\) Reached from the dashboard tab only\.\n/)
+    expect(textOf(paneRows(detailPane(answer), 140))).toMatch(/NOTES\n *\n {3}note {3}Read-only: it never scans\.\n {3}note {3}\(agent\) Reached from the dashboard tab only\.\n/)
   })
   it("keeps a note's line breaks and spacing, so a short ASCII sketch survives", () => {
     const answer = detailAnswer({
@@ -1004,7 +1003,7 @@ describe('the detail view', () => {
     expect(raw.indexOf('│ DashboardService ')).toBeLessThan(raw.indexOf('BoundaryLabels'))
     expect(raw).toContain('▾')
     const text = textOf(paneRows(detailPane(), 40))
-    expect([/Dependencies\n *\n +used by +edges\n/.test(text), text.indexOf('   used by ') < text.indexOf('   uses ')]).toEqual([true, true]) // too narrow for its note: each side named by its table's head
+    expect([/DEPENDENCIES +used by 19 · uses 2\n *\n +USED BY +EDGES\n/.test(text), text.indexOf('   USED BY ') < text.indexOf('   USES ')]).toEqual([true, true]) // each side named by its table's head
     expect(text).toMatch(/BoundaryLabels +■ core +[━╸·]+ +4/)
   })
   it('makes every neighbour pressable, used by first, marks the one j and k reach, and offers back beside the list keys', () => {
@@ -1020,7 +1019,7 @@ describe('the detail view', () => {
       expect(keys).toContain('q')
       // The marker walks used by, then uses: the third neighbour is the first it uses, its box tinted.
       const third = paneRows({ ...input, selected: 2 }, columns).flatMap(r => r.segments)
-      expect(third.find(s => s.press?.id === 'rel:2'), `${columns}`).toMatchObject({ bold: true, bg: 'userMessageBackground' })
+      expect(third.find(s => s.press?.id === 'rel:2'), `${columns}`).toMatchObject({ bold: true, bg: 'selected' })
       expect(third.find(s => s.press?.id === 'rel:0')?.bg, `${columns}`).toBeUndefined()
       expect(row(rows, 'tabs')).toBeUndefined()
     }
@@ -1034,7 +1033,7 @@ describe('the detail view', () => {
     const old = detailAnswer({ used_by: { count: 1, truncated: false, names: ['Kernel'] }, uses: { count: 0, truncated: false, names: [] } })
     expect(paneRows(detailPane(old), 60).map(rawText).join('\n')).toMatch(/│ Kernel +├─+╮/)
     const text = textOf(paneRows(detailPane(old), 40))
-    expect(text).toMatch(/Dependencies\n *\n +used by\n› {2}Kernel\n +uses\n +none\n/)
+    expect(text).toMatch(/DEPENDENCIES +used by 1 · uses 0\n *\n +USED BY\n▎ {2}Kernel\n +USES\n +none\n/)
     expect(text).not.toMatch(/█/)
   })
 })
@@ -1054,7 +1053,7 @@ describe('tables packed to the left', () => {
   it("sets the title, the sort and the note into the card's top edge, which spans the card like its rows", () => {
     const rows = paneRows(fullInput({ tab: 'hubs' }), 100)
     const head = row(rows, 'hubs-head')!
-    expect(plainText(head)).toMatch(/^Hubs and hotspots +sorted by in · ✦ hotspot only( · .+)?$/)
+    expect(plainText(head)).toMatch(/^HUBS AND HOTSPOTS +sorted by in · ✦ hotspot only( · .+)?$/)
     expect(rowWidth(head)).toBe(100)
     expect(rowWidth(row(rows, 'hub-0')!)).toBe(100)
   })
@@ -1076,8 +1075,8 @@ describe('tables packed to the left', () => {
   })
   it('says how the budget stands when nothing is over it, or there is none', () => {
     const none = textOf(paneRows(fullInput({ tab: 'issues' }, full({ over_budget: { source: 'maintainability-budgets.json', max_function_lines: 205, total: 0, files: [] } })), 100))
-    expect(none).toMatch(/Over budget +✓ 0 functions over 205 lines/)
-    expect(textOf(paneRows(fullInput({ tab: 'issues' }, full({ over_budget: null })), 100))).toMatch(/Over budget +no maintainability-budgets\.json/)
+    expect(none).toMatch(/OVER BUDGET +✓ 0 functions over 205 lines/)
+    expect(textOf(paneRows(fullInput({ tab: 'issues' }, full({ over_budget: null })), 100))).toMatch(/OVER BUDGET +no maintainability-budgets\.json/)
   })
 })
 
@@ -1135,7 +1134,7 @@ describe('the pane at every width and height', () => {
 
   it('scrolls a list to the marker: the marked hub is drawn, with how many are above it', () => {
     const rows = paneRows(input({ tab: 'hubs', selected: 30 }, many), 100, 24)
-    expect(plainText(row(rows, 'hub-30')!)).toMatch(/^›/)
+    expect(plainText(row(rows, 'hub-30')!)).toMatch(/^▎/)
     expect(textOf(rows)).toMatch(/\d+ above ↑ · \d+ more ↓/)
   })
 
@@ -1145,18 +1144,18 @@ describe('the pane at every width and height', () => {
     expect([60, 79, 80, 130].map(grid)).toEqual([false, false, false, false])
     expect([131, 140, 200].map(grid)).toEqual([true, true, true])
     // Medium tables add out, cross and the file to the in-degree a narrow pane shows.
-    expect(textOf(paneRows(input({ tab: 'hubs' }, many), 100))).toMatch(/in +out +cross/)
+    expect(textOf(paneRows(input({ tab: 'hubs' }, many), 100))).toMatch(/IN +OUT +CROSS/)
   })
 
-  it('lays the wide Overview out on a fixed grid: two equal columns, their rules four cells apart, the cards of a row equally tall', () => {
+  it('lays the wide Overview out on a fixed grid: two equal columns, the cards of a row equally tall', () => {
     const matrix = { boundaries: ['core', 'tests'], members: [10, 5], labelled: 15, boundaries_truncated: false, cells: [[4, 0], [3, 2]], forbidden: [], flows: [{ from: 1, to: 0, edges: 3, forbidden: false }], edges: 9, truncated: false, truncation_reasons: [] }
     const in_degree = { buckets: [{ from: 0, to: 0, components: 4 }, { from: 1, to: 5, components: 9 }, { from: 6, to: null, components: 2 }], truncated: false }
     for (const columns of [140, 200]) {
       const rows = paneRows(input({ tab: 'overview' }, dash({ boundary_matrix: matrix, in_degree })), columns, 60)
       const left = Math.floor(columns * 0.5)
       const head = rows.find(r => r.key.endsWith('|concentration-head'))!
-      expect([rowWidth({ key: 'x', segments: head.segments.slice(0, head.split) }), /── {4}── /.test(rawText(head))], `${columns}`).toEqual([left, true])
-      expect(plainText({ key: 'x', segments: head.segments.slice(head.split) })).toMatch(/^Dependency concentration +15 components$/)
+      expect([rowWidth({ key: 'x', segments: head.segments.slice(0, head.split) }), head.insetRight === 2], `${columns}`).toEqual([left, true])
+      expect(plainText({ key: 'x', segments: head.segments.slice(head.split) })).toMatch(/◎ DEPENDENCY CONCENTRATION +15 components *$/)
       // The composition and the concentration end on the same row, the shorter stretched, and the next grid row follows at once.
       const last = (card: RegExp) => rows.map(r => r.key.split('|').some(k => card.test(k))).lastIndexOf(true)
       expect(last(/^comp/)).toBeGreaterThan(-1)
@@ -1218,7 +1217,7 @@ describe('the hubs filter and sort', () => {
   })
   it('names the sort, draws its bar, and offers n, s and x as keys, and f to find', () => {
     const rows = paneRows(input({ tab: 'hubs', sort: 'out', filter: 'a' }), 90)
-    expect(plainText(row(rows, 'hubs-head')!)).toMatch(/^Hubs and hotspots +sorted by out · ✦ hotspot only( · .+)?$/)
+    expect(plainText(row(rows, 'hubs-head')!)).toMatch(/^HUBS AND HOTSPOTS +sorted by out · ✦ hotspot only( · .+)?$/)
     expect(plainText(row(rows, 'hub-0')!)).toMatch(/ProjectScanService::scan +■ core +[━╸]+·* +119 +58 +0$/)
     const keys = rows.filter(r => r.key.startsWith('keys')).flatMap(r => r.segments.flatMap(s => (s.press ? [s.press.hotkey] : [])))
     expect(keys).toEqual(['j', 'k', 'o', 'c', 'q', 'n', 's', 'x', 'f', 'h'])
@@ -1248,17 +1247,17 @@ describe('motion in the header and the Overview', () => {
   const in_degree = { buckets: [{ from: 0, to: 0, components: 400 }, { from: 1, to: 5, components: 900 }, { from: 6, to: null, components: 120 }], truncated: false }
   const fresh = full({ freshness: { state: 'fresh', age_seconds: 7, drift_files: 0 }, in_degree })
   const at = (live: PaneInputArgs['live'], motion: Motion, now = 1_100) => paneInput({ dashboard: fresh, brief: brief(), refresh: FETCHED, rescan: IDLE, view: view({ tab: 'overview' }), now, terminal: true, detail: null, allow: null, sessionRoot: null, live, extras: { motion } })
-  const pillText = (input: PaneInput) => row(paneRows(input, 140), 'title')!.segments.find(s => s.bg !== undefined && s.bold === true)!.text
+  const pillText = (input: PaneInput) => row(paneRows(input, 140), 'title')!.segments.find(s => s.bold === true && s.text !== 'knossos')!.text
 
   it('breathes the live dot for a moment after a scan lands, and holds it still after', () => {
-    expect(pillText(at({ phase: 'live' }, { since: 1_000, frame: 1 }))).toMatch(new RegExp(`^ ${dotGlyph({ since: 1_000, frame: 1 }, 1_100)} live · \\d+s $`))
+    expect(pillText(at({ phase: 'live' }, { since: 1_000, frame: 1 }))).toMatch(new RegExp(`^${dotGlyph({ since: 1_000, frame: 1 }, 1_100)} live · \\d+s$`))
     expect(pillText(at({ phase: 'live' }, { since: 1_000, frame: 1 }))).not.toBe(pillText(at({ phase: 'live' }, { since: 1_000, frame: 2 })))
-    expect(pillText(at({ phase: 'live' }, NO_MOTION))).toMatch(/^ ◍ live · \d+s $/)
+    expect(pillText(at({ phase: 'live' }, NO_MOTION))).toMatch(/^◍ live · \d+s$/)
   })
 
   it('turns a spinner in the pill while a scan runs, and none on a stale or failed pill', () => {
-    expect(pillText(at({ phase: 'scanning' }, { since: null, frame: 3 }))).toMatch(new RegExp(`^ ${spinGlyph(3)} scanning…`))
-    expect(pillText(paneInput({ dashboard: full(), brief: brief(), refresh: FETCHED, rescan: IDLE, view: view(), now: 0, terminal: true }))).toBe(' stale 11h ')
+    expect(pillText(at({ phase: 'scanning' }, { since: null, frame: 3 }))).toMatch(new RegExp(`^${spinGlyph(3)} scanning…`))
+    expect(pillText(paneInput({ dashboard: full(), brief: brief(), refresh: FETCHED, rescan: IDLE, view: view(), now: 0, terminal: true }))).toBe('▲ stale 11h')
   })
 
   it('grows the Overview bars in after a scan lands, and draws them whole once it has', () => {
@@ -1307,12 +1306,6 @@ describe('the overview stat tiles', () => {
     expect(issues({ dead_code_candidates: 0, dead_code_truncated: false }).hue).toBe(STATUS_COLOURS.ok)
   })
 
-  it('colours each language chip in the header its own hue on its grey ground', () => {
-    const title = row(paneRows(fullInput({}, full({ summary: { components: 9008, boundaries: 7, boundaries_truncated: false, languages: [{ language: 'php', files: 900 }, { language: 'typescript', files: 300 }] } } as never)), 140), 'title')!
-    const php = title.segments.find(s => s.text.trim() === 'PHP')
-    expect(php).toMatchObject({ color: languageColour('php'), bg: CHIP_BG })
-  })
-
   it('keeps the Issues total a floor when policy or dead-code counts are truncated', () => {
     const tile = (policyTruncated: boolean, deadTruncated: boolean) => {
       const dashboard = full({
@@ -1321,22 +1314,22 @@ describe('the overview stat tiles', () => {
       })
       return plainText(row(paneRows(fullInput({}, dashboard), 140), 'tiles-0-value')!)
     }
-    expect(tile(false, false)).toMatch(/│ ✗ 67 +│/)
-    expect(tile(true, false)).toMatch(/│ ✗ 67\+ +│/)
-    expect(tile(false, true)).toMatch(/│ ✗ 67\+ +│/)
-    expect(tile(true, true)).toMatch(/│ ✗ 67\+ +│/)
+    expect(tile(false, false)).toMatch(/│ ✕ 67 +│/)
+    expect(tile(true, false)).toMatch(/│ ✕ 67\+ +│/)
+    expect(tile(false, true)).toMatch(/│ ✕ 67\+ +│/)
+    expect(tile(true, true)).toMatch(/│ ✕ 67\+ +│/)
   })
 
-  it('marks the issues tile ✗ for a diagnostic error and ▲ for a warning alone, as the Diagnostics card does', () => {
+  it('marks the issues tile ✕ for a diagnostic error and ▲ for a warning alone, as the Diagnostics card does', () => {
     const tile = (diagnostics: { errors: number; warnings: number }) =>
       plainText(row(paneRows(fullInput({}, full({ policy: { status: 'evaluated', total: 0, truncated: false, truncation_reasons: [], items: [] }, diagnostics: { ...full().diagnostics!, ...diagnostics, infos: 0, items: [] } })), 140), 'tiles-0-value')!)
-    expect(tile({ errors: 1, warnings: 0 })).toMatch(/│ ✗ \d+ +│/)
+    expect(tile({ errors: 1, warnings: 0 })).toMatch(/│ ✕ \d+ +│/)
     expect(tile({ errors: 0, warnings: 2 })).toMatch(/│ ▲ \d+ +│/)
   })
 
   it('puts the worst finding\'s severity mark on the issues tile', () => {
     const figures = plainText(row(paneRows(fullInput(), 140), 'tiles-0-value')!)
-    expect(figures).toMatch(/│ ✗ 67 +│/)
+    expect(figures).toMatch(/│ ✕ 67 +│/)
     // Only dead code: no severity, the figure alone.
     expect(plainText(row(paneRows(input(), 140), 'tiles-0-value')!)).toMatch(/│ 55 +│/)
   })
@@ -1345,17 +1338,17 @@ describe('the overview stat tiles', () => {
     const rows = paneRows(fullInput(), 140)
     const figures = plainText(row(rows, 'tiles-0-value')!)
     const labels = plainText(row(rows, 'tiles-0-label')!)
-    expect(labels).toMatch(/^components +│ boundaries +│ cycles +│ max degree +│ issues +│ drifted$/)
+    expect(labels).toMatch(/^COMPONENTS +│ BOUNDARIES +│ CYCLES +│ MAX DEGREE +│ ISSUES +│ DRIFTED$/)
     // 55 dead code, an error and a warning, 7 policy violations and 3 functions over budget.
-    expect(figures).toMatch(/^7,878 +│ 2 +│ 2 +│ 161 +│ ✗ 67 +│ 41$/)
+    expect(figures).toMatch(/^7,878 +│ 2 +│ 2 +│ 161 +│ ✕ 67 +│ 41$/)
     const colour = (text: string) => row(rows, 'tiles-0-value')!.segments.find(s => s.text === text)?.color
-    expect(colour('7,878')).toBe(STAT_HUES.components)
+    expect(colour('7,878')).toBe('text')
     // A policy violation among them is the worst there is.
-    expect(colour('✗ 67')).toBe('error')
+    expect(colour('✕ 67')).toBe('error')
     expect(colour('41')).toBe('suggestion')
-    // Two figures read 2: the boundaries in their hue, the cycles in the warning their count calls for.
-    expect(row(rows, 'tiles-0-value')!.segments.filter(s => s.text === '2').map(s => s.color)).toEqual([STAT_HUES.boundaries, 'warning'])
-    const issues = row(rows, 'tiles-0-label')!.segments.find(s => s.text.startsWith('issues'))
+    // Two figures read 2: the boundaries plain, the cycles in the warning their count calls for.
+    expect(row(rows, 'tiles-0-value')!.segments.filter(s => s.text === '2').map(s => s.color)).toEqual(['text', 'warning'])
+    const issues = row(rows, 'tiles-0-label')!.segments.find(s => s.text.startsWith('ISSUES'))
     expect(issues?.press?.id).toBe('stat:issues')
     // Every figure stands at the left edge of its tile, over its label: the rules line up.
     const at = (r: Row) => [...rawText(r)].flatMap((ch, i) => (ch === '│' ? [i] : []))
@@ -1662,7 +1655,7 @@ describe('the pane at every width and height, with a large project', () => {
       const rows = paneRows(at(), columns, 40)
       const narrow = columns < 80
       expect(rows.some(r => r.key === 'tiles-line'), `${columns}`).toBe(narrow)
-      expect(rows.some(r => r.key === 'tiles-top'), `${columns}`).toBe(!narrow)
+      expect(rows.some(r => r.key === 'tiles-0-value'), `${columns}`).toBe(!narrow)
       expect(rows.slice(0, 6).map(r => r.key).filter(k => k === 'title' || k === 'tabs'), `${columns}`).toEqual(['title', 'tabs'])
       expect(row(rows, 'summary'), `${columns}`).toBeUndefined()
     }
@@ -1683,7 +1676,7 @@ describe('the pane at every width and height, with a large project', () => {
 
   it('adds the dependent files and the file to a wide table, and caps its bar', () => {
     const rows = paneRows(at({ tab: 'hubs' }), 200, 40)
-    expect(plainText(row(rows, 'hub-head')!)).toMatch(/in +out +cross +dependents +where$/)
+    expect(plainText(row(rows, 'hub-head')!)).toMatch(/IN +OUT +CROSS +DEPENDENTS +WHERE$/)
     expect(plainText(row(rows, 'hub-0')!)).toMatch(/ 500 +0 +0 +80 src\/Hub0\.php:10$/)
     const bar = row(rows, 'hub-0')!.segments.filter(s => /^[━╸·]+$/.test(s.text)).reduce((n, s) => n + [...s.text].length, 0)
     expect(bar).toBeLessThanOrEqual(30)
@@ -1693,7 +1686,7 @@ describe('the pane at every width and height, with a large project', () => {
 
   it('lists the files most depended on beside the hubs, walked after them, opening as files', () => {
     const rows = paneRows(at({ tab: 'hubs' }), 200, 40)
-    expect([rows.some(r => r.key.endsWith('|files-head')), plainText(row(rows, 'files-cols')!), plainText(row(paneRows(at({ tab: 'hubs' }), 140, 40), 'files-cols')!)]).toEqual([true, `   file${' '.repeat(50)}dependents`, `   file${' '.repeat(35)}dependents`]) // the column's one name at every width the pane is not narrow
+    expect([rows.some(r => r.key.endsWith('|files-head')), plainText(row(rows, 'files-cols')!), plainText(row(paneRows(at({ tab: 'hubs' }), 140, 40), 'files-cols')!)]).toEqual([true, `   FILE${' '.repeat(50)}DEPENDENTS`, `   FILE${' '.repeat(35)}DEPENDENTS`]) // the column's one name at every width the pane is not narrow
     const list = listFor(at({ tab: 'hubs' }))
     expect(list).toHaveLength(50 + 50)
     expect(list[50]).toMatchObject({ canonical: 'src/Deep/Area0/File0.php', file: true })
@@ -1723,11 +1716,11 @@ describe('the header: the project, where its checkout stands, its languages and 
       for (const height of HEIGHTS) {
         for (const tab of TABS) {
           const rows = paneRows(pane({ tab }), columns, height)
-          // Room around it on a tall pane (none above the name when narrow); on a short one, the rows that say something and the rule.
-          const head = height <= 24 ? ['title', 'tabs', 'head-rule'] : columns < 80 ? ['title', 'head-gap', 'tabs', 'head-end', 'head-rule'] : ['head-top', 'title', 'head-gap', 'tabs', 'head-end', 'head-rule']
+          // Room between and under them on a tall pane; on a short one, the rows that say something.
+          const head = height <= 24 ? ['title', 'tabs'] : ['title', 'head-gap', 'tabs']
           expect(rows.slice(0, head.length).map(r => r.key), `${columns}x${height} ${tab}`).toEqual(head)
           // Padded in from the edges: one cell narrow, two from the medium tier on.
-          expect(plainText(row(rows, 'title')!).startsWith(columns < 80 ? ' K' : '  K'), `${columns}x${height} ${tab}`).toBe(true)
+          expect(plainText(row(rows, 'title')!).startsWith(columns < 80 ? ' 宮' : '  宮'), `${columns}x${height} ${tab}`).toBe(true)
           for (const r of rows) expect(rowWidth(r), `${columns}x${height} ${tab} ${r.key}`).toBeLessThanOrEqual(columns)
         }
       }
@@ -1737,12 +1730,12 @@ describe('the header: the project, where its checkout stands, its languages and 
   it('gives way chips first, then the commit, then the branch, keeping the name, the pill and the rescan', () => {
     const at = (columns: number) => plainText(titleRow(pane(), columns, columns < 80 ? 'narrow' : columns <= 130 ? 'medium' : 'wide'))
     // The width gauge sits beside the pill while there is room for it (see the width gauge's own tests).
-    expect(at(200)).toMatch(/^Knossos-MCP {2}feat\/claude-code-mod · 610c773 {3}PHP {3}JS {3}RS +(wide .* {3})?stale 11h {3}r: rescan$/)
-    expect(at(80)).toMatch(/^Knossos-MCP {2}feat\/claude-code-mod · 610c773 +stale 11h {3}r: rescan$/)
+    expect(at(200)).toMatch(/^宮 {2}knossos {2}Knossos-MCP {2}feat\/claude-code-mod · 610c773 {2}PHP JS RS +(wide .* {3})?▲ stale 11h {2}r: rescan$/)
+    expect(at(80)).toMatch(/^宮 {2}knossos {2}Knossos-MCP {2}feat\/claude-code-mod · 610c773 +▲ stale 11h {2}r: rescan$/)
     // Narrow: the name and the pill, and the width gauge's short form while there is room for it.
-    expect(at(66)).toMatch(/^Knossos-MCP +(66 · narrow +)?stale 11h {3}r: rescan$/)
-    expect(at(79)).toMatch(/^Knossos-MCP +(79 · narrow +|narrow ━*▮─* medium +79\/80 +)?stale 11h {3}r: rescan$/)
-    expect(at(40)).toMatch(/^Knossos-MCP +stale 11h {3}r: rescan$/)
+    expect(at(66)).toMatch(/^宮 {2}Knossos-MCP +(66 · narrow +)?▲ stale 11h {2}r: rescan$/)
+    expect(at(79)).toMatch(/^宮 {2}Knossos-MCP +(79 · narrow +|narrow ━*▮─* medium +79\/80 +)?▲ stale 11h {2}r: rescan$/)
+    expect(at(40)).toMatch(/^宮 {2}Knossos-MCP +▲ stale 11h {2}r: rescan$/)
     for (const columns of [10, 16, 20, 24, 30]) expect(rowWidth(titleRow(pane(), columns, 'narrow')), `${columns}`).toBeLessThanOrEqual(columns)
   })
 
@@ -1757,19 +1750,19 @@ describe('the header: the project, where its checkout stands, its languages and 
     }
   })
 
-  it('draws the status as a pill in its tone, the words on the fill, and why beside it', () => {
-    const pill = (input: PaneInput) => row(paneRows(input, 140), 'title')!.segments.find(s => s.bg !== undefined && s.bold === true)!
-    expect(pill(pane())).toMatchObject({ text: ' stale 11h ', bg: 'warning', color: 'inverseText', bold: true })
+  it('draws the status in its tone behind its sign, and why beside it', () => {
+    const pill = (input: PaneInput) => row(paneRows(input, 140), 'title')!.segments.find(s => s.bold === true && s.text !== 'knossos')!
+    expect(pill(pane())).toMatchObject({ text: '▲ stale 11h', color: 'warning', bold: true })
     const live = paneInput({ dashboard: full({ freshness: { state: 'fresh', age_seconds: 7, drift_files: 0 } }), brief: brief(), refresh: FETCHED, rescan: IDLE, view: view(), now: 0, terminal: true, detail: null, allow: null, sessionRoot: null, live: { phase: 'live' }, extras: { git } })
-    expect(pill(live)).toMatchObject({ text: ' ◍ live · 7s ', bg: 'success' })
+    expect(pill(live)).toMatchObject({ text: '◍ live · 7s', color: 'success' })
     const failed = paneInput({ dashboard: full(), brief: brief(), refresh: FETCHED, rescan: { phase: 'failed', reason: 'not an allowed root' }, view: view(), now: 0, terminal: true, detail: null, allow: null, sessionRoot: null, extras: { git } })
-    expect(pill(failed)).toMatchObject({ text: ' scan failed ', bg: 'error' })
-    expect(plainText(row(paneRows(failed, 140), 'title')!)).toMatch(/not an allowed root {3}scan failed {3}r: rescan$/)
+    expect(pill(failed)).toMatchObject({ text: '✕ scan failed', color: 'error' })
+    expect(plainText(row(paneRows(failed, 140), 'title')!)).toMatch(/not an allowed root {2}✕ scan failed {2}r: rescan$/)
   })
 
   it('becomes the way back in a detail: project › tab › what is shown', () => {
     const rows = paneRows({ ...detailPane(), git }, 140)
-    expect(plainText(row(rows, 'title')!)).toMatch(/^ {2}Knossos-MCP › Overview › DashboardService +(wide .* {3})?stale 11h {3}r: rescan$/)
+    expect(plainText(row(rows, 'title')!)).toMatch(/^ {2}宮 {2}knossos {2}Knossos-MCP › Overview › DashboardService +(wide .* {3})?▲ stale 11h {2}r: rescan$/)
     expect(row(rows, 'tabs')).toBeUndefined()
     // Cut from the label: the project and the way back stay.
     const narrow = plainText(row(paneRows({ ...detailPane(), git }, 50), 'title')!)
@@ -1783,16 +1776,16 @@ describe('the marked row, tinted across', () => {
     for (const columns of WIDTHS) {
       const rows = paneRows(fullInput({ tab: 'hubs', selected: 1 }), columns)
       const marked = row(rows, 'hub-1')!
-      expect(plainText(marked).startsWith('›'), `${columns}`).toBe(true)
-      // All but a card's gutter cells, one each side, carry the tint.
-      const inner = columns < 80 ? marked.segments : marked.segments.slice(1, -1)
-      expect(inner.filter(s => s.text !== '').every(s => s.bg === 'userMessageBackground'), `${columns}`).toBe(true)
+      expect(plainText(marked).startsWith('▎'), `${columns}`).toBe(true)
+      // All but the margin before the marker carry the tint; the row's outer cell after it, from the medium tier on, does not.
+      const inner = columns < 80 ? marked.segments.slice(1) : marked.segments.slice(1, -1)
+      expect(inner.filter(s => s.text !== '').every(s => s.bg === 'selected'), `${columns}`).toBe(true)
       expect(row(rows, 'hub-0')!.segments.some(s => s.bg !== undefined), `${columns}`).toBe(false)
-      // The tinted part reaches the frame on a framed card, and the pane's edge on a narrow one.
+      // The tinted part runs from the marker to one cell past the card's text.
       const raw = rows.find(r => r.key.split('|').includes('hub-1'))!
-      const tinted = raw.segments.filter(s => s.bg === 'userMessageBackground').reduce((n, s) => n + [...s.text].length, 0)
-      if (columns < 80) expect(tinted, `${columns}`).toBe(columns)
-      else if (columns <= 130) expect(tinted, `${columns}`).toBe(columns - 2)
+      const tinted = raw.segments.filter(s => s.bg === 'selected').reduce((n, s) => n + [...s.text].length, 0)
+      if (columns < 80) expect(tinted, `${columns}`).toBe(columns - 1)
+      else if (columns <= 130) expect(tinted, `${columns}`).toBe(columns - 3)
     }
   })
 })
@@ -1805,10 +1798,10 @@ describe('the footer: moves on the left, actions on the right, and a word after 
     const rows = paneRows(fullInput({ tab: 'hubs' }), 200)
     expect(keyRows(rows)).toHaveLength(1)
     const text = rawText(keyRows(rows)[0]!)
-    expect(text).toMatch(/^ {2}j: ↓ {2}k: ↑ +o: open .* h: keys {2}$/)
-    // A bar: its ground laid across the whole pane, padding included.
-    expect(rowWidth(keyRows(rows)[0]!)).toBe(200)
-    expect(keyRows(rows)[0]!.segments.every(s => s.bg === 'composerSidebarBackground')).toBe(true)
+    expect(text).toMatch(/^ {2}j: ↓ {2}k: ↑ +o: open .* h: keys *$/)
+    // On the pane's own ground, padding included.
+    expect(rowWidth(keyRows(rows)[0]!)).toBeLessThanOrEqual(200)
+    expect(keyRows(rows)[0]!.segments.every(s => s.bg === undefined)).toBe(true)
   })
 
   it('offers only what does something here, and never drops a key as it wraps', () => {
@@ -1829,9 +1822,9 @@ describe('the footer: moves on the left, actions on the right, and a word after 
     expect(rawText(keyRows(rows)[0]!)).toMatch(/k: ↑ {3}✓ copied StableId +o: open/)
     expect(keyRows(rows)[0]!.segments.find(s => s.text === '✓ copied StableId')?.color).toBe('success')
     // A failure in the error colour; past the width the word takes a row of its own above the keys.
-    const failed = paneInput({ dashboard: full(), brief: brief(), refresh: FETCHED, rescan: IDLE, view: view({ tab: 'hubs' }), now: 0, terminal: true, detail: null, allow: null, sessionRoot: null, extras: { feedback: { text: '✗ no editor', tone: 'alert', until: 1 } } })
+    const failed = paneInput({ dashboard: full(), brief: brief(), refresh: FETCHED, rescan: IDLE, view: view({ tab: 'hubs' }), now: 0, terminal: true, detail: null, allow: null, sessionRoot: null, extras: { feedback: { text: '✕ no editor', tone: 'alert', until: 1 } } })
     const narrow = paneRows(failed, 60)
-    expect(row(narrow, 'keys-said')!.segments[1]).toMatchObject({ text: '✗ no editor', color: 'error' })
+    expect(row(narrow, 'keys-said')!.segments[1]).toMatchObject({ text: '✕ no editor', color: 'error' })
     expect(textOf(paneRows(at(5_000), 200))).not.toContain('copied')
   })
 })

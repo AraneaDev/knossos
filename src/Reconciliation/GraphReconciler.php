@@ -75,18 +75,16 @@ final readonly class GraphReconciler
         $diagnosticCount = 0;
         $this->repository->bulkTransaction(function () use ($graph, $timer, &$diagnosticCount): void {
             $existing = $this->openScan($graph, $timer);
-            $memberships = $this->writeGraph($graph, $timer);
+            $membershipIds = $this->writeGraph($graph, $timer);
 
             $this->repository->pruneGraph($graph->projectId, $existing, [
                 'files' => array_fill_keys(array_values($graph->fileIds), true),
-                'nodes' => array_fill_keys(array_keys($graph->nodes), true),
-                'edges' => array_fill_keys(array_keys($graph->edges), true),
+                // Pruning compares keys only. Reuse the two largest indexes from assembly.
+                'nodes' => $graph->nodes,
+                'edges' => $graph->edges,
                 'classifications' => array_fill_keys(array_column($graph->classifications, 'id'), true),
                 'boundaries' => array_fill_keys(array_column($graph->boundaries, 'id'), true),
-                'boundary_memberships' => array_fill_keys(array_map(
-                    static fn(array $membership): string => $membership['boundary_id'] . "\0" . $membership['node_id'],
-                    $memberships,
-                ), true),
+                'boundary_memberships' => $membershipIds,
             ]);
             // Rows this scan left untouched are still current, so they carry its
             // id too; nothing indexes the column, so this rewrites rows without
@@ -177,7 +175,7 @@ final readonly class GraphReconciler
     /**
      * Write the prepared files, nodes, edges, classifications, test findings and boundaries.
      *
-     * @return list<array{boundary_id: string, node_id: string}> the boundary memberships written
+     * @return array<string, true> the membership keys needed for pruning
      */
     private function writeGraph(PreparedGraph $graph, PhaseTimer $timer): array
     {
@@ -197,7 +195,7 @@ final readonly class GraphReconciler
         $this->repository->saveTestFindings($graph->testFindings, $projectId, $scanId);
         $timer->mark('save_test_findings');
 
-        $memberships = [];
+        $membershipIds = $memberships = [];
         foreach ($graph->boundaries as $boundary) {
             $this->repository->saveBoundary(
                 $boundary['id'],
@@ -208,13 +206,19 @@ final readonly class GraphReconciler
                 $scanId,
             );
             foreach ($boundary['node_ids'] as $nodeId) {
+                $membershipIds[$boundary['id'] . "\0" . $nodeId] = true;
                 $memberships[] = ['boundary_id' => $boundary['id'], 'node_id' => $nodeId];
+                // Keep one SQLite insert batch beside the key set, even for large boundaries.
+                if (count($memberships) === 240) {
+                    $this->repository->saveBoundaryMemberships($memberships, $projectId, $scanId);
+                    $memberships = [];
+                }
             }
         }
         $this->repository->saveBoundaryMemberships($memberships, $projectId, $scanId);
         $timer->mark('save_boundaries');
 
-        return $memberships;
+        return $membershipIds;
     }
 
     /**

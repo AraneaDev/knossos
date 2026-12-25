@@ -210,7 +210,8 @@ final class SqliteGraphRepository implements GraphRepository
      * change. Child rows go first so the delete order is meaningful even though
      * a bulk transaction defers the foreign-key check to the commit.
      *
-     * @param array<string, array<string, true>> $existing @param array<string, array<string, true>> $desired
+     * @param array<string, array<string, true>> $existing
+     * @param array<string, array<string, mixed>> $desired only keys are compared
      */
     public function pruneGraph(string $projectId, array $existing, array $desired): void
     {

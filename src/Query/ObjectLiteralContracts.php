@@ -44,7 +44,7 @@ final class ObjectLiteralContracts
      * @param list<string>|null $objects the literals' `object` node ids
      * @return array<string, list<string>> method id => stand-in ids
      */
-    public static function of(PDO $pdo, string $projectId, ?array $objects = null): array
+    public static function of(PDO $pdo, string $projectId, ?array $objects = null, ?RequestBudget $budget = null): array
     {
         if ($objects === []) {
             return [];
@@ -60,11 +60,11 @@ final class ObjectLiteralContracts
             . "AND json_extract(e.attributes_json, '$.declared_as') IN ('return', 'parameter'){$seed}",
         );
         $statement->execute([$projectId, ...$objects ?? []]);
-        $rows = [...$statement->fetchAll(PDO::FETCH_NUM), ...self::inlineTyped($pdo, $projectId, $objects)];
+        $rows = [...$statement->fetchAll(PDO::FETCH_NUM), ...($budget?->stopReason() === null ? self::inlineTyped($pdo, $projectId, $objects) : [])];
         $interfaceMembers = self::interfaceMembers($pdo, $projectId, array_values(array_unique(array_map(
             static fn(array $row): string => (string) $row[5],
             array_filter($rows, static fn(array $row): bool => $row[4] === 'interface'),
-        ))));
+        ))), $budget);
         $found = [];
         foreach ($rows as [$holder, $method, $name, $attributes, $kind, $type]) {
             $decoded = json_decode((string) $attributes, true);
@@ -109,7 +109,7 @@ final class ObjectLiteralContracts
      * @param list<string> $interfaces
      * @return array<string, array<string, list<string>>> interface id => name => member ids
      */
-    private static function interfaceMembers(PDO $pdo, string $projectId, array $interfaces): array
+    private static function interfaceMembers(PDO $pdo, string $projectId, array $interfaces, ?RequestBudget $budget = null): array
     {
         if ($interfaces === []) {
             return [];
@@ -124,7 +124,7 @@ final class ObjectLiteralContracts
         $seen = array_fill_keys($interfaces, true);
         while ($pending !== []) {
             $next = [];
-            foreach (ChunkedInQuery::rows($pdo, $sources, $pending, [$projectId], mode: PDO::FETCH_NUM) as [$source, $target, $kind]) {
+            foreach (ChunkedInQuery::rows($pdo, $sources, $pending, [$projectId], mode: PDO::FETCH_NUM, stopReason: $budget?->checkpoint()) as [$source, $target, $kind]) {
                 if ($kind === 'contains') {
                     $declared[(string) $source][] = (string) $target;
                     continue;
@@ -138,7 +138,7 @@ final class ObjectLiteralContracts
             $pending = $next;
         }
         $names = [];
-        foreach (ChunkedInQuery::rows($pdo, 'SELECT n.id, n.display_name FROM nodes n WHERE n.id IN (%s)', array_merge(...array_values($declared)) ?: [], mode: PDO::FETCH_NUM) as [$member, $name]) {
+        foreach (ChunkedInQuery::rows($pdo, 'SELECT n.id, n.display_name FROM nodes n WHERE n.id IN (%s)', array_merge(...array_values($declared)) ?: [], mode: PDO::FETCH_NUM, stopReason: $budget?->checkpoint()) as [$member, $name]) {
             $names[(string) $member] = (string) $name;
         }
         $members = [];

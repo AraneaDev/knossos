@@ -4,7 +4,7 @@
  * its first event is the current frame, then one per change) and sends what
  * the person does as `POST /input`, one JSON object a request:
  *
- *   { id, kind: 'press', press }            a press, by its id
+ *   { id, kind: 'press', press, pageToken? }  the frame token binds page actions
  *   { id, kind: 'type' | 'submit', field, value }
  *   { id, kind: 'focus', element }          the focus moved onto an element
  *   { id, kind: 'wheel', row, column, by }  the wheel, over a cell of the page's rows
@@ -248,7 +248,7 @@ export async function startServer(o: {
     const text = (field: string) => String(body[field] ?? '')
     switch (body.kind) {
       case 'press':
-        act.press(text('press'))
+        act.press(text('press'), undefined, hub.pageBinding(id, body.pageToken))
         return true
       case 'type':
         act.type(text('field'), text('value'))

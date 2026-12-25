@@ -16,7 +16,7 @@
  * shorten to their minimum, then names are cut with an ellipsis, then the
  * boundary column goes, then the bars go. The numbers always stay.
  */
-import { FAINT, FLASH_BG, HEADING, NO_HUES } from './palette'
+import { FAINT, FLASH_BG, HEADING, NO_HUES, TITLE, STRIPE_BG } from './palette'
 import type { Hues } from './palette'
 import { KIND_CELLS, RANKING, kindMark, mark } from './marks'
 import { opensFile } from './editor'
@@ -167,7 +167,7 @@ export function tableHead(key: string, spec: TableSpec, titles: { name: string; 
   if (spec.bar > 0) text += ` ${spaces(spec.bar)}`
   spec.numbers.forEach((w, i) => (text += ` ${padStart(titles.numbers[i] ?? '', w)}`))
   if ((spec.place ?? 0) > 0) text += ` ${fit(titles.place ?? 'where', spec.place ?? 0)}`
-  return { key, segments: [bodyIndent(spec.kind ?? 0), { text, dim: true }] }
+  return { key, segments: [bodyIndent(spec.kind ?? 0), { text: text.toUpperCase(), color: TITLE, bold: true }] }
 }
 
 export type TableLine = {
@@ -255,3 +255,15 @@ export function withDependents(fit: (title: string) => TableSpec, tier: Tier): {
 /** A number column's width: its title, or its widest figure as the table prints it (`compact` on a narrow pane). */
 export const numberWidth = (title: string, values: number[], tier?: Tier, compacted = tier === 'narrow') =>
   Math.max(cells(title), ...values.map(v => cells(compacted ? compact(v) : grouped(v))))
+
+/**
+ * The rows of a list with every second item on the stripe's ground, so the
+ * eye keeps its line across the columns. Counted from the list's start, so
+ * an item keeps its stripe while the list scrolls. A list whose items take
+ * more than a row each has none.
+ */
+export function striped(rows: Row[], window: { start: number; end: number }): Row[] {
+  const heads = rows.length - (window.end - window.start)
+  if (heads < 0 || heads > 1) return rows
+  return rows.map((row, i) => (i < heads || (window.start + i - heads) % 2 === 0 || row.tint !== undefined || row.raster !== undefined ? row : { ...row, tint: STRIPE_BG }))
+}

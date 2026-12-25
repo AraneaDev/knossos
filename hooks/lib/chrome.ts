@@ -4,8 +4,9 @@
  */
 import type { GitHead, PaneTab } from '../../types'
 import { markedCell } from './boundaries'
-import { ACCENT, CHIP_BG, HEADING, languageColour, ON_FILL, STATUS_COLOURS } from './palette'
-import { button, clip, rowWidth, segmentsWidth, spread, tinted, wrapGroups } from './rows'
+import { MARKS, SIGNS } from '../kit/parts'
+import { ACCENT, HEADING, SELECTED_BG, STATUS_COLOURS } from './palette'
+import { button, clip, segmentsWidth, spread, wrapGroups, isDrawn } from './rows'
 import { tierOf } from './table'
 import { cells, fit, padEnd, spaces, wrapWords } from './text'
 import type { Row, Segment } from './types'
@@ -36,8 +37,8 @@ export const TABS: { id: PaneTab; full: string; hotkey: string }[] = [
   { id: 'notes', full: 'Notes', hotkey: '9' },
 ]
 
-/** The active tab's ground: the theme's selection colour, under which a plain Button's own text stays legible in every theme. */
-export const TAB_BG = 'selectionBg'
+/** The active tab's ground: the marked row's, so what is chosen looks the same everywhere. */
+export const TAB_BG = SELECTED_BG
 
 /** Where the checkout stands, as the header names it: the branch and the short commit, or the commit alone on a detached head. */
 export function gitLabel(git: GitHead | undefined): string {
@@ -46,23 +47,30 @@ export function gitLabel(git: GitHead | undefined): string {
   return git.branch === null ? `@ ${short}` : `${git.branch} · ${short}`
 }
 
-/** The status as a pill: the words on the status colour, in the text set on a fill. No dot: ● means probably dead. */
+/** The sign each status is said with, so it reads without its colour. */
+const STATUS_SIGNS = { ok: SIGNS.fine, warn: SIGNS.look, alert: SIGNS.wrong } as const
+
+/** The status in its colour: its sign, or while something runs the glyph that moves, then its words. */
 function pill(status: PaneStatus, pulse = ''): Segment {
-  return { text: ` ${pulse === '' ? '' : `${pulse} `}${status.text} `, bg: STATUS_COLOURS[status.tone], color: ON_FILL, bold: true }
+  return { text: `${pulse === '' ? STATUS_SIGNS[status.tone] : pulse} ${status.text}`, color: STATUS_COLOURS[status.tone], bold: true }
 }
 
+/** The tool's mark and, while there is room, its name: how every AraneaDev pane begins. */
+const brand = (full: boolean): Segment[] => [{ text: MARKS.knossos, color: ACCENT }, apart(), ...(full ? [{ text: 'knossos', bold: true, color: HEADING }, apart()] : [])]
+
 /**
- * The header's first row. On a tab: the project's name in bold, where the
- * checkout stands (branch and short commit, dim; nothing without git) and
- * the languages as small chips, then against the right edge why the status
- * is what it is, the status as a pill in its colour and the rescan action
- * whenever no scan is running. In a detail the name becomes the way
+ * The header's first row. On a tab: the mark, the tool's name in bold, the
+ * project, where the checkout stands (branch and short commit; nothing
+ * without git) and the languages, all dim, then against the right edge why
+ * the status is what it is, the status in its colour with its sign and the
+ * rescan action whenever no scan is running. In a detail the name becomes the way
  * back: `project › Tab › what is shown`. Beside the pill, the width gauge
  * (see `gauge.ts`): the first thing given up, from its slider to its short
- * form to nothing. As the width shrinks the chips go
- * next, then the commit, the branch and the reason; then the name is cut,
- * never below four cells, then the pill's words. Narrow, the name, the
- * pill and, while it fits, why.
+ * form to nothing. As the width shrinks the languages go
+ * next, then the commit, the branch, the tool's name and the reason; then
+ * the mark, then the project's name is cut, never below four cells, then the
+ * status's words, never its sign. Narrow, the mark, the project's name, the
+ * status and, while it fits, why.
  */
 export function titleRow(input: PaneInput, columns: number, tier: Tier, paneColumns = columns): Row {
   const rescan: Segment[] = input.canRescan ? [apart(), button('rescan', 'rescan', 'r', { dim: false })] : []
@@ -70,7 +78,7 @@ export function titleRow(input: PaneInput, columns: number, tier: Tier, paneColu
   // the hotkey stays, on a twin drawn out of sight, as a tab's digit does.
   const rescanKey: Segment[] = input.canRescan ? [{ text: '', hidden: true, press: { id: 'rescan', label: 'rescan', hotkey: 'r' } }] : []
   const note: Segment[] = input.status.note === undefined ? [] : [{ text: `${input.status.note}  `, dim: true }]
-  const name: Segment = { text: input.project, bold: true, color: HEADING }
+  const name: Segment = { text: input.project, dim: true }
   const crumbs: Segment[] =
     input.route !== null
       ? [name, { text: ' › ', dim: true }, { text: 'Route', dim: true }, { text: ' › ', dim: true }, { text: `${input.route.from} → ${input.route.to}`, bold: true, color: HEADING }]
@@ -80,9 +88,7 @@ export function titleRow(input: PaneInput, columns: number, tier: Tier, paneColu
   const git = gitLabel(input.git)
   const where: Segment[] = git === '' || tier === 'narrow' ? [] : [apart(), { text: git, dim: true }]
   const away = input.detail !== null || input.route !== null
-  const chips: Segment[] =
-    tier === 'narrow' || away || input.languages === '' ? [] : input.languages.split(' ').flatMap((l): Segment[] => [{ text: ' ' }, { text: ` ${l} `, color: languageColour(l), bg: CHIP_BG }])
-  const chipsLead: Segment[] = chips.length === 0 ? [] : [{ text: ' ' }, ...chips]
+  const languages: Segment[] = tier === 'narrow' || away || input.languages === '' ? [] : [apart(), { text: input.languages, dim: true }]
   // How wide the pane is against the layouts' bounds, full or short: the first thing the header gives up.
   const gauge = (room: number): Segment[] => {
     // The pane's own width, which the layout goes by, not the title's padded one.
@@ -92,21 +98,27 @@ export function titleRow(input: PaneInput, columns: number, tier: Tier, paneColu
   // The note cut to what is left beside the name and `right`; nothing when less than a few words would remain.
   const cutNote = (right: Segment[]): Segment[] => {
     if (input.status.note === undefined) return []
-    const room = columns - 1 - segmentsWidth(crumbs) - segmentsWidth(right) - 2
+    const room = columns - 1 - segmentsWidth(mark) - segmentsWidth(crumbs) - segmentsWidth(right) - 2
     return room < 8 ? [] : [{ text: `${fit(input.status.note, room)}  `, dim: true }]
   }
+  const full = brand(tier !== 'narrow')
+  const mark = brand(false)
   // Each layout from the fullest down; the first that fits wins.
   const variants: [Segment[], Segment[]][] = [
-    [[...crumbs, ...(away ? [] : where), ...chipsLead], [...gauge(Infinity), ...note, pill(input.status, input.pulse), ...rescan]],
-    [[...crumbs, ...(away ? [] : where), ...chipsLead], [...gauge(14), ...note, pill(input.status, input.pulse), ...rescan]],
-    [[...crumbs, ...(away ? [] : where), ...chipsLead], [...note, pill(input.status, input.pulse), ...rescan]],
-    [[...crumbs, ...(away ? [] : where)], [...note, pill(input.status, input.pulse), ...rescan]],
-    [[...crumbs, ...(!away && input.git?.branch ? [apart(), { text: input.git.branch, dim: true }] : [])], [...note, pill(input.status, input.pulse), ...rescan]],
-    [crumbs, [...note, pill(input.status, input.pulse), ...rescan]],
-    [crumbs, [...note, pill(input.status, input.pulse), ...rescanKey]],
+    [[...full, ...crumbs, ...(away ? [] : where), ...languages], [...gauge(Infinity), ...note, pill(input.status, input.pulse), ...rescan]],
+    [[...full, ...crumbs, ...(away ? [] : where), ...languages], [...gauge(14), ...note, pill(input.status, input.pulse), ...rescan]],
+    [[...full, ...crumbs, ...(away ? [] : where), ...languages], [...note, pill(input.status, input.pulse), ...rescan]],
+    [[...full, ...crumbs, ...(away ? [] : where)], [...note, pill(input.status, input.pulse), ...rescan]],
+    [[...full, ...crumbs, ...(!away && input.git?.branch ? [apart(), { text: input.git.branch, dim: true }] : [])], [...note, pill(input.status, input.pulse), ...rescan]],
+    [[...full, ...crumbs], [...note, pill(input.status, input.pulse), ...rescan]],
+    [[...mark, ...crumbs], [...note, pill(input.status, input.pulse), ...rescan]],
+    [[...mark, ...crumbs], [...note, pill(input.status, input.pulse), ...rescanKey]],
     // A reason too long for any of those is cut to the room the name and the pill leave, rather than dropped.
-    [crumbs, [...cutNote([pill(input.status, input.pulse), ...rescan]), pill(input.status, input.pulse), ...rescan]],
-    [crumbs, [...cutNote([pill(input.status, input.pulse), ...rescanKey]), pill(input.status, input.pulse), ...rescanKey]],
+    [[...mark, ...crumbs], [...cutNote([pill(input.status, input.pulse), ...rescan]), pill(input.status, input.pulse), ...rescan]],
+    [[...mark, ...crumbs], [...cutNote([pill(input.status, input.pulse), ...rescanKey]), pill(input.status, input.pulse), ...rescanKey]],
+    [[...full, ...crumbs], [pill(input.status, input.pulse), ...rescan]],
+    [[...mark, ...crumbs], [pill(input.status, input.pulse), ...rescan]],
+    [[...mark, ...crumbs], [pill(input.status, input.pulse), ...rescanKey]],
     [crumbs, [pill(input.status, input.pulse), ...rescan]],
     [crumbs, [pill(input.status, input.pulse), ...rescanKey]],
   ]
@@ -165,7 +177,7 @@ export function tabRows(active: PaneTab, columns: number, terminal: boolean, bad
   TABS.forEach((t, i) => {
     if (i > 0 && gap > 0) segments.push({ text: spaces(gap) })
     const on = t.id === active
-    segments.push({ text: '', hidden: true, press: { id: `tabkey:${t.id}`, label: t.full, hotkey: t.hotkey } }, button(`tab:${t.id}`, label(t, named), undefined, on ? { bg: TAB_BG } : { dim: true }))
+    segments.push({ text: '', hidden: true, press: { id: `tabkey:${t.id}`, label: t.full, hotkey: t.hotkey } }, button(`tab:${t.id}`, label(t, named), undefined, on ? { bg: TAB_BG, color: ACCENT, bold: true } : { dim: true }))
   })
   // Elsewhere tabs are native buttons whose widths the pane cannot know: the bar is the same row.
   void terminal
@@ -205,24 +217,18 @@ const GAUGE_GAP = 3
 /** How long the footer's word after an action stays, in milliseconds. */
 export const FEEDBACK_MS = 2_000
 
-/** The footer bar's ground: a faint fill across the pane, under the keys. */
-export const BAR_BG = 'composerSidebarBackground'
-
 /** The cells of room inside the header and the footer bar, either side, per tier: the pane's margin. */
 export const padOf = (tier: Tier): number => marginOf(tier)
 
-/** `row` set `pad` cells in from the left; with `bg`, that ground laid across the whole of `columns`, padding included. */
-export function padded(row: Row, pad: number, columns: number, bg?: string): Row {
-  const used = pad + rowWidth(row)
-  const segments: Segment[] = [{ text: spaces(pad) }, ...row.segments, ...(bg !== undefined && used < columns ? [{ text: spaces(columns - used) }] : [])]
-  return { ...row, segments: bg === undefined ? segments.filter(s => s.text !== '' || s.hidden === true) : tinted(segments, bg) }
+/** `row` set `pad` cells in from the left. */
+export function padded(row: Row, pad: number): Row {
+  return { ...row, segments: [{ text: spaces(pad) }, ...row.segments].filter(isDrawn) }
 }
 
 /**
- * The footer bar: the keys, grouped, on a faint ground across the pane,
- * padded in from either edge. Moving about (the marker, back) dim on the
+ * The footer: the keys, grouped, padded in from either edge. Moving about (the marker, back) dim on the
  * left, what can be done to the marked row on the right, and between them,
- * for a moment after an action, what it did (`✓ copied`, `✗ no editor`).
+ * for a moment after an action, what it did (`✓ copied`, `✕ no editor`).
  * Once the header is scrolled out of view (`scrolled`), the graph's state
  * stands at the right edge (`live · 7s`). Only the keys that do something
  * in this view are offered. Each group stays whole; past the width the
@@ -275,7 +281,8 @@ export function footerRows(input: PaneInput, columns: number, hasList: boolean, 
   if (input.route === null && input.detail?.component !== null && input.detail?.component !== undefined && input.detail.file === undefined) actions.push(button('route', 'route to…', 'p'))
   // A note on the component, from the footer: the notes card ends a long detail, so its own button may be scrolled away.
   if (input.route === null && input.detail?.notable === true && (noting === null || noting.phase === 'failed')) actions.push(button('note', 'note', 'm'))
-  actions.push(button('find', 'find', 'f'), button('keys', 'keys', 'h'))
+  if (input.recovery !== 'find') actions.push(button('find', 'find', 'f'))
+  actions.push(button('keys', 'keys', 'h'))
   const pad = padOf(tier)
   const inner = Math.max(1, columns - 2 * pad)
   const said: Segment[] = input.feedback === null ? [] : [{ text: input.feedback.text, color: input.feedback.tone === 'ok' ? STATUS_COLOURS.ok : STATUS_COLOURS.alert }]
@@ -291,7 +298,7 @@ export function footerRows(input: PaneInput, columns: number, hasList: boolean, 
     if (moves.length > 0) lines.push(...wrapGroups('keys', moves.map(k => [{ ...k, dim: true }]), inner))
     lines.push(...wrapGroups(moves.length > 0 ? 'keys-actions' : 'keys', [...actions.map(k => [{ ...k, dim: true }]), ...(state.length > 0 ? [state] : [])], inner))
   }
-  return { bar: lines.map(row => padded(row, pad, columns, BAR_BG)) }
+  return { bar: lines.map(row => padded(row, pad)) }
 }
 
 /**
@@ -305,7 +312,7 @@ function keysFooter(input: PaneInput, columns: number, scrolled: boolean): { bar
   const actions = [button('keys-close', 'close', 'x'), button('keys', 'hide keys', 'h')].map(k => [{ ...k, dim: true }])
   const right = joinGroups([...actions, ...(state.length > 0 ? [state] : [])])
   const lines = segmentsWidth(right) <= inner ? [spread('keys', [], right, inner)] : wrapGroups('keys', [...actions, ...(state.length > 0 ? [state] : [])], inner)
-  return { bar: lines.map(row => padded(row, pad, columns, BAR_BG)) }
+  return { bar: lines.map(row => padded(row, pad)) }
 }
 
 /**
@@ -322,13 +329,13 @@ function finderFooter(input: PaneInput, columns: number, hasList: boolean): { ba
   const left = joinGroups(moves.map(k => [{ ...k, dim: true }]))
   const right = joinGroups(actions.map(k => [{ ...k, dim: true }]))
   const lines = segmentsWidth(left) + 2 + segmentsWidth(right) <= inner ? [spread('keys', left, right, inner)] : [...(moves.length > 0 ? wrapGroups('keys', moves.map(k => [{ ...k, dim: true }]), inner) : []), ...wrapGroups(moves.length > 0 ? 'keys-actions' : 'keys', actions.map(k => [{ ...k, dim: true }]), inner)]
-  return { bar: lines.map(row => padded(row, pad, columns, BAR_BG)) }
+  return { bar: lines.map(row => padded(row, pad)) }
 }
 
 /** The footer while a note is under way: the note's field or question in place of the keys, always on screen. */
 function noteFooter(name: string, note: NoteInput, columns: number): { bar: Row[] } {
   const pad = padOf(tierOf(columns))
-  return { bar: noteFooterRows(name, note, Math.max(1, columns - 2 * pad)).map(row => padded(row, pad, columns, BAR_BG)) }
+  return { bar: noteFooterRows(name, note, Math.max(1, columns - 2 * pad)).map(row => padded(row, pad)) }
 }
 
 /**

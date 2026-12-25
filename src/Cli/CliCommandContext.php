@@ -5,9 +5,14 @@ declare(strict_types=1);
 namespace Knossos\Cli;
 
 use Knossos\Cancellation\CancellationToken;
+use Knossos\Git\ProcessGitWorkingTreeProvider;
 use Knossos\Maintenance\DatabaseMaintenanceService;
 use Knossos\Mcp\JsonRpc;
+use Knossos\Query\ArchitectureQueryService;
+use Knossos\Query\RequestBudget;
+use Knossos\Roots\AllowedRoots;
 use Knossos\Runtime\RuntimeFactory;
+use Knossos\Store\SqliteConnection;
 use PDO;
 
 /**
@@ -33,17 +38,21 @@ final class CliCommandContext
      * This invocation, reading the graph that holds `$target` (a path or a
      * project id) when no database was named: located as the briefs locate
      * theirs. A located graph that does not exist is refused here, so a
-     * query never creates an empty database where none was.
+     * query never creates an empty database where none was. The scoped
+     * catalogue can report a missing graph using an in-memory database.
      *
      * @param array<string, list<string>> $options
      */
-    public function forTarget(string $target, array $options): self
+    public function forTarget(string $target, array $options, ?RequestBudget $budget = null, bool $allowEmpty = false): self
     {
         if ($this->databasePath !== null) {
             return $this;
         }
-        $located = (new ProjectDatabaseLocator())->locate($target, $options, $this);
+        $located = (new ProjectDatabaseLocator())->locate($target, $options, $this, $budget);
         if (!is_file($located)) {
+            if ($allowEmpty) {
+                return new self($this->options, $this->input, $this->runtime, ':memory:');
+            }
             throw new \InvalidArgumentException(sprintf('Project not found: %s (database: %s)', $target, $located));
         }
 
@@ -51,9 +60,34 @@ final class CliCommandContext
     }
 
     /** The graph connection, opened and migrated on first call. */
-    public function database(): PDO
+    public function database(?RequestBudget $budget = null): PDO
     {
-        return $this->pdo ??= $this->runtime->database($this->databasePath);
+        if ($this->pdo === null) {
+            $wait = min(SqliteConnection::BUSY_TIMEOUT_MS, $budget?->waitMs() ?? PHP_INT_MAX);
+            $this->pdo = $this->runtime->database($this->databasePath, $wait);
+            if ($wait !== SqliteConnection::BUSY_TIMEOUT_MS) {
+                $this->pdo->exec('PRAGMA busy_timeout = ' . SqliteConnection::BUSY_TIMEOUT_MS);
+            }
+        }
+        return $this->pdo;
+    }
+
+    /**
+     * The query facade for this invocation, given the git readers the change
+     * commands need. File history and change impact use the local index. The
+     * working tree supplies the commands that read changed files.
+     */
+    public function queries(string $command, ?string $projectPath = null): ArchitectureQueryService
+    {
+        return ArchitectureQueryService::forDatabase(
+            $this->database(),
+            continuationTarget: $projectPath,
+            historyIndex: in_array($command, ['file-history', 'change-impact', 'test-impact', 'list-usages', 'architecture-context', 'continue-result'], true) ? RuntimeFactory::historyIndex(
+                $this->database(),
+                new AllowedRoots([...AllowedRoots::fromEnvironment(), $projectPath === null ? '' : (realpath($projectPath) ?: '')], AllowedRoots::defaultConfigPath($this->databasePath())),
+            ) : null,
+            gitWorkingTree: in_array($command, ['changed-files-impact', 'test-impact', 'review-diff', 'audit-tests'], true) ? new ProcessGitWorkingTreeProvider() : null,
+        );
     }
 
     /** Maintenance operations bound to this invocation's database path. */

@@ -1,10 +1,10 @@
 /**
  * Claude Code's dark and light themes: each theme key's colour, as `#rrggbb`.
  *
- * The pane names its colours by theme key (see palette.ts) and Claude Code
- * resolves them. A host that draws the pane itself, the web page or the
- * preview tool, resolves them here instead, so every host shows the same
- * colour for a key. The raster's dark and light grids are built from these
+ * The pane names its colours by key (see palette.ts). A host that draws the
+ * pane itself, the web page, the terminal client or the preview tool, resolves
+ * them here, in the AraneaDev colours of `inks.ts`, so every host shows the
+ * same colour for a key. The raster's dark and light grids are built from these
  * values too.
  *
  * Taken from Claude Code 2.1.288's theme objects, verbatim, apart from
@@ -12,11 +12,12 @@
  * names. The web page is laid on it, and the raster's heat steps start
  * from it.
  */
+import { BRAND } from './inks'
 
 export type WebTheme = 'dark' | 'light'
 
-/** Claude Code 2.1.288's dark and light themes, as `#rrggbb`. */
-export const THEMES: Record<WebTheme, Record<string, string>> = {
+/** Claude Code 2.1.288's dark and light themes, as `#rrggbb`: what the Raster draws with where the pane has Claude Code's colours. */
+export const CLAUDE_THEMES: Record<WebTheme, Record<string, string>> = {
   dark: {
     autoAccept: '#af87ff', autoAcceptShimmer: '#d0b4ff', skill: '#af87ff', bashBorder: '#fd5db1',
     claude: '#d77757', claudeShimmer: '#eb9f7f', claudeBlue_FOR_SYSTEM_SPINNER: '#93a5ff',
@@ -66,6 +67,12 @@ export const THEMES: Record<WebTheme, Record<string, string>> = {
     rainbow_indigo_shimmer: '#c3b4e6', rainbow_violet_shimmer: '#e6b4d2',
     ground: '#ffffff',
   },
+}
+
+/** What a host that draws the pane itself draws it with: the AraneaDev colours, over Claude Code's for a key the brand does not name. */
+export const THEMES: Record<WebTheme, Record<string, string>> = {
+  dark: { ...CLAUDE_THEMES.dark, ...BRAND.dark },
+  light: { ...CLAUDE_THEMES.light, ...BRAND.light },
 }
 
 /** A segment's colour as `#rrggbb` under `theme`: a theme key's value, or a raw `#rrggbb` as it is; undefined for none or a key the theme lacks. */

@@ -6,8 +6,10 @@ import { BUSY, BUSY_SPIN_MS, NO_MOTION, spinGlyph } from '../lib/motion'
 import { LIVE_OFF } from '../lib/live'
 import type { Port } from './port'
 import { currentInput } from './input'
+import { paneSource } from './frame'
 import { drawnText, drawPane, TEXT_BUDGET } from './render'
 import type { Handlers } from './input'
+import { cells } from '../lib/text'
 import { mod, reset } from './state'
 
 const ROOT = '/work/app'
@@ -267,6 +269,17 @@ describe('drawPane: off and without a graph', () => {
         expect(mod.pane.emptyShown).toBe(true)
         expect(textOf(tree)).toContain('Could not read the graph')
     })
+
+    it('starts the retry under the sentence it answers', async () => {
+        const { io } = fakePort({ dashboard: { status: 'error' } })
+        for (const columns of [60, 80, 140]) {
+            const source = await paneSource(io, columns, true)
+            if (source.kind !== 'empty') throw new Error('the pane draws a graph')
+            const starts = source.rows.map(row => row.segments.map(s => s.text).join('').search(/\S/))
+            expect(source.rows.at(-1)!.key).toBe('retry')
+            expect(starts.at(-1)).toBe(starts.at(-2))
+        }
+    })
 })
 
 describe('drawPane: a graph', () => {
@@ -298,6 +311,22 @@ describe('drawPane: a graph', () => {
         }
     })
 
+    it('draws the field of a note in the pinned bar, over blanks as wide as the pane', async () => {
+        const note = { component: 'App\\Model\\Greeter', phase: 'editing', value: '', previous: null, reason: null }
+        const none = { count: 0, truncated: false, names: [] }
+        const component = { name: note.component, kind: 'class', path: 'src/Greeter.php', line: 3, boundaries: [], used_by: none, uses: none }
+        const answer = { status: 'ok', path: '/p', name: note.component, project_id: 'p', snapshot_id: 's', component, candidates: [] }
+        const { io } = fakePort({ view: view({ inspect: { name: note.component, label: 'Greeter' } }), note, detail: { phase: 'done', name: note.component, snapshot_id: 's', detail: answer } })
+        const tree = (await drawPane(io, elements as never, 'terminal', { bodyColumns: 100, scroll: { offset: 0, bodyRows: 6 } }, act)) as unknown as Node
+        const bar = children(tree).find(n => n.key === 'bar')!
+        const ground = children(tree).find(n => n.key === 'bar-ground')!
+        expect(nodesOf(bar).some(n => n.key === 'field:note')).toBe(true)
+        expect(ground.props).toMatchObject({ position: 'absolute', top: bar.props.top, width: 100 })
+        expect(children(ground)).toHaveLength(children(bar).length)
+        for (const row of children(ground)) expect(textOf(row)).toBe(' '.repeat(100))
+        expect(children(tree).indexOf(ground)).toBeLessThan(children(tree).indexOf(bar))
+    })
+
     it('records whether the pane is wide enough for the detail beside the tab', async () => {
         const { io } = fakePort()
         await drawPane(io, elements as never, 'terminal', { bodyColumns: 160 }, act)
@@ -319,6 +348,15 @@ describe('drawPane: a graph', () => {
             expect(bar!.props).toMatchObject({ position: 'absolute', left: 0, width: 100 })
             expect(bar!.props.top as number, `${offset}`).toBeGreaterThanOrEqual(0)
             expect(children(bar!).length).toBeGreaterThan(0)
+            // As wide as the pane, blanks included: a panel beneath it would show through where the keys end.
+            for (const row of children(bar!)) {
+                const width = children(row).reduce((sum, n) => {
+                    const { label, hotkey } = n.props as { label?: string; hotkey?: string }
+                    // Claude Code draws a button's key before its label itself.
+                    return sum + cells(label === undefined ? textOf(n).replace(/\n/g, '') : hotkey === undefined ? label : `${hotkey}: ${label}`)
+                }, 0)
+                expect(width, `${offset} ${row.key}`).toBe(100)
+            }
         }
         // A negative offset is drawn as the top: the same tree as offset 0.
         const negative = await drawPane(io, elements as never, 'terminal', { bodyColumns: 100, scroll: { offset: -5, bodyRows: 10 } }, act)
@@ -523,7 +561,7 @@ describe('drawPane: the Issues tab test findings', () => {
             const { io } = fakePort({ dashboard: issues, view: view({ tab: 'issues' }) })
             const tree = await drawPane(io, elements as never, surface, { bodyColumns, scroll: { offset: 0, bodyRows: 60 } }, act)
             expect(drawnText(tree)).toBeLessThanOrEqual(TEXT_BUDGET)
-            expect(JSON.stringify(tree)).toContain('Test findings')
+            expect(JSON.stringify(tree)).toContain('TEST FINDINGS')
         })
     }
 })

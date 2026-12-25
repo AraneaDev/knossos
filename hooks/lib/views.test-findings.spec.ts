@@ -76,15 +76,15 @@ describe('the Issues tab test findings', () => {
     expect(issues.testFindings?.items.map(x => x.text)).toEqual(['charge() takes 2 arguments', 'refund() was removed', 'maybe stale'])
     const text = issueRows(issues, 0, 100).map(plainText)
     const at = (needle: string) => text.findIndex(t => t.includes(needle))
-    expect(at('Test findings')).toBeGreaterThan(at('Diagnostics'))
+    expect(at('TEST FINDINGS')).toBeGreaterThan(at('DIAGNOSTICS'))
     expect(at('charge() takes 2')).toBeLessThan(at('refund() was removed'))
     expect(at('refund() was removed')).toBeLessThan(at('maybe stale'))
-    expect(text.find(t => t.includes('Test findings'))).toMatch(/2.*1/)
+    expect(text.find(t => t.includes('TEST FINDINGS'))).toMatch(/2.*1/)
   })
 
   it('marks definite with the error mark and a warning with the warning mark, then says file:line', () => {
     const rows = issueRows(issuesInput(dash(MIXED)), 0, 100)
-    expect(rawText(findRow(rows, 'tests-0')!)).toMatch(/✗ charge\(\) takes 2 arguments +tests\/PayTest\.php:7/)
+    expect(rawText(findRow(rows, 'tests-0')!)).toMatch(/✕ charge\(\) takes 2 arguments +tests\/PayTest\.php:7/)
     expect(rawText(findRow(rows, 'tests-2')!)).toMatch(/▲ maybe stale +tests\/WarnTest\.php:3/)
   })
 
@@ -148,7 +148,7 @@ describe('the Issues tab test findings', () => {
     expect(
       issueRows(issuesInput(dash([])), 0, 100)
         .map(plainText)
-        .find(t => t.includes('Test findings')),
+        .find(t => t.includes('TEST FINDINGS')),
     ).toMatch(/✓ 0/)
     const older = {
       ...dash([]),
@@ -159,9 +159,9 @@ describe('the Issues tab test findings', () => {
     const rows = issueRows(issuesInput(older), 0, 100)
     expect(rows.length).toBeGreaterThan(0)
     // The card is drawn like the policy and diagnostics cards for an older server: it says it is not reported, never a clean "0".
-    const card = rows.map(plainText).filter(t => t.includes('Test findings'))
+    const card = rows.map(plainText).filter(t => t.includes('TEST FINDINGS'))
     expect(card).toHaveLength(1)
-    expect(card[0]).toMatch(/Test findings +not reported/)
+    expect(card[0]).toMatch(/TEST FINDINGS +not reported/)
     expect(card[0]).not.toMatch(/✓ 0/)
   })
 

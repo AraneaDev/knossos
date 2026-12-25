@@ -27,6 +27,13 @@ use PHPUnit\Framework\Attributes\Group;
  */
 final class WalkDriftOracleTest extends KnossosTestCase
 {
+    #[Group('query')]
+    public function testSyntheticBundleRootRemainsUnverifiedWithoutProbingDisk(): void
+    {
+        $oracle = new WalkDriftOracle($this->freshTestDatabase());
+        self::assertNull($oracle->drift('project', 'scan', 'bundle://imported', null));
+    }
+
     /** Content edits, additions and deletions are reported as three separate counts, not one total. */
     #[Group('query')]
     public function testDriftIsSplitIntoChangedAddedAndDeleted(): void

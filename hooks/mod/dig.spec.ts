@@ -30,6 +30,23 @@ describe('the dig reminder', () => {
     expect(run([['mcp__knossos__impact_analysis'], ['Bash', { command: '  grep -rn foo .' }], ['Read']]).reminders).toHaveLength(1)
   })
 
+  it('never counts file history toward a missing structural edge reminder', () => {
+    const history = 'mcp__knossos__file_history'
+    expect(run([[history], ['Read'], ['Grep']])).toEqual({ dig: freshDig(), reminders: [] })
+    const { dig, reminders } = run([['mcp__knossos__file_context'], [history], ['Read']])
+    expect(reminders).toEqual([])
+    expect(observe(dig, 'Grep', {}).remind).toContain('file_context, then 2 lookups')
+  })
+
+  it('treats a continuation as part of the same answer and keeps counting independent lookups', () => {
+    const page = 'mcp__knossos__continue_result'
+    expect(run([[page], ['Read'], ['Grep']]).dig).toEqual(freshDig())
+    const { dig, reminders } = run([['mcp__knossos__list_usages'], [page], ['Read'], [page]])
+    expect(dig.lookups).toBe(1)
+    expect(reminders).toEqual([])
+    expect(observe(dig, 'Grep', {}).remind).toContain('list_usages, then 2 lookups')
+  })
+
   it('stays quiet when the agent already annotated', () => {
     const { reminders, dig } = run([['mcp__knossos__list_usages'], ['Grep'], ['mcp__knossos__annotate_component'], ['Read'], ['Read']])
     expect(reminders).toEqual([])
@@ -74,6 +91,8 @@ describe('the dig reminder', () => {
  * not one, so a tool added to the catalog is classified on purpose rather than left out by default.
  */
 const NOT_QUESTIONS: Record<string, string> = {
+  file_history: 'historical co-changes cannot establish a missing structural edge',
+  continue_result: 'reads retained rows of the original answer without asking another question',
   server_info: 'reports the server itself',
   diagnose_runtime: 'reports the runtime and its workers',
   list_projects: 'lists projects, nothing about their code',

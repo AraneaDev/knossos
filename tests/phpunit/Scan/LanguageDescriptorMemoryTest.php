@@ -109,11 +109,11 @@ final class LanguageDescriptorMemoryTest extends KnossosTestCase
         assertSame($python, $python->withMemoryMb(512));
     }
 
-    /** Each worker batches the number of source bytes it was tuned for. */
+    /** Rust batches the number of source bytes it was tuned for. */
     #[Group('scan')]
-    public function testEachWorkerBatchesTheSourceBytesItWasTunedFor(): void
+    public function testRustBatchesTheSourceBytesItWasTunedFor(): void
     {
-        assertSame(3_000_000, self::descriptor('rust')->scanBatchSourceBytes);
+        assertSame(720_000, self::descriptor('rust')->scanBatchSourceBytes);
     }
 
     private static function descriptor(string $key): LanguageDescriptor

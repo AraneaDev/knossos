@@ -33,7 +33,7 @@ final readonly class ChildProcessScanner implements ProjectScanner
 
     public function __construct(string $installationRoot, string $databasePath, private AllowedRoots $allowedRoots)
     {
-        $this->process = new ProcessScanner($installationRoot, $databasePath, self::TIMEOUT_MS);
+        $this->process = new ProcessScanner($installationRoot, $databasePath, self::TIMEOUT_MS, historyRoots: $allowedRoots);
     }
 
     /** {@inheritDoc} */

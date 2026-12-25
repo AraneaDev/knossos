@@ -519,7 +519,7 @@ final class TurnBriefServiceTest extends KnossosTestCase
             $this->touch($root, self::TARGET);
             $brief = $this->service($pdo)->brief($root);
             assertCount(1, $brief['tests']);
-            assertSame(['path', 'distance'], array_keys($brief['tests'][0]));
+            assertSame(['structural', 'certain'], [$brief['tests'][0]['reason_code'], $brief['tests'][0]['path_confidence']]);
             assertSame('tests/GreeterTest.php', $brief['tests'][0]['path']);
             assertGreaterThan(0, $brief['tests'][0]['distance']);
         } finally {

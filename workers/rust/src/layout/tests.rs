@@ -213,3 +213,39 @@ fn a_target_root_is_told_apart_from_the_package_roots() {
     }
     assert!(layout.is_package_root("crates/core-lib/src/lib.rs"));
 }
+
+#[test]
+fn shared_custom_modules_have_no_unique_crate_and_conflicts_are_skipped() {
+    let mut layout = Layout::default();
+    let mut declarations = std::collections::BTreeMap::new();
+    for file in ["cli/a.rs", "cli/b.rs", "cli/c.rs"] {
+        layout.targets.insert(file.to_owned());
+        let children = ["common", "ambiguous"]
+            .into_iter()
+            .map(|name| super::ModDeclaration {
+                inline: vec![],
+                name: name.to_owned(),
+                path: None,
+            })
+            .collect();
+        declarations.insert(file.to_owned(), children);
+    }
+    for file in [
+        "cli/common.rs",
+        "cli/ambiguous.rs",
+        "cli/ambiguous/mod.rs",
+        "cli/unrelated.rs",
+    ] {
+        declarations.insert(file.to_owned(), vec![]);
+    }
+    let placed = layout.place_path_modules(&declarations);
+    assert!(placed.is_indexed("cli/common.rs", "cli::common"));
+    assert_eq!(placed.crate_module("cli/common.rs", "cli::common"), "cli");
+    for file in [
+        "cli/ambiguous.rs",
+        "cli/ambiguous/mod.rs",
+        "cli/unrelated.rs",
+    ] {
+        assert!(!placed.placements.contains_key(file));
+    }
+}

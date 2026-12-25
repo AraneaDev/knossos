@@ -556,6 +556,10 @@ while (($line = fgets(STDIN)) !== false) {
     }
 
     if ($method === 'shutdown') {
+        if ($mode === 'per_file_stall_shutdown') {
+            file_put_contents($pidFile . '.shutdown', getmypid() . "\n" . hrtime(true));
+            sleep(10);
+        }
         respond($id, ['status' => 'bye']);
         exit(0);
     }

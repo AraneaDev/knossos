@@ -17,6 +17,7 @@ interface GitWorkingTreeProvider
      *
      * @return array{paths: list<string>, renames: list<array{from: string, to: string}>, truncated: bool, born?: bool}
      *
+     * @throws GitTimeout when the command allowance expires
      * @throws NotAWorkTree when the project root is in no git work tree
      */
     public function changes(string $projectRoot, ?string $baseRef, int $maxFiles, int $timeoutMs): array;

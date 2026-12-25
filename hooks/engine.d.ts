@@ -21,6 +21,7 @@ declare module 'claude-code' {
     fs: Noun
     store: Noun
     config: Noun
+    env: Noun
     command: Noun
     prompt: Noun
     plugin: { root: string }

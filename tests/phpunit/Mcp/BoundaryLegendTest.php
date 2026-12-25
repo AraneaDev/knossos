@@ -66,7 +66,7 @@ final class BoundaryLegendTest extends KnossosTestCase
         $envelope = new ResultEnvelope('project_x', 'scan_x', 'ok', ['hubs' => [
             ['component' => ['id' => 'n1', 'boundaries' => [self::BOUNDARY]]],
         ]]);
-        $compact = $enricher->enrich($envelope, 'architecture_health', 'compact');
+        $compact = $enricher->enrich($envelope, 'architecture_health', 'standard');
         assertSame(['boundary_a'], $compact->data['hubs'][0]['component']['boundaries']);
         assertSame('module:src', $compact->data['boundary_legend']['boundary_a']['name']);
         $full = $enricher->enrich($envelope, 'architecture_health', 'full');

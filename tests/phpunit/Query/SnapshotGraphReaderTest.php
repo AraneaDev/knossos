@@ -57,6 +57,28 @@ final class SnapshotGraphReaderTest extends KnossosTestCase
     }
 
     #[Group('query')]
+    public function testLegacyRowIterationPreservesOrderAndDistinguishesMissingArchives(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $repository->completeScan($ids['project'], $ids['scan']);
+        $repository->archiveActiveSnapshot($ids['project'], hash('sha256', '{}'), 5);
+        $edges = [['id' => 'z', 'weight' => 3], ['id' => 'a', 'weight' => 7]];
+        $payload = json_encode(['facts' => ['edges' => $edges, 'nodes' => [['id' => 'n']]]], JSON_THROW_ON_ERROR);
+        $pdo->prepare('UPDATE scan_snapshots SET payload_json = ? WHERE scan_id = ?')->execute([$payload, $ids['scan']]);
+        $reader = new SnapshotGraphReader($pdo);
+        $rows = [];
+        $sink = static function (array $row) use (&$rows): void {
+            $rows[] = $row;
+        };
+        $reader->eachArchivedRow($ids['scan'], 'edges', $sink);
+        self::assertSame($edges, $rows);
+        $unexpected = static fn(array $row) => self::fail('An absent table or retired archive cannot supply rows.');
+        $reader->eachArchivedRow($ids['scan'], 'files', $unexpected);
+        $error = self::captureThrown(static fn() => $reader->eachArchivedRow('retired', 'edges', $unexpected), InvalidArgumentException::class);
+        self::assertSame('Snapshot facts are not retained: retired', $error->getMessage());
+    }
+
+    #[Group('query')]
     public function testItReadsOnlyTheColumnsAComparisonUses(): void
     {
         [$pdo, $root, $project] = $this->scanned();

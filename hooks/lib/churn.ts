@@ -33,6 +33,8 @@ export type ChurnFile = { path: string; commits: number; dependents: number; sco
 export type ChurnInput = {
   /** What to say instead of the cards (loading, no git, nothing answered); null when there are files to draw or none changed. */
   said: string | null
+  limitation?: string
+  window?: string
   warn: boolean
   loading: boolean
   days: number
@@ -44,6 +46,18 @@ export type ChurnInput = {
 /** The window the answer covers when it does not say. */
 const DAYS = 30
 
+/** The same short explanation fits the shared pane, TUI and browser coverage row. */
+function limitationOf(answer: Churn): string {
+  const history = answer.history
+  if (!history) return ''
+  if (history.state !== 'current') return `Git history ${history.state}.`
+  const limits = history.reasons.map(reason => reason === 'window_limit'
+    ? `${history.covered_days} of ${history.requested_days} days`
+    : reason === 'commit_limit' ? `${history.max_commits} commit limit` : reason.replaceAll('_', ' '))
+  if (answer.answer?.reasons.includes('file_limit')) limits.push(`${history.max_files} file limit`)
+  return limits.length ? `Limited Git history · ${limits.join(' · ')}` : ''
+}
+
 /** The tab's view of the stored answer; `root` places each file on disk. */
 export function churnInput(state: ChurnState | null, root: string | null): ChurnInput {
   const base = { warn: false, loading: false, days: DAYS, commits: 0, truncated: false, files: [] }
@@ -51,16 +65,22 @@ export function churnInput(state: ChurnState | null, root: string | null): Churn
   if (answer === null) {
     return state === null || state.phase === 'loading' ? { ...base, said: busy('Reading the last 30 days of commits…'), loading: true } : { ...base, said: 'knossos did not answer; the tab asks again when the checkout moves.', warn: true }
   }
+  const limitation = limitationOf(answer)
+  if (limitation && answer.files.length === 0) return { ...base, said: limitation, warn: true }
   if (answer.status === 'no-git') return { ...base, said: 'No git repository, or git did not answer: there is no history to rank.', warn: true }
   if (answer.status === 'unreadable') return { ...base, said: 'Could not read the git history: git printed no log, not even of the last 50 commits.', warn: true }
   if (answer.status !== 'ok') return { ...base, said: 'knossos did not read the history.', warn: true }
   return {
     ...base,
     said: null,
+    limitation,
+    window: answer.history?.reasons.includes('window_limit')
+      ? `${answer.history.covered_days}/${answer.history.requested_days} days`
+      : answer.history?.reasons.includes('shallow') ? 'shallow' : undefined,
     loading: state?.phase === 'loading',
     days: answer.days ?? DAYS,
     commits: answer.commits ?? 0,
-    truncated: answer.truncated === true,
+    truncated: answer.history ? answer.history.reasons.includes('commit_limit') : answer.truncated === true,
     files: answer.files.map(f => ({ path: f.path, commits: f.commits, dependents: f.dependents, score: f.score, boundary: f.boundary, loc: locIn(root, f.path) })),
   }
 }
@@ -147,7 +167,7 @@ export function scatterRows(files: ChurnFile[], columns: number, height: number,
  * when there is nothing to draw. The list is the card that grows.
  */
 export function churnArrangement(input: ChurnInput, selected: number, tier: Tier, hues: Hues = NO_HUES): Arrangement {
-  const window = `last ${input.days} days`
+  const window = input.window ?? `last ${input.days} days`
   if (input.said !== null) {
     const said: Block = {
       key: 'churn',
@@ -166,7 +186,7 @@ export function churnArrangement(input: ChurnInput, selected: number, tier: Tier
     make: columns =>
       input.files.length === 0 || columns < PLOT_MIN
         ? null
-        : { key: 'churn-plot', title: 'Changed often, depended on widely', note: noteOf(read), body: scatterRows(input.files, columns, PLOT_ROWS[tier], selected) },
+        : { key: 'churn-plot', title: input.window && columns < 72 ? 'Activity' : 'Changed often, depended on widely', note: noteOf(read), body: scatterRows(input.files, columns, PLOT_ROWS[tier], selected) },
   }
   const list: Block = {
     key: 'churn-list',

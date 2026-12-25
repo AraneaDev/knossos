@@ -214,3 +214,26 @@ fn self_in_a_file_a_build_script_loads_by_path_stays_where_it_is_placed() {
         targets
     );
 }
+
+#[test]
+fn explicit_binary_outside_src_resolves_nested_reexports() {
+    let facts = scan_fixture_with("named-target-reexports", &[
+        ("Cargo.toml", "[package]\nname=\"demo\"\nversion=\"0.1.0\"\n[[bin]]\nname=\"cli\"\npath=\"crates/core/main.rs\"\n"),
+        ("crates/core/main.rs", "mod flags;\nuse crate::flags::Options;\nfn main() { run(flags::parse()); }\nfn run(o: Options) { o.matcher(); }\n"),
+        ("crates/core/flags/mod.rs", "mod options;\nmod parser;\npub(crate) use crate::flags::{options::Options,parser::parse};\n"),
+        ("crates/core/flags/options.rs","pub(crate) struct Options;\nimpl Options { pub(crate) fn matcher(&self) {} }\n"),
+        ("crates/core/flags/parser.rs","pub(crate) fn parse() -> super::Options { super::Options }\n"),
+    ], &serde_json::json!({"config_files":["Cargo.toml"]}));
+    let main = targets_of(&facts, "calls", "rust:function:crates::core::main::main");
+    let run = targets_of(&facts, "calls", "rust:function:crates::core::main::run");
+    assert_eq!(
+        (main, run),
+        (
+            vec![
+                "rust:function:crates::core::flags::parser::parse".to_owned(),
+                "rust:function:crates::core::main::run".to_owned()
+            ],
+            vec!["rust:method:crates::core::flags::options::Options::matcher".to_owned()]
+        )
+    );
+}

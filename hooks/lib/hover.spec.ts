@@ -56,7 +56,7 @@ describe('hover cards', () => {
       expect(card.width, `${room}`).toBeLessThanOrEqual(Math.min(CARD_MAX, room))
       for (const r of card.rows) {
         expect(rowWidth(r), `${room} ${r.key}`).toBe(card.width)
-        expect(r.segments.every(s => s.bg === 'userMessageBackground'), `${room} ${r.key}`).toBe(true)
+        expect(r.segments.every(s => s.bg === 'panel'), `${room} ${r.key}`).toBe(true)
       }
     }
     // A path too long for the card keeps its file name: it is cut from the front.

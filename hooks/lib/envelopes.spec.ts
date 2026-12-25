@@ -1,5 +1,21 @@
+import { paneFacts } from '../__tests__/coverage'
 import { describe, expect, it } from 'vitest'
-import { countLabel, detailLines, fileDetailLines, parseAllowRoot, parseBranchDiff, parseComponentDetail, parseCouplings, parseDashboard, parseFileDetail, parseNotesExport, parseNotesImport, parseRescan, parseSessionHead, parseTurnBrief, rescanReason, wrapperRefusal } from './envelopes'
+import { dashboard } from '../__tests__/watcher-port'
+import { parsePage, coverageCaption, parseStoredDashboard, countLabel, detailLines, fileDetailLines, parseAllowRoot, parseBlastRadius, parseBranchDiff, parseComponentDetail, parseCouplings, parseDashboard, parseFileDetail, parseNotesExport, parseNotesImport, parsePathBetween, parseRescan, parseSessionHead, parseTurnBrief, rescanReason, wrapperRefusal } from './envelopes'
+
+it.each([
+  ['fresh', 'unverified', 'unverified'],
+  ['unverified', 'fresh', 'unverified'],
+  ['stale', 'unverified', 'stale'],
+  ['unverified', 'stale', 'stale'],
+])('keeps the stronger freshness warning for %s plus %s', (before, after, expected) => {
+  const cursor = 'a'.repeat(64)
+  const d = dashboard({ project_id: 'p1', freshness: { state: before, age_seconds: 1, drift_files: 0 }, hubs: [], presentation: { hubs: { shown: 0, found: 1, more: true } } })
+  const rows = [{ name: 'A', canonical_name: 'A', kind: 'class', in_degree: 1, out_degree: 0, cross_boundary_degree: 0 }]
+  const page = { ...paneFacts, project_id: 'p1', snapshot_id: 's0', status: 'ok', cursor, section: 'hubs', offset: 0, total: 1, rows, next: null }
+  const reply = JSON.stringify({ ...page, freshness: { state: after, age_seconds: 50 } })
+  expect(parsePage(reply, d, 'hubs', cursor)?.freshness.state).toBe(expected)
+})
 
 describe("the wrapper's refusal", () => {
   it('names the reason the wrapper gave', () => expect(wrapperRefusal('{"status":"refused","by":"wrapper","reason":"graph-search does not take these arguments"}\n')).toBe('graph-search does not take these arguments'))
@@ -22,7 +38,7 @@ describe('envelopes', () => {
   it('garbage is no data', () => expect(parseTurnBrief('PHP Warning: x')).toBeNull())
   it('an object without a known status is no data', () => expect(parseDashboard('{"x":1}')).toBeNull())
   it('a valid brief parses', () => expect(parseTurnBrief('{"status":"unscanned","path":"/r","changed_files":[],"added_files":[],"deleted_files":[],"impact":{},"tests":[],"policy":{"status":"not_evaluated","total":0,"violations":[]},"project_root":null,"scanned_at":null,"roots_file":null}')?.status).toBe('unscanned'))
-  it('a valid dashboard parses', () => expect(parseDashboard('{"status":"ok","hubs":[],"hotspots":[],"trend":[],"fan_in":[],"cycles":{"count":0},"freshness":{}}')?.status).toBe('ok'))
+  it('a valid dashboard parses', () => expect(parseDashboard('{"pane_format":2,"answer":{"state":"complete","reasons":[]},"sections":{},"presentation":{},"status":"ok","hubs":[],"hotspots":[],"trend":[],"fan_in":[],"cycles":{"count":0},"freshness":{}}')?.status).toBe('ok'))
   it('an ok brief missing its fields is no data', () => expect(parseTurnBrief('{"status":"ok"}')).toBeNull())
   it('an ok dashboard missing its fields is no data', () => expect(parseDashboard('{"status":"ok"}')).toBeNull())
   it('a dashboard status is not a brief status', () => expect(parseDashboard('{"status":"missing"}')).toBeNull())
@@ -45,7 +61,7 @@ describe('countLabel', () => {
 describe('component detail', () => {
   const related = (names: string[], truncated = false) => ({ count: names.length, truncated, names: names.slice(0, 5) })
   const envelope = (over: Record<string, unknown> = {}) => ({
-    status: 'ok',
+    ...paneFacts, status: 'ok',
     path: '/r',
     name: 'Router',
     project_id: 'p1',
@@ -83,7 +99,7 @@ describe('component detail', () => {
   it('a cut list reads as a floor and a long one ends in an ellipsis', () => {
     const many = { count: 6, truncated: true, names: ['A', 'B', 'C', 'D', 'E'] }
     const component = { ...envelope().component, path: null, line: null, boundaries: [], used_by: many, uses: related([]) }
-    const d = parsed({ component })
+    const d = parsed({ component, sections: { used_by: { state: 'partial', reasons: ['relationship_limit'] } } })
     expect(d === null ? null : detailLines(d, 'Router')).toEqual(['class App\\Router', 'used by 6+: A, B, C, D, E …', 'uses 0'])
   })
   it('an unmatched name says so', () => {
@@ -177,7 +193,7 @@ describe('file detail', () => {
     dependents: { count: 2, truncated: false, boundaries: ['Core'], items: [{ path: 'src/Kernel.php', edges: 3, boundary: 'Core' }] },
     components: { count: 1, truncated: false, items: [{ name: 'Router', canonical_name: 'App\\Router', kind: 'class', line: 7, boundary: 'Http', used_by: 4 }] },
   }
-  const envelope = (over: Record<string, unknown> = {}) => JSON.stringify({ status: 'ok', path: '/r/src/Router.php', project_id: 'p1', snapshot_id: 's1', file, ...over })
+  const envelope = (over: Record<string, unknown> = {}) => JSON.stringify({ ...paneFacts, status: 'ok', path: '/r/src/Router.php', project_id: 'p1', snapshot_id: 's1', file, ...over })
 
   it('an ok answer parses with its lists', () => expect(parseFileDetail(envelope())?.file?.dependents.items[0]?.path).toBe('src/Kernel.php'))
   it('an ok answer without its file is no data', () => expect(parseFileDetail(envelope({ file: null }))).toBeNull())
@@ -224,21 +240,21 @@ describe('parseSessionHead', () => {
 describe('parseCouplings', () => {
   const pair = { source: { name: 'scan', canonical_name: 'T::scan', kind: 'method' }, target: { name: 'S', canonical_name: 'App\\S', kind: 'class' }, edges: 3 }
   it('reads a cell spelled out, and an unscanned or no-binary answer as it is', () => {
-    expect(parseCouplings(JSON.stringify({ status: 'ok', from: 'tests', to: 'core', edges: 9, couplings: [pair], truncated: false }))).toMatchObject({ edges: 9, couplings: [pair], truncated: false })
-    expect(parseCouplings(JSON.stringify({ status: 'ok', edges: 9, couplings: [pair] }))?.truncated).toBe(false)
+    expect(parseCouplings(JSON.stringify({ ...paneFacts, status: 'ok', from: 'tests', to: 'core', edges: 9, couplings: [pair], truncated: false }))).toMatchObject({ edges: 9, couplings: [pair], truncated: false })
+    expect(parseCouplings(JSON.stringify({ ...paneFacts, status: 'ok', edges: 9, couplings: [pair] }))?.truncated).toBe(false)
     expect(parseCouplings(JSON.stringify({ status: 'unscanned', edges: 0, couplings: [] }))?.status).toBe('unscanned')
     expect(parseCouplings('{"status":"no-binary"}')?.status).toBe('no-binary')
   })
   it('refuses silence and a malformed pair', () => {
     expect(parseCouplings('')).toBeNull()
-    expect(parseCouplings(JSON.stringify({ status: 'ok', edges: 9, couplings: [{ ...pair, edges: '3' }] }))).toBeNull()
-    expect(parseCouplings(JSON.stringify({ status: 'ok', edges: 9, couplings: [{ ...pair, source: null }] }))).toBeNull()
-    expect(parseCouplings(JSON.stringify({ status: 'ok', couplings: [] }))).toBeNull()
+    expect(parseCouplings(JSON.stringify({ ...paneFacts, status: 'ok', edges: 9, couplings: [{ ...pair, edges: '3' }] }))).toBeNull()
+    expect(parseCouplings(JSON.stringify({ ...paneFacts, status: 'ok', edges: 9, couplings: [{ ...pair, source: null }] }))).toBeNull()
+    expect(parseCouplings(JSON.stringify({ ...paneFacts, status: 'ok', couplings: [] }))).toBeNull()
   })
 })
 
 describe('parseBranchDiff', () => {
-  const at = (over: Record<string, unknown>) => parseBranchDiff(JSON.stringify({ status: 'no-snapshot', comparison: null, ...over }))
+  const at = (over: Record<string, unknown>) => parseBranchDiff(JSON.stringify({ ...paneFacts, status: 'no-snapshot', comparison: null, ...over }))
   it('reads the touched files, with or without a comparison', () => {
     const files = { count: 3, items: [{ path: 'src/A.php', added: 4, deleted: 1, dependents: 9, boundary: null }] }
     expect(at({ files })?.files).toEqual(files)
@@ -252,9 +268,9 @@ describe('parseBranchDiff', () => {
   })
   it('a comparison list that names nothing is no data', () => {
     const empty = { count: 0, items: [] }
-    expect(at({ status: 'ok', comparison: { crossing: empty, cycles: empty, hubs: empty, dead_code: empty, violations: null } })?.status).toBe('ok')
-    expect(at({ status: 'ok', comparison: { crossing: { count: 1, items: [{ source: {} }] }, cycles: empty, hubs: empty, dead_code: empty, violations: null } })).toBeNull()
-    expect(at({ status: 'ok', comparison: { crossing: empty, cycles: empty, hubs: empty, violations: null } })).toBeNull()
+    expect(at({ ...paneFacts, status: 'ok', comparison: { crossing: empty, cycles: empty, hubs: empty, dead_code: empty, violations: null } })?.status).toBe('ok')
+    expect(at({ ...paneFacts, status: 'ok', comparison: { crossing: { count: 1, items: [{ source: {} }] }, cycles: empty, hubs: empty, dead_code: empty, violations: null } })).toBeNull()
+    expect(at({ ...paneFacts, status: 'ok', comparison: { crossing: empty, cycles: empty, hubs: empty, violations: null } })).toBeNull()
   })
 })
 
@@ -277,5 +293,30 @@ describe('the notes export and import answers', () => {
     expect(parseNotesImport(JSON.stringify({ ...imported, sha256: undefined }))).toBeNull()
     expect(parseNotesImport(JSON.stringify({ status: 'error', code: 'KNOSSOS_DATABASE_BUSY' }))?.code).toBe('KNOSSOS_DATABASE_BUSY')
     expect(parseNotesImport('not json')).toBeNull()
+  })
+})
+
+describe('pane format', () => {
+  const legacy = { status: 'ok', hubs: [], hotspots: [], trend: [], fan_in: [], cycles: { count: 0 }, freshness: {} }
+  it('rejects incompatible live results', () => {
+    for (const pane_format of [undefined, 1, 3]) {
+      const stdout = JSON.stringify({ ...legacy, pane_format })
+      expect(parseDashboard(stdout)).toMatchObject({ status: 'error', reason: expect.stringMatching(/upgrade/i) })
+      expect(parseStoredDashboard(stdout)).toBeNull()
+    }
+  })
+  it.each(['not-found', 'ambiguous'])('checks the format before reporting %s', status => {
+    for (const parse of [parseBlastRadius, parseComponentDetail, parsePathBetween, ...(status === 'not-found' ? [parseFileDetail] : [])]) {
+      for (const pane_format of [undefined, 1, 3]) {
+        expect(parse(JSON.stringify({ status, pane_format }))).toMatchObject({ status: 'error', reason: expect.stringMatching(/upgrade/i) })
+      }
+      expect(parse(JSON.stringify({ status: 'no-binary' }))?.status).toBe('no-binary')
+    }
+  })
+  it('keeps complete rows quiet and separates search limits from display cuts', () => {
+    const complete = { state: 'complete', reasons: [] } as const
+    expect(coverageCaption(complete)).toBe('')
+    expect(coverageCaption({ state: 'partial', reasons: ['depth_horizon'] })).toContain('Partial')
+    expect(coverageCaption(complete, { shown: 3, found: 5, more: true })).toBe('Showing 3 of 5')
   })
 })

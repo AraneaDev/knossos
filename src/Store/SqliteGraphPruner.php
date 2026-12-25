@@ -69,12 +69,12 @@ final class SqliteGraphPruner
     /**
      * Delete the graph rows a scan did not produce, leaving the rest untouched.
      *
-     * The alternative — clearing the project and writing every row back — cost
-     * the size of the project on every rescan rather than the size of the
-     * change. Child rows go first so the delete order is meaningful even though
-     * a bulk transaction defers the foreign-key check to the commit.
+     * Clearing and rewriting the whole project would make writes proportional
+     * to project size. Delete obsolete children first even though the bulk
+     * transaction defers its foreign-key check until commit.
      *
-     * @param array<string, array<string, true>> $existing @param array<string, array<string, true>> $desired
+     * @param array<string, array<string, true>> $existing
+     * @param array<string, array<string, mixed>> $desired only keys are compared
      */
     public function pruneGraph(string $projectId, array $existing, array $desired): void
     {

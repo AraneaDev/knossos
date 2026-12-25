@@ -1,3 +1,4 @@
+import { paneFacts } from '../__tests__/coverage'
 import { describe, expect, it } from 'vitest'
 import type { Dashboard, KnossosView, NoteRow, Notes, NotesState } from '../../types'
 import { parseNotes } from './envelopes'
@@ -10,11 +11,11 @@ import { ACCENT } from './palette'
 import { plainText, rawText } from './__tests__/plain-text'
 
 const ROOT = '/work/app'
-const d = { status: 'ok', path: ROOT, project_root: ROOT, project_id: 'p1', snapshot_id: 's1', freshness: { state: 'fresh', age_seconds: 1, drift_files: 0 }, hubs: [], hubs_truncated: false, hubs_truncation_reasons: [], hotspots: [], dead_code_candidates: 0, dead_code_truncated: false, cycles: { count: 0, truncated: false, truncation_reasons: [], largest: [] }, trend: [], fan_in: [], fan_in_truncated: false } as Dashboard
+const d = { ...paneFacts, status: 'ok', path: ROOT, project_root: ROOT, project_id: 'p1', snapshot_id: 's1', freshness: { state: 'fresh', age_seconds: 1, drift_files: 0 }, hubs: [], hubs_truncated: false, hubs_truncation_reasons: [], hotspots: [], dead_code_candidates: 0, dead_code_truncated: false, cycles: { count: 0, truncated: false, truncation_reasons: [], largest: [] }, trend: [], fan_in: [], fan_in_truncated: false } as Dashboard
 const view = (over: Partial<KnossosView> = {}): KnossosView => ({ inspect: null, isBandHidden: false, tab: 'notes', selected: 0, showKeys: false, filter: '', filtering: false, sort: 'in', ...over })
 const row = (component: string, over: Partial<NoteRow> = {}): NoteRow => ({ component, kind: 'note', author: 'model', value: `What ${component} does.\nA second line.`, updated_at: '2026-10-16T11:00:00Z', component_status: 'present', stale: false, stale_reason: null, checked: false, check_reason: null, ...over })
 const answer = (over: Partial<Notes> = {}): Notes => ({
-  status: 'ok',
+  ...paneFacts, status: 'ok',
   filter: 'all',
   text: '',
   groups: {
@@ -266,9 +267,9 @@ describe("the Notes card's title", () => {
   it('ends in its counts, then whose notes they are where the rule has room for both', () => {
     const titled = (columns: number) => rawText(paneLayout(pane(state(answer())), columns, 60).body.find(r => r.key === 'notes-head')!).trimEnd()
     expect([60, 100, 140].map(titled)).toEqual([
-      ' ── ✎ Notes ── 4 notes · 1 missing · 1 stale · 1 flagged ──',
-      "  ── ✎ Notes ──────────────── 4 notes · 1 missing · 1 stale · 1 flagged · yours and the model's ──",
-      "  ── ✎ Notes ──────────────────────────────────────────────────────── 4 notes · 1 missing · 1 stale · 1 flagged · yours and the model's ──",
+      '  ✎ NOTES         4 notes · 1 missing · 1 stale · 1 flagged',
+      "   ✎ NOTES                       4 notes · 1 missing · 1 stale · 1 flagged · yours and the model's",
+      "   ✎ NOTES                                                               4 notes · 1 missing · 1 stale · 1 flagged · yours and the model's",
     ])
   })
 })

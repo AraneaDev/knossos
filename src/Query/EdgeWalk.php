@@ -30,7 +30,7 @@ final class EdgeWalk
      * @param list<string> $start
      * @return array<string, list<string>>
      */
-    public static function reach(PDO $pdo, string $projectId, array $kinds, Direction $direction, array $start, int $maxDepth, string $extraSql = ''): array
+    public static function reach(PDO $pdo, string $projectId, array $kinds, Direction $direction, array $start, int $maxDepth, string $extraSql = '', ?RequestBudget $budget = null): array
     {
         [$from, $to] = $direction === Direction::Outgoing ? ['source_id', 'target_id'] : ['target_id', 'source_id'];
         $sql = "SELECT {$from}, {$to} FROM edges WHERE project_id = ? AND kind IN ('" . implode("', '", $kinds) . "')"
@@ -40,11 +40,24 @@ final class EdgeWalk
         $queued = array_fill_keys($frontier, true);
         for ($depth = 0; $depth < $maxDepth && $frontier !== []; ++$depth) {
             $next = [];
-            foreach (ChunkedInQuery::rows($pdo, $sql, $frontier, [$projectId], mode: PDO::FETCH_NUM) as [$node, $neighbour]) {
-                $links[(string) $node][] = (string) $neighbour;
-                if (!isset($queued[(string) $neighbour])) {
-                    $queued[(string) $neighbour] = true;
-                    $next[] = (string) $neighbour;
+            foreach (array_chunk($frontier, ChunkedInQuery::SIZE) as $chunk) {
+                $query = $sql;
+                if ($budget !== null) {
+                    if ($budget->spent() || $budget->workLimit() !== null) {
+                        break 2;
+                    }
+                    $chunk = array_slice($chunk, 0, $budget->allowance('nodes'));
+                    $budget->charge('nodes', count($chunk));
+                    $query .= ' LIMIT ' . min($budget->allowance('edges'), $budget->allowance('paths'));
+                }
+                foreach (ChunkedInQuery::rows($pdo, $query, $chunk, [$projectId], mode: PDO::FETCH_NUM) as [$node, $neighbour]) {
+                    $budget?->charge('edges', 1);
+                    $budget?->charge('paths', 1);
+                    $links[(string) $node][] = (string) $neighbour;
+                    if (!isset($queued[(string) $neighbour])) {
+                        $queued[(string) $neighbour] = true;
+                        $next[] = (string) $neighbour;
+                    }
                 }
             }
             $frontier = $next;
