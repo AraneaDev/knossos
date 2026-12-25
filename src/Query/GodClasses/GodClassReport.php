@@ -30,6 +30,8 @@ final readonly class GodClassReport
     public function __construct(private PDO $pdo, private ?HistoryIndex $history = null) {}
 
     /**
+     * One page of the project's god classes, `$limit` from `$offset` on, with the total and the limits applied.
+     *
      * @param array<string, mixed> $project the project's row, with `id` and `root_realpath`
      * @param (Closure(): bool)|null $expired whether the time for the search is up; null for no limit
      * @return array{items: list<array<string, mixed>>, total: int, bounds: array<string, mixed>, answer: Answer}

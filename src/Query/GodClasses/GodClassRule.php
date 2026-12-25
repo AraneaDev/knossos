@@ -95,6 +95,8 @@ final class GodClassRule
     }
 
     /**
+     * How many lines a method adds to its class: none inside the class's own span, all of them in an `impl` block elsewhere.
+     *
      * @param array<string, mixed> $method
      * @param array<string, mixed> $class
      */

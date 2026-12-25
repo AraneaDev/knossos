@@ -132,8 +132,8 @@ denying less.
 
 The lane scans two trees, the commit the change is measured against and the
 change itself, then holds the second scan to the budgets and policies in
-`knossos.json`. All six budgets are live. `new_cycles` and `hub_degree_growth`
-compare the two scans. `boundary_violations`, `error_diagnostics`,
+`knossos.json`. All seven budgets are live. `new_cycles`, `new_god_classes` and
+`hub_degree_growth` compare the two scans. `boundary_violations`, `error_diagnostics`,
 `warning_diagnostics` and `unreferenced_candidates` are read off the second one.
 
 The baseline is what CI works out from the event, a pull request's target

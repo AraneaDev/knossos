@@ -57,7 +57,11 @@ final readonly class GodClassLimits
         return (float) array_sum(array_map(static fn(int $limit, string $name): float => $measures[$name] / $limit, $this->values(), array_keys($this->values())));
     }
 
-    /** @return array{lines: int, methods: int, fan_out: int} */
+    /**
+     * The three limits under the names their measures have.
+     *
+     * @return array{lines: int, methods: int, fan_out: int}
+     */
     private function values(): array
     {
         return ['lines' => $this->lines, 'methods' => $this->methods, 'fan_out' => $this->fanOut];
