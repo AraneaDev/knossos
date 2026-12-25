@@ -33,3 +33,8 @@ tests/theseus/artifacts/
 # The shared pane kit, copied in as aranea-marketplace writes it; tools/quality
 # checks the copy with scripts/check-ui-kit.mjs.
 hooks/kit/
+
+# The shared doc-kit, copied in the same way and checked with
+# scripts/check-doc-kit.mjs.
+website/kit/
+.github/doc-kit.json

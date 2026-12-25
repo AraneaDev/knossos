@@ -70,7 +70,7 @@ jobs:
           [[ -s "$paths" ]] || exit 0
           while IFS= read -r -d '' file; do
             case "$file" in
-              website/.vitepress/* | website/public/* | docs/index.md | docs/images/*) ;;
+              website/.vitepress/* | docs/public/* | docs/index.md | docs/images/*) ;;
               *) exit 0 ;;
             esac
           done < "$paths"

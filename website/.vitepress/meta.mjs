@@ -8,32 +8,14 @@ export const SITE_URL = "https://knossos.aranea.dev/";
 
 export const SITE_NAME = "Knossos";
 
-// The social card, synced from Aranea into public/ and served from the
+// The social card, made by the doc-kit in docs/public/ and served from the
 // site's root.
 export const OG_IMAGE = {
     path: "og-image.png",
     width: 1200,
     height: 630,
-    alt: "Knossos — Know what depends on your code.",
+    alt: "Knossos: Know what depends on your code.",
 };
-
-/**
- * The style that frames `crop` (a box in the screenshot, `shotWidth` wide) on the card: the frame is
- * `frame.width` wide with `frame.padding` around the crop and a 1px border, and sits at the card's middle.
- */
-export function paneCropStyle({ crop, frame, shotWidth, card }) {
-    const scale = (frame.width - 2 * frame.padding - 2) / crop.width;
-    const frameHeight = Math.round(crop.height * scale) + 2 * frame.padding + 2;
-    return `<style>
-.pane { top: ${Math.round((card.height - frameHeight) / 2)}px; height: ${frameHeight}px; }
-.pane .view { inset: ${frame.padding}px; }
-.pane img {
-    --crop-left: ${(-crop.x * scale).toFixed(2)}px;
-    --crop-top: ${(-crop.y * scale).toFixed(2)}px;
-    --crop-width: ${(shotWidth * scale).toFixed(2)}px;
-}
-</style>`;
-}
 
 // The browser chrome colour, per appearance, as the site's own background.
 export const THEME_COLOR = { dark: "#08090b", light: "#fbfcfd" };

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitepress";
+import { llms, markdownOf } from "../kit/pages.mjs";
 import { REPOSITORY, repositoryLinks } from "./links.mjs";
 import {
     OG_IMAGE,
@@ -15,6 +16,7 @@ import {
 import { githubSlug } from "./slug.mjs";
 import {
     SCRATCH_DIRECTORIES,
+    allPages,
     brokenIndexLinks,
     readIndex,
     routeOf,
@@ -129,6 +131,32 @@ function descriptionOf(pageData) {
     return describe(source) || `${pageData.title}. ${SITE_DESCRIPTION}`;
 }
 
+/** The site as the doc-kit describes it: name, promise and addresses. */
+const kitSite = JSON.parse(
+    fs.readFileSync(path.join(repositoryRoot, "website/kit/site.json"), "utf8"),
+);
+
+/** Writes each page as Markdown, which the copy button and agents read, and the index in llms.txt. */
+function writeForAgents({ outDir }) {
+    const sourceOf = (page) => fs.readFileSync(path.join(docsDir, page), "utf8");
+    for (const page of allPages(docsDir)) {
+        const file = path.join(outDir, page);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, markdownOf(sourceOf(page), page, kitSite));
+    }
+    const sections = groups.map(({ title, items }) => ({
+        title,
+        items: items
+            .filter(({ page }) => page !== null)
+            .map(({ text, page }) => ({
+                text,
+                page: page.replace(/\.md$/, ""),
+                description: describe(sourceOf(page)),
+            })),
+    }));
+    fs.writeFileSync(path.join(outDir, "llms.txt"), llms(kitSite, sections));
+}
+
 /** The tags that tell search engines and link previews what a page is. */
 function headOf({ pageData, title, description }) {
     if (pageData.isNotFound || pageData.relativePath === "404.md") {
@@ -141,6 +169,14 @@ function headOf({ pageData, title, description }) {
         // VitePress writes this tag unescaped when the head has none of its own.
         meta("name", "description", description),
         ["link", { rel: "canonical", href: url }],
+        [
+            "link",
+            {
+                rel: "alternate",
+                type: "text/markdown",
+                href: absoluteUrl(pageData.filePath),
+            },
+        ],
         meta("property", "og:type", "website"),
         meta("property", "og:site_name", SITE_NAME),
         meta("property", "og:locale", "en_US"),
@@ -201,17 +237,13 @@ export default defineConfig({
     ignoreDeadLinks: false,
     // Off: a shallow checkout would give every page the date of one commit.
     lastUpdated: false,
-    // The site's own static files (the social card) live beside this config,
-    // not in docs/, so docs/ stays the pages people read on GitHub too.
-    vite: {
-        plugins: [resolveFromSite],
-        publicDir: path.join(repositoryRoot, "website/public"),
-    },
+    vite: { plugins: [resolveFromSite] },
     sitemap: { hostname: SITE_URL },
     transformPageData: (pageData) => ({
         description: descriptionOf(pageData),
     }),
     transformHead: headOf,
+    buildEnd: writeForAgents,
     // Dark first, as the pane: a reader's own choice in the switch still wins.
     appearance: "dark",
     head: [

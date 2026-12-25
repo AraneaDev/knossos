@@ -7,8 +7,7 @@
     "build": "vitepress build",
     "dev": "vitepress dev",
     "preview": "vitepress preview",
-    "check": "node check.mjs",
-    "og-image": "node og-image.mjs"
+    "check": "node check.mjs"
   },
   "devDependencies": {
     "vitepress": "1.6.4"
