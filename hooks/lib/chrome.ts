@@ -22,6 +22,7 @@ import type { Block } from './cards'
 import type { NoteInput } from './views'
 import type { PaneInput } from './pane-types'
 import type { PaneStatus } from './pane-status'
+import { cardAsk, cardAskLabel } from './card-ask'
 import { listFor, subjectOf, editTarget } from './pane-list'
 
 /** The tabs in hotkey order; each new one came last, so the older tabs keep their digits. */
@@ -193,6 +194,7 @@ const KEY_HELP: [string, string][] = [
   ['b', 'back from a detail or a route'],
   ['c', "copy the marked row's full name or path"],
   ['q', 'ask Claude about the marked row: your press sends the prompt'],
+  ['l', 'on Cycles and Issues: ask Claude about the whole list the marker is in; the key says how large the question is'],
   ['d', 'list the files drifted since the snapshot, or hide them'],
   ['u', 'on Overview and Changes: list only the changed files no test reaches, or every file again'],
   ['l', "on Boundaries: move the marked cell to the next boundary the marked one depends on, and spell it out"],
@@ -257,6 +259,8 @@ export function footerRows(input: PaneInput, columns: number, hasList: boolean, 
   // The same keys on every list: `e` whenever the marked row has a file.
   if (editTarget(input) !== null) actions.push(button('edit', 'edit', 'e'))
   if (subjectOf(input) !== null) actions.push(button('copy', 'copy', 'c'), ...(input.host === 'web' ? [] : [button('ask', 'ask Claude', 'q')]))
+  const whole = input.host === 'web' ? null : cardAsk(input)
+  if (whole !== null) actions.push(button('ask-card', cardAskLabel(whole), 'l'))
   if (onTab && input.tab === 'boundaries' && input.boundaries !== null && markedCell(input.boundaries, input.selected, input.target) !== null) actions.push(button('target', 'next cell', 'l'))
   // On Overview `t` stands beside the tests it copies, in "This session".
   if (onTab && input.tab === 'changes' && input.changes.command !== null) actions.push(button('tests', 'copy test command', 't'))
@@ -348,7 +352,7 @@ export function keysBlock(host?: 'web'): Block {
   const lines = (columns: number): Row[] => {
     const help: Row[] = []
     let n = 0
-    const keys = KEY_HELP.filter(([key]) => host === undefined || key !== 'q')
+    const keys = KEY_HELP.filter(([key, does]) => host === undefined || !(key === 'q' || does.includes('ask Claude')))
     // `t` sits after `q`, and names the changes by the baseline the host counts from.
     keys.splice(keys.findIndex(([key]) => key === 'd'), 0, ['t', `on Overview and Changes: copy the command for the tests that reach ${baselineWords(host).tests}`])
     for (const [key, action] of keys) {

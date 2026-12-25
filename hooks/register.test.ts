@@ -2452,6 +2452,12 @@ describe('knossos mod', () => {
     await ui.press({ key: 'ask' })
     await w.clock.settle()
     expect(w.prompts).toEqual([`Using the Knossos graph, how could I break this dependency cycle: ${chain}? Name the edge to cut and what would have to move.`])
+    // `l` asks about the whole list, once per press.
+    expect((await ui.find({ key: 'ask-card' }))?.props.hotkey).toBe('l')
+    await ui.press({ key: 'ask-card' })
+    await w.clock.settle()
+    expect(w.prompts).toHaveLength(2)
+    expect(w.prompts[1]).toMatch(/^Knossos lists \d+ dependency cycles in this project/)
     await ui.press({ key: 'open' })
     await w.clock.settle()
     expect(w.detailRuns().at(-1)?.at(-1)).toBe('App\\Core\\Kernel::boot')

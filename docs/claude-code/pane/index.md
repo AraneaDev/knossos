@@ -185,6 +185,7 @@ any other press, a tab or `f`, which then does what it does:
 | `b`         | back from a detail or a route                                                                                                                         |
 | `c`         | copy the marked row's full name or path                                                                                                               |
 | `q`         | ask Claude about the marked row: your press sends the prompt                                                                                          |
+| `l`         | ask Claude about the whole list the marker is in, on Cycles and Issues: the key says how large the prompt is                                          |
 | `t`         | on Overview and Changes: copy the command for the tests that reach this session's changes                                                             |
 | `d`         | list the files drifted since the snapshot, or hide them                                                                                               |
 | `u`         | on Overview and Changes: list only the changed files no test reaches, or every file again                                                             |
@@ -223,9 +224,18 @@ Using the Knossos graph, what depends on <canonical name> and what would break i
 ```
 
 On Cycles it asks how to break the cycle, on Boundaries what the boundary's
-dependencies are for, and on Overview about the bar the marker rests on. The
-mod submits a prompt in two places only, each on your press: this one, and the
-request to scan a project that has no graph yet.
+dependencies are for, and on Overview about the bar the marker rests on.
+
+**Asking about a whole list.** With the marker in the cycles, the test findings,
+the dead-code candidates or the god classes, `l` submits one prompt about that
+whole list. It carries what the pane knows about each item, so Claude does not
+look them up one by one, and asks for a verdict per item: real, false alarm or
+intentional. The key says how many items it sends and roughly how large the
+prompt is (`l: ask about all 14 (~600 tokens)`). A long list goes in as its
+first 25 items with the total.
+
+The mod submits a prompt in three places only, each on your press: these two,
+and the request to scan a project that has no graph yet.
 
 ### Colours
 
