@@ -6,7 +6,7 @@ Status: Accepted (2026-07-18)
 
 Knossos needs framework facts that are architecturally useful, statically
 recognizable, evidence-backed, and safe to extract without importing or booting
-target applications. We evaluated NestJS, Next.js, and Express using their
+target applications. I evaluated NestJS, Next.js, and Express using their
 current primary documentation.
 
 - NestJS defines modules through `@Module()` metadata (`imports`, `providers`,
