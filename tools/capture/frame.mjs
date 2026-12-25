@@ -31,17 +31,18 @@ const ANSI = {
     brightWhite: "#eeeeec",
 };
 
+// The backgrounds are the ones every AraneaDev image has.
 export const THEMES = {
     dark: {
         ...ANSI,
         foreground: "#d4d4d4",
-        background: "#1e1e1e",
+        background: "#08090b",
         cursor: "#d4d4d4",
     },
     light: {
         ...ANSI,
         foreground: "#1f1f1f",
-        background: "#ffffff",
+        background: "#fbfcfd",
         cursor: "#1f1f1f",
     },
 };
