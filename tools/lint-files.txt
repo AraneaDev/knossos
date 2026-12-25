@@ -1955,6 +1955,7 @@ js	hooks/lib/views.ts
 js	hooks/lib/wheel.spec.ts
 js	hooks/lib/wheel.ts
 js	hooks/mod/actions.allow.spec.ts
+js	hooks/mod/actions.ask-card.spec.ts
 js	hooks/mod/actions.editor.spec.ts
 js	hooks/mod/actions.finder.spec.ts
 js	hooks/mod/actions.finder.wrapper.spec.ts

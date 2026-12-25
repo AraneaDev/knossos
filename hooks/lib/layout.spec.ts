@@ -1521,7 +1521,6 @@ describe('the pane outside Claude Code', () => {
     expect(ids).not.toContain('scan-ask')
     expect(pressIds(paneRows(input({ tab: 'hubs', selected: 0 }), 120))).toContain('ask')
     const keys = textOf(paneRows(input({ showKeys: true, host: 'web' }), 60))
-    expect(keys).not.toMatch(/ q +ask Claude/)
     expect(keys).not.toContain('ask Claude')
     expect(keys).toMatch(/ e +open the marked row's file/)
     // `t` copies the tests for the changes since the host's baseline, in its usual place after `q`.
