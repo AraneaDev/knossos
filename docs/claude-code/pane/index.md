@@ -185,7 +185,7 @@ any other press, a tab or `f`, which then does what it does:
 | `b`         | back from a detail or a route                                                                                                                         |
 | `c`         | copy the marked row's full name or path                                                                                                               |
 | `q`         | ask Claude about the marked row: your press sends the prompt                                                                                          |
-| `l`         | ask Claude about the whole list the marker is in, on Cycles and Issues: the key says how large the prompt is                                          |
+| `l`         | on Cycles and Issues: ask Claude about the whole list the marker is in; the key says how large the question is                                        |
 | `t`         | on Overview and Changes: copy the command for the tests that reach this session's changes                                                             |
 | `d`         | list the files drifted since the snapshot, or hide them                                                                                               |
 | `u`         | on Overview and Changes: list only the changed files no test reaches, or every file again                                                             |
