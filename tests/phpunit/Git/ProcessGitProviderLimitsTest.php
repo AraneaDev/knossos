@@ -11,14 +11,11 @@ use RuntimeException;
 
 /**
  * What the git providers do with an answer at the edge of what they can read:
- * a log past the output limit, and a path PHP would rather call a number.
+ * a deadline shared by its commands, and a path PHP would rather call a number.
  */
 #[Group('git')]
 final class ProcessGitProviderLimitsTest extends KnossosTestCase
 {
-    /** One commit touching one file, as `git log -z` writes it with the provider's format. */
-    private const LOG = "\0KNOSSOS_COMMIT\x1faaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\x1f2026-07-20T10:00:00+00:00\x1f1784541600\x1fa@test.dev\0\nsrc/a.php\0";
-
     /**
      * A changed file named in digits alone stays a string. Collected as an
      * array key PHP makes "123" an int, and every consumer is typed for a

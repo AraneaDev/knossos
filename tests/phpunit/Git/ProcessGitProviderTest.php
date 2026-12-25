@@ -372,26 +372,7 @@ final class ProcessGitProviderTest extends KnossosTestCase
         }
     }
 
-    // ── Paths git would quote ────────────────────────────────────────
-
     // ── Helpers ──────────────────────────────────────────────────────
-
-    /**
-     * What `git log -z --name-only` prints for these commits: each header
-     * between NULs (the format starts with one), a newline, then each path
-     * NUL-terminated.
-     *
-     * @param list<array{0: string, 1: list<string>}> $commits
-     */
-    private static function logOutput(array $commits): string
-    {
-        $output = '';
-        foreach ($commits as [$header, $paths]) {
-            $output .= "\0" . $header . "\0" . ($paths === [] ? '' : "\n" . implode("\0", $paths) . "\0");
-        }
-
-        return $output;
-    }
 
     /** A fresh, empty repository under the temporary directory; skips the test without git. */
     private function gitRepository(): string
