@@ -34,6 +34,7 @@ final readonly class QualityBudgetsSchema
                 'hub_degree_growth' => $limit,
                 'unreferenced_candidates' => $limit,
                 'public_surface_changes' => $limit,
+                'new_god_classes' => [...$limit, 'description' => 'Classes that reach the god class limits now and did not in the baseline; new_god_class_members names them.'],
                 'new_definite_test_findings' => [...$limit, 'description' => 'Definite test-double findings whose key the baseline lacks; indeterminate (and failing) when the baseline snapshot predates stored test findings.'],
             ],
             'additionalProperties' => false,

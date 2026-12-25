@@ -72,7 +72,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
      *
      * @param list<string> $edgeKinds
      */
-    public function architectureHealth(string $projectId, array $edgeKinds = [], string $minConfidence = 'possible', int $limit = 20, int $maxNodes = QueryBounds::MAX_NODES, int $maxEdges = QueryBounds::MAX_EDGES, int $timeoutMs = 1000, bool $includeExternal = false, bool $includeTests = false, string $candidateConfidence = 'possible', int $candidateOffset = 0, int $candidateTimeoutMs = 5000, int $candidateLimit = 0, ?string $pathPrefix = null, bool $includeAnnotated = false, bool $includeExamples = false, bool $candidatesOnly = false, bool $includeUntypedReceiver = false, ?CycleListing $cycleListing = null, ?PanePages $pages = null, int $godClassOffset = 0): ResultEnvelope
+    public function architectureHealth(string $projectId, array $edgeKinds = [], string $minConfidence = 'possible', int $limit = 20, int $maxNodes = QueryBounds::MAX_NODES, int $maxEdges = QueryBounds::MAX_EDGES, int $timeoutMs = 1000, bool $includeExternal = false, bool $includeTests = false, string $candidateConfidence = 'possible', int $candidateOffset = 0, int $candidateTimeoutMs = 5000, int $candidateLimit = 0, ?string $pathPrefix = null, bool $includeAnnotated = false, bool $includeExamples = false, bool $candidatesOnly = false, bool $includeUntypedReceiver = false, int $godClassOffset = 0, ?CycleListing $cycleListing = null, ?PanePages $pages = null): ResultEnvelope
     {
         $project = $this->project($projectId);
         // The candidate page has its own size, so paging through the
@@ -123,10 +123,13 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
             }
         }
 
+        $godClassDeadline = $this->deadline($candidateTimeoutMs);
+        $godClasses = $this->godClasses->page($project, $limit, $godClassOffset, fn(): bool => $this->now() > $godClassDeadline);
+
         return $this->healthEnvelope(
             $project,
             $candidateBounds,
-            ['ranking_reasons' => $rankingReasons, 'slice' => $slice, 'walk' => $walk, 'ranked' => $ranked, 'found' => $found, 'cycle_members' => $cycleMembers, 'cycle_scan_truncated' => $cycleScanTruncated, 'god_classes' => $this->godClasses->page($project, $limit, $godClassOffset)],
+            ['god_classes' => $godClasses, 'ranking_reasons' => $rankingReasons, 'slice' => $slice, 'walk' => $walk, 'ranked' => $ranked, 'found' => $found, 'cycle_members' => $cycleMembers, 'cycle_scan_truncated' => $cycleScanTruncated],
             $truncation,
         );
     }
@@ -295,7 +298,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
      *
      * @param array<string, mixed> $project
      * @param array{limit: int, max_nodes: int, max_edges: int, timeout_ms: int, candidate_confidence: string, candidate_offset: int, candidate_timeout_ms: int, candidate_limit: int, path_prefix: ?string, include_annotated: bool, include_examples: bool, include_untyped_receiver: bool} $bounds the caller's bounds, reported first and in this order
-     * @param array{ranking_reasons: list<string>, slice: array<string, mixed>, walk: array{metrics: array{in: list<int>, out: list<int>, cross: list<int>}, edges_examined: int}, ranked: array<string, mixed>, found: array<string, mixed>, cycle_members: array<string, true>, cycle_scan_truncated: bool} $result
+     * @param array{ranking_reasons: list<string>, slice: array<string, mixed>, walk: array{metrics: array{in: list<int>, out: list<int>, cross: list<int>}, edges_examined: int}, ranked: array<string, mixed>, found: array<string, mixed>, cycle_members: array<string, true>, cycle_scan_truncated: bool, god_classes: array{items: list<array<string, mixed>>, total: int, bounds: array<string, mixed>, answer: Answer}} $result
      */
     private function healthEnvelope(array $project, array $bounds, array $result, Truncation $truncation): ResultEnvelope
     {
@@ -337,7 +340,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         return ResultFactory::analysis(
             $project['id'],
             $project['active_scan_id'],
-            ($answer->state === 'complete' ? '' : QueryCoverage::cause($answer) . ' ') . self::healthSummary(count($hubs), count($hotspots), $candidatesTotal, count($deadCandidates), $testOnlyCandidates, $probableCandidates, $truncationReasons, $candidateTruncationReasons) . self::untypedSummary($found['untyped_receiver'], $bounds['include_untyped_receiver']) . ($godClasses['total'] === 0 ? '' : sprintf(' %d god classes.', $godClasses['total'])),
+            ($answer->state === 'complete' ? '' : QueryCoverage::cause($answer) . ' ') . HealthSummary::text(count($hubs), count($hotspots), $candidatesTotal, count($deadCandidates), $testOnlyCandidates, $probableCandidates, $truncationReasons, $candidateTruncationReasons) . self::untypedSummary($found['untyped_receiver'], $bounds['include_untyped_receiver']) . ($godClasses['total'] === 0 ? '' : sprintf(' %d god classes.', $godClasses['total'])),
             $data = [
                 'sections' => array_map(static fn(Answer $section): array => $section->jsonSerialize(), $sections),
                 'hubs' => $hubs, 'static_hotspots' => $hotspots, 'god_classes' => $godClasses['items'], 'dead_code_candidates' => $deadCandidates, 'in_degree_histogram' => $ranked['in_degree'],
@@ -871,49 +874,5 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         }
 
         return $buckets;
-    }
-
-    /**
-     * Summarize hub and hotspot rankings independently from candidate coverage.
-     * A cut cycle search may hide the cycle bonus in hotspot scores. Test-only
-     * candidates sort last, so report their count and the confidence split
-     * from the full candidate list even when the displayed page contains none.
-     * @param list<string> $truncationReasons
-     * @param list<string> $candidateTruncationReasons
-     */
-    private static function healthSummary(int $hubs, int $hotspots, int $candidatesTotal, int $candidatesOnPage, int $testOnlyCandidates, int $probableCandidates, array $truncationReasons, array $candidateTruncationReasons): string
-    {
-        $summary = sprintf(
-            'Ranked %d hubs, %d static hotspots, and %d dead-code candidates: %d with no inbound reference, %d reached only by tests.',
-            $hubs,
-            $hotspots,
-            $candidatesTotal,
-            $candidatesTotal - $testOnlyCandidates,
-            $testOnlyCandidates,
-        );
-        if ($candidatesTotal === 0 && in_array('time_limit', $candidateTruncationReasons, true)) {
-            $summary = sprintf('Ranked %d hubs and %d static hotspots.', $hubs, $hotspots);
-        }
-        if ($candidatesTotal > 0) {
-            $possible = $candidatesTotal - $probableCandidates;
-            $summary .= sprintf(' By confidence: %d probable, %d possible.', $probableCandidates, $possible);
-            if ($possible > 0) {
-                $summary .= ' A possible one may be reached in a way no scan sees, such as a framework, a callback or a call on an untyped receiver.';
-            }
-        }
-        if ($candidatesOnPage !== $candidatesTotal) {
-            $summary .= sprintf(' This page lists %d of them.', $candidatesOnPage);
-        }
-        if ($truncationReasons !== []) {
-            $summary .= sprintf(' The ranking was truncated (%s), so hubs and hotspots beyond that bound are not reported.', implode(', ', $truncationReasons));
-        }
-        if (in_array('time_limit', $candidateTruncationReasons, true)) {
-            $summary .= ' The candidate search ran out of time, so the candidate list is partial.';
-        }
-        if (in_array('result_limit', $candidateTruncationReasons, true)) {
-            $summary .= ' More candidates follow this page; candidate_offset pages past it.';
-        }
-
-        return $summary;
     }
 }

@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Knossos\Query\GodClasses;
 
+use Closure;
 use Knossos\Classification\ExampleModuleRule;
 use Knossos\Query\ReportableComponent;
 use Knossos\Scanner\Protocol\NameStringEdge;
 use Knossos\Store\EnrichedFacts;
 use PDO;
+use PDOStatement;
 
 /**
  * The god classes of the active graph, worst first.
@@ -21,8 +23,14 @@ use PDO;
  */
 final readonly class GodClassQuery
 {
-    /** @param PDO $pdo an existing, migrated graph database */
-    public function __construct(private PDO $pdo) {}
+    /** Rows read between two looks at the clock. */
+    private const CHECK_EVERY = 256;
+
+    /**
+     * @param PDO $pdo an existing, migrated graph database
+     * @param (Closure(): bool)|null $expired whether the time for the search is up; null for no limit
+     */
+    public function __construct(private PDO $pdo, private ?Closure $expired = null) {}
 
     /**
      * Every god class of the project, and what was left out of the list.
@@ -31,6 +39,7 @@ final readonly class GodClassQuery
      * how often its file changed.
      *
      * @param array<string|int, int>|null $commits recent commits by file, or null where the history cannot say
+     * @throws GodClassTimeout when the time is up before every row is read
      * @return array{items: list<GodClass>, suppressed: int, unmeasured: array<string, int>}
      */
     public function find(string $projectId, GodClassSettings $settings, ?array $commits = null): array
@@ -81,7 +90,7 @@ final readonly class GodClassQuery
             . "FROM nodes n LEFT JOIN files f ON f.id = n.file_id WHERE n.project_id = ? AND n.kind IN ('" . GodClassRule::KIND . "', 'method') AND " . EnrichedFacts::excludeSql('n'));
         $statement->execute([$projectId]);
         $nodes = $names = [];
-        while (($row = $statement->fetch(PDO::FETCH_ASSOC)) !== false) {
+        foreach ($this->rows($statement) as $row) {
             $id = (string) $row['id'];
             $nodes[$id] = ['kind' => $row['kind'], 'file_id' => $row['file_id'], 'start_line' => $row['start_line'], 'end_line' => $row['end_line']];
             if ($row['kind'] === GodClassRule::KIND && !ReportableComponent::isExternal($row['kind'], $row['origin'])) {
@@ -103,7 +112,10 @@ final readonly class GodClassQuery
     {
         $statement = $this->pdo->prepare('SELECT node_id FROM classifications WHERE project_id = ? AND role = ?');
         $statement->execute([$projectId, ReportableComponent::TEST_ROLE]);
-        $tests = array_fill_keys($statement->fetchAll(PDO::FETCH_COLUMN), true);
+        $tests = [];
+        foreach ($this->rows($statement) as $row) {
+            $tests[(string) $row['node_id']] = true;
+        }
         $own = array_filter($names, static fn(array $name): bool => $name['path'] === null || !ExampleModuleRule::isExamplePath($name['path']));
 
         return array_fill_keys(array_keys(array_intersect_key(array_diff_key($own, $tests), $nodes)), true);
@@ -119,7 +131,12 @@ final readonly class GodClassQuery
         $statement = $this->pdo->prepare("SELECT target_id, source_id FROM edges WHERE project_id = ? AND kind = 'contains' AND " . EnrichedFacts::excludeSql('edges'));
         $statement->execute([$projectId]);
 
-        return $statement->fetchAll(PDO::FETCH_KEY_PAIR);
+        $owners = [];
+        foreach ($this->rows($statement) as $row) {
+            $owners[(string) $row['target_id']] = (string) $row['source_id'];
+        }
+
+        return $owners;
     }
 
     /**
@@ -133,7 +150,24 @@ final readonly class GodClassQuery
         $statement = $this->pdo->prepare("SELECT kind, source_id, target_id, CASE WHEN kind = 'references' AND " . NameStringEdge::SQL . ' THEN attributes_json END AS attributes_json FROM edges '
             . "WHERE project_id = ? AND source_id IN (SELECT value FROM json_each(?)) AND kind IN ('" . implode("', '", GodClassRule::USES) . "') AND " . EnrichedFacts::excludeSql('edges'));
         $statement->execute([$projectId, json_encode($sources, JSON_THROW_ON_ERROR)]);
-        while (($row = $statement->fetch(PDO::FETCH_ASSOC)) !== false) {
+        yield from $this->rows($statement);
+    }
+
+    /**
+     * A statement's rows, one at a time, for as long as there is time.
+     *
+     * @return iterable<array<string, mixed>>
+     */
+    private function rows(PDOStatement $statement): iterable
+    {
+        for ($read = 0; ; ++$read) {
+            if ($read % self::CHECK_EVERY === 0 && $this->expired !== null && ($this->expired)()) {
+                throw new GodClassTimeout();
+            }
+            $row = $statement->fetch(PDO::FETCH_ASSOC);
+            if ($row === false) {
+                return;
+            }
             yield $row;
         }
     }

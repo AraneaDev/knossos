@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Query\GodClasses;
 
+use Closure;
 use Knossos\Git\HistoryIndex;
 use Knossos\Query\ChurnService;
 use Knossos\Query\HistoryCoverage;
@@ -30,17 +31,24 @@ final readonly class GodClassReport
 
     /**
      * @param array<string, mixed> $project the project's row, with `id` and `root_realpath`
+     * @param (Closure(): bool)|null $expired whether the time for the search is up; null for no limit
      * @return array{items: list<array<string, mixed>>, total: int, bounds: array<string, mixed>, answer: Answer}
      */
-    public function page(array $project, int $limit, int $offset): array
+    public function page(array $project, int $limit, int $offset, ?Closure $expired = null): array
     {
         $settings = GodClassSettings::fromProjectRoot((string) $project['root_realpath']);
         $churn = HistoryCoverage::read($this->history, (string) $project['id'], (string) $project['root_realpath'], ChurnService::DAYS, ChurnService::COMMITS, RequestBudget::start(self::HISTORY_MS, static fn(): int => hrtime(true)));
         $known = $churn->metadata['available'] === true;
-        $found = (new GodClassQuery($this->pdo))->find((string) $project['id'], $settings, $known ? $churn->counts : null);
+        $stopped = [];
+        try {
+            $found = (new GodClassQuery($this->pdo, $expired))->find((string) $project['id'], $settings, $known ? $churn->counts : null);
+        } catch (GodClassTimeout) {
+            $found = ['items' => [], 'suppressed' => 0, 'unmeasured' => []];
+            $stopped = ['time_limit'];
+        }
         $total = count($found['items']);
         $page = array_slice($found['items'], $offset, $limit);
-        $reasons = [...($settings->invalid === null ? [] : ['configuration_invalid']), ...($found['unmeasured'] === [] ? [] : ['span_unknown'])];
+        $reasons = [...$stopped, ...($settings->invalid === null ? [] : ['configuration_invalid']), ...($found['unmeasured'] === [] ? [] : ['span_unknown'])];
         $limits = $settings->limits;
 
         return [

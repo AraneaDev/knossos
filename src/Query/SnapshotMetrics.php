@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Query;
 
+use Knossos\Query\GodClasses\GodClassSnapshot;
 use Knossos\Scanner\Protocol\DeferredImportEdge;
 use Knossos\Scanner\Protocol\ErasedTypeEdge;
 use Knossos\Scanner\Protocol\NameStringEdge;
@@ -19,6 +20,8 @@ use Knossos\Store\SharedNodeKinds;
  * figures of a retained archive for as long as the archive and this code
  * are unchanged. It extends the query base for the shared edge-kind sets and
  * cycle search, so these figures and `dependency_cycles` agree on both.
+ *
+ * @phpstan-import-type Measured from GodClassSnapshot
  */
 final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
 {
@@ -73,11 +76,12 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
      * What the quality gate compares of one graph: its metrics, its public
      * surface, which cycle each cycle member is in (by identity key) and the
      * components a member could have moved to, and, given the baseline's
-     * figures, how many of its cycles are new.
+     * figures, how many of its cycles are new. Its classes are measured, not
+     * judged ({@see GodClassSnapshot}).
      *
      * @param array<string, list<array<string, mixed>>> $facts
      * @param array{cycle_of: array<string, int>, cycle_kin: array<string, list<string>>}|null $base the baseline's figures, for the active graph
-     * @return array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>, new_cycles: list<array{size: int, members: list<array<string, mixed>>}>}
+     * @return array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>, god_classes: array<string, Measured>, new_cycles: list<array{size: int, members: list<array<string, mixed>>}>}
      */
     public function gateFigures(array $facts, ?array $base = null, ?int $deadline = null): array
     {
@@ -91,6 +95,7 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
         return [
             'metrics' => self::qualityMetrics($analysis), 'surface' => self::surfaceIds($facts),
             'cycle_of' => $cycleOf, 'cycle_kin' => NewCycles::kin($cycleOf, $keys),
+            'god_classes' => GodClassSnapshot::measures($facts, $analysis['reportable'], $keys),
             'new_cycles' => NewCycles::named($new, $nodes, $keys, static fn(string $id): array => $nodes[$id], 20),
         ];
     }

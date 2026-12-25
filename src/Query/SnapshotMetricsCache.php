@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use JsonException;
+use Knossos\Query\GodClasses\GodClassSnapshot;
 use Knossos\Scanner\Protocol\DeferredImportEdge;
 use Knossos\Scanner\Protocol\ErasedTypeEdge;
 use Knossos\Scanner\Protocol\NameStringEdge;
@@ -32,6 +33,9 @@ use ReflectionClass;
  * Writing is best effort and never waits: a reader (the dashboard) must not
  * stall behind a scan that holds the write lock, so a store that would block
  * or fail is dropped and the next call computes again.
+ *
+ * @phpstan-import-type Measured from GodClassSnapshot
+ * @phpstan-type GateFigures array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>, god_classes: array<string, Measured>}
  */
 final readonly class SnapshotMetricsCache
 {
@@ -239,20 +243,20 @@ final readonly class SnapshotMetricsCache
      * ({@see SnapshotMetrics::gateFigures()} without a baseline of its own), or
      * null when none match it.
      *
-     * @return array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>}|null
+     * @return GateFigures|null
      */
     public function gateFigures(string $scanId, string $capturedAt, int $byteSize): ?array
     {
-        $entry = $this->read(self::GATE_FIGURES, $scanId, $capturedAt, $byteSize, ['metrics', 'surface', 'cycle_of', 'cycle_kin']);
+        $entry = $this->read(self::GATE_FIGURES, $scanId, $capturedAt, $byteSize, ['metrics', 'surface', 'cycle_of', 'cycle_kin', 'god_classes']);
 
-        /** @var array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>}|null $entry */
-        return $entry === null ? null : ['metrics' => $entry['metrics'], 'surface' => $entry['surface'], 'cycle_of' => $entry['cycle_of'], 'cycle_kin' => $entry['cycle_kin']];
+        /** @var GateFigures|null $entry */
+        return $entry === null ? null : ['metrics' => $entry['metrics'], 'surface' => $entry['surface'], 'cycle_of' => $entry['cycle_of'], 'cycle_kin' => $entry['cycle_kin'], 'god_classes' => $entry['god_classes']];
     }
 
     /**
      * Stores the gate's figures for that archive the way {@see self::put()} stores the trend's.
      *
-     * @param array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>} $entry
+     * @param GateFigures $entry
      */
     public function putGateFigures(string $scanId, string $capturedAt, int $byteSize, array $entry): void
     {

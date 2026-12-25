@@ -290,6 +290,9 @@ final class QueryCommand implements CliCommand
             $more = $cycle['size'] - count($members);
             $lines[] = sprintf('New cycle of %d: %s%s', $cycle['size'], implode(', ', $members), $more > 0 ? sprintf(', and %d more', $more) : '');
         }
+        foreach ($result->data['new_god_class_members'] ?? [] as $class) {
+            $lines[] = sprintf('New god class %s (%s:%d): %d lines, %d methods, uses %d classes', $class['component'], $class['path'] ?? '?', $class['line'], $class['lines'], $class['methods'], $class['fan_out']);
+        }
 
         return implode("\n", $lines);
     }

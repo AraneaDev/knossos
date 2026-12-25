@@ -7,6 +7,7 @@ namespace Knossos\Query\GodClasses;
 use Knossos\Configuration\GodClassLimits;
 use Knossos\Configuration\ProjectConfigurationLoader;
 use Knossos\Discovery\DiscoveryException;
+use Knossos\Roots\RootNotFoundException;
 
 /**
  * A project's god class limits and the classes it accepts as they are.
@@ -23,13 +24,15 @@ final readonly class GodClassSettings
      */
     public function __construct(public GodClassLimits $limits = new GodClassLimits(), private array $suppressions = [], public ?string $invalid = null) {}
 
-    /** The project's settings; the defaults, with the reason in `invalid`, when its configuration is invalid. */
+    /** The project's settings; the defaults where its root is gone, and with the reason in `invalid` when its configuration is invalid. */
     public static function fromProjectRoot(string $root): self
     {
         try {
             $configuration = ProjectConfigurationLoader::load($root, [$root]);
 
             return new self($configuration->godClassLimits, $configuration->godClassSuppressions);
+        } catch (RootNotFoundException) {
+            return new self();
         } catch (DiscoveryException $error) {
             return new self(invalid: $error->getMessage());
         }

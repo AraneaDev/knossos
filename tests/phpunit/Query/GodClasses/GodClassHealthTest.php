@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Knossos\Tests\Phpunit\Query\GodClasses;
 
 use Knossos\Query\ArchitectureHealthQuery;
+use Knossos\Query\GodClasses\GodClassReport;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Scan\ScanOptions;
 use Knossos\Tests\Phpunit\KnossosTestCase;
+use Knossos\Tests\Phpunit\Support\Scratch;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -16,6 +18,8 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('query')]
 final class GodClassHealthTest extends KnossosTestCase
 {
+    private PDO $pdo;
+
     private const LIMITS = ['lines' => 9, 'methods' => 3, 'fan_out' => 2];
 
     /**
@@ -82,6 +86,29 @@ final class GodClassHealthTest extends KnossosTestCase
         self::assertStringContainsString('god_class_limits.lines', $envelope->data['bounds']['god_classes']['configuration_invalid']);
     }
 
+    /** Half a graph would measure a class too small, so a search out of time lists nothing and says why. */
+    public function testASearchOutOfTimeIsInconclusive(): void
+    {
+        [, , , $projectId] = $this->health(['src/A.php' => "<?php\nclass A {}\n"], []);
+        $project = $this->pdo->query("SELECT id, root_realpath FROM projects WHERE id = '$projectId'")->fetch(PDO::FETCH_ASSOC);
+
+        $page = (new GodClassReport($this->pdo))->page($project, 20, 0, static fn(): bool => true);
+
+        self::assertSame(['inconclusive', ['time_limit'], []], [$page['answer']->state, $page['answer']->reasons, $page['items']]);
+    }
+
+    /** The graph outlives the checkout; its classes are then judged by the default limits. */
+    public function testAProjectWhoseRootIsGoneIsStillJudged(): void
+    {
+        [, , $query, $projectId, , $root] = $this->health(['src/A.php' => "<?php\nclass A {}\n"], ['god_class_limits' => self::LIMITS]);
+        Scratch::remove($root);
+
+        $data = $query->architectureHealth($projectId)->data;
+
+        self::assertSame('complete', $data['sections']['god_classes']['state']);
+        self::assertSame(500, $data['bounds']['god_classes']['limits']['lines']);
+    }
+
     /**
      * @param array<string, string> $files
      * @param array<string, mixed> $settings
@@ -96,12 +123,11 @@ final class GodClassHealthTest extends KnossosTestCase
             }
             file_put_contents($root . '/' . $path, $content);
         }
-        $pdo = $this->freshTestDatabase();
-        self::assertInstanceOf(PDO::class, $pdo);
+        $pdo = $this->pdo = $this->freshTestDatabase();
         $projectId = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root, new ScanOptions(mode: 'full'))->projectId;
         $query = new ArchitectureHealthQuery($pdo);
         $envelope = $query->architectureHealth($projectId, limit: $limit);
 
-        return [$envelope->data, $envelope->presentation ?? [], $query, $projectId, $envelope->summary, $root];
+        return [$envelope->data, $envelope->presentation, $query, $projectId, $envelope->summary, $root];
     }
 }

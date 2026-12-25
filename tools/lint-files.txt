@@ -372,9 +372,12 @@ php	src/Query/GodClasses/GodClassQuery.php
 php	src/Query/GodClasses/GodClassReport.php
 php	src/Query/GodClasses/GodClassRule.php
 php	src/Query/GodClasses/GodClassSettings.php
+php	src/Query/GodClasses/GodClassSnapshot.php
+php	src/Query/GodClasses/GodClassTimeout.php
 php	src/Query/GraphSearchService.php
 php	src/Query/GraphSizedBudget.php
 php	src/Query/GraphSummaryQuery.php
+php	src/Query/HealthSummary.php
 php	src/Query/HistoryCoverage.php
 php	src/Query/ImpactAnalysisQuery.php
 php	src/Query/ImpactReport.php
@@ -409,6 +412,7 @@ php	src/Query/ProjectFileHash.php
 php	src/Query/ProjectFindings.php
 php	src/Query/ProjectRelativePath.php
 php	src/Query/PropertyOwners.php
+php	src/Query/QualityBudgets.php
 php	src/Query/QualityGateFindings.php
 php	src/Query/QualityGateQueryService.php
 php	src/Query/QueryBounds.php
@@ -1134,6 +1138,7 @@ php	tests/phpunit/Query/FrameworkHookTestReachTest.php
 php	tests/phpunit/Query/FunctionBindingCandidatesTest.php
 php	tests/phpunit/Query/GateCycleAgreementTest.php
 php	tests/phpunit/Query/GateScaleTest.php
+php	tests/phpunit/Query/GodClasses/GodClassGateTest.php
 php	tests/phpunit/Query/GodClasses/GodClassHealthTest.php
 php	tests/phpunit/Query/GodClasses/GodClassRuleTest.php
 php	tests/phpunit/Query/GraphScaleTest.php
