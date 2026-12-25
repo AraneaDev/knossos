@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.1](https://github.com/AraneaDev/knossos/compare/v2.1.0...v2.1.1) (2026-12-25)
+
+
+### Fixes
+
+* list god classes when the dead-code search uses up the time ([#640](https://github.com/AraneaDev/knossos/issues/640)) ([31cdbbd](https://github.com/AraneaDev/knossos/commit/31cdbbd6d07557f70c9ddf8cb4e75369528f9682))
+
 ## [2.1.0](https://github.com/AraneaDev/knossos/compare/v2.0.0...v2.1.0) (2026-12-25)
 
 
