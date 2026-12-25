@@ -14,7 +14,6 @@ use RuntimeException;
  * (including staged progress) never carries a reader or generation id.
  *
  * @phpstan-type Contribution array{commit_id:string,timestamp:int,author_key:string,path:string,kind:string,from_path:?string,coupling:int}
- * @phpstan-type Membership array{commit_id:string,timestamp:int,author_key:string,path:string,kind:string,from_path:?string}
  */
 final readonly class HistoryGeneration
 {
@@ -38,19 +37,6 @@ final readonly class HistoryGeneration
      * Stream by descending batch, then Git traversal position and literal
      * path. Pin the pointer and its rows in the same SQLite read transaction.
      *
-     * @return iterable<Membership>
-     */
-    public function records(?WorkBudget $budget = null): iterable
-    {
-        foreach ($this->walk($budget) as $row) {
-            if ($row['timestamp'] >= $this->cutoff) {
-                unset($row['coupling']);
-                yield $row;
-            }
-        }
-    }
-
-    /**
      * Include non-counting transitions between retained commits. Compacted
      * transitions have no Git identity, only a unique traversal position.
      * @return iterable<Contribution>

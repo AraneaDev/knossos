@@ -28,9 +28,9 @@ final class StalenessProbeBoundaryTest extends KnossosTestCase
         try {
             $finished = self::finishedAt($pdo);
 
-            assertSame(90, self::probe($pdo, $finished + 90)->probe($projectId)['age_seconds']);
-            assertSame(0, self::probe($pdo, $finished)->probe($projectId)['age_seconds']);
-            assertSame(0, self::probe($pdo, $finished - 30)->probe($projectId)['age_seconds'], 'A clock behind the scan reads as no age, not a negative one.');
+            assertSame(90, self::probe($pdo, $finished + 90)->snapshot($projectId)->staleness['age_seconds']);
+            assertSame(0, self::probe($pdo, $finished)->snapshot($projectId)->staleness['age_seconds']);
+            assertSame(0, self::probe($pdo, $finished - 30)->snapshot($projectId)->staleness['age_seconds'], 'A clock behind the scan reads as no age, not a negative one.');
         } finally {
             $this->removeTempTree($root);
         }
@@ -42,12 +42,12 @@ final class StalenessProbeBoundaryTest extends KnossosTestCase
     {
         [$pdo, $projectId, $root] = $this->seedProjectWithFiles(['src/a.php']);
         try {
-            $fresh = (new StalenessProbe($pdo))->probe($projectId);
+            $fresh = (new StalenessProbe($pdo))->snapshot($projectId)->staleness;
             assertSame('fresh', $fresh['state']);
             assertSame(false, array_key_exists('guidance', $fresh));
 
             $this->removeTempTree($root);
-            $unverified = (new StalenessProbe($pdo))->probe($projectId);
+            $unverified = (new StalenessProbe($pdo))->snapshot($projectId)->staleness;
             assertSame('unverified', $unverified['state']);
             assertSame(true, str_starts_with($unverified['guidance'], 'Change detection was skipped'));
         } finally {
@@ -64,12 +64,12 @@ final class StalenessProbeBoundaryTest extends KnossosTestCase
         [$pdo, $projectId, $root] = $this->seedProjectWithFiles(['src/a.php']);
         try {
             self::trackMissingFiles($pdo, $projectId, 19_999);
-            $atBound = (new StalenessProbe($pdo))->probe($projectId);
+            $atBound = (new StalenessProbe($pdo))->snapshot($projectId)->staleness;
             assertSame('stale', $atBound['state'], 'Twenty thousand files are walked, and the 19,999 missing ones are drift.');
             assertSame(19_999, $atBound['deleted_files_since']);
 
             self::trackMissingFiles($pdo, $projectId, 1, 'extra');
-            assertSame('unverified', (new StalenessProbe($pdo))->probe($projectId)['state']);
+            assertSame('unverified', (new StalenessProbe($pdo))->snapshot($projectId)->staleness['state']);
         } finally {
             $this->removeTempTree($root);
         }
@@ -90,7 +90,7 @@ final class StalenessProbeBoundaryTest extends KnossosTestCase
             file_put_contents($root . '/lib/new1.php', "<?php\n");
             file_put_contents($root . '/lib/new2.php', "<?php\n");
 
-            $probe = (new StalenessProbe($pdo))->probe($projectId);
+            $probe = (new StalenessProbe($pdo))->snapshot($projectId)->staleness;
 
             assertSame(2, $probe['added_files_since']);
         } finally {

@@ -43,16 +43,6 @@ final readonly class StalenessProbe
     }
 
     /**
-     * How far a project's graph has drifted from its source, or null when it has none.
-     *
-     * @return array<string, mixed>|null
-     */
-    public function probe(string $projectId): ?array
-    {
-        return $this->snapshot($projectId)->staleness;
-    }
-
-    /**
      * The same verdict, together with the scan it was measured against.
      *
      * The pair comes from here rather than being assembled by the caller

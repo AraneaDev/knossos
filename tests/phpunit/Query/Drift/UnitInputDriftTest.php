@@ -34,7 +34,7 @@ final class UnitInputDriftTest extends KnossosTestCase
     {
         [$pdo, $projectId, $root] = $this->scanTempFixture('mixed');
         try {
-            self::assertSame('fresh', (new StalenessProbe($pdo))->probe($projectId)['state'], 'The scan just ran, so nothing has drifted yet.');
+            self::assertSame('fresh', (new StalenessProbe($pdo))->snapshot($projectId)->staleness['state'], 'The scan just ran, so nothing has drifted yet.');
 
             // A dependency the scan never saw, which is exactly the edit that
             // changes framework enrichment and the analyzer configuration hash.
@@ -43,7 +43,7 @@ final class UnitInputDriftTest extends KnossosTestCase
                 'require' => ['laravel/framework' => '^11.0'],
             ], JSON_PRETTY_PRINT));
 
-            $staleness = (new StalenessProbe($pdo))->probe($projectId);
+            $staleness = (new StalenessProbe($pdo))->snapshot($projectId)->staleness;
 
             self::assertSame('stale', $staleness['state'], 'A manifest edit changes what a rescan would produce, so the graph is no longer current.');
             self::assertSame(1, $staleness['changed_files_since'], 'Exactly the manifest drifted, decided by the hash the scan stored for it.');
@@ -83,7 +83,7 @@ final class UnitInputDriftTest extends KnossosTestCase
         try {
             unlink($root . '/frontend/tsconfig.json');
 
-            $staleness = (new StalenessProbe($pdo))->probe($projectId);
+            $staleness = (new StalenessProbe($pdo))->snapshot($projectId)->staleness;
 
             self::assertSame('stale', $staleness['state']);
             self::assertSame(1, $staleness['deleted_files_since']);
@@ -133,7 +133,7 @@ final class UnitInputDriftTest extends KnossosTestCase
         try {
             $this->forgetUnitInputs($pdo, $projectId);
 
-            $staleness = (new StalenessProbe($pdo))->probe($projectId);
+            $staleness = (new StalenessProbe($pdo))->snapshot($projectId)->staleness;
 
             self::assertSame('unverified', $staleness['state'], 'Absence of evidence is not evidence of absence; the graph was never verified, so it must not be called fresh.');
             self::assertArrayNotHasKey('changed_files_since', $staleness, 'An oracle that declined has no counts to offer, and offering zero would be the same false claim in another shape.');
@@ -169,7 +169,7 @@ final class UnitInputDriftTest extends KnossosTestCase
             $statement = $pdo->prepare('UPDATE scans SET unit_inputs_json = :units WHERE id = (SELECT active_scan_id FROM projects WHERE id = :id)');
             $statement->execute(['units' => '{"inputs":{"composer.json":"abc"}}', 'id' => $projectId]);
 
-            self::assertSame('unverified', (new StalenessProbe($pdo))->probe($projectId)['state']);
+            self::assertSame('unverified', (new StalenessProbe($pdo))->snapshot($projectId)->staleness['state']);
         } finally {
             $this->removeTempTree($root);
         }

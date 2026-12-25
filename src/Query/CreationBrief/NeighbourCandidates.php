@@ -9,7 +9,7 @@ use Knossos\Store\ChunkedInQuery;
 use PDO;
 
 /**
- * Reads the files of one folder population from the graph, as {@see Neighbours::rank()} wants them.
+ * Reads the files of one folder population from the graph, as {@see Neighbours::ordered()} wants them.
  *
  * A population is the direct children of a directory with one extension and
  * one role, the same grouping the folder facts count, or, for a subtree, every

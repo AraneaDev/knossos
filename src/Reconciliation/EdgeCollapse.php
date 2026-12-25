@@ -138,9 +138,12 @@ final class EdgeCollapse
                 $variants[] = $variant === true;
             }
         }
+        // Each says what an edge is only while every occurrence says so.
         foreach ($edges as $edge) {
-            if (($edge->attributes['deferred'] ?? false) !== true) {
-                unset($attributes['deferred']);
+            foreach (['deferred', 'name_string'] as $mark) {
+                if (($edge->attributes[$mark] ?? false) !== true) {
+                    unset($attributes[$mark]);
+                }
             }
         }
         if (array_key_exists('speculative', $winner->attributes)) {

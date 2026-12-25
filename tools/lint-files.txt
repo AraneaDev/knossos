@@ -231,7 +231,6 @@ php	src/Git/HistoryReader.php
 php	src/Git/HistoryRecord.php
 php	src/Git/HistoryRetention.php
 php	src/Git/NotAWorkTree.php
-php	src/Git/ProcessGitHistoryProvider.php
 php	src/Git/ProcessGitWorkingTreeProvider.php
 php	src/Install/ClientRepair.php
 php	src/Install/GitHubReleaseSource.php
@@ -597,6 +596,7 @@ php	src/Scanner/Protocol/Diagnostic.php
 php	src/Scanner/Protocol/EdgeFact.php
 php	src/Scanner/Protocol/ErasedTypeEdge.php
 php	src/Scanner/Protocol/Evidence.php
+php	src/Scanner/Protocol/NameStringEdge.php
 php	src/Scanner/Protocol/NodeFact.php
 php	src/Scanner/Protocol/Origin.php
 php	src/Scanner/Protocol/Protocol.php
@@ -940,6 +940,7 @@ php	tests/phpunit/Git/GitProcessRunnerHardeningTest.php
 php	tests/phpunit/Git/HistoryIndexTest.php
 php	tests/phpunit/Git/HistoryLifecycleTest.php
 php	tests/phpunit/Git/HistoryReaderTest.php
+php	tests/phpunit/Git/HistoryRows.php
 php	tests/phpunit/Git/ProcessGitProviderLimitsTest.php
 php	tests/phpunit/Git/ProcessGitProviderTest.php
 php	tests/phpunit/Git/RecordingGitRunner.php

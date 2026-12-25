@@ -275,7 +275,7 @@ final class AuditBatch2Test extends KnossosTestCase
         [$pdo, $repository, $ids] = $this->storeFixture();
         $repository->completeScan($ids['project'], $ids['scan']);
 
-        $state = (new StalenessProbe($pdo))->probe($ids['project']);
+        $state = (new StalenessProbe($pdo))->snapshot($ids['project'])->staleness;
         assertSame('unverified', $state['state']);
     }
 
@@ -389,7 +389,7 @@ final class AuditBatch2Test extends KnossosTestCase
         try {
             unlink($root . '/src/b.php');
 
-            $probe = (new StalenessProbe($pdo))->probe($projectId);
+            $probe = (new StalenessProbe($pdo))->snapshot($projectId)->staleness;
 
             assertSame('stale', $probe['state']);
             assertSame(1, $probe['deleted_files_since']);
@@ -422,7 +422,7 @@ final class AuditBatch2Test extends KnossosTestCase
             // the one-second resolution finished_at is stored with.
             touch($root . '/src', time() + 60);
 
-            $probe = (new StalenessProbe($pdo))->probe($projectId);
+            $probe = (new StalenessProbe($pdo))->snapshot($projectId)->staleness;
 
             assertSame(1, $probe['deleted_files_since']);
             assertSame(0, $probe['added_files_since']);
@@ -441,7 +441,7 @@ final class AuditBatch2Test extends KnossosTestCase
             mkdir($root . '/src/generated');
             file_put_contents($root . '/src/generated/new.php', "<?php\n");
 
-            $probe = (new StalenessProbe($pdo))->probe($projectId);
+            $probe = (new StalenessProbe($pdo))->snapshot($projectId)->staleness;
 
             assertSame('stale', $probe['state']);
             assertSame(1, $probe['added_files_since']);
@@ -457,7 +457,7 @@ final class AuditBatch2Test extends KnossosTestCase
         try {
             file_put_contents($root . '/src/new.php', "<?php\n");
 
-            $probe = (new StalenessProbe($pdo))->probe($projectId);
+            $probe = (new StalenessProbe($pdo))->snapshot($projectId)->staleness;
 
             assertSame('stale', $probe['state']);
             assertSame(1, $probe['added_files_since']);
@@ -477,7 +477,7 @@ final class AuditBatch2Test extends KnossosTestCase
             file_put_contents($root . '/src/a.php', "<?php\n// older revision\n");
             touch($root . '/src/a.php', time() - 86_400);
 
-            $probe = (new StalenessProbe($pdo))->probe($projectId);
+            $probe = (new StalenessProbe($pdo))->snapshot($projectId)->staleness;
 
             assertSame('stale', $probe['state']);
             assertSame(1, $probe['changed_files_since']);

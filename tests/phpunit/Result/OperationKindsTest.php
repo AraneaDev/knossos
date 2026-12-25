@@ -194,7 +194,7 @@ final class OperationKindsTest extends KnossosTestCase
     private const MIGRATION = [
         'traversal' => [
             'status' => 'QualityGateQueryService ReviewDiffService ReviewSection ProjectFindings TurnTestFindings TestFindingsDiff FileContextQueryService BranchDiffService TurnBriefService',
-            'truncated' => 'ResultEnvelope ProjectListCommand ProcessGitHistoryProvider ProcessGitWorkingTreeProvider BlastRadiusService BoundaryCouplingsService BoundaryMatrix ChangeImpactQueryService ChurnService DashboardService DeadCodeCandidates DependencyCycleQuery WalkDriftOracle FileTestReach FileViolationQuery GraphSearchService PathBetweenService ProjectFindings QualityGateQueryService ReviewDiffService SessionChangesService FixtureCheckService TurnBriefService ScanLedger ScanLedgerSpan FixtureFiles',
+            'truncated' => 'ResultEnvelope ProjectListCommand ProcessGitWorkingTreeProvider BlastRadiusService BoundaryCouplingsService BoundaryMatrix ChangeImpactQueryService ChurnService DashboardService DeadCodeCandidates DependencyCycleQuery WalkDriftOracle FileTestReach FileViolationQuery GraphSearchService PathBetweenService ProjectFindings QualityGateQueryService ReviewDiffService SessionChangesService FixtureCheckService TurnBriefService ScanLedger ScanLedgerSpan FixtureFiles',
             'cycle_scan_truncated candidates_truncated' => 'ArchitectureHealthQuery',
             'dead_code_truncated hubs_truncated trend_truncated' => 'DashboardService',
             'within_type_truncated' => 'DashboardService DependencyCycleQuery',

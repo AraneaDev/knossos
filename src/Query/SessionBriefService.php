@@ -116,7 +116,7 @@ final readonly class SessionBriefService
         $root = (string) $project['root_realpath'];
         $projectId = (string) $project['id'];
         // No `?? ['state' => 'missing']` fallback, because nothing reaches it.
-        // StalenessProbe::probe() returns null for exactly three literal ids
+        // StalenessProbe::snapshot() has no staleness for exactly three literal ids
         // ('', 'catalog' and 'server'), which name server scopes rather than
         // projects; every other id, including one with no project row, comes
         // back as a 'missing' array. $projectId here is the id column of a

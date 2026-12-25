@@ -7,6 +7,7 @@ namespace Knossos\Query;
 use Knossos\Scanner\Protocol\ConfidenceRank;
 use Knossos\Scanner\Protocol\DeferredImportEdge;
 use Knossos\Scanner\Protocol\ErasedTypeEdge;
+use Knossos\Scanner\Protocol\NameStringEdge;
 use Knossos\Store\EdgeQueries;
 use Knossos\Store\EnrichedFacts;
 use PDO;
@@ -87,7 +88,7 @@ final class CycleGraphBuilder
     {
         $placeholders = implode(',', array_fill(0, count($edgeKinds), '?'));
         $statement = $pdo->prepare(
-            "SELECT e.id, e.kind, e.source_id, e.target_id, CASE WHEN e.kind IN ('imports', 're_exports') THEN e.attributes_json END AS attributes_json " .
+            "SELECT e.id, e.kind, e.source_id, e.target_id, CASE WHEN e.kind IN ('imports', 're_exports') THEN e.attributes_json WHEN e.kind = 'references' AND e." . NameStringEdge::SQL . ' THEN e.attributes_json END AS attributes_json ' .
             'FROM edges e ' . EdgeQueries::WHOLE_GRAPH_HINT . ' WHERE e.project_id = ? AND ' . EnrichedFacts::excludeSql('e') . ' ' .
             sprintf('AND e.kind IN (%s) ', $placeholders) .
             'AND ' . ConfidenceRank::atLeast('e.confidence') . ' ' .
@@ -116,9 +117,10 @@ final class CycleGraphBuilder
         }
         // Dropped before the node cap sees it, so a pair joined by nothing but
         // erased type imports contributes neither the edge nor the two nodes
-        // it would have introduced. Only imports carry attributes here, so any
-        // other edge is kept unread.
-        if ($row['attributes_json'] !== null && ErasedTypeEdge::matches($row)) {
+        // it would have introduced, and the same for a string that spells a
+        // name. Only those carry attributes here, so any other edge is kept
+        // unread.
+        if ($row['attributes_json'] !== null && (ErasedTypeEdge::matches($row) || NameStringEdge::matches($row))) {
             return true;
         }
         if (!$this->includeDeferred && $row['attributes_json'] !== null && DeferredImportEdge::matches($row)) {

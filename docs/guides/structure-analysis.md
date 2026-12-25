@@ -207,6 +207,10 @@ break one. `bounds.deferred_imports_ignored` counts the imports left out, and
 the quality gate leaves them out the same way. An import under
 `if TYPE_CHECKING:` never runs at all and counts as a type-only import.
 
+A Python string that spells the name of a function or method in its own module
+is recorded as a `possible` reference, which keeps the target out of the
+dead-code candidates. It never closes a cycle, here or in the quality gate.
+
 A parent that re-exports its children while they import what they share
 back through it is the ordinary layout. With those edges, every such parent
 and child read as one cycle, and a real cycle between siblings is hidden
