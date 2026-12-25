@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/AraneaDev/knossos/compare/v1.0.0...v2.0.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* analytical results use JSON schema 2 and the pane uses pane format 2. Update the CLI, the plugin and custom parsers together.
+
+### Features
+
+* qualify analytical answers, index Git history and draw the pane in the house style ([#631](https://github.com/AraneaDev/knossos/issues/631)) ([906f054](https://github.com/AraneaDev/knossos/commit/906f054dc9beb541ce00f6a60c1ecc6fd80fa499))
+
 ## [1.0.0](https://github.com/AraneaDev/knossos/compare/v0.67.1...v1.0.0) (2026-12-16)
 
 
