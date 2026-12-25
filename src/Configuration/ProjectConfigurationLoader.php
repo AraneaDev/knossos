@@ -21,6 +21,9 @@ use Knossos\Scanner\Worker\WorkerExecutionPolicy;
  */
 final class ProjectConfigurationLoader
 {
+    /** Where a project declares its maintainability budgets, at its root. */
+    public const BUDGETS_FILE = 'maintainability-budgets.json';
+
     /**
      * Names a policy gives targets of their own: `@unassigned` is project code
      * in no boundary, `@external` vendor code and builtins. No boundary may

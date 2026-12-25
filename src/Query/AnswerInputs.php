@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use Closure;
+use Knossos\Configuration\ProjectConfigurationLoader;
 use Knossos\Runtime\Version;
 use PDO;
 
@@ -19,7 +20,7 @@ use PDO;
 final readonly class AnswerInputs
 {
     /** Files in the project's root that are read when a question is asked, not when the project is scanned. */
-    private const FILES = ['knossos.json', 'knossos.jsonc', ProjectFindings::BUDGETS_FILE];
+    private const FILES = ['knossos.json', 'knossos.jsonc', ProjectConfigurationLoader::BUDGETS_FILE];
 
     /**
      * @param PDO $pdo a migrated graph database
