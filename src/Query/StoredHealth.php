@@ -20,6 +20,9 @@ final readonly class StoredHealth
     private const OPERATION = 'health';
     private const OPTIONS = 'default';
 
+    /** Beside the answer: the stamp a patient computation came out incomplete for. */
+    private const INCOMPLETE = 'incomplete';
+
     /** As long as an answer nobody waits for may take: the longest either search accepts. */
     private const PATIENT_MS = 60_000;
 
@@ -49,18 +52,30 @@ final readonly class StoredHealth
         return $computed;
     }
 
-    /** Whether the kept answer is the one a computation would give now. */
-    public function fresh(string $projectId): bool
-    {
-        return $this->stored($projectId, $this->inputs->stamp($projectId)) !== null;
-    }
-
-    /** Computes the default answer and keeps it; false when it is incomplete or an input changed meanwhile. */
-    public function warm(string $projectId): bool
+    /**
+     * Whether {@see warm()} has nothing to add until an input changes: the
+     * answer is kept, or the last attempt found it cannot be whole.
+     */
+    public function settled(string $projectId): bool
     {
         $stamp = $this->inputs->stamp($projectId);
 
-        return $stamp !== null && $this->keep($projectId, $stamp, $this->query->architectureHealth($projectId, timeoutMs: self::PATIENT_MS, candidateTimeoutMs: self::PATIENT_MS));
+        return $this->stored($projectId, $stamp) !== null || ($stamp !== null && $this->answers->get($projectId, self::OPERATION, self::INCOMPLETE, $stamp) === true);
+    }
+
+    /** Computes the default answer and keeps it; false when it is incomplete, which is remembered, or an input changed meanwhile. */
+    public function warm(string $projectId): bool
+    {
+        $stamp = $this->inputs->stamp($projectId);
+        if ($stamp === null) {
+            return false;
+        }
+        $answer = $this->query->architectureHealth($projectId, timeoutMs: self::PATIENT_MS, candidateTimeoutMs: self::PATIENT_MS);
+        if ($answer->answer?->state !== 'complete') {
+            $this->answers->put($projectId, self::OPERATION, self::INCOMPLETE, $stamp, true);
+        }
+
+        return $this->keep($projectId, $stamp, $answer);
     }
 
     /** What the kept answer depends on, as it is now ({@see AnswerInputs::stamp()}). */

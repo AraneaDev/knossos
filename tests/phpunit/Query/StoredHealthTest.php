@@ -40,9 +40,9 @@ final class StoredHealthTest extends KnossosTestCase
     public function testTheDefaultAnswerIsServedWithoutReadingTheGraph(): void
     {
         [$pdo, $project, $health] = $this->scanned();
-        assertSame(false, $health->fresh($project));
+        assertSame(false, $health->settled($project));
         assertSame(true, $health->warm($project));
-        assertSame(true, $health->fresh($project));
+        assertSame(true, $health->settled($project));
 
         $pdo->edgeReads = 0;
         $served = $health->answer($project);
@@ -126,7 +126,15 @@ final class StoredHealthTest extends KnossosTestCase
 
         assertSame(false, $health->warm($project));
         self::assertNotSame('complete', $health->answer($project)->answer?->state);
-        assertSame(false, $health->fresh($project));
+        self::assertNotNull($health->stamp($project));
+
+        // Computing it again gives the same until an input changes: the warmer leaves it, a question does not.
+        assertSame(true, $health->settled($project));
+        $pdo->edgeReads = 0;
+        $health->answer($project);
+        self::assertGreaterThan(0, $pdo->edgeReads);
+        $pdo->exec("INSERT INTO annotations(project_id, canonical_name, kind, value, created_at, updated_at) VALUES ('$project', 'App\\Checkout', 'note', 'a fact', '2026-01-01', '2026-01-01')");
+        assertSame(false, $health->settled($project));
     }
 
     /** The answer of a scan that was replaced while it was computed belongs to neither. */

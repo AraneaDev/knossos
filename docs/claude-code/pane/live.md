@@ -50,7 +50,7 @@ watcher's first scan says where it is in the same place (`scanning · python
 it, the stored dashboard is renewed in the background.
 
 While nothing changed since the last full read, a refresh reuses that read and
-only checks the age and drift again. A new scan, a note or mark, an edit to
+only checks the age, the drift and the notes again. A new scan, a note or mark, an edit to
 `knossos.json` or `maintainability-budgets.json`, and an update of Knossos each
 make the next refresh a full read.
 

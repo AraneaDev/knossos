@@ -144,7 +144,7 @@ final class SnapshotMetricsWarmerTest extends KnossosTestCase
         (new SnapshotMetricsWarmer($pdo, $services->gateQueries, $services->catalogQueries, health: $health))->warm($project);
 
         assertSame(true, $asked > 4);
-        assertSame(true, $health->fresh($project));
+        assertSame(true, $health->settled($project));
     }
 
     /**

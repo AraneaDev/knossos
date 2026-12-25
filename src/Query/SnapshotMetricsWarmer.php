@@ -149,7 +149,7 @@ final readonly class SnapshotMetricsWarmer
             $longest = max($longest, $this->now() - $started);
         }
         // The history index of the same scan may land after the health answer was ranked without it.
-        if ($this->health !== null && $this->health->stamp($projectId) !== $stamp && !$this->health->fresh($projectId)) {
+        if ($this->health !== null && $this->health->stamp($projectId) !== $stamp && !$this->health->settled($projectId)) {
             $this->health->warm($projectId);
         }
         // Finished; a scan that published meanwhile is warmed too.
@@ -169,7 +169,7 @@ final readonly class SnapshotMetricsWarmer
         if ($this->cache->live($projectId, $scanId) === null) {
             $work['live:' . $scanId] = fn(): bool => $this->warmLive($projectId, $scanId);
         }
-        if ($this->health?->fresh($projectId) === false) {
+        if ($this->health?->settled($projectId) === false) {
             $work['health:' . $scanId] = fn(): bool => $this->health->warm($projectId);
         }
         $archives = array_values(array_filter(

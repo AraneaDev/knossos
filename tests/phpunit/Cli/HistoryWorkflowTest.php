@@ -22,6 +22,7 @@ final class HistoryWorkflowTest extends KnossosTestCase
 {
     private string $root;
     private string $db;
+    private int $warmers = 0;
 
     /** @var array<string,string> */
     private array $gitEnvironment = [];
@@ -72,7 +73,10 @@ final class HistoryWorkflowTest extends KnossosTestCase
     {
         $context = new CliCommandContext(new CliOptionParser(), new CliInputLoader(), new RuntimeFactory(self::repositoryRoot()), $this->db);
         $handler = match ($command) {
-            'history-refresh' => new HistoryCommand(),
+            'history-refresh' => new HistoryCommand(function (): bool {
+                ++$this->warmers;
+                return true;
+            }),
             'file-detail', 'pane-page', 'branch-diff' => new BriefCommand(),
             default => new QueryCommand(),
         };
@@ -108,6 +112,41 @@ final class HistoryWorkflowTest extends KnossosTestCase
         self::assertSame(['project_id' => $id, 'status' => 'unavailable'], $this->report('history-refresh'));
         $this->expectException(InvalidArgumentException::class);
         $this->commandOutput('history-refresh', []);
+    }
+
+    /** A watcher refreshes the history every few seconds: only what changes an answer is worth a warmer. */
+    public function testAWarmerStartsOnlyWhenTheHistoryChangesAnAnswer(): void
+    {
+        if (self::locateGit() === null) {
+            self::markTestSkipped('Git unavailable.');
+        }
+        self::assertTrue(putenv('KNOSSOS_NO_WARM'));
+        try {
+            $this->git('init', '-q');
+            file_put_contents($this->root . '/Target.php', '<?php class Target {}');
+            $this->git('add', '.');
+            $this->git('commit', '-qm', 'one');
+            $id = $this->scan();
+            $refresh = fn(): array => $this->report('history-refresh', ['foreground' => ['']]);
+            $first = $refresh();
+            self::assertSame(['current', 1], [$first['status'], $this->warmers]);
+            $context = new CliCommandContext(new CliOptionParser(), new CliInputLoader(), new RuntimeFactory(self::repositoryRoot()), $this->db);
+            self::assertTrue($context->queries('warm-metrics', $this->root)->services()->storedHealth->warm($id));
+
+            $refresh();
+            self::assertSame(1, $this->warmers, 'nothing changed');
+
+            $this->git('commit', '--allow-empty', '-qm', 'two');
+            self::assertNotSame($first['generation'], $refresh()['generation']);
+            self::assertSame(1, $this->warmers, 'a new history with the same changes per file ranks the same');
+
+            file_put_contents($this->root . '/Target.php', '<?php class Target { }');
+            $this->git('commit', '-qam', 'three');
+            $refresh();
+            self::assertSame(2, $this->warmers);
+        } finally {
+            putenv('KNOSSOS_NO_WARM=1');
+        }
     }
 
     public function testBranchDiffKeepsComparisonAndFileCountsSeparate(): void

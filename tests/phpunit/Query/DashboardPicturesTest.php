@@ -7,6 +7,7 @@ namespace Knossos\Tests\Phpunit\Query;
 use Knossos\Query\DashboardPictures;
 use Knossos\Query\DashboardService;
 use Knossos\Query\PanePages;
+use Knossos\Query\QueryServices;
 use Knossos\Query\ReadProgress;
 use Knossos\Store\MigrationRunner;
 use Knossos\Store\SqliteConnection;
@@ -100,6 +101,22 @@ final class DashboardPicturesTest extends KnossosTestCase
         $pdo->exec("INSERT INTO annotations(project_id, canonical_name, kind, value, created_at, updated_at) VALUES ('$project', 'App\\Checkout', 'note', 'a fact', '2026-01-01', '2026-01-01')");
 
         assertSame(1, $service->dashboard($root)['notes']['total']);
+    }
+
+    /** A note goes stale when a file it rests on is edited, which no scan and no stored row says. */
+    #[Group('query')]
+    public function testANoteGoneStaleSinceTheReadIsCounted(): void
+    {
+        [$pdo, $project, $root] = $this->scannedOnDisk();
+        file_put_contents($root . '/README.md', 'as noted');
+        QueryServices::wire($pdo)->annotationQueries->upsertAnnotation($project, 'App\\Checkout', 'note', 'the README says so', execute: true, evidencePaths: ['README.md']);
+        $service = DashboardService::patient($pdo);
+        assertSame(0, $service->dashboard($root)['notes']['stale']);
+        file_put_contents($root . '/README.md', 'edited');
+
+        $pdo->edgeReads = 0;
+        assertSame(1, $service->dashboard($root)['notes']['stale']);
+        assertSame(0, $pdo->edgeReads);
     }
 
     /** How old the scan is and what drifted since are of now, whoever computed the rest. */

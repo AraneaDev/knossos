@@ -55,8 +55,9 @@ final readonly class StoredDashboard
     }
 
     /**
-     * The kept read as this moment's answer: its freshness is of now, its
-     * page handles are new, and it is the picture the pane opens on next.
+     * The kept read as this moment's answer: its freshness and its note
+     * counts, which follow files no scan reads, are of now, its page handles
+     * are new, and it is the picture the pane opens on next.
      * Null when nothing is kept for this question.
      *
      * @return array<string, mixed>|null
@@ -72,7 +73,7 @@ final readonly class StoredDashboard
         $labelsOf = fn(array $paths): array => $paths === [] ? [] : BoundaryLabels::load($this->pdo, $id)->forFiles($id, $paths);
         $freshness = DashboardFreshness::now($this->pdo, $id, $labelsOf, $this->project['snapshot_id']);
 
-        return $this->handOut(array_replace($kept['dashboard'], ['path' => $absolute, 'freshness' => $freshness]), $kept['health'], new RankedRows($kept['figures']), $pages);
+        return $this->handOut(array_replace($kept['dashboard'], ['path' => $absolute, 'freshness' => $freshness, 'notes' => (new NotesService($this->pdo))->counts($id)]), $kept['health'], new RankedRows($kept['figures']), $pages);
     }
 
     /**

@@ -69,15 +69,20 @@ final readonly class GodClassReport
     }
 
     /**
-     * The history the changes of a page are counted in, by name; null when
-     * there is none to count in. The window moves with the day, so its name
-     * does too.
+     * What the history adds to a page, by name: the changes per file, which
+     * is all a page takes from it. Null when there is none to count in.
      */
     public function historyUsed(string $projectId, string $root): ?string
     {
         $churn = $this->churn($projectId, $root);
 
-        return $churn->metadata['available'] === true ? $churn->metadata['generation'] . ' ' . gmdate('Y-m-d') : null;
+        if ($churn->metadata['available'] !== true) {
+            return null;
+        }
+        $counts = $churn->counts;
+        ksort($counts);
+
+        return hash('sha256', serialize($counts));
     }
 
     /** The changes per file over the churn window, within the time a page may spend on them. */
