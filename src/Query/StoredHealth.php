@@ -137,6 +137,6 @@ final readonly class StoredHealth
         $data = $answer->data;
         $data['bounds'] = array_replace($data['bounds'], $timeouts);
 
-        return new ResultEnvelope(...array_replace(get_object_vars($answer), ['data' => $data, 'bounds' => array_replace($answer->bounds, $timeouts)]));
+        return $answer->withData($data, bounds: array_replace($answer->bounds, $timeouts));
     }
 }
