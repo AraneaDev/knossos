@@ -144,6 +144,8 @@ php	src/Cli/ProjectDatabaseLocator.php
 php	src/Cli/ProjectReference.php
 php	src/Configuration/EnricherDefinition.php
 php	src/Configuration/EnrichersFile.php
+php	src/Configuration/GodClassEntries.php
+php	src/Configuration/GodClassLimits.php
 php	src/Configuration/ProjectConfiguration.php
 php	src/Configuration/ProjectConfigurationLoader.php
 php	src/Configuration/ProjectGate.php
@@ -366,6 +368,10 @@ php	src/Query/FileViolationQuery.php
 php	src/Query/FlowQuery.php
 php	src/Query/FlowState.php
 php	src/Query/FrameworkHookMethods.php
+php	src/Query/GodClasses/GodClassQuery.php
+php	src/Query/GodClasses/GodClassReport.php
+php	src/Query/GodClasses/GodClassRule.php
+php	src/Query/GodClasses/GodClassSettings.php
 php	src/Query/GraphSearchService.php
 php	src/Query/GraphSizedBudget.php
 php	src/Query/GraphSummaryQuery.php
@@ -859,6 +865,7 @@ php	tests/phpunit/Cli/WarmMetricsCommandTest.php
 php	tests/phpunit/Cli/WatchCommandTest.php
 php	tests/phpunit/Cli/WebCommandTest.php
 php	tests/phpunit/Configuration/EnrichersFileTest.php
+php	tests/phpunit/Configuration/GodClassConfigurationTest.php
 php	tests/phpunit/Configuration/HistoryConfigurationTest.php
 php	tests/phpunit/Configuration/ProjectConfigurationBoundsTest.php
 php	tests/phpunit/Configuration/ProjectConfigurationLoaderTest.php
@@ -1127,6 +1134,8 @@ php	tests/phpunit/Query/FrameworkHookTestReachTest.php
 php	tests/phpunit/Query/FunctionBindingCandidatesTest.php
 php	tests/phpunit/Query/GateCycleAgreementTest.php
 php	tests/phpunit/Query/GateScaleTest.php
+php	tests/phpunit/Query/GodClasses/GodClassHealthTest.php
+php	tests/phpunit/Query/GodClasses/GodClassRuleTest.php
 php	tests/phpunit/Query/GraphScaleTest.php
 php	tests/phpunit/Query/GraphSearchServiceTest.php
 php	tests/phpunit/Query/GraphSizedBudgetPlanTest.php

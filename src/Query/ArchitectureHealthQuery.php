@@ -6,6 +6,7 @@ namespace Knossos\Query;
 
 use Closure;
 use InvalidArgumentException;
+use Knossos\Query\GodClasses\GodClassReport;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Result\ResultFactory;
@@ -42,6 +43,8 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
     private DependencyCycleQuery $cycles;
     private DeadCodeCandidates $candidates;
 
+    private GodClassReport $godClasses;
+
     /**
      * @param DependencyCycleQuery|null $cycles the cycle search whose members
      *   earn a hotspot its cycle bonus; built over the same connection when
@@ -49,11 +52,12 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
      * @param DeadCodeCandidates|null $candidates the whole-project candidate
      *   search; built over the same connection when the caller holds none.
      */
-    public function __construct(PDO $pdo, ?Closure $clock = null, ?DependencyCycleQuery $cycles = null, ?DeadCodeCandidates $candidates = null, ?RequestBudget $budget = null)
+    public function __construct(PDO $pdo, ?Closure $clock = null, ?DependencyCycleQuery $cycles = null, ?DeadCodeCandidates $candidates = null, ?RequestBudget $budget = null, ?GodClassReport $godClasses = null)
     {
         parent::__construct($pdo, $clock, $budget);
         $this->cycles = $cycles ?? new DependencyCycleQuery($pdo, $clock);
         $this->candidates = $candidates ?? new DeadCodeCandidates($pdo, $clock);
+        $this->godClasses = $godClasses ?? new GodClassReport($pdo);
     }
 
     /**
@@ -68,7 +72,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
      *
      * @param list<string> $edgeKinds
      */
-    public function architectureHealth(string $projectId, array $edgeKinds = [], string $minConfidence = 'possible', int $limit = 20, int $maxNodes = QueryBounds::MAX_NODES, int $maxEdges = QueryBounds::MAX_EDGES, int $timeoutMs = 1000, bool $includeExternal = false, bool $includeTests = false, string $candidateConfidence = 'possible', int $candidateOffset = 0, int $candidateTimeoutMs = 5000, int $candidateLimit = 0, ?string $pathPrefix = null, bool $includeAnnotated = false, bool $includeExamples = false, bool $candidatesOnly = false, bool $includeUntypedReceiver = false, ?CycleListing $cycleListing = null, ?PanePages $pages = null): ResultEnvelope
+    public function architectureHealth(string $projectId, array $edgeKinds = [], string $minConfidence = 'possible', int $limit = 20, int $maxNodes = QueryBounds::MAX_NODES, int $maxEdges = QueryBounds::MAX_EDGES, int $timeoutMs = 1000, bool $includeExternal = false, bool $includeTests = false, string $candidateConfidence = 'possible', int $candidateOffset = 0, int $candidateTimeoutMs = 5000, int $candidateLimit = 0, ?string $pathPrefix = null, bool $includeAnnotated = false, bool $includeExamples = false, bool $candidatesOnly = false, bool $includeUntypedReceiver = false, ?CycleListing $cycleListing = null, ?PanePages $pages = null, int $godClassOffset = 0): ResultEnvelope
     {
         $project = $this->project($projectId);
         // The candidate page has its own size, so paging through the
@@ -122,7 +126,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         return $this->healthEnvelope(
             $project,
             $candidateBounds,
-            ['ranking_reasons' => $rankingReasons, 'slice' => $slice, 'walk' => $walk, 'ranked' => $ranked, 'found' => $found, 'cycle_members' => $cycleMembers, 'cycle_scan_truncated' => $cycleScanTruncated],
+            ['ranking_reasons' => $rankingReasons, 'slice' => $slice, 'walk' => $walk, 'ranked' => $ranked, 'found' => $found, 'cycle_members' => $cycleMembers, 'cycle_scan_truncated' => $cycleScanTruncated, 'god_classes' => $this->godClasses->page($project, $limit, $godClassOffset)],
             $truncation,
         );
     }
@@ -295,7 +299,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
      */
     private function healthEnvelope(array $project, array $bounds, array $result, Truncation $truncation): ResultEnvelope
     {
-        ['slice' => $slice, 'ranked' => $ranked, 'found' => $found] = $result;
+        ['slice' => $slice, 'ranked' => $ranked, 'found' => $found, 'god_classes' => $godClasses] = $result;
         $deadCandidates = $found['candidates'];
         $excluded = $found['excluded'] + [
             'inherited' => 0, 'contracts' => 0, 'constructors' => 0, 'entry_scripts' => 0,
@@ -327,15 +331,16 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
             'static_hotspots' => QueryCoverage::search(array_values(array_diff($truncationReasons, ['result_limit'])), $ranked['hotspot_total'] > 0),
             'dead_code_candidates' => QueryCoverage::search(array_values(array_diff($candidateTruncationReasons, ['result_limit'])), $candidatesTotal > 0),
         ];
+        $sections['god_classes'] = $godClasses['answer'];
         $answer = Answer::aggregate($sections);
 
         return ResultFactory::analysis(
             $project['id'],
             $project['active_scan_id'],
-            ($answer->state === 'complete' ? '' : QueryCoverage::cause($answer) . ' ') . self::healthSummary(count($hubs), count($hotspots), $candidatesTotal, count($deadCandidates), $testOnlyCandidates, $probableCandidates, $truncationReasons, $candidateTruncationReasons) . self::untypedSummary($found['untyped_receiver'], $bounds['include_untyped_receiver']),
+            ($answer->state === 'complete' ? '' : QueryCoverage::cause($answer) . ' ') . self::healthSummary(count($hubs), count($hotspots), $candidatesTotal, count($deadCandidates), $testOnlyCandidates, $probableCandidates, $truncationReasons, $candidateTruncationReasons) . self::untypedSummary($found['untyped_receiver'], $bounds['include_untyped_receiver']) . ($godClasses['total'] === 0 ? '' : sprintf(' %d god classes.', $godClasses['total'])),
             $data = [
                 'sections' => array_map(static fn(Answer $section): array => $section->jsonSerialize(), $sections),
-                'hubs' => $hubs, 'static_hotspots' => $hotspots, 'dead_code_candidates' => $deadCandidates, 'in_degree_histogram' => $ranked['in_degree'],
+                'hubs' => $hubs, 'static_hotspots' => $hotspots, 'god_classes' => $godClasses['items'], 'dead_code_candidates' => $deadCandidates, 'in_degree_histogram' => $ranked['in_degree'],
                 // The candidates are the paged list: a page trimmed to fit a
                 // character budget resumes at the first one it left out.
                 'pagination' => [
@@ -365,6 +370,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
                     'suppressed_candidates' => $excluded['suppressed'],
                     'annotated_false_positives' => $excluded['annotated_false_positives'],
                     'annotated_intentional' => $excluded['annotated_intentional'],
+                    'god_classes' => $godClasses['bounds'],
                     'cycle_scan_truncated' => $result['cycle_scan_truncated'], 'truncation_reasons' => $truncationReasons,
                 ],
             ],
@@ -377,7 +383,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
             truncated: $truncation->any(),
             answer: $answer,
             ranked: ['hubs' => $ranked['hub_ids'], 'static_hotspots' => $ranked['hotspot_ids']],
-            presentation: QueryCoverage::lists($data, ['hubs' => $ranked['hub_total'], 'static_hotspots' => $ranked['hotspot_total'], 'dead_code_candidates' => $candidatesTotal]),
+            presentation: QueryCoverage::lists($data, ['hubs' => $ranked['hub_total'], 'static_hotspots' => $ranked['hotspot_total'], 'god_classes' => $godClasses['total'], 'dead_code_candidates' => $candidatesTotal]),
             bounds: $bounds,
         );
     }

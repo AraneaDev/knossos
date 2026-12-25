@@ -222,6 +222,65 @@
       },
       "description": "Diagnostics never to report: list_diagnostics leaves them out and counts them in suppressed."
     },
+    "god_class_limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lines": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "default": 500,
+          "description": "Lines of the class, with its methods written outside it."
+        },
+        "methods": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "default": 20,
+          "description": "Methods the class declares."
+        },
+        "fan_out": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "default": 15,
+          "description": "Other classes of the project it uses."
+        },
+        "reached": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3,
+          "default": 2,
+          "description": "How many of the three limits make a god class."
+        }
+      },
+      "description": "When a class is reported as a god class: a limit is reached at its value."
+    },
+    "god_class_suppressions": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["component", "reason"],
+        "properties": {
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "The class's canonical name, exact or a prefix with a trailing *."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "Why the class is accepted as it is."
+          }
+        }
+      },
+      "description": "God classes never to report or count in the quality gate."
+    },
     "test_finding_suppressions": {
       "type": "array",
       "maxItems": 200,
