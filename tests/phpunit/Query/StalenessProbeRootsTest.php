@@ -24,7 +24,7 @@ final class StalenessProbeRootsTest extends KnossosTestCase
         $oracle = new CountingDriftOracle();
         $probe = new StalenessProbe($pdo, oracle: $oracle, rootAdmitted: static fn(string $candidate): bool => false);
 
-        $staleness = $probe->probe($projectId);
+        $staleness = $probe->snapshot($projectId)->staleness;
 
         assertSame(0, $oracle->calls);
         assertSame('unverified', $staleness['state']);
@@ -47,7 +47,7 @@ final class StalenessProbeRootsTest extends KnossosTestCase
         $oracle = new CountingDriftOracle();
         $probe = new StalenessProbe($pdo, oracle: $oracle, rootAdmitted: static fn(string $candidate): bool => false);
 
-        $staleness = $probe->probe($projectId);
+        $staleness = $probe->snapshot($projectId)->staleness;
 
         assertSame(0, $oracle->calls);
         assertSame('stale', $staleness['state']);
@@ -70,7 +70,7 @@ final class StalenessProbeRootsTest extends KnossosTestCase
             return true;
         });
 
-        $staleness = $probe->probe($projectId);
+        $staleness = $probe->snapshot($projectId)->staleness;
 
         assertSame(1, $oracle->calls);
         assertSame('fresh', $staleness['state']);
@@ -84,7 +84,7 @@ final class StalenessProbeRootsTest extends KnossosTestCase
         [$pdo, $projectId] = $this->fixtureOnDisk();
         $oracle = new CountingDriftOracle();
 
-        $staleness = (new StalenessProbe($pdo, oracle: $oracle))->probe($projectId);
+        $staleness = (new StalenessProbe($pdo, oracle: $oracle))->snapshot($projectId)->staleness;
 
         assertSame(1, $oracle->calls);
         assertSame('fresh', $staleness['state']);

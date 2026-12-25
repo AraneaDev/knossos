@@ -150,7 +150,7 @@ final class WiringReachTest extends KnossosTestCase
             $listed = FileTestReach::testsOf(QueryServices::wire($pdo)->changeQueries, $projectId, ['src/Core/Target.php'], 5);
             assertSame(['tests/TargetTest.php', 'tests/AppTest.php'], array_column($listed['tests'], 'path'));
             assertSame(['src/Core/Target.php' => 2], (new FileTestReach($pdo))->reach($projectId, ['src/Core/Target.php']));
-            $context = (new FileContextService($pdo))->context($root . '/src/Core/Target.php');
+            $context = (new FileContextService($pdo))->withCoverage($root . '/src/Core/Target.php')[0];
             assertSame(['tests/TargetTest.php', 'tests/AppTest.php'], array_column($context['file']['tests']['items'] ?? [], 'path'));
         } finally {
             $this->removeTempTree($root);

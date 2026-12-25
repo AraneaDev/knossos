@@ -102,6 +102,16 @@ final class EdgeCollapseTest extends KnossosTestCase
         }
     }
 
+    public function testAReferenceIsANameStringOnlyWhenEveryOccurrenceIs(): void
+    {
+        $strings = $this->collapse([self::edge('references', 1, attributes: ['name_string' => true]), self::edge('references', 4, attributes: ['name_string' => true])]);
+        assertSame(['name_string' => true], array_values($strings)[0]['attributes']);
+        foreach ([[1, 4], [4, 1]] as [$stringLine, $realLine]) {
+            $mixed = $this->collapse([self::edge('references', $stringLine, attributes: ['name_string' => true]), self::edge('references', $realLine)]);
+            assertSame([], array_values($mixed)[0]['attributes']);
+        }
+    }
+
     public function testTypeOnlyVariantsAreKeptForEveryErasedTypeKind(): void
     {
         foreach (['imports', 're_exports'] as $kind) {

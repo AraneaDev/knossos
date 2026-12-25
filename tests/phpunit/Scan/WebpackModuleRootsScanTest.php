@@ -162,7 +162,7 @@ final class WebpackModuleRootsScanTest extends KnossosTestCase
 
             file_put_contents("{$root}/build/webpack.base.conf.js", "module.exports = {};\n");
 
-            assertSame('stale', (new StalenessProbe($pdo))->probe($result->projectId)['state'] ?? null);
+            assertSame('stale', (new StalenessProbe($pdo))->snapshot($result->projectId)->staleness['state'] ?? null);
         } finally {
             $this->removeTempTree($root);
         }

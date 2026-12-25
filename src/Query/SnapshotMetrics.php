@@ -6,6 +6,7 @@ namespace Knossos\Query;
 
 use Knossos\Scanner\Protocol\DeferredImportEdge;
 use Knossos\Scanner\Protocol\ErasedTypeEdge;
+use Knossos\Scanner\Protocol\NameStringEdge;
 use Knossos\Store\SharedNodeKinds;
 
 /**
@@ -198,7 +199,7 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
             }
             $adjacency[$edge['source_id']][] = $edge['target_id'];
             $reverse[$edge['target_id']][] = $edge['source_id'];
-            if (ErasedTypeEdge::matches($edge) || DeferredImportEdge::matches($edge) || $facades->isFacadeEdge((string) $edge['kind'], (string) $edge['source_id'], (string) $edge['target_id'])) {
+            if (ErasedTypeEdge::matches($edge) || DeferredImportEdge::matches($edge) || NameStringEdge::matches($edge) || $facades->isFacadeEdge((string) $edge['kind'], (string) $edge['source_id'], (string) $edge['target_id'])) {
                 $erased[$edge['source_id']][$edge['target_id']] = ($erased[$edge['source_id']][$edge['target_id']] ?? 0) + 1;
             }
             // Only a relationship between two reportable components is part of

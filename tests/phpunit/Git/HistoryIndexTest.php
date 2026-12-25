@@ -70,9 +70,9 @@ final class HistoryIndexTest extends KnossosTestCase
         unlink($this->repo . '/.git/shallow');
         self::assertSame([], $this->compare()->reasons);
         file_put_contents($this->repo . '/.gitattributes', "a generated\n");
-        self::assertCount(2, iterator_to_array($this->compare()->records()));
+        self::assertCount(2, HistoryRows::of($this->compare()));
         $this->now += 366 * 86400;
-        self::assertSame([], iterator_to_array($this->compare()->records()));
+        self::assertSame([], HistoryRows::of($this->compare()));
     }
 
     public function testIndexChecksChangedCopySourcesAndPreservesOnlyUnambiguousMoves(): void
@@ -98,7 +98,7 @@ final class HistoryIndexTest extends KnossosTestCase
         $this->git('add', '.');
         $this->git('commit', '-qm', 'copies and moves');
         $generation = $this->compare($index);
-        $rows = array_filter(iterator_to_array($generation->records()), static fn(array $row): bool => $row['commit_id'] === $generation->head);
+        $rows = array_filter(HistoryRows::of($generation), static fn(array $row): bool => $row['commit_id'] === $generation->head);
         $kinds = array_column($rows, 'kind', 'path');
         self::assertSame('R', $kinds['moved']);
         self::assertSame(['moved' => 'move'], array_filter(array_column($rows, 'from_path', 'path')));
@@ -137,7 +137,7 @@ final class HistoryIndexTest extends KnossosTestCase
         $runner = $this->runner();
         $view = $this->compare($this->index($runner));
         self::assertSame(1, $view->activity(0)['counts']['new']);
-        $rows = array_filter(iterator_to_array($view->records()), static fn(array $row): bool => $row['commit_id'] === $view->head);
+        $rows = array_filter(HistoryRows::of($view), static fn(array $row): bool => $row['commit_id'] === $view->head);
         self::assertSame('D', array_column($rows, 'kind', 'path')['old']);
         self::assertSame([], array_filter(array_column($rows, 'from_path')));
         self::assertCount(1, $runner->commandsWith('--find-copies-harder'));
@@ -204,11 +204,11 @@ final class HistoryIndexTest extends KnossosTestCase
         self::assertTrue($interrupted);
         $this->git('reset', '--hard', $first->head);
         self::assertSame($first->id, $this->index->current('p', $this->repo)?->id);
-        self::assertCount(1, iterator_to_array($first->records()));
+        self::assertCount(1, HistoryRows::of($first));
         $this->commit('replacement');
         $this->compare();
         $this->expectException(RuntimeException::class);
-        iterator_to_array($first->records());
+        HistoryRows::of($first);
     }
 
     public function testRechecksFiltersBeforePublicationAndPersistsOnlyProjection(): void
@@ -221,7 +221,7 @@ final class HistoryIndexTest extends KnossosTestCase
         });
         self::assertSame('stale', $this->refresh($this->index($runner))->state);
         self::assertNull($this->index->current('p', $this->repo));
-        self::assertSame([], iterator_to_array($this->refresh()->records()));
+        self::assertSame([], HistoryRows::of($this->refresh()));
         unlink($this->repo . '/.gitignore');
         $this->refresh();
         $path = $this->index->path('p');
@@ -250,7 +250,7 @@ final class HistoryIndexTest extends KnossosTestCase
         self::assertNull($this->index->current('p', $this->repo));
         $runner = $this->runner();
         $this->now += 2;
-        self::assertCount(2, iterator_to_array($this->compare($this->index($runner))->records()));
+        self::assertCount(2, HistoryRows::of($this->compare($this->index($runner))));
         self::assertContains('--skip=1', $runner->commandsWith('log')[0]);
         $this->commit('c');
         $runner = $this->runner(static function (array $command): void {
@@ -282,7 +282,7 @@ final class HistoryIndexTest extends KnossosTestCase
         });
         $result = $this->refresh($this->index($runner));
         unlink($this->repo . '/.gitattributes');
-        self::assertCount(2, iterator_to_array($this->compare()->records()));
+        self::assertCount(2, HistoryRows::of($this->compare()));
         self::assertSame('stale', $result->state);
     }
 
@@ -299,7 +299,7 @@ final class HistoryIndexTest extends KnossosTestCase
         });
         $result = $this->refresh($this->index($runner));
         unlink($this->repo . '/.gitattributes');
-        self::assertCount(1, iterator_to_array($this->compare()->records()));
+        self::assertCount(1, HistoryRows::of($this->compare()));
         self::assertSame('capped', $result->state);
     }
 
@@ -412,7 +412,7 @@ final class HistoryIndexTest extends KnossosTestCase
         self::assertSame(['a' => 1], $before->activity($this->now - 30 * 86400)['counts']);
         $this->now += 300 * 86400;
         $after = $this->compare();
-        self::assertCount(2, iterator_to_array($after->records()));
+        self::assertCount(2, HistoryRows::of($after));
         self::assertSame(2, $after->activity(0)['commits']);
         self::assertSame(['a' => 1], $after->activity(0)['counts']);
         $db = new PDO('sqlite:' . $this->index->path('p'));
@@ -458,7 +458,7 @@ final class HistoryIndexTest extends KnossosTestCase
         self::assertSame(3, $view->offset);
         self::assertSame(['d' => 1, 'c' => 1], $view->activity(0)['counts']);
         self::assertSame(['d' => 1], $view->activity(0, maxCommits: 1)['counts']);
-        self::assertCount(2, iterator_to_array($view->records()));
+        self::assertCount(2, HistoryRows::of($view));
     }
 
     private function datedCommit(string $date, string ...$args): void
@@ -471,13 +471,13 @@ final class HistoryIndexTest extends KnossosTestCase
     {
         $this->now = (int) $this->git('show', '-s', '--format=%ct') + 365 * 86400;
         $first = $this->compare();
-        self::assertCount(1, iterator_to_array($first->records()));
+        self::assertCount(1, HistoryRows::of($first));
         ++$this->now;
         $runner = $this->runner();
-        self::assertSame([], iterator_to_array($this->compare($this->index($runner))->records()));
+        self::assertSame([], HistoryRows::of($this->compare($this->index($runner))));
         self::assertSame([], $runner->commandsWith('log'));
         --$this->now;
-        self::assertCount(1, iterator_to_array($this->compare()->records()));
+        self::assertCount(1, HistoryRows::of($this->compare()));
     }
 
     public function testStorageExhaustionLeavesPreviousGenerationIntact(): void
@@ -553,7 +553,7 @@ final class HistoryIndexTest extends KnossosTestCase
         self::assertSame('current', $actual->state);
         $fresh = $this->refresh(new HistoryIndex(self::scratchPath('rebuild'), [$this->repo], $this->sourceFiles, clock: fn(): int => $this->now));
         self::assertSame('current', $fresh->state);
-        self::assertSame(iterator_to_array($fresh->records()), iterator_to_array($actual->records()));
+        self::assertSame(HistoryRows::of($fresh), HistoryRows::of($actual));
         self::assertSame($actual->id, $this->index->current('p', $this->repo)?->id);
         return $actual;
     }

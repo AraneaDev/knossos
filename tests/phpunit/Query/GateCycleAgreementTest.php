@@ -150,6 +150,43 @@ final class GateCycleAgreementTest extends KnossosTestCase
         }
     }
 
+    /**
+     * A string that happens to spell a method's name is only a guess that
+     * something resolves it at runtime, so `is_ready` comparing with
+     * `"ready"` does not depend on `Checks.ready`, which calls it.
+     */
+    #[Group('query')]
+    public function testACycleClosedOnlyByAStringSpellingANameIsNoCycleInEither(): void
+    {
+        $root = self::scratchPath('knossos-stale-gate-cycle-name-string');
+        mkdir($root . '/app', 0o700, true);
+        file_put_contents($root . '/app/__init__.py', '');
+        $module = "class Checks:\n    def ready(self, word):\n        return is_ready(word)\n\n\ndef is_ready(word):\n    return %s\n";
+        file_put_contents($root . '/app/checks.py', sprintf($module, 'bool(word)'));
+        $pdo = $this->freshTestDatabase();
+        try {
+            $scans = new ProjectScanService($pdo, self::repositoryRoot(), [$root]);
+            $baseline = $scans->scan($root, new ScanOptions(mode: 'full'));
+            $services = ArchitectureQueryService::forDatabase($pdo)->services();
+            $newCycles = static fn(): int => $services->gateQueries->qualityGate($baseline->projectId, $baseline->snapshotId, ['new_cycles' => 0])->data['metrics']['new_cycles'];
+
+            file_put_contents($root . '/app/checks.py', sprintf($module, 'word == "ready"'));
+            $scans->scan($root, new ScanOptions(mode: 'full'));
+            self::assertSame(1, (int) $pdo->query("SELECT count(*) FROM edges WHERE attributes_json LIKE '%name_string%'")->fetchColumn());
+            self::assertSame([], $services->cycleQueries->dependencyCycles($baseline->projectId)->data['cycles']);
+            self::assertSame(0, $newCycles());
+
+            // A real use beside the string makes the dependency, and the cycle, real.
+            file_put_contents($root . '/app/checks.py', sprintf($module, 'word == "ready" or Checks.ready'));
+            $scans->scan($root, new ScanOptions(mode: 'full'));
+            self::assertCount(1, $services->cycleQueries->dependencyCycles($baseline->projectId)->data['cycles']);
+            self::assertSame(1, $newCycles());
+        } finally {
+            unset($pdo, $scans);
+            $this->removeTempTree($root);
+        }
+    }
+
     /** A cycle the baseline already had is not new, and the gate names no member. */
     #[Group('query')]
     public function testACycleTheBaselineHadIsNotNew(): void

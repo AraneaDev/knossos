@@ -7,7 +7,6 @@ namespace Knossos\Tests\Phpunit\Reconciliation;
 use InvalidArgumentException;
 use Knossos\Git\GitHistoryProvider;
 use Knossos\Git\GitWorkingTreeProvider;
-use Knossos\Git\ProcessGitHistoryProvider;
 use Knossos\Git\ProcessGitWorkingTreeProvider;
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Store\StableId;
@@ -127,18 +126,12 @@ final class GitTest extends KnossosTestCase
             file_put_contents($root . '/src/example.php', "<?php\n// second\n");
             $this->runFixtureCommand([$git, '-C', $root, 'add', 'src/example.php']);
             $this->runFixtureCommand([$git, '-C', $root, 'commit', '--quiet', '-m', 'second']);
-            $history = (new ProcessGitHistoryProvider())->history($root, 30, 10, 2000);
-            assertSame(2, $history['commits_examined']);
-            assertSame(2, $history['files']['src/example.php']['commit_count']);
-            assertSame(['test@example.test'], $history['files']['src/example.php']['authors']);
             file_put_contents($root . '/src/example.php', "<?php\n// working tree\n");
             file_put_contents($root . '/src/untracked.php', "<?php\n");
             $changes = (new ProcessGitWorkingTreeProvider())->changes($root, null, 10, 2000);
             assertSame(['src/example.php', 'src/untracked.php'], $changes['paths']);
             // Untracked files count against an explicit ref too (preflight F5).
             assertSame(['src/example.php', 'src/untracked.php'], (new ProcessGitWorkingTreeProvider())->changes($root, 'HEAD~1', 10, 2000)['paths']);
-            assertThrows(fn() => (new ProcessGitHistoryProvider())->history($plain, 30, 10, 2000), RuntimeException::class);
-            assertThrows(fn() => (new ProcessGitHistoryProvider(maxOutputBytes: 10))->history($root, 30, 10, 2000), RuntimeException::class);
             assertThrows(fn() => (new ProcessGitWorkingTreeProvider())->changes($root, '--bad', 10, 2000), RuntimeException::class);
         } finally {
             $this->removeGitFixture($root);

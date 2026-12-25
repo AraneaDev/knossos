@@ -47,7 +47,7 @@ use PHPUnit\Framework\Attributes\Group;
 
 /**
  * Stub: implements GitHistoryProvider with the empty shape from PHPDoc.
- * `final class` mirrors how production code (ProcessGitHistoryProvider)
+ * `final class` mirrors how production code (ProcessGitWorkingTreeProvider)
  * realises the interface.
  */
 final class FakeGitHistoryProvider implements GitHistoryProvider

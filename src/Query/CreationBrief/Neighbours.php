@@ -24,7 +24,7 @@ final class Neighbours
     private const USUAL = 5;
 
     /**
-     * Up to MAX paths of the candidates, best first.
+     * All observed neighbours in the order used by the brief, best first.
      *
      * The folder's usual set is the USUAL dependencies the most candidates have
      * (the name breaking ties). Similarity is the Jaccard index of a candidate's
@@ -32,16 +32,6 @@ final class Neighbours
      * float decides an order.
      *
      * @param string $name the new file's name without its extensions, as `FooService`
-     * @param list<array{path: string, uses: list<string>}> $candidates
-     * @return list<string>
-     */
-    public static function rank(string $name, array $candidates): array
-    {
-        return array_slice(self::ordered($name, $candidates), 0, self::MAX);
-    }
-
-    /**
-     * All observed neighbours in the order used by the brief.
      * @param list<array{path: string, uses: list<string>}> $candidates
      * @return list<string>
      */

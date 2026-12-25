@@ -118,7 +118,7 @@ final class TypescriptNodeModulesVerificationTest extends KnossosTestCase
 
         file_put_contents($this->root . '/node_modules/plain/index.d.ts', "export declare class ChangedPlain {}\n");
 
-        $staleness = (new StalenessProbe($pdo))->probe($result->projectId);
+        $staleness = (new StalenessProbe($pdo))->snapshot($result->projectId)->staleness;
 
         self::assertNotNull($staleness);
         assertSame('stale', $staleness['state']);

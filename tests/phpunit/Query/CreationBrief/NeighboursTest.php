@@ -27,7 +27,7 @@ final class NeighboursTest extends KnossosTestCase
             self::file('src/a/ZetaService.php', []),
         ];
 
-        self::assertSame(['src/a/ZetaService.php', 'src/a/Alpha.php', 'src/a/Beta.php'], Neighbours::rank('FooService', $candidates));
+        self::assertSame(['src/a/ZetaService.php', 'src/a/Alpha.php', 'src/a/Beta.php'], Neighbours::ordered('FooService', $candidates));
     }
 
     /** With no suffix to share, the file closest to the folder's usual dependencies comes first. */
@@ -42,11 +42,11 @@ final class NeighboursTest extends KnossosTestCase
 
         // The folder's usual set is PDO, Clock, Other, X. C holds three of the four (3/4), B two (2/4);
         // A and D hold one each (1/4) and are ordered by path.
-        self::assertSame(['src/a/C.php', 'src/a/B.php', 'src/a/A.php'], Neighbours::rank('Foo', $candidates));
+        self::assertSame(['src/a/C.php', 'src/a/B.php', 'src/a/A.php', 'src/a/D.php'], Neighbours::ordered('Foo', $candidates));
     }
 
-    /** Equal files are ordered by path, whatever order they came in, and no more than three are named. */
-    public function testTiesBreakByPathAndAtMostThreeAreNamed(): void
+    /** Equal files are ordered by path, whatever order they came in. */
+    public function testTiesBreakByPath(): void
     {
         $candidates = [
             self::file('src/a/E.php'),
@@ -56,15 +56,15 @@ final class NeighboursTest extends KnossosTestCase
             self::file('src/a/C.php'),
         ];
 
-        self::assertSame(['src/a/A.php', 'src/a/B.php', 'src/a/C.php'], Neighbours::rank('Foo', $candidates));
-        self::assertSame(Neighbours::rank('Foo', $candidates), Neighbours::rank('Foo', array_reverse($candidates)));
+        self::assertSame(['src/a/A.php', 'src/a/B.php', 'src/a/C.php', 'src/a/D.php', 'src/a/E.php'], Neighbours::ordered('Foo', $candidates));
+        self::assertSame(Neighbours::ordered('Foo', $candidates), Neighbours::ordered('Foo', array_reverse($candidates)));
     }
 
     /** Nothing to rank gives nothing, and a name with no word shares with no one. */
     public function testNoCandidatesGiveNoNeighbours(): void
     {
-        self::assertSame([], Neighbours::rank('Foo', []));
-        self::assertSame(['src/a/A.php'], Neighbours::rank('', [self::file('src/a/A.php')]));
+        self::assertSame([], Neighbours::ordered('Foo', []));
+        self::assertSame(['src/a/A.php'], Neighbours::ordered('', [self::file('src/a/A.php')]));
     }
 
     /** A snake_case stem shares its last word with a snake_case neighbour, which then comes first. */
@@ -76,7 +76,7 @@ final class NeighboursTest extends KnossosTestCase
             self::file('app/b.py', ['db', 'log']),
         ];
 
-        self::assertSame('app/bar_service.py', Neighbours::rank('foo_service', $candidates)[0]);
+        self::assertSame('app/bar_service.py', Neighbours::ordered('foo_service', $candidates)[0]);
     }
 
     /** `new-thing` and `NewThing` end in the same word, so they rank the same neighbours the same way. */
@@ -89,10 +89,10 @@ final class NeighboursTest extends KnossosTestCase
             self::file('web/b.ts', ['react']),
         ];
 
-        $kebab = Neighbours::rank('new-thing', $candidates);
+        $kebab = Neighbours::ordered('new-thing', $candidates);
 
-        self::assertSame(['web/OldThing.ts', 'web/other-thing.ts', 'web/a.ts'], $kebab);
-        self::assertSame($kebab, Neighbours::rank('NewThing', $candidates));
+        self::assertSame(['web/OldThing.ts', 'web/other-thing.ts', 'web/a.ts', 'web/b.ts'], $kebab);
+        self::assertSame($kebab, Neighbours::ordered('NewThing', $candidates));
     }
 
     /** The word compared is the candidate's file stem, not what it declares first. */
@@ -100,6 +100,6 @@ final class NeighboursTest extends KnossosTestCase
     {
         $candidates = [self::file('src/a/A.php'), self::file('src/a/ZetaService.php')];
 
-        self::assertSame(['src/a/ZetaService.php', 'src/a/A.php'], Neighbours::rank('FooService', $candidates));
+        self::assertSame(['src/a/ZetaService.php', 'src/a/A.php'], Neighbours::ordered('FooService', $candidates));
     }
 }

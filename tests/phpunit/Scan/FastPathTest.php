@@ -101,7 +101,7 @@ final class FastPathTest extends KnossosTestCase
             $result = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root);
 
             assertSame('no_change', $result->data['fast_path']);
-            $staleness = (new StalenessProbe($pdo))->probe($projectId);
+            $staleness = (new StalenessProbe($pdo))->snapshot($projectId)->staleness;
             assertSame('fresh', $staleness['state']);
             assertSame(0, $staleness['changed_files_since']);
         } finally {
@@ -160,14 +160,14 @@ final class FastPathTest extends KnossosTestCase
             self::waitForNextSecond();
 
             $probe = new StalenessProbe($pdo);
-            $before = $probe->probe($projectId);
+            $before = $probe->snapshot($projectId)->staleness;
             assertSame('stale', $before['state']);
             assertSame(1, $before['added_files_since']);
 
             $result = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root);
 
             assertSame('no_change', $result->data['fast_path']);
-            $after = $probe->probe($projectId);
+            $after = $probe->snapshot($projectId)->staleness;
             assertSame('fresh', $after['state']);
             assertSame(0, $after['added_files_since']);
 

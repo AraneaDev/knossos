@@ -145,9 +145,9 @@ final class ProtocolTest extends KnossosTestCase
     {
         $pdo = $this->freshTestDatabase();
         $probe = new \Knossos\Query\StalenessProbe($pdo, fn(): int => 1_000_000);
-        assertSame(null, $probe->probe(''));
-        assertSame(null, $probe->probe('catalog'));
-        $missing = $probe->probe('project_does_not_exist');
+        assertSame(null, $probe->snapshot('')->staleness);
+        assertSame(null, $probe->snapshot('catalog')->staleness);
+        $missing = $probe->snapshot('project_does_not_exist')->staleness;
         assertSame('missing', $missing['state']);
         assertContains('scan_project', $missing['guidance']);
     }

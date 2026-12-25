@@ -207,7 +207,7 @@ final class HistoryReaderTest extends KnossosTestCase
         }
         self::assertSame('current', $view->state);
         self::assertSame(['third' => 4], $view->activity(0)['counts']);
-        self::assertSame(array_reverse($ids), array_column(iterator_to_array($view->records()), 'commit_id'));
+        self::assertSame(array_reverse($ids), array_column(HistoryRows::of($view), 'commit_id'));
     }
 
     public function testTimeLimitResumesAfterLastYieldIncludingHiddenCommits(): void

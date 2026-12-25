@@ -73,7 +73,7 @@ final class RefreshIfStaleTest extends KnossosTestCase
             $file = $root . '/src/CheckoutService.php';
             file_put_contents($file, "\n// drift\n", FILE_APPEND);
             touch($file, filemtime($file) + 60);
-            assertSame('stale', (new StalenessProbe($pdo))->probe($projectId)['state']);
+            assertSame('stale', (new StalenessProbe($pdo))->snapshot($projectId)->staleness['state']);
 
             $result = $tools->call('architecture_summary', ['project_id' => $projectId, 'refresh_if_stale' => true]);
 
@@ -196,7 +196,7 @@ final class RefreshIfStaleTest extends KnossosTestCase
                 new DatabaseMaintenanceService($pdo, ':memory:'),
                 new ResultEnricher(new StalenessProbe($pdo, oracle: $oracle), new NextStepPlanner()),
             );
-            assertSame('stale', (new StalenessProbe($pdo, oracle: $oracle))->probe($projectId)['state']);
+            assertSame('stale', (new StalenessProbe($pdo, oracle: $oracle))->snapshot($projectId)->staleness['state']);
 
             $result = $tools->call('architecture_summary', ['project_id' => $projectId, 'refresh_if_stale' => true]);
 
@@ -444,7 +444,7 @@ final class RefreshIfStaleTest extends KnossosTestCase
             $file = $root . '/src/CheckoutService.php';
             file_put_contents($file, "\n// drift\n", FILE_APPEND);
             touch($file, filemtime($file) + 60);
-            assertSame('stale', (new StalenessProbe($pdo))->probe($projectId)['state']);
+            assertSame('stale', (new StalenessProbe($pdo))->snapshot($projectId)->staleness['state']);
             $before = (int) $pdo->query('SELECT COUNT(*) FROM scans')->fetchColumn();
 
             // Preview mode (no execute), deliberately: remove_project's real
@@ -674,7 +674,7 @@ final class RefreshIfStaleTest extends KnossosTestCase
                 'INSERT INTO scans(id, project_id, mode, status, scanner_set_hash, started_at) ' .
                 "VALUES ('later-attempt', :project, 'incremental', 'failed', 'x', :started)",
             )->execute(['project' => $projectId, 'started' => gmdate('Y-m-d\TH:i:s\Z', time() + 60)]);
-            $probe = (new StalenessProbe($pdo))->probe($projectId);
+            $probe = (new StalenessProbe($pdo))->snapshot($projectId)->staleness;
             assertSame('stale', $probe['state']);
             assertSame(false, array_key_exists('changed_files_since', $probe), 'Drift must be genuinely unmeasured for this test to exercise the intended branch.');
             $before = (int) $pdo->query('SELECT COUNT(*) FROM scans')->fetchColumn();
