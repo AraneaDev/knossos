@@ -92,29 +92,15 @@ final readonly class SnapshotMetrics extends AbstractArchitectureQueryService
 
         $this->checkTime($deadline);
         $metrics = self::qualityMetrics($analysis);
-        $reportable = $analysis['reportable'];
         // The graph's edges both ways are the largest thing held, and nothing below reads them.
         unset($analysis);
 
         return [
-            'god_classes' => $base === null ? GodClassSnapshot::byKey(GodClassSnapshot::measures($facts, $reportable), $keys) : [],
+            'god_classes' => $base === null ? GodClassSnapshot::measures($facts, $keys) : [],
             'metrics' => $metrics, 'surface' => self::surfaceIds($facts),
             'cycle_of' => $cycleOf, 'cycle_kin' => NewCycles::kin($cycleOf, $keys),
             'new_cycles' => NewCycles::named($new, $nodes, $keys, static fn(string $id): array => $nodes[$id], 20),
         ];
-    }
-
-    /**
-     * The packed measures of one graph's classes, by identity key.
-     *
-     * @param array<string, list<array<string, mixed>>> $facts
-     * @return array<string, int>
-     */
-    public function classMeasures(array $facts, ?int $deadline = null): array
-    {
-        $measures = GodClassSnapshot::measures($facts, $this->reportable($facts, $this->snapshotRoles($facts), $deadline));
-
-        return GodClassSnapshot::byKey($measures, self::identityKeys($facts));
     }
 
     /**

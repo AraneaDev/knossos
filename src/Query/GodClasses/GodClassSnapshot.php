@@ -7,6 +7,7 @@ namespace Knossos\Query\GodClasses;
 use Knossos\Classification\ExampleModuleRule;
 use Knossos\Configuration\GodClassLimits;
 use Knossos\Query\RenameMatching;
+use Knossos\Query\ReportableComponent;
 use PDO;
 
 /**
@@ -23,19 +24,30 @@ use PDO;
 final class GodClassSnapshot
 {
     /**
-     * The packed measures of every reportable class of a snapshot, by node id.
+     * The packed measures of every reportable class of a snapshot, by identity key.
+     *
+     * Reportable as everywhere: the project's own, and no test.
      *
      * @param array<string, list<array<string, mixed>>> $facts
-     * @param array<string, true> $reportable
+     * @param array<string, string> $keys {@see \Knossos\Query\SnapshotMetrics::identityKeys()}
      * @return array<string, int>
      */
-    public static function measures(array $facts, array $reportable): array
+    public static function measures(array $facts, array $keys): array
     {
         $paths = array_column($facts['files'] ?? [], 'relative_path', 'id');
-        $nodes = [];
+        $tests = [];
+        foreach ($facts['classifications'] ?? [] as $classification) {
+            if ($classification['role'] === ReportableComponent::TEST_ROLE) {
+                $tests[$classification['node_id']] = true;
+            }
+        }
+        $nodes = $reportable = [];
         foreach ($facts['nodes'] ?? [] as $node) {
             if ($node['kind'] === GodClassRule::KIND ? !ExampleModuleRule::isExamplePath($paths[$node['file_id'] ?? ''] ?? '') : $node['kind'] === 'method') {
                 $nodes[$node['id']] = $node;
+                if (!isset($tests[$node['id']]) && !ReportableComponent::isExternal((string) $node['kind'], $node['origin'] ?? null)) {
+                    $reportable[$node['id']] = true;
+                }
             }
         }
         $owners = [];
@@ -47,27 +59,10 @@ final class GodClassSnapshot
         $measured = [];
         // The rule passes over the relationships that are no use of a class.
         foreach (GodClassRule::measure($nodes, $owners, $facts['edges'] ?? [], $reportable) as $id => $values) {
-            $measured[$id] = self::pack($values);
+            $measured[$keys[$id]] = self::pack($values);
         }
 
         return $measured;
-    }
-
-    /**
-     * The measures under the names two snapshots share.
-     *
-     * @param array<string, int> $measures by node id
-     * @param array<string, string> $keys {@see \Knossos\Query\SnapshotMetrics::identityKeys()}
-     * @return array<string, int>
-     */
-    public static function byKey(array $measures, array $keys): array
-    {
-        $named = [];
-        foreach ($measures as $id => $packed) {
-            $named[$keys[$id]] = $packed;
-        }
-
-        return $named;
     }
 
     /**

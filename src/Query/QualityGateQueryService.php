@@ -85,7 +85,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
             }
             $facts = $this->snapshots->facts($projectId, $current);
             // Compared before the active graph is built, so neither side's classes are held beside it.
-            $newGodClasses = GodClassSnapshot::added($before['god_classes'], $this->metrics->classMeasures($facts, $deadline), $godClassSettings);
+            $newGodClasses = GodClassSnapshot::added($before['god_classes'], GodClassSnapshot::measures($facts, SnapshotMetrics::identityKeys($facts)), $godClassSettings);
             $before['god_classes'] = [];
             $after = $this->metrics->gateFigures($facts, $before, $deadline);
             unset($facts);
