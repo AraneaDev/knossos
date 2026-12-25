@@ -106,7 +106,7 @@ final class SnapshotMetricsCacheTest extends KnossosTestCase
         [$captured, $size] = [(string) $archive['captured_at'], (int) $archive['byte_size']];
         $cache = new SnapshotMetricsCache($pdo);
 
-        assertSame(['metrics', 'surface', 'cycle_of', 'cycle_kin'], array_keys((array) $cache->gateFigures($retained, $captured, $size)));
+        assertSame(['metrics', 'surface', 'cycle_of', 'cycle_kin', 'god_classes'], array_keys((array) $cache->gateFigures($retained, $captured, $size)));
         // The trend's row is a different one: none was stored by the gate.
         assertSame(null, $cache->get($retained, $captured, $size));
         assertSame(null, $cache->gateFigures($retained, $captured . 'x', $size));

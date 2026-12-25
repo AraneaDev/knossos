@@ -271,6 +271,7 @@ final readonly class DashboardService
             'boundary_matrix' => $matrix,
             'diagnostics' => $findings->diagnostics($id),
             'complexity_hotspots' => $findings->complexityHotspots($id),
+            'god_classes' => $health['god_classes'],
             'over_budget' => $findings->overBudget($id, $root),
             'policy' => $findings->policy($id, $root, $labels),
             'test_findings' => DashboardTestFindings::of($this->pdo, $id, $root),

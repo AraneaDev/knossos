@@ -240,6 +240,8 @@ export type Dashboard = Partial<PaneFacts> & {
    * highest first (absent from an older knossos).
    */
   complexity_hotspots?: { path: string; language: string; lines: number; dependent_files: number; score: number }[]
+  /** The classes that reach the project's `god_class_limits`, the furthest past them first (absent from an older knossos). */
+  god_classes?: { component: string; path: string | null; line: number; lines: number; methods: number; fan_out: number; commits?: number }[]
   /**
    * The files holding a PHP function longer than the project's
    * `max_php_function_lines` budget (`source`, at its root), the longest

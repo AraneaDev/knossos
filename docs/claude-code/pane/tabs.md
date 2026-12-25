@@ -253,6 +253,9 @@ Issues gathers what needs fixing, one card each, in the order a pane this wide s
   reach. See [dead-code candidates](../../guides/dead-code-candidates.md).
 - **Complexity hotspots**: files ranked by their lines times their dependent
   files, with a bar of that product beside the two figures.
+- **God classes**: the classes that reach two of the limits for lines, methods
+  and classes used, with a bar of their lines beside the three figures. `o` opens the class. The card says `unchecked` when the search stopped
+  early. See [god classes](../../guides/structure-analysis.md#god-classes).
 
 A card with nothing to list is one line (`── ! Policy violations ──── ✓ 0 ──`).
 The tab's badge counts violations, errors, warnings and definite test findings. `o` on a hotspot or a

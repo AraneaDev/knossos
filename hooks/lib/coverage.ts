@@ -27,7 +27,7 @@ const fields: Partial<Record<PaneTab, string[]>> = {
   hubs: ['hubs', 'hotspots', 'fan_in'],
   boundaries: ['boundary_matrix', 'boundaries'],
   cycles: ['cycles'],
-  issues: ['policy', 'dead_code', 'diagnostics', 'test_findings', 'over_budget'],
+  issues: ['policy', 'dead_code', 'diagnostics', 'test_findings', 'over_budget', 'god_classes'],
   changes: ['history', 'files', 'tests', 'scans'],
 }
 

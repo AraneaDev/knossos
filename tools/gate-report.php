@@ -63,6 +63,20 @@ foreach ($checks as $check) {
             printf("gate: new cycle of %d: %s%s\n", (int) ($cycle['size'] ?? 0), implode(', ', $members), $more > 0 ? sprintf(', and %d more', $more) : '');
         }
     }
+    // A failed god class budget names the classes, so the log says which one to split or accept.
+    if (!$passed && $metric === 'new_god_classes') {
+        foreach (is_array($result['data']['new_god_class_members'] ?? null) ? $result['data']['new_god_class_members'] : [] as $class) {
+            printf(
+                "gate: new god class %s (%s:%d): %d lines, %d methods, uses %d classes\n",
+                (string) ($class['component'] ?? '?'),
+                (string) ($class['path'] ?? '?'),
+                (int) ($class['line'] ?? 0),
+                (int) ($class['lines'] ?? 0),
+                (int) ($class['methods'] ?? 0),
+                (int) ($class['fan_out'] ?? 0),
+            );
+        }
+    }
 }
 if ($checks === []) {
     fwrite(STDERR, "gate: no budget was checked, so the gate measured nothing.\n");

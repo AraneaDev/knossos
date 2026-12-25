@@ -126,7 +126,7 @@ final readonly class GraphWalkToolDefinitions
             [
                 'name' => 'architecture_health',
                 'title' => 'Architecture health',
-                'description' => 'Rank the structural hotspots, hubs, and likely-dead code. Use to decide where cleanup or extra test coverage pays off most.',
+                'description' => 'Rank the structural hotspots, hubs, god classes, and likely-dead code. Use to decide where cleanup or extra test coverage pays off most.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -147,6 +147,7 @@ final readonly class GraphWalkToolDefinitions
                         'path_prefix' => ['type' => 'string', 'maxLength' => 1000, 'description' => 'Only list dead-code candidates under this project-relative path; the candidate counts then describe that part.'],
                         'include_annotated' => ['type' => 'boolean', 'default' => false, 'description' => 'Also list the candidates a false_positive or intentional annotation hid, each with its annotation and hidden_by_annotation.'],
                         'include_untyped_receiver' => ['type' => 'boolean', 'default' => false, 'description' => 'Also list the candidates whose only ground for doubt is a call by their name on a receiver the scan could not type (reason_code untyped_receiver), after every other candidate; left out by default and counted in bounds.excluded_untyped_receiver.'],
+                        'god_class_offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 100000, 'default' => 0, 'description' => 'Skip this many god classes, to page past the first page of limit; bounds.god_classes.next_offset says where the next page starts.'],
                         'include_examples' => ['type' => 'boolean', 'default' => false, 'description' => 'Also judge example code (examples/, example/, samples/, demo/ outside a source root, docs/**/examples/) as dead-code candidates; left out by default and counted in bounds.excluded_example_components.'],
                         'candidate_timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 60000, 'default' => 5000, 'description' => 'Time budget for finding dead-code candidates across the whole project, separate from timeout_ms, which bounds the hub walk. When it runs out, bounds.candidate_truncation_reasons holds time_limit.'],
                     ],

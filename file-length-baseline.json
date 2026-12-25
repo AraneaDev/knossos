@@ -8,7 +8,7 @@
     "src/Cli/Command/PluginCommand.php": 696,
     "src/Git/GitProcessRunner.php": 630,
     "src/Mcp/ToolCatalog.php": 859,
-    "src/Query/ArchitectureHealthQuery.php": 913,
+    "src/Query/ArchitectureHealthQuery.php": 878,
     "src/Query/FlowQuery.php": 626,
     "src/Scanner/Worker/NdjsonRpcChannel.php": 622,
     "tests/phpunit/Boundary/BoundaryInferenceTest.php": 837,

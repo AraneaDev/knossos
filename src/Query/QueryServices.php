@@ -9,6 +9,7 @@ use Knossos\Git\{GitHistoryProvider, GitWorkingTreeProvider};
 use Knossos\Git\HistoryIndex;
 use Knossos\Query\CreationBrief\CreationBriefQueryService;
 use Knossos\Query\Drift\DriftOracle;
+use Knossos\Query\GodClasses\GodClassReport;
 use Knossos\Query\TestFidelity\{DoublesOfSymbol, FixtureCheckService, MockSynthesisService, SymbolResolution};
 use PDO;
 
@@ -85,7 +86,7 @@ final readonly class QueryServices
         $locationQueries = new LocationSuggestionService($pdo, $clock, $semanticRanker, budget: $budget);
         $summaryQueries = new GraphSummaryQuery($pdo, $clock);
         $cycleQueries = new DependencyCycleQuery($pdo, $clock, budget: $budget);
-        $healthQueries = new ArchitectureHealthQuery($pdo, $clock, $cycleQueries, new DeadCodeCandidates($pdo, $clock), budget: $budget);
+        $healthQueries = new ArchitectureHealthQuery($pdo, $clock, $cycleQueries, new DeadCodeCandidates($pdo, $clock), budget: $budget, godClasses: new GodClassReport($pdo, $historyIndex));
         $flowQueries = new FlowQuery($pdo, $clock, budget: $budget);
         $impactQueries = new ImpactAnalysisQuery($pdo, $clock, budget: $budget);
         $componentQueries = new ComponentQueryService($pdo, $clock, $budget, $historyIndex);

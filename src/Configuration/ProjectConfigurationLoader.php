@@ -31,8 +31,8 @@ final class ProjectConfigurationLoader
     /** The framework hints knossos.json accepts; the schema's `frameworks` enum must list the same. */
     public const FRAMEWORKS = ['laravel', 'livewire', 'symfony', 'django', 'fastapi', 'flask', 'nextjs', 'nestjs', 'react', 'vue', 'axum', 'actix', 'rocket'];
 
-    public const ROOT_KEYS = ['$schema', 'version', 'ignores', 'history', 'limits', 'boundaries', 'frameworks', 'snapshot_retention', 'policies', 'quality_budgets', 'dead_code_suppressions', 'diagnostic_suppressions', 'test_finding_suppressions', 'web_roots', 'enrichers', 'gates'];
-    public const BUDGET_KEYS = ['new_cycles', 'boundary_violations', 'error_diagnostics', 'warning_diagnostics', 'hub_degree_growth', 'unreferenced_candidates', 'public_surface_changes', 'new_definite_test_findings'];
+    public const ROOT_KEYS = ['$schema', 'version', 'ignores', 'history', 'limits', 'boundaries', 'frameworks', 'snapshot_retention', 'policies', 'quality_budgets', 'dead_code_suppressions', 'diagnostic_suppressions', 'test_finding_suppressions', 'god_class_limits', 'god_class_suppressions', 'web_roots', 'enrichers', 'gates'];
+    public const BUDGET_KEYS = ['new_cycles', 'boundary_violations', 'error_diagnostics', 'warning_diagnostics', 'hub_degree_growth', 'unreferenced_candidates', 'public_surface_changes', 'new_definite_test_findings', 'new_god_classes'];
 
     /**
      * Keys each nested object accepts, named so the published schema can be
@@ -106,6 +106,8 @@ final class ProjectConfigurationLoader
             deadCodeSuppressions: $suppressions,
             diagnosticSuppressions: $diagnosticSuppressions,
             testFindingSuppressions: $testFindingSuppressions,
+            godClassLimits: GodClassEntries::limits($data['god_class_limits'] ?? []),
+            godClassSuppressions: GodClassEntries::suppressions($data['god_class_suppressions'] ?? []),
             watchScanTimeoutMs: $limits['watch_scan_timeout_ms'],
             refreshBudgetMs: $limits['refresh_budget_ms'],
             warmMetrics: $limits['warm_metrics'],

@@ -239,7 +239,8 @@ marked truncated with `missing_detail`.
 
 Use `architecture_health` to decide where cleanup or extra test coverage pays
 off most. One call ranks the hubs (the most depended-on components), the
-`static_hotspots`, and the `dead_code_candidates`, and adds an
+`static_hotspots`, the [`god_classes`](#god-classes) and the
+`dead_code_candidates`, and adds an
 `in_degree_histogram`. Test-role components and, unless
 `include_tests`/`include_external` say otherwise, external and unresolved
 components are left out of the rankings: an unfiltered hub list is dominated by
@@ -265,6 +266,40 @@ when it is cut short, `bounds.cycle_scan_truncated` says so, `cycle_scan` is
 added to `bounds.truncation_reasons`, the result is `truncated` and the
 summary names it, because a hotspot may then be missing its cycle bonus.
 Hotspots are static structural signals and predict neither change frequency nor defects. For that, read [change review](change-review.md).
+
+### God classes
+
+`god_classes` lists the classes that carry too much. A class is listed when it
+reaches two of three limits:
+
+| Measure   | Limit | What it counts                                                                              |
+| --------- | ----- | ------------------------------------------------------------------------------------------- |
+| `lines`   | 500   | The class from its first line to its last, and in Rust its `impl` blocks in every file too. |
+| `methods` | 20    | Its own methods, without the inherited ones.                                                |
+| `fan_out` | 15    | The other classes it uses. Uses from its methods count, uses of itself do not.              |
+
+One limit alone says little: a long class can be a table, and a class with many
+small methods can be a plain interface. The limits, and the classes you accept
+as they are, go in
+[project configuration](../get-started/project-configuration.md#god-class-limits).
+
+The classes that reach the most limits come first, then the ones furthest past
+them, then the ones whose file changed most in the last thirty days. `commits`
+holds that last figure and is absent when the Git history could not be read.
+`limit` is the page size and `god_class_offset` pages on.
+
+It covers classes in PHP, Python, JavaScript and TypeScript, and types with
+methods in Rust. Test classes, external ones and example code are left out. A
+file of loose functions is not a class, so it never appears here, however long
+it is. Generated code is not recognised as such: accept it with a suppression.
+When a scan did not record where a class ends, the class cannot be judged.
+`bounds.god_classes.unmeasured` counts those by language, and the section is
+then partial.
+
+The quality gate's `new_god_classes` budget fails a change that adds one. See
+[architecture rules](architecture-rules.md).
+
+### Dead code
 
 The dead-code half of the result is the subtlest thing Knossos reports. It
 splits what nothing references from what only tests reach. What it excludes

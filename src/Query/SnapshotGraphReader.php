@@ -43,7 +43,7 @@ final readonly class SnapshotGraphReader
         'files' => ['id', 'relative_path'],
         // `attributes_json`: the dead-code count leaves out what the attributes say is reached another way (an override, a runtime-invoked member, a script, a type).
         // `language`: a component is identified across two graphs by language, kind and name; a name alone is not unique.
-        'nodes' => ['id', 'language', 'kind', 'canonical_name', 'display_name', 'origin', 'file_id', 'start_line', 'attributes_json'],
+        'nodes' => ['id', 'language', 'kind', 'canonical_name', 'display_name', 'origin', 'file_id', 'start_line', 'end_line', 'attributes_json'],
         // `attributes_json` only for the kinds {@see ErasedTypeEdge} reads and a {@see NameStringEdge}, null for every other edge: a cycle over either is not one.
         'edges' => ['kind', 'source_id', 'target_id', 'attributes_json'],
         'classifications' => ['node_id', 'role'],

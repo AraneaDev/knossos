@@ -9,7 +9,7 @@ use Knossos\Query\ArchitectureContextService;
 use Knossos\Query\ArchitectureHealthQuery;
 use Knossos\Query\ArchitecturePolicyQueryService;
 use Knossos\Query\FlowQuery;
-use Knossos\Query\QualityGateQueryService;
+use Knossos\Query\QualityBudgets;
 use Knossos\Query\ReviewDiffService;
 use Knossos\Result\OperationKinds;
 
@@ -77,7 +77,7 @@ final class ToolArgumentPreflight
         // review_diff is left out on purpose: it reports invalid policies or
         // budgets as `not_evaluated` in a successful result rather than failing.
         if ($tool === 'quality_gate' && is_array($arguments['budgets'] ?? null)) {
-            QualityGateQueryService::validateBudgets($arguments['budgets'], is_array($policies) ? $policies : []);
+            QualityBudgets::validate($arguments['budgets'], is_array($policies) ? $policies : []);
         }
         // check_architecture compiles any list it is given (an empty one is an
         // error); the gate compiles its list whenever it is non-empty.

@@ -329,6 +329,7 @@ final readonly class ProjectFindings
             'boundaries' => ['items' => [], 'truncated' => false, 'declared' => [], 'declared_truncated' => false, 'inferred' => [], 'inferred_truncated' => false],
             'diagnostics' => ['total' => 0, 'errors' => 0, 'warnings' => 0, 'infos' => 0, 'items' => []],
             'complexity_hotspots' => [],
+            'god_classes' => [],
             'over_budget' => null,
             'policy' => self::NO_POLICY,
         ];

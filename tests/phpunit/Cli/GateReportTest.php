@@ -67,6 +67,17 @@ final class GateReportTest extends KnossosTestCase
         self::assertStringNotContainsString('new cycle of', $output);
     }
 
+    /** A failed new_god_classes names each class, so the log says which one to split or accept. */
+    public function testAFailedNewGodClassesCheckNamesEachClass(): void
+    {
+        [$exit, $output] = $this->report(false, [['metric' => 'new_god_classes', 'actual' => 1, 'limit' => 0, 'passed' => false]], godClasses: [
+            ['component' => 'App\Big', 'path' => 'src/Big.php', 'line' => 3, 'lines' => 640, 'methods' => 31, 'fan_out' => 4, 'reached' => ['lines', 'methods']],
+        ]);
+
+        assertSame(1, $exit);
+        assertContains("gate: new god class App\Big (src/Big.php:3): 640 lines, 31 methods, uses 4 classes\n", $output);
+    }
+
     public function testAnIndeterminateCheckFailsAndSaysWhy(): void
     {
         [$exit, $output] = $this->report(false, [
@@ -120,13 +131,14 @@ final class GateReportTest extends KnossosTestCase
     /**
      * @param list<array<string, mixed>> $checks
      * @param list<array<string, mixed>>|null $newCycleMembers
+     * @param list<array<string, mixed>> $godClasses
      * @return array{0: int, 1: string, 2: string}
      */
-    private function report(bool $passed, array $checks, ?array $newCycleMembers = null): array
+    private function report(bool $passed, array $checks, ?array $newCycleMembers = null, array $godClasses = []): array
     {
         file_put_contents($this->file, json_encode([
             'summary' => $passed ? 'Architecture quality budgets passed.' : 'Architecture quality budgets failed.',
-            'data' => ['passed' => $passed, 'checks' => $checks] + ($newCycleMembers === null ? [] : ['new_cycle_members' => $newCycleMembers]),
+            'data' => ['passed' => $passed, 'checks' => $checks] + ($newCycleMembers === null ? [] : ['new_cycle_members' => $newCycleMembers]) + ['new_god_class_members' => $godClasses],
         ], JSON_THROW_ON_ERROR));
 
         return $this->runFixtureCommandOutput([PHP_BINARY, self::guardTool('gate-report.php'), $this->file]);

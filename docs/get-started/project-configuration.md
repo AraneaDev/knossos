@@ -42,6 +42,8 @@ Unknown keys are an error. These are the keys:
 | `dead_code_suppressions`    | up to 200 strings               | Components to leave out of the dead-code candidates.                   |
 | `diagnostic_suppressions`   | up to 200 objects               | Diagnostics not to report, by `code` and optionally `path`.            |
 | `test_finding_suppressions` | up to 200 objects               | Test-fidelity findings not to report, by `rule` and optionally `path`. |
+| `god_class_limits`          | object of integers              | When a class carries too much.                                         |
+| `god_class_suppressions`    | up to 200 objects               | God classes to accept, by `component`, each with a `reason`.           |
 | `web_roots`                 | object, up to 50 entries        | URL prefixes a web server maps to project folders.                     |
 | `enrichers`                 | up to 32 names                  | Installed enrichers whose facts this project wants.                    |
 | `gates`                     | up to 20 objects                | Commands the project runs before a commit.                             |
@@ -100,7 +102,8 @@ reuse every cached file.
 Some settings are frozen at scan time: `ignores`, `snapshot_retention`,
 `dead_code_suppressions` and `diagnostic_suppressions` take effect when the next scan runs, and until then
 the graph answers as the last scan left it. Others are read on every call:
-`policies`, `quality_budgets`, `test_finding_suppressions`, `limits.refresh_budget_ms`,
+`policies`, `quality_budgets`, `test_finding_suppressions`, `god_class_limits`,
+`god_class_suppressions`, `limits.refresh_budget_ms`,
 `limits.walk_timeout_ms` and `limits.watch_scan_timeout_ms` apply to the next query without a scan.
 Editing `knossos.json` in any way makes the graph stale, so a query that
 refreshes picks up the frozen settings too.
@@ -232,7 +235,8 @@ explains how they are checked.
 
 The supported keys are `new_cycles`, `boundary_violations`, `error_diagnostics`,
 `warning_diagnostics`, `hub_degree_growth`, `unreferenced_candidates`,
-`public_surface_changes` and `new_definite_test_findings`. Each is a count the
+`public_surface_changes`, `new_definite_test_findings` and `new_god_classes`.
+Each is a count the
 quality gate tolerates against a baseline snapshot. See
 [change review](../guides/change-review.md).
 
@@ -244,6 +248,35 @@ candidates, and `bounds.suppressed_candidates` reports how many were. A bare
 `"*"` suppresses every candidate in the project, so do not commit it. To mark
 one component as a false positive without editing the file, use
 [an annotation](../agents/agent-integration.md#component-annotations).
+
+### God class limits
+
+A class is a [god class](../guides/structure-analysis.md#god-classes) when it
+reaches at least `reached` of the three limits. These are the defaults, and a
+key you leave out keeps its default:
+
+```json
+{
+    "version": 1,
+    "god_class_limits": {
+        "lines": 500,
+        "methods": 20,
+        "fan_out": 15,
+        "reached": 2
+    },
+    "god_class_suppressions": [
+        {
+            "component": "App\\Cpu\\OpcodeTable",
+            "reason": "One method per opcode, by design."
+        }
+    ]
+}
+```
+
+`fan_out` counts the other classes a class uses. `component` is a canonical
+name, matched exactly or, with a trailing `*`, as a prefix, and every entry
+needs a `reason`. Accepted classes are left out of the lists and the quality
+gate, and `bounds.god_classes.suppressed` counts them.
 
 ### Web roots
 
