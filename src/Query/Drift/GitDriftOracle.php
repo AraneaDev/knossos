@@ -9,6 +9,7 @@ use Knossos\Git\DirtyPathSet;
 use Knossos\Git\GitCommand;
 use Knossos\Git\GitListingRunner;
 use Knossos\Git\GitProcessRunnerInterface;
+use Knossos\Query\RequestBudget;
 use Knossos\Store\ChunkedInQuery;
 use PDO;
 use Throwable;
@@ -156,6 +157,7 @@ final readonly class GitDriftOracle implements DriftOracle
     public function __construct(
         private PDO $pdo,
         ?GitProcessRunnerInterface $runner = null,
+        private ?RequestBudget $budget = null,
     ) {
         $this->runner = $runner ?? GitListingRunner::create();
     }
@@ -188,7 +190,7 @@ final readonly class GitDriftOracle implements DriftOracle
         }
         $crossCheck = $this->trackedFileCount($projectId, $activeScanId) <= self::MAX_CROSS_CHECKED_FILES;
         $listings = $this->gitListings($root, $head, $crossCheck);
-        if ($listings === null) {
+        if ($listings === null || $this->budget?->spent()) {
             return null;
         }
 
@@ -367,7 +369,7 @@ final readonly class GitDriftOracle implements DriftOracle
      * @param list<string> $candidates paths relative to $root
      * @param array<string, string> $hashes relative path => content hash as scanned
      */
-    private function decide(string $projectId, string $root, array $candidates, array $hashes): DriftCounts
+    private function decide(string $projectId, string $root, array $candidates, array $hashes): ?DriftCounts
     {
         $changed = 0;
         $added = 0;
@@ -375,6 +377,9 @@ final readonly class GitDriftOracle implements DriftOracle
         $scanned = null;
         $named = [];
         foreach ($candidates as $path) {
+            if ($this->budget?->spent()) {
+                return null;
+            }
             $absolute = $root . '/' . $path;
             if (array_key_exists($path, $hashes)) {
                 // Not a plain hash_file(): a tracked path that became a named
@@ -484,9 +489,13 @@ final readonly class GitDriftOracle implements DriftOracle
      */
     private function run(string $root, array $arguments): string
     {
+        $wait = min(self::TIMEOUT_MS, $this->budget?->waitMs() ?? self::TIMEOUT_MS);
+        if ($wait === 0) {
+            throw new \RuntimeException('Request deadline expired before git drift check.');
+        }
         return $this->runner->run(
             [...GitCommand::in($root), ...$arguments],
-            self::TIMEOUT_MS,
+            $wait,
             'drift query',
         );
     }

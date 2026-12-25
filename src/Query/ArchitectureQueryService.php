@@ -7,6 +7,7 @@ namespace Knossos\Query;
 use Closure;
 use Knossos\Git\GitHistoryProvider;
 use Knossos\Git\GitWorkingTreeProvider;
+use Knossos\Git\HistoryIndex;
 use Knossos\Query\CreationBrief\CreationBriefQueryService;
 use Knossos\Query\Drift\DriftOracle;
 use Knossos\Result\ResultEnvelope;
@@ -42,8 +43,10 @@ final readonly class ArchitectureQueryService
         ?GitHistoryProvider $gitHistory = null,
         ?GitWorkingTreeProvider $gitWorkingTree = null,
         ?DriftOracle $driftOracle = null,
+        ?HistoryIndex $historyIndex = null,
+        ?string $continuationTarget = null,
     ): self {
-        return new self(QueryServices::wire($pdo, $clock, $semanticRanker, $gitHistory, $gitWorkingTree, $driftOracle));
+        return new self(QueryServices::wire($pdo, $clock, $semanticRanker, $gitHistory, $gitWorkingTree, $driftOracle, historyIndex: $historyIndex, continuationTarget: $continuationTarget));
     }
 
     /**
@@ -179,6 +182,9 @@ final readonly class ArchitectureQueryService
      */
     private function withNotes(ResultEnvelope $result, array $alsoNamed = []): ResultEnvelope
     {
+        if ($this->services->budget?->spent()) {
+            return $result;
+        }
         return (new AnnotationNotes($this->services->pdo))->attach($result, $alsoNamed);
     }
 }

@@ -53,10 +53,14 @@ final class ProcessScannerClient implements ScannerClient
         return $this->session->scan($request, $cancelled, $progress);
     }
 
-    /** {@inheritDoc} */
-    public function shutdown(): void
+    /**
+     * Shut down the worker and reap its process tree.
+     *
+     * @param callable(): bool|null $cancelled stop waiting for the shutdown reply
+     */
+    public function shutdown(?callable $cancelled = null): void
     {
-        $this->session->shutdown();
+        $this->session->shutdown($cancelled);
     }
 
     /**

@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use InvalidArgumentException;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Store\ChunkedInQuery;
 use Knossos\Store\EnrichedFacts;
 use Knossos\Store\NodeQueries;
@@ -13,11 +15,9 @@ use Knossos\Store\NodeQueries;
 /**
  * Dependency cycles: the strongly connected components of the selected dependency graph.
  *
- * Its own class because three answers lean on it: `dependency_cycles` itself,
- * the cycle signal `architecture_health` folds into its hotspots, and the
- * cycles `review_diff` reports. Each reaches the same search with the same
- * bounds, so none of them can come to count a cycle the others do not. A
- * cycle is a fact about native code, so enriched edges never close one
+ * `dependency_cycles`, `architecture_health` and `review_diff` use the same
+ * bounded search to keep cycle counts consistent. Only native edges
+ * can close cycles. The search therefore excludes enriched facts
  * ({@see EnrichedFacts}). The graph is built by {@see CycleGraphBuilder},
  * from rows this class reads or from rows `architecture_health` read for its
  * degrees and handed on ({@see self::listing()}).
@@ -29,13 +29,8 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
     /**
      * Strongly connected components, bounded by node, edge, and time limits.
      *
-     * The search runs in two phases. The whole selected graph is read as bare
-     * endpoint pairs and searched first; names, file paths and lines are loaded
-     * afterwards, and only for the members and edges of the components that are
-     * reported. Reading every edge with both endpoints and its file attached
-     * cost two orders of magnitude more than the search itself, so on a graph of
-     * a few tens of thousands of edges the deadline ran out while rows were
-     * still being read, and the search reported no cycles at all.
+     * Search bare endpoint pairs. Loading names, file paths and lines for
+     * every edge would dominate the deadline, so hydrate only reported cycles.
      *
      * max_nodes counts only the nodes that take part in a selected edge, so a
      * symbol nothing depends on and that depends on nothing never uses it up.
@@ -86,7 +81,9 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             throw new InvalidArgumentException('offset must be at least 0.');
         }
 
-        $deadline = $this->now() + ($timeoutMs * 1_000_000);
+        $deadline = $this->deadline($timeoutMs);
+        $maxNodes = min($maxNodes, $this->budget?->allowance('nodes') ?? $maxNodes);
+        $maxEdges = min($maxEdges, $this->budget?->allowance('edges') ?? $maxEdges);
         // One read transaction over both phases, so the details are loaded
         // from the same snapshot the search ran over; a scan that commits in
         // between cannot take away a row the search counted on.
@@ -106,6 +103,8 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             }
         }
 
+        $this->budget?->charge('nodes', $search['nodes_examined']);
+        $this->budget?->charge('edges', $search['edges_examined']);
         return $this->cyclesEnvelope($project, $search, ['limit' => $limit, 'max_nodes' => $maxNodes, 'max_edges' => $maxEdges, 'timeout_ms' => $timeoutMs], $withinType, $includeFacades, [$edgeKinds, $confidenceRank[$minConfidence], $offset]);
     }
 
@@ -141,7 +140,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             return $this->dependencyCycles($projectId, $listing->edgeKinds, $listing->minConfidence, $listing->limit, $listing->maxNodes, $listing->maxEdges, $listing->timeoutMs, withinType: $listing->withinType, includeFacades: $listing->includeFacades, includeDeferredImports: $listing->includeDeferredImports);
         }
         $project = $this->project($projectId);
-        $search = $this->cycleSearch($graph, $confidenceRank, $listing->limit, $this->now() + ($listing->timeoutMs * 1_000_000), false, [], $listing->withinType);
+        $search = $this->cycleSearch($graph, $confidenceRank, $listing->limit, $this->deadline($listing->timeoutMs), false, [], $listing->withinType);
 
         $timeoutMs = isset($graph['scan']) && $windowMs !== null ? $windowMs : $listing->timeoutMs;
 
@@ -201,7 +200,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      * summary when it was cut.
      *
      * @param array<string, mixed> $project
-     * @param array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_truncated: bool, facade_edges_ignored: int, include_deferred_imports: bool, deferred_imports_ignored: int, touching_total: int|null, total: int, next_offset: int|null} $search
+     * @param array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_total: int, within_type_truncated: bool, facade_edges_ignored: int, include_deferred_imports: bool, deferred_imports_ignored: int, touching_total: int|null, total: int, next_offset: int|null, ranked: list<list<string>>} $search
      * @param array{limit: int, max_nodes: int, max_edges: int, timeout_ms: int} $bounds the caller's bounds, reported first and in this order
      * @param array{0: list<string>, 1: int, 2: int} $read the edge kinds and confidence rank the search read, and the page's offset
      */
@@ -210,11 +209,19 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
         $truncationReasons = $search['truncation_reasons'];
         $cycles = $search['cycles'];
         $offset = $read[2];
+        $reasons = array_values(array_diff($truncationReasons, ['result_limit', 'member_limit', 'internal_edge_limit']));
+        $answer = QueryCoverage::search($reasons, $search['total'] > 0);
+        $presentation = QueryCoverage::lists(['cycles' => $cycles], ['cycles' => $search['total']]);
+        foreach ($cycles as $index => $cycle) {
+            $presentation += QueryCoverage::lists($cycle, ['members' => $cycle['size'], 'relationships' => $cycle['relationship_count']], "cycles.$index.");
+            unset($cycles[$index]['relationship_count']);
+        }
 
-        return new ResultEnvelope(
+        [$summary, $searchSummary] = $this->cyclesSummary($project['id'], $search, $read, $answer);
+        return ResultFactory::analysis(
             $project['id'],
             $project['active_scan_id'],
-            $this->cyclesSummary($project['id'], $search, $read),
+            $summary,
             [
                 'cycles' => $cycles,
                 // The cycles are the paged list: a page trimmed to fit a
@@ -226,31 +233,33 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
                     'edges_examined' => $search['edges_examined'], 'truncation_reasons' => $truncationReasons,
                     'include_facades' => $includeFacades, 'facade_edges_ignored' => $search['facade_edges_ignored'],
                     'include_deferred_imports' => $search['include_deferred_imports'], 'deferred_imports_ignored' => $search['deferred_imports_ignored'],
-                ] + ($withinType ? ['within_type_truncated' => $search['within_type_truncated']] : [])
+                ] + ($withinType ? ['within_type_total' => $search['within_type_total'], 'within_type_truncated' => $search['within_type_truncated']] : [])
                     + ($search['touching_total'] === null ? [] : ['touching_total' => $search['touching_total']]),
             ],
-            $search['evidence'],
-            [
+            evidence: $search['evidence'],
+            warnings: [
                 'Cycles are derived from the selected static dependency relationships and confidence threshold.',
                 'Imports and re-exports that carry only types are erased at compile time and are not treated as dependencies, so a loop closed by nothing but `import type` is not reported.',
                 ...($search['include_deferred_imports'] ? [] : ['Imports that run only when the code around them is called (a Python import inside a function body) close no cycle when the modules load and are left out. Pass include_deferred_imports to keep them.']),
                 ...($includeFacades ? [] : ['Re-export facades are left out: `re_exports` edges and imports between a module and its own ancestor (a parent re-exporting its children while they import shared items back through it). Pass include_facades to keep them.']),
             ],
-            $truncationReasons !== [],
+            truncated: $truncationReasons !== [],
+            answer: $answer,
+            presentation: $presentation,
+            bounds: $bounds + ['offset' => $offset],
+            searchSummary: $searchSummary,
+            ranked: ['cycles' => $search['ranked']],
         );
     }
 
     /**
-     * The summary of a cycle search. A search that stopped before it read every
-     * edge leads with that ({@see IncompleteWalk}): "Found 0 dependency cycle
-     * components" is the same sentence a genuinely acyclic project gets. A
-     * complete one counts every cycle found, then the page listed when that is
-     * not all of them, then any other bound that cut the detail.
+     * Lead with unfinished work, then describe the page and its detail counts.
      *
-     * @param array{edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, total: int, next_offset: int|null} $search
+     * @param array{edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, total: int, next_offset: int|null, ranked: list<list<string>>} $search
      * @param array{0: list<string>, 1: int, 2: int} $read
+     * @return array{string, string} The page summary and the search facts without display counts.
      */
-    private function cyclesSummary(string $projectId, array $search, array $read): string
+    private function cyclesSummary(string $projectId, array $search, array $read, Answer $answer): array
     {
         [$kinds, $rank, $offset] = $read;
         $total = $search['total'];
@@ -258,20 +267,27 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
         $components = sprintf('%d dependency cycle component%s', $total, $total === 1 ? '' : 's');
         $page = $listed < $total || $offset > 0 ? sprintf('listing %d from offset %d', $listed, $offset) : null;
         $next = $search['next_offset'] === null ? '' : sprintf(' Pass offset %d for the next page.', $search['next_offset']);
-        $stopped = IncompleteWalk::stoppedBy($search['truncation_reasons']);
+        $stopped = IncompleteWalk::stoppedBy($answer->reasons);
         if ($stopped !== []) {
             $found = $total === 0 ? 'no dependency cycle found' : 'found ' . $components;
 
-            return IncompleteWalk::summary($stopped, $search['edges_examined'], IncompleteWalk::edgeTotal($this->pdo, $projectId, $kinds, $rank), $found)
-                . ($page === null ? '' : ' ' . ucfirst($page) . '.') . $next;
+            $searchSummary = IncompleteWalk::summary($stopped, $search['edges_examined'], IncompleteWalk::edgeTotal($this->pdo, $projectId, $kinds, $rank), $found);
+            $summary = $searchSummary . ($page === null ? '' : ' ' . ucfirst($page) . '.') . $next;
+        } else {
+            $searchSummary = 'Found ' . $components . '.';
+            $summary = 'Found ' . $components . ($page === null ? '' : '; ' . $page) . '.' . $next;
         }
-        $summary = 'Found ' . $components . ($page === null ? '' : '; ' . $page) . '.' . $next;
-        $cut = array_values(array_diff($search['truncation_reasons'], ['result_limit']));
-        if ($cut !== []) {
-            $summary .= sprintf(' The search was truncated (%s), so cycles beyond that bound are not reported.', implode(', ', $cut));
+        $missing = in_array('missing_detail', $answer->reasons, true) ? ' Some cycle details were unavailable.' : '';
+        $details = [];
+        foreach (['members' => 'size', 'relationships' => 'relationship_count'] as $list => $key) {
+            $found = array_sum(array_column($search['cycles'], $key));
+            $shown = array_sum(array_map('count', array_column($search['cycles'], $list)));
+            if ($shown < $found) {
+                $details[] = sprintf('%d of %d %s', $shown, $found, $list);
+            }
         }
-
-        return $summary;
+        $preview = $details === [] ? '' : ' Showing ' . implode(' and ', $details) . '.';
+        return [$summary . $missing . $preview, $searchSummary . $missing];
     }
 
     /**
@@ -283,7 +299,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
      * @phpstan-param CycleGraph $graph
      * @param array<string, int> $confidenceRank
      * @param list<string> $touchingIds
-     * @return array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_truncated: bool, facade_edges_ignored: int, include_deferred_imports: bool, deferred_imports_ignored: int, touching_total: int|null, total: int, next_offset: int|null}
+     * @return array{nodes_examined: int, edges_examined: int, truncation_reasons: list<string>, cycles: list<array<string, mixed>>, evidence: list<array<string, mixed>>, within_type_total: int, within_type_truncated: bool, facade_edges_ignored: int, include_deferred_imports: bool, deferred_imports_ignored: int, touching_total: int|null, total: int, next_offset: int|null, ranked: list<list<string>>}
      */
     private function cycleSearch(array $graph, array $confidenceRank, int $limit, int $deadline, bool $includeSelfLoops, array $touchingIds, bool $withinType = false, int $offset = 0): array
     {
@@ -346,8 +362,10 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
             usort($inside, $largestFirst);
         }
         usort($components, $largestFirst);
-        $total = count($components) + count($inside);
+        $withinTotal = count($inside);
+        $total = count($components) + $withinTotal;
         $touchingTotal = $touchingIds === [] ? null : $total;
+        $tail = [...array_slice($components, $offset + $limit), ...array_slice($inside, $offset + $limit)];
         [$components, $cut] = Page::cut(array_slice($components, $offset), $limit);
         if ($cut) {
             $truncation->add('result_limit');
@@ -364,8 +382,9 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
         return [
             'nodes_examined' => count($nodeIds), 'edges_examined' => count($graph['edge_ids']),
             'truncation_reasons' => $truncation->reasons(),
+            'ranked' => [...$listed, ...$tail],
             'cycles' => $detail['cycles'], 'evidence' => $detail['evidence'],
-            'within_type_truncated' => $insideCut, 'facade_edges_ignored' => $graph['facade_edges'],
+            'within_type_total' => $withinTotal, 'within_type_truncated' => $insideCut, 'facade_edges_ignored' => $graph['facade_edges'],
             'include_deferred_imports' => !$graph['read']['deferred_left_out'], 'deferred_imports_ignored' => $graph['deferred_edges'],
             'touching_total' => $touchingTotal,
             'total' => $total, 'next_offset' => $cut || $insideCut ? $offset + $limit : null,
@@ -502,6 +521,7 @@ final readonly class DependencyCycleQuery extends AbstractArchitectureQueryServi
                 'member_ids' => $component,
                 'members' => $members,
                 'relationships' => $cycleEdges,
+                'relationship_count' => count($internal[$componentIndex]),
                 'truncated' => $edgeTruncated || $memberTruncated || $missing,
                 'truncation_reasons' => array_values(array_filter([$memberTruncated ? 'member_limit' : null, $edgeTruncated ? 'internal_edge_limit' : null, $missing ? 'missing_detail' : null])),
             ];

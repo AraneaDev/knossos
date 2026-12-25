@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ACCENT, BOUNDARY_COLOURS, FAINT, HEADING, SECONDARY, STATUS_COLOURS, STAT_HUES, TITLE, boundaryColour, boundaryLabel, declaredOf, heat, huesOf, languageColour } from './palette'
+import { ACCENT, BOUNDARY_COLOURS, FAINT, HEADING, SECONDARY, STATUS_COLOURS, STAT_HUES, TITLE, boundaryColour, boundaryLabel, declaredOf, heat, huesOf } from './palette'
 
 describe('boundaryColour', () => {
   it('gives a declared boundary past the first eight its own colour, even one named like an inferred one', () => {
@@ -132,17 +132,9 @@ describe('the livelier look', () => {
             expect(THEME_KEYS.has(hue), hue).toBe(true)
             expect(hue).not.toMatch(/^#/)
         }
-        expect(Object.keys(STAT_HUES).sort()).toEqual(['boundaries', 'components', 'cycles', 'degree', 'drifted', 'issues'])
+        expect(Object.keys(STAT_HUES).sort()).toEqual(['cycles', 'issues'])
         // The selection's colour means the marker and the open tab: no figure wears it.
         expect(Object.values(STAT_HUES)).not.toContain(ACCENT)
-    })
-
-    it('colours each language its own hue, by its chip or its full name, and anything else as secondary text', () => {
-        expect(languageColour('php')).not.toBe(languageColour('ts'))
-        expect(languageColour('PHP')).toBe(languageColour('php'))
-        expect(languageColour('typescript')).toBe(languageColour('ts'))
-        expect(languageColour('cobol')).toBe(SECONDARY)
-        for (const l of ['php', 'ts', 'js', 'py', 'rs']) expect(THEME_KEYS.has(languageColour(l)), l).toBe(true)
     })
 
     it('shades buckets cool to hot: the first in the suggestion blue, the last in the error colour, never cooler further on', () => {

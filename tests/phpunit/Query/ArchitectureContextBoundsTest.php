@@ -32,24 +32,26 @@ final class ArchitectureContextBoundsTest extends KnossosTestCase
     {
         $queries = $this->queries();
 
-        assertSame(4_000, $queries->services()->contextQueries->architectureContext($this->project, 'refunds', maxChars: 4_000)->data['budget']['max_chars']);
-        assertSame(100_000, $queries->services()->contextQueries->architectureContext($this->project, 'refunds', maxChars: 100_000)->data['budget']['max_chars']);
-        foreach ([3_999, 100_001] as $outside) {
-            assertThrows(fn() => $queries->services()->contextQueries->architectureContext($this->project, 'refunds', maxChars: $outside), InvalidArgumentException::class);
+        assertSame(2_000, $queries->services()->contextQueries->architectureContext($this->project, 'refunds', maxBytes: 2_000)->data['budget']['max_bytes']);
+        assertSame(100_000, $queries->services()->contextQueries->architectureContext($this->project, 'refunds', maxBytes: 100_000)->data['budget']['max_bytes']);
+        foreach ([1_999, 100_001] as $outside) {
+            assertThrows(fn() => $queries->services()->contextQueries->architectureContext($this->project, 'refunds', maxBytes: $outside), InvalidArgumentException::class);
         }
 
         // The timeout range, at both ends and just outside each.
-        assertSame(30_000, $queries->services()->contextQueries->architectureContext($this->project, 'refunds', timeoutMs: 1)->data['budget']['max_chars']);
-        assertSame(30_000, $queries->services()->contextQueries->architectureContext($this->project, 'refunds', timeoutMs: 5_000)->data['budget']['max_chars']);
+        assertSame(6_000, $queries->services()->contextQueries->architectureContext($this->project, 'refunds', timeoutMs: 1)->data['budget']['max_bytes']);
+        assertSame(6_000, $queries->services()->contextQueries->architectureContext($this->project, 'refunds', timeoutMs: 5_000)->data['budget']['max_bytes']);
         foreach ([0, 5_001] as $outside) {
             assertThrows(fn() => $queries->services()->contextQueries->architectureContext($this->project, 'refunds', timeoutMs: $outside), InvalidArgumentException::class);
         }
 
         // A task description of exactly the ceiling is accepted.
-        assertSame(30_000, $queries->services()->contextQueries->architectureContext($this->project, str_repeat('a', 2_000))->data['budget']['max_chars']);
+        assertSame(6_000, $queries->services()->contextQueries->architectureContext($this->project, str_repeat('a', 2_000))->data['budget']['max_bytes']);
         assertThrows(fn() => $queries->services()->contextQueries->architectureContext($this->project, str_repeat('a', 2_001)), InvalidArgumentException::class);
         // Counted in characters: 2,000 CJK characters are 6,000 bytes and still within it.
-        assertSame(30_000, $queries->services()->contextQueries->architectureContext($this->project, str_repeat('界', 2_000))->data['budget']['max_chars']);
+        $escaped = $queries->services()->contextQueries->architectureContext($this->project, str_repeat('界', 2_000));
+        self::assertSame(['response_budget'], $escaped->answer?->reasons);
+        self::assertLessThanOrEqual(6000, strlen(json_encode($escaped, \Knossos\Mcp\JsonRpc::WIRE_FLAGS)));
         $refused = captureThrows(fn() => $queries->services()->contextQueries->architectureContext($this->project, str_repeat('界', 2_001)), InvalidArgumentException::class);
         assertSame('task_description must not exceed 2000 characters.', $refused->getMessage());
 
@@ -62,14 +64,14 @@ final class ArchitectureContextBoundsTest extends KnossosTestCase
     #[Group('query')]
     public function testTheBudgetIsSplitIntoTheAdvertisedProportions(): void
     {
-        $result = $this->queries()->services()->contextQueries->architectureContext($this->project, 'refunds', maxChars: 4_003);
+        $result = $this->queries()->services()->contextQueries->architectureContext($this->project, 'refunds', maxBytes: 4_003);
 
         assertSame(
             ['summary' => 800, 'locations' => 800, 'change_impact' => 1_200, 'dossiers' => 1_201],
             $result->data['budget']['allocations'],
             'A fifth each to summary and locations, three tenths to impact, and whatever is left to dossiers.',
         );
-        assertSame(4_003, $result->data['budget']['max_chars']);
+        assertSame(4_003, $result->data['budget']['max_bytes']);
         // Two characters short of the budget, and deliberately stated: the three
         // proportions are each rounded down on their own while the dossier share
         // is the remainder after a single seven-tenths, so the roundings do not

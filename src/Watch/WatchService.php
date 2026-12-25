@@ -6,7 +6,9 @@ namespace Knossos\Watch;
 
 use Knossos\Cancellation\CancellationToken;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Roots\AllowedRoots;
+use Knossos\Scan\HistorySpawner;
 use Knossos\Scan\ProjectScanner;
 use Knossos\Scan\TreeFingerprint;
 use Throwable;
@@ -48,7 +50,7 @@ final readonly class WatchService
      *        stat gate dates a walk by; injectable so a test can place the walk after
      *        every ctime its fixture carries instead of sleeping
      */
-    public function __construct(private ProjectScanner|\Closure $scanner, AllowedRoots|array $allowedRoots, private ?\Closure $clock = null)
+    public function __construct(private ProjectScanner|\Closure $scanner, AllowedRoots|array $allowedRoots, private ?\Closure $clock = null, private ?HistorySpawner $history = null)
     {
         $this->roots = AllowedRoots::of($allowedRoots);
     }
@@ -107,6 +109,7 @@ final readonly class WatchService
             $emit(['event' => 'ready', 'project_id' => $state->projectId, 'snapshot_id' => $state->snapshotId, 'files' => count($state->fingerprint), 'scanned' => $scanned]);
         }
 
+        $nextHistory = $scanned ? hrtime(true) + 15_000_000_000 : 0;
         while ($running && !$cancellation->isCancelled() && ($maxPolls === null || $state->polls < $maxPolls)) {
             usleep($pollMs * 1000);
             ++$state->polls;
@@ -114,6 +117,7 @@ final readonly class WatchService
                 $state->terminalReason = 'orphaned';
                 break;
             }
+            $nextHistory = $this->pollHistory($root, $state, $nextHistory);
             $this->beat($state, $hooks, $emit);
             $external->poll($emit);
             // A failed initial scan is retried with nothing changed: the graph is what waits.
@@ -138,7 +142,7 @@ final readonly class WatchService
         };
         $emit(['event' => 'stopped', 'reason' => $reason]);
         // Empty ids when no scan succeeded and no other writer's snapshot was known.
-        return new ResultEnvelope((string) $state->projectId, (string) $state->snapshotId, sprintf('Watch stopped after %d polls and %d scans.', $state->polls, $state->scans), [
+        return ResultFactory::operation((string) $state->projectId, (string) $state->snapshotId, sprintf('Watch stopped after %d polls and %d scans.', $state->polls, $state->scans), [
             'polls' => $state->polls,
             'scans' => $state->scans,
             'incremental_scans' => $state->incrementalScans,
@@ -151,6 +155,16 @@ final readonly class WatchService
             'stopped_reason' => $reason,
             'events' => $state->events,
         ]);
+    }
+
+    /** Shared watches may skip the initial scan. Poll independently of source changes. */
+    private function pollHistory(string $root, WatchState $state, int $next): int
+    {
+        if ($this->history === null || $state->projectId === null || hrtime(true) < $next) {
+            return $next;
+        }
+        $this->history->poll($state->projectId, $root, $this->roots);
+        return hrtime(true) + 15_000_000_000;
     }
 
     /**

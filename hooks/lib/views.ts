@@ -90,7 +90,7 @@ export type IssuesInput = {
 }
 
 export type Side = { title: string; count: string; items: (Openable & { boundary: string | null; edges: number })[] }
-export type DetailInput = {
+export type DetailInput = import('./file-history').HistoryInput & {
   label: string
   loading: boolean
   /** What to say instead of a component: not found, ambiguous, nothing answered. */
@@ -496,11 +496,11 @@ function deadEntries(items: DeadLine[], offset: number, selected: number): Entry
   }))
 }
 
-/** The verdict on the policy card's top edge: not reported, unreadable, none declared, clean, or how many. */
 function policyVerdict(policy: IssuesInput['policy']): Segment[] {
   if (policy === null) return [{ text: 'not reported', dim: true }]
   if (policy.unreadable !== undefined) return [{ text: unreadableText(policy.unreadable), color: STATUS_COLOURS.warn }]
   if (!policy.evaluated) return [{ text: 'no policies declared', dim: true }]
+  if (policy.total === '0+') return [mark(SEVERITY.warn, ' inconclusive')]
   return policy.count === 0 ? [mark(SEVERITY.ok, ' 0')] : [mark(SEVERITY.error, ` ${policy.total}`)]
 }
 
@@ -512,7 +512,7 @@ function policyBlock(policy: IssuesInput['policy'], entries: Entry[], selected: 
     make: (columns, limit, scrolled) => {
       const { body, window } = listedEntries('pol', entries, hues, { columns, limit, local: selected < part.length ? selected : -1, walk: part.offset, scrolled })
       if (policy?.evaluated === true) body.push(...moreListedRow('pol-more', policy.count, entries.length, columns))
-      return { key: 'policy', title: 'Policy violations', note: policyVerdict(policy), body, empty: 'none', ...(window === undefined ? {} : { window }) }
+      return { key: 'policy', title: 'Policy violations', note: policyVerdict(policy), body, empty: policy?.total === '0+' ? 'unchecked' : 'none', ...(window === undefined ? {} : { window }) }
     },
   }
 }
@@ -544,7 +544,7 @@ function deadBlock(dead: IssuesInput['deadCode'], entries: Entry[], selected: nu
     grow: { length: entries.length, min: ISSUES_MIN },
     make: (columns, limit, scrolled) => {
       const { body, window } = listedEntries('dead', entries, hues, { columns, limit, local: localTo(part, selected), walk: part.offset, scrolled })
-      return { key: 'dead', title: 'Dead code', note: noteOf(deadNote(dead, columns)), body, empty: 'none', ...(window === undefined ? {} : { window }) }
+      return { key: 'dead', title: 'Dead code', note: noteOf(deadNote(dead, columns)), body, empty: dead.total === '0+' ? 'unchecked' : 'none', ...(window === undefined ? {} : { window }) }
     },
   }
 }
@@ -672,7 +672,7 @@ export function detailArrangement(detail: DetailInput, tier: Tier, hues: Hues = 
     const lines = detail.loading ? [busy(`Inspecting ${detail.label}…`)] : (detail.messages ?? [])
     const head: Block = {
       key: 'detail',
-      make: columns => ({ key: 'detail', title: detail.label, body: lines.flatMap((line, i) => wrapWords(line, columns).map((part, j) => dimRow(`detail-line-${i}-${j}`, part, columns))) }),
+      make: columns => ({ key: 'detail', named: true, title: detail.label, body: lines.flatMap((line, i) => wrapWords(line, columns).map((part, j) => dimRow(`detail-line-${i}-${j}`, part, columns))) }),
     }
     return { left: [head, ...diff] }
   }

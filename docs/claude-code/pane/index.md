@@ -63,10 +63,11 @@ tab. See [the pane in a terminal](../../guides/terminal-pane.md) and
 
 ### The header
 
-The first row names the project in bold, then where the checkout stands (the
-branch and the short commit, dim; the commit alone on a detached head, as in
-the stills; nothing outside git), the project's languages as small chips, each
-in its own colour, and at the right edge the width gauge and the status pill.
+The first row opens with the mark `宮` and the name `knossos`, then the project,
+where the checkout stands (the branch and the short commit; the commit alone on
+a detached head, as in the stills; nothing outside git) and the project's
+languages, all in quiet text. At the right edge stand the width gauge and the
+status. A narrow pane keeps the mark and leaves out the name.
 
 The width gauge says which layout the pane is in (see Layouts by width), where
 its width stands within that layout's span, and the width the next layout
@@ -74,28 +75,28 @@ starts at: `medium ━━━━━━▮─── wide  118/131`. On the widest 
 the width alone. With less room it shrinks to `118 · medium`, and it is the
 first thing the header gives up.
 
-While the live watcher keeps the graph current, the pill starts with a dot
-that breathes for a few seconds when a scan lands and then sits still; while a
+While the live watcher keeps the graph current, the status starts with
+a dot that breathes for a few seconds when a scan lands and then sits still; while a
 scan runs, a spinner turns in its place. Nothing in the pane moves while the
 graph is idle.
 
 | pill                            | meaning                                                                               |
 | ------------------------------- | ------------------------------------------------------------------------------------- |
 | `● fresh 4s`                    | the snapshot matches the files; the age is the snapshot's                             |
-| `● stale 38m`                   | files changed since the snapshot                                                      |
-| `● live · 7s`                   | the live watcher keeps the graph current; the age is since the graph last moved       |
-| `● following · 7s`              | another session's watcher leads for this project                                      |
-| `● scanning · python 812/2042`  | a scan is under way, and where it is: a language's files, or `writing the graph`      |
-| `● refresh failed 2m`           | a reload failed; the figures on show are the ones from before                         |
-| `● scan failed`                 | a rescan failed; the reason stands beside the pill                                    |
-| `● watch stopped · retry in 8m` | the live watcher ended and is tried again then; its last error stands beside the pill |
+| `▲ stale 38m`                   | files changed since the snapshot                                                      |
+| `◍ live · 7s`                   | the live watcher keeps the graph current; the age is since the graph last moved       |
+| `◍ following · 7s`              | another session's watcher leads for this project                                      |
+| `⠋ scanning · python 812/2042`  | a scan is under way, and where it is: a language's files, or `writing the graph`      |
+| `✕ refresh failed 2m`           | a reload failed; the figures on show are the ones from before                         |
+| `✕ scan failed`                 | a rescan failed; the reason stands beside the pill                                    |
+| `▲ watch stopped · retry in 8m` | the live watcher ended and is tried again then; its last error stands beside the pill |
 
 When the leading watcher stops answering, the pill says
 `another session's watcher is stuck` beside it. While another process holds the
 scan lock (the model's `scan_project`, `knossos scan` from a shell), the pill says
 `scanning…` with `another process is scanning (pid 1234)` beside it, and the pane
 offers no rescan of its own until that scan ends. As the pane narrows, the
-width gauge goes first, then the language chips, then the commit, the branch
+width gauge goes first, then the languages, then the commit, the branch
 and the reason.
 
 In a detail, the first row is the way back instead: `knossos › Hubs ›
@@ -132,13 +133,17 @@ its body:
 
 | width               | layout                                                                             |
 | ------------------- | ---------------------------------------------------------------------------------- |
-| narrow, below 80    | one column; each card is a title set into a rule, its rows from the edge           |
+| narrow, below 80    | one column of cards, their rows one cell in                                        |
 | medium, 80 to 130   | one column of cards, their rows two cells in; tables add columns, such as the file |
 | wide, more than 130 | a grid of cards, two columns to a row, the cards of a row drawn equally tall       |
 
-Every card is its title in bold after a glyph in Claude's orange, set into a
-rule across the card, with its note at the rule's end and a blank row under it;
-no box closes round it.
+Every card is its title in violet capitals after a quiet glyph, with its note at
+the right edge and a blank row under it. A title that is a name (a component, a
+file, a boundary) keeps its own case. Cards that sum something up stand on a
+filled panel with a coloured edge `▎` down its left side; lists stand on the
+terminal's own background, every other row faintly striped. Where the pane is
+at least 60 columns wide and everything still fits, the panels and the figures
+at the top get blank rows inside them.
 
 On a wide pane, Hubs, Cycles, Issues, Changes, Branch, Churn and Notes become master
 and detail: the tab takes the left 55 percent and the marked row's detail
@@ -226,9 +231,11 @@ request to scan a project that has no graph yet.
 
 ![The Overview tab in Claude Code's light theme, drawn in that theme's own colours](../../images/claude-code/overview-light.png)
 
-The pane draws in your Claude Code theme's own colours, so it follows a dark,
-light, daltonized or ANSI theme and a theme you pick in `/config`. Colour marks
-what matters first, and gives the pane its life within the theme:
+In Claude Code's `dark` and `light` themes, on a terminal with true colours, the
+pane draws in the mint and violet all AraneaDev tools share, in a set for each
+theme. In a daltonized or ANSI theme, a theme of your own, a terminal with fewer
+colours, or the desktop app, it draws in your theme's colours instead. The
+pane's background is always the terminal's own. Colour marks what matters first:
 
 - Each boundary keeps one of seven colours wherever it appears, the largest
   boundaries first and declared ones before inferred ones. The colour sits on
@@ -237,12 +244,12 @@ what matters first, and gives the pane its life within the theme:
 - `success`, `warning` and `error` mean a status only, always beside a glyph
   or a word that says it. On this pane red means an error or a policy
   violation.
-- The marked row stands on a faint tint across its card, with its `›` kept for
-  a terminal that draws no backgrounds.
-- Card glyphs stand in Claude's orange, each stat tile's figure in its own hue
-  while nothing is wrong with it, each language chip in its own colour, and the
-  in-degree histogram runs cool to hot, from the fewest dependants to the hubs.
-  None of these hues is a boundary's.
+- The marked row stands on a faint tint across its card, with `▎` at its left
+  edge for a terminal that draws no backgrounds.
+- Violet is structure: titles, column names and the edges of panels. Mint is
+  what is selected or in order: the open tab, the marked row, a passing check.
+  Amber asks for a look and red says something is wrong, on an edge, a figure or
+  a bar alike.
 - Everything else is neutral: names and figures in the text colour, labels and
   units dim, bar tracks fainter still.
 

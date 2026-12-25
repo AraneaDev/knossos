@@ -4,7 +4,7 @@ import { DIFF_TEXT_MAX, diffPage, diffSection, diffView, folded, HUNK_LINES, hun
 import type { DiffView, Hunk } from './diff'
 import { parseSessionDiff, parseSessionRev } from './envelopes'
 import { diffRows, fileDetailRows } from './__tests__/tabs'
-import { plainText } from './__tests__/plain-text'
+import { plainText, rawText } from './__tests__/plain-text'
 import { paneInput } from './pane-input'
 import { paneLayout } from './layout'
 import { rowWidth } from './rows'
@@ -121,7 +121,7 @@ describe('the change as rows', () => {
       for (const view of [viewOf(answer()), viewOf(answer({ diff: long(HUNK_LINES + 7), truncated: true })), viewOf(answer({ diff: many })), viewOf(null), { phase: 'loading' } as const]) {
         const rows = diffRows(view, columns)
         for (const r of rows) expect(rowWidth(r), `${columns}: ${text(r)}`).toBeLessThanOrEqual(columns)
-        expect(text(rows.find(r => r.key === 'diff-head')!)).toMatch(/^Changed since the session began|^Changed since/)
+        expect(text(rows.find(r => r.key === 'diff-head')!)).toMatch(/^CHANGED SINCE THE SESSION BEGAN|^CHANGED SINCE/)
       }
       const plain = diffRows(viewOf(answer()), columns)
       expect(plain.filter(r => r.code !== undefined)).toEqual([{ key: 'diff-hunk-0', segments: [], code: { source: expect.stringMatching(/^@@ -3,3 \+3,4 @@/), path: 'src/Router.php' } }])
@@ -181,6 +181,11 @@ describe('the change as rows', () => {
 })
 
 describe('the envelopes', () => {
+  it('heads a file the graph does not hold by its path as it is written', () => {
+    const rows = fileDetailRows({ label: 'src/Router.php', loading: false, messages: ['Not in the graph.'], component: null, file: null, diff: null }, 60)
+    expect(rows.map(rawText).join('\n')).toContain('src/Router.php')
+  })
+
   it('reads a diff, and nothing that is not one', () => {
     expect(parseSessionDiff(JSON.stringify(answer()))?.kind).toBe('changed')
     expect(parseSessionDiff(JSON.stringify({ status: 'ok' }))).toBeNull()

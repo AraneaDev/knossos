@@ -1,11 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { failedDashboard, staleRefresh } from '../hooks/__tests__/recovery'
+import { mod } from '../hooks/mod/state'
+import { Hub } from '../web/hub'
+import { describe, expect, it } from 'vitest'
 import type { Frame } from '../web/hub'
 import type { PageRow, PageSegment } from '../web/page-rows'
 import { startClient } from './client'
-import type { Client } from './client'
+import { clientHarness, ESC, strip } from './__tests__/client'
 
-const ESC = String.fromCharCode(27)
-const strip = (text: string): string => text.replace(new RegExp(`${ESC}\\[[0-9;?]*[A-Za-z]`, 'g'), '')
 const seg = (text: string, more: Partial<PageSegment> = {}): PageSegment => ({ text, look: {}, columns: [...text].length, ...more })
 const press = (id: string, hotkey?: string, more: Partial<PageSegment> = {}): PageSegment => seg(hotkey === undefined ? id : `${hotkey}: ${id}`, { press: { id, label: id, title: id, ...(hotkey === undefined ? {} : { hotkey }) }, ...more })
 const row = (key: string, ...segments: PageSegment[]): PageRow => ({ key, segments })
@@ -20,57 +21,9 @@ const frame = (over: Partial<Frame> = {}): Frame => ({
   ...over,
 })
 
-type Posted = Record<string, unknown>
-
-/** A client over a fake server: it serves `first` on /events and keeps the stream open, records /input bodies, and can hold their answers. */
 function harness(first: Frame = frame(), size = { columns: 40, rows: 10 }) {
-  const written: string[] = []
-  const posts: Posted[] = []
-  const pending: Array<(r: Response) => void> = []
-  const timers: Array<{ ms: number; fire: () => void }> = []
-  const copied: string[] = []
-  const quit = { count: 0 }
-  const suspended = { count: 0 }
-  const hold = { answers: false }
-  let push: (event: object) => void = () => undefined
-  const fetchFake = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    const url = String(input)
-    if (url.includes('/events')) {
-      const stream = new ReadableStream<Uint8Array>({
-        start(controller) {
-          const encoder = new TextEncoder()
-          push = event => controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`))
-          push(first)
-        },
-      })
-      return new Response(stream, { headers: { 'content-type': 'text/event-stream' } })
-    }
-    posts.push(JSON.parse(String(init?.body)) as Posted)
-    if (hold.answers) return new Promise<Response>(resolve => pending.push(resolve))
-    return new Response('{"scrolled":true}')
-  }) as typeof fetch
-  const client: Client = startClient({
-    url: 'http://127.0.0.1:4321/?t=secret',
-    size: () => size,
-    theme: 'dark',
-    write: bytes => written.push(bytes),
-    fetch: fetchFake,
-    copy: text => copied.push(text),
-    quit: () => quit.count++,
-    suspend: () => suspended.count++,
-    after: (ms, fire) => timers.push({ ms, fire }),
-  })
-  clients.push(client)
-  const text = () => strip(written.join(''))
-  const sent = (kind: string) => posts.filter(p => p.kind === kind).map(p => Object.fromEntries(Object.entries(p).filter(([key]) => key !== 'id')))
-  const settle = () => new Promise(resolve => setTimeout(resolve, 20))
-  return { client, written, posts, pending, timers, copied, quit, suspended, hold, text, sent, settle, emit: (event: object) => push(event) }
+  return clientHarness(first, size)
 }
-
-const clients: Client[] = []
-afterEach(() => {
-  for (const client of clients.splice(0)) client.close()
-})
 
 describe('startClient', () => {
   it('draws the first frame', async () => {
@@ -645,4 +598,48 @@ describe('startClient odds and ends', () => {
     client.close()
     expect(urls[0]).toMatch(/^http:\/\/127\.0\.0\.1:1\/events\?/)
   })
+})
+
+it.each([60, 100].flatMap(columns => [false, true].map(stale => ({ columns, stale }))))('keyboard retry at $columns columns (stale $stale)', async ({ columns, stale }) => {
+  const p = stale ? await staleRefresh() : { ...await failedDashboard(), expected: null }
+  mod.session.host = 'web'
+  const hub = new Hub()
+  hub.attach(p.io)
+  const size = { columns, rows: 30 }
+  const draw = () => new Promise<Frame>(resolve => hub.connect('a', size, e => {
+    if (e.type === 'frame') resolve(e as Frame)
+  }))
+  const h = harness(await draw(), size)
+  await h.settle()
+  expect(h.text()).toMatch(/refresh failed.*13s/)
+  function focus(id: string) {
+    for (let i = 0; i < 30; i++) {
+      h.client.input('\t')
+      if (h.sent('focus').at(-1)?.element === id) return
+    }
+    throw new Error('Unreachable ' + id)
+  }
+  if (p.expected) {
+    for (const fact of p.expected.visible) expect(h.text()).toContain(fact)
+    expect(h.text()).toContain(p.expected.freshness)
+  }
+  focus('retry:dashboard')
+  h.client.input('\r')
+  expect(h.sent('press')).toEqual([{ kind: 'press', press: 'retry:dashboard' }])
+  await p.activate(String(h.sent('press')[0]?.press))
+  expect(p.ran('dashboard')).toHaveLength(2)
+  h.written.length = 0
+  h.emit(await draw())
+  await h.settle()
+  expect(h.text()).not.toMatch(/refresh failed|Retry/)
+  if (p.expected) {
+    expect(p.values.get('dashboard')).toMatchObject({ snapshot_id: p.expected.generation })
+    expect(h.text()).toContain(p.expected.freshness)
+    for (const fact of p.expected.visible) expect(h.text()).toContain(fact)
+  } else expect(h.text()).not.toContain('Partial')
+  p.values.set('dashboard', { ...p.graph, freshness: { state: 'stale' } })
+  h.emit(await draw())
+  await h.settle()
+  focus('refresh')
+  hub.disconnect('a')
 })

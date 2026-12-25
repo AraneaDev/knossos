@@ -147,7 +147,7 @@ describe('the marked boundary', () => {
     expect(list.map(b => b.name)).toEqual(input.boundaries.map(b => b.label))
     expect(list.every(b => b.inert === true && b.copy === b.canonical && b.ask?.includes(b.canonical) === true)).toBe(true)
     const at = (selected: number) => boundaryRows(input, 60, NO_HUES, selected)
-    expect(plainText(row(at(1), 'bounds-1')!).startsWith('›')).toBe(true)
+    expect(plainText(row(at(1), 'bounds-1')!).startsWith('▎')).toBe(true)
     expect(row(at(1), 'bounds-1')!.segments.find(s => s.press)?.press?.id).toBe('row:1')
     const focus = (selected: number) => at(selected).filter(r => r.key.startsWith('focus-')).map(plainText).join('\n')
     for (const [i, b] of input.boundaries.entries()) {
@@ -182,11 +182,11 @@ describe('the marked boundary', () => {
 describe('boundaryRows', () => {
   it('lists each boundary with its letter, components, in and out under the map, with a legend', () => {
     const rows = boundaryRows(boundariesInput(dash()), 60)
-    expect(plainText(row(rows, 'bounds-head')!)).toMatch(/^Boundaries +4 boundaries · 28,112 edges$/)
+    expect(plainText(row(rows, 'bounds-head')!)).toMatch(/^BOUNDARIES +4 boundaries · 28,112 edges$/)
     expect(textOf(rows)).toContain(`fewer ${SHADES.map(s => s.repeat(2)).join('')} more edges`)
     // The legend is part of the grid, so the terminal draws its swatches as the same tiles.
     expect(rows.filter(r => r.key.startsWith('heat-legend')).every(r => r.raster === 'heat')).toBe(true)
-    expect(plainText(row(rows, 'bounds-cols')!)).toMatch(/boundary +comps +in +out$/)
+    expect(plainText(row(rows, 'bounds-cols')!)).toMatch(/BOUNDARY +COMPS +IN +OUT$/)
     // A narrow column says its figures compactly; the wide one in full.
     expect(plainText(row(rows, 'bounds-1')!)).toMatch(/^ {3}B core +[━╸]+·* +1\.6k +10\.8k +0$/)
     expect(plainText(row(boundaryRows(boundariesInput(dash()), 100), 'bounds-1')!)).toMatch(/ 1,633 +10,779 +0$/)
@@ -233,8 +233,8 @@ describe('the marked heat map cell', () => {
     const rows = heatRows(input, 100, NO_HUES, 1, { from: 0, to: 2 })
     const cell = row(rows, 'heat-0')!.segments.find(s => s.color === 'text' && s.cell !== undefined)
     expect(cell?.cell).toEqual({ glyph: '▇', fg: 'text' })
-    expect(row(rows, 'heat-head')!.segments.filter(s => s.bg === 'userMessageBackground').map(s => s.text.trim())).toEqual(['C'])
-    expect(row(rows, 'heat-0')!.segments.filter(s => s.bg === 'userMessageBackground').map(s => s.text.trim())).toEqual(['A', 'tests'])
+    expect(row(rows, 'heat-head')!.segments.filter(s => s.bg === 'selected').map(s => s.text.trim())).toEqual(['C'])
+    expect(row(rows, 'heat-0')!.segments.filter(s => s.bg === 'selected').map(s => s.text.trim())).toEqual(['A', 'tests'])
     expect(row(rows, 'heat-1')!.segments.some(s => s.bg !== undefined)).toBe(false)
   })
 
@@ -281,6 +281,8 @@ describe('the marked heat map cell', () => {
     expect(rawText(section.body[4]!).indexOf('──►')).toBe(rawText(section.body[5]!).indexOf('──►'))
     // A pair forbidden by a policy says so in the error colour.
     const forbidden = couplingSection(input, { from: 1, to: 0 }, null, 80)!
+    // Its title is two names, which keep their own case.
+    expect(forbidden.named).toBe(true)
     expect(forbidden.note!.find(n => n.text === ' · forbidden')?.color).toBe('error')
     expect(forbidden.body[1]!.segments.find(s => s.text.includes('✕'))).toMatchObject({ color: 'error', bold: true })
     expect(forbidden.body[1]!.segments.filter(s => s.text.includes('─')).every(s => s.color === 'error')).toBe(true)

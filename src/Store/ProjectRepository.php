@@ -56,9 +56,11 @@ final readonly class ProjectRepository
      * subdirectory of a repository, and an exact-match-only lookup would
      * report those as unscanned.
      *
+     * During orientation, stop at a Git checkout or the edge of the grant.
+     * @param (\Closure(string): bool)|null $admit
      * @return array<string, mixed>|null the row's id, name, root_realpath and active_scan_id
      */
-    public function resolvePath(string $path): ?array
+    public function resolvePath(string $path, ?\Closure $admit = null): ?array
     {
         // Normalise when the path exists, fall back to it as given when it does not.
         // Bailing out on a false realpath would report an existing-but-unreadable path
@@ -71,9 +73,15 @@ final readonly class ProjectRepository
         // never meeting a project root, which is always absolute.
         $current = realpath($path) ?: self::absolute($path);
         for ($depth = 0; $depth < self::MAX_ANCESTORS; $depth++) {
+            if ($admit !== null && !$admit($current)) {
+                break;
+            }
             $row = $this->byRoot($current, ['id', 'name', 'root_realpath', 'active_scan_id']);
             if ($row !== null) {
                 return $row;
+            }
+            if ($admit !== null && (is_link($current . '/.git') || file_exists($current . '/.git'))) {
+                break;
             }
             $parent = dirname($current);
             if ($parent === $current) {
@@ -207,6 +215,14 @@ final readonly class ProjectRepository
         return $statement->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    /** Whether a directory contains multiple distinct project roots. Never return their names or paths. */
+    public function multipleBelow(string $directory): bool
+    {
+        $statement = $this->pdo->prepare('SELECT 1 FROM projects WHERE instr(root_realpath, :prefix) = 1 LIMIT 1 OFFSET 1');
+        $statement->execute(['prefix' => rtrim($directory, '/') . '/']);
+        return $statement->fetchColumn() !== false;
+    }
+
     /**
      * One page of the catalog, most recently updated first: each project with
      * its active and latest scan and its row counts. Up to one row past
@@ -214,7 +230,7 @@ final readonly class ProjectRepository
      *
      * @return list<array<string, mixed>>
      */
-    public function catalogPage(int $limit, int $offset): array
+    public function catalogPage(int $limit, int $offset, ?string $root = null): array
     {
         $statement = $this->pdo->prepare(
             'SELECT p.id, p.name, p.root_realpath, p.active_scan_id, p.created_at, p.updated_at, ' .
@@ -229,8 +245,12 @@ final readonly class ProjectRepository
             'LEFT JOIN scans latest ON latest.id = (SELECT s.id FROM scans s WHERE s.project_id = p.id ' .
             // Within one second, the order the scans were made in: their ids are hashes.
             'ORDER BY s.started_at DESC, s.rowid DESC LIMIT 1) ' .
+            ($root === null ? '' : 'WHERE p.root_realpath = :root ') .
             'ORDER BY p.updated_at DESC, p.id ASC LIMIT :limit OFFSET :offset',
         );
+        if ($root !== null) {
+            $statement->bindValue(':root', $root);
+        }
         $statement->bindValue(':limit', $limit + 1, PDO::PARAM_INT);
         $statement->bindValue(':offset', $offset, PDO::PARAM_INT);
         $statement->execute();
@@ -326,5 +346,15 @@ final readonly class ProjectRepository
         $value = $this->column($id, $column);
 
         return is_string($value) && $value !== '' ? $value : null;
+    }
+
+    /** Strict imports have lost fact attributes even when exported again. */
+    public function isStrictBundle(string $id): bool
+    {
+        if (!str_starts_with($id, 'bundle:')) {
+            return false;
+        }
+        $config = $this->config($id);
+        return ($config['imported'] ?? false) === true && ($config['redaction'] ?? null) === 'strict';
     }
 }

@@ -139,7 +139,7 @@ async function write(io: Port, q: NotesAsk): Promise<void> {
   if (parsed?.status === 'no-binary') return disable(io)
   if (parsed?.status === 'error' && parsed.code === BUSY_CODE) return say(io, BUSY_SAID, 'alert')
   await ask(io, null)
-  if (parsed?.status !== 'ok' || parsed.executed !== true) return say(io, parsed?.status === 'refused' ? `✗ ${parsed.reason ?? 'knossos refused it'}` : '✗ knossos said nothing', 'alert')
+  if (parsed?.status !== 'ok' || parsed.executed !== true) return say(io, parsed?.status === 'refused' ? `✕ ${parsed.reason ?? 'knossos refused it'}` : '✕ knossos said nothing', 'alert')
   mod.notes.version += 1
   await request(io, 'notes')
   await say(io, doneSaid(q), 'ok')
@@ -147,8 +147,8 @@ async function write(io: Port, q: NotesAsk): Promise<void> {
 
 /** The footer's word for an answer that is neither done nor busy. */
 const failedSaid = (a: { status: string; reason?: string } | null): string => {
-  if (a?.status === 'unscanned') return "✗ this project isn't scanned yet; r rescans it"
-  return a?.status === 'refused' ? `✗ ${a.reason ?? 'knossos refused it'}` : '✗ knossos said nothing'
+  if (a?.status === 'unscanned') return "✕ this project isn't scanned yet; r rescans it"
+  return a?.status === 'refused' ? `✕ ${a.reason ?? 'knossos refused it'}` : '✕ knossos said nothing'
 }
 
 /** `z`: every note is written to knossos-notes.json in the project root, at once, on a timer. */
@@ -203,7 +203,7 @@ async function importWrite(io: Port): Promise<void> {
   const hash = (await io.state.view.read()).notesImport?.sha256
   if (hash === undefined) {
     await io.state.view.update((v): KnossosView => ({ ...v, notesImport: null }))
-    return say(io, '✗ preview the file again with i', 'alert')
+    return say(io, '✕ preview the file again with i', 'alert')
   }
   const parsed = parseNotesImport(await wrapper(io, 'notes-import', importArgs(hash), WRITE_TIMEOUT_MS, root))
   // A write that did not happen leaves the card to answer y again.

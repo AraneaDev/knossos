@@ -25,6 +25,29 @@ CLI execution failures use exit code `2` and a stable diagnostic prefix. MCP
 tool errors carry the same family in structured content. Details after the
 prefix are explanatory and may vary by operating system or SQLite version.
 
+## Recovering a search
+
+In the Claude pane, terminal and browser, the affected view names the
+limitation. Click its action or use Tab and Shift-Tab to focus it, then Enter
+to activate it. A complete answer needs no recovery action.
+
+- **Retry** repeats the affected read with the same scope and limits. If a
+  refresh failed, the view keeps the previous evidence and shows its age
+  when known. A result from an earlier graph is marked as such. Pressing
+  Retry again while the same request is running does not queue another read.
+- **Refresh** requests a scan for a stale snapshot. A refused root needs
+  separate confirmation before Knossos can scan it. The action is unavailable
+  while a scan runs.
+- **Correct input** opens the finder for a missing or ambiguous name. If a
+  session brief reports a missing root directory, choose an existing directory
+  before trying to scan or allow it.
+
+A partial result can still contain useful evidence. An inconclusive search
+does not establish that there are no matches. A display count describes
+what fits in the preview. Neither a limitation nor a retry increases the
+deadline or depth, widens filters or permissions, installs software, or
+overrides a choice to skip scans. A larger search needs a separate request.
+
 ## Worker request batching
 
 The limits in the `worker_execution` block are per request, not per project: a
@@ -46,11 +69,10 @@ because they differ per language and the byte budget can differ per scan:
   at. Lower than `source_bytes` means at least one batch overflowed and was
   re-split; see below.
 
-The default is 400 files and 4 MB per request. TypeScript uses a much larger
-file cap (2,000), because it rebuilds and re-checks a whole `ts.Program` on every
-request (a cost set by the program, however many files the request named), so
-splitting its work repeats the expensive part. Its byte budget is 3 MB, and so is
-Rust's.
+PHP and Python start at 400 files and 1.8 MB per request. Rust starts at 400
+files and 720 KB. These budgets reduce retries on projects with dense output.
+TypeScript starts at 2,000 files and 3 MB because it rebuilds and re-checks a
+whole `ts.Program` on every request. Splitting its work repeats that cost.
 
 ### Adaptive budgets
 

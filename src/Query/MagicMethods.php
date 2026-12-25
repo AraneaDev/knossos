@@ -75,7 +75,7 @@ final class MagicMethods
      * @param array<string, array{0: string, 1: string}> $magic method id => its PHP type's id and its canonical name
      * @return array<string, list<string>> method id => stand-in ids
      */
-    public static function forMethods(PDO $pdo, string $projectId, array $magic): array
+    public static function forMethods(PDO $pdo, string $projectId, array $magic, ?RequestBudget $budget = null): array
     {
         if ($magic === []) {
             return [];
@@ -83,11 +83,11 @@ final class MagicMethods
         $sql = 'SELECT e.source_id, e.target_id, m.canonical_name FROM edges e INDEXED BY edges_project_source_idx JOIN nodes m ON m.id = e.target_id '
             . "WHERE e.project_id = ? AND e.kind = 'contains' AND m.kind = 'method' AND e.source_id IN (%s)";
         $members = [];
-        foreach (ChunkedInQuery::rows($pdo, $sql, array_values(array_unique(array_column($magic, 0))), [$projectId], mode: PDO::FETCH_NUM) as [$type, $member, $name]) {
+        foreach (ChunkedInQuery::rows($pdo, $sql, array_values(array_unique(array_column($magic, 0))), [$projectId], mode: PDO::FETCH_NUM, stopReason: $budget?->checkpoint()) as [$type, $member, $name]) {
             $members[(string) $type][(string) $member] = (string) $name;
         }
 
-        return self::standIns($pdo, $projectId, $magic, $members);
+        return self::standIns($pdo, $projectId, $magic, $members, $budget);
     }
 
     /**
@@ -108,9 +108,9 @@ final class MagicMethods
      * @param array<string, array<string, string>> $members type id => method id => canonical name
      * @return array<string, list<string>>
      */
-    private static function standIns(PDO $pdo, string $projectId, array $magic, array $members): array
+    private static function standIns(PDO $pdo, string $projectId, array $magic, array $members, ?RequestBudget $budget = null): array
     {
-        $makers = self::instanceMakers($pdo, $projectId, array_values(array_unique(array_column($magic, 0))));
+        $makers = self::instanceMakers($pdo, $projectId, array_values(array_unique(array_column($magic, 0))), $budget);
         $found = [];
         foreach ($magic as $method => [$type, $name]) {
             $others = array_map('strval', array_keys(array_filter(
@@ -140,17 +140,17 @@ final class MagicMethods
      * @param list<string> $types
      * @return array<string, list<string>> type id => source ids
      */
-    private static function instanceMakers(PDO $pdo, string $projectId, array $types): array
+    private static function instanceMakers(PDO $pdo, string $projectId, array $types, ?RequestBudget $budget = null): array
     {
         if ($types === []) {
             return [];
         }
-        $children = EdgeWalk::reach($pdo, $projectId, ['extends'], Direction::Incoming, $types, self::MAX_DEPTH);
+        $children = EdgeWalk::reach($pdo, $projectId, ['extends'], Direction::Incoming, $types, self::MAX_DEPTH, budget: $budget);
         $kinds = "'" . implode("', '", self::INSTANCE_EDGE_KINDS) . "'";
         $sql = "SELECT target_id, source_id FROM edges INDEXED BY edges_project_target_idx WHERE project_id = ? AND kind IN ({$kinds}) AND target_id IN (%s)";
         $all = array_values(array_unique([...$types, ...array_merge(...array_values($children) ?: [[]])]));
         $sources = [];
-        foreach (ChunkedInQuery::rows($pdo, $sql, $all, [$projectId], mode: PDO::FETCH_NUM) as [$target, $source]) {
+        foreach (ChunkedInQuery::rows($pdo, $sql, $all, [$projectId], mode: PDO::FETCH_NUM, stopReason: $budget?->checkpoint()) as [$target, $source]) {
             $sources[(string) $target][(string) $source] = true;
         }
         $makers = [];

@@ -1,21 +1,20 @@
 /**
  * The stat tiles across the top of the Overview: one figure per tile with
- * its label under it, the figure in the text colour unless it deviates
+ * its label over it, the figure in the text colour unless it deviates
  * (cycles and diagnostics in `warning`, policy violations in `error`, drifted
  * files in the accent), how it moved since the previous snapshot beside it
- * (`▲3`), and a sparkline in the accent inside the tile when it has room and
+ * (`+3`), and a sparkline in the accent inside the tile when it has room and
  * the series moves over five points or more.
  *
- * Pure. Medium and wide, the tiles are cells of one framed band, a faint
- * rule between them, spread evenly across the pane; when they do not fit on
+ * Pure. Medium and wide, each tile is a filled block with a coloured edge,
+ * spread evenly across the pane; when they do not fit on
  * one line they wrap onto as few as hold them, the same number on each.
  * Narrow, they collapse to a summary line (`9,008 components  2 cycles ...`),
  * wrapped.
  */
-import { FRAME } from './cards'
 import type { Block, Section } from './cards'
-import { ACCENT, FLASH_BG, HEADING, STATUS_COLOURS } from './palette'
-import { wrapGroups } from './rows'
+import { ACCENT, CARD_BG, FLASH_BG, HEADING, STATUS_COLOURS, TITLE } from './palette'
+import { segmentsWidth, tinted, wrapGroups } from './rows'
 import { cells, padEnd, spaces } from './text'
 import type { Row, Segment } from './types'
 import type { Tier } from './table'
@@ -31,7 +30,7 @@ export type StatTone = 'warn' | 'alert' | 'accent'
  * `delta` is how the figure moved since the previous snapshot; `worse` says
  * the figure is a status (cycles, dead code, diagnostics), so a rise is drawn
  * in its warning colour and a fall in its success colour; a figure that is
- * not a status keeps its delta dim. `hue` colours the figure while it has
+ * not a status keeps its delta dim. `hue` colours the edge while it has
  * no tone. `note` is a second figure, dim after the figure and its delta
  * (`28 +6 inferred`): shown where it fits, the first thing to go when the
  * tiles are short of room, before they wrap or cut.
@@ -43,23 +42,26 @@ export type Stat = { key: string; label: string; value: string; hue?: string; to
 export const TREND_MIN_POINTS = 5
 /** The most points a tile's sparkline draws, the newest. */
 const TREND_MAX_POINTS = 20
-/** The rule between two tiles: a space, the rule, a space. */
-const DIVIDER = 3
+/** The bare cells between two tiles. */
+const DIVIDER = 2
+/** The cells a tile's text stands in from its edge, and what it keeps free at its right. */
+const PAD = 3
+const PAD_END = 1
 
 /** Whether a series is worth drawing: long enough, and not flat. */
 export const moves = (values: number[] | undefined): values is number[] =>
   values !== undefined && values.length >= TREND_MIN_POINTS && Math.min(...values) !== Math.max(...values)
 
-/** A tile's figure as a segment: bold, in its tone's colour, else its hue, else the text colour. */
+const toneInk = (tone: StatTone): string => (tone === 'accent' ? ACCENT : STATUS_COLOURS[tone])
+
+/** A tile's figure as a segment: bold, in its tone's colour, else the text colour. */
 function figure(stat: Stat): Segment {
-  const color = stat.tone === undefined ? (stat.hue ?? HEADING) : stat.tone === 'accent' ? ACCENT : STATUS_COLOURS[stat.tone]
-  return { text: stat.value, bold: true, color, ...(stat.lit === true ? { bg: FLASH_BG } : {}) }
+  return { text: stat.value, bold: true, color: stat.tone === undefined ? HEADING : toneInk(stat.tone), ...(stat.lit === true ? { bg: FLASH_BG } : {}) }
 }
 
 /** A tile's label: dim, or a pressable when it lists something. */
-function label(stat: Stat, width: number): Segment {
-  const text = padEnd(stat.label, width)
-  return stat.press === undefined ? { text, dim: true } : { text: stat.label, press: { id: stat.press, label: stat.label } }
+function label(stat: Stat, width: number, words = stat.label): Segment {
+  return stat.press === undefined ? { text: padEnd(words, width), dim: true } : { text: words, dim: true, press: { id: stat.press, label: stat.label } }
 }
 
 /**
@@ -85,7 +87,7 @@ function figureWidth(stat: Stat): number {
 const noteWidth = (stat: Stat): number => (stat.note === undefined ? 0 : 1 + cells(stat.note))
 
 /** The fewest cells a tile needs: its label, or its figure with its delta (and its note, `noted`). */
-const need = (stat: Stat, noted = false): number => Math.max(cells(stat.label), figureWidth(stat) + (noted ? noteWidth(stat) : 0))
+const need = (stat: Stat, noted = false): number => PAD + PAD_END + Math.max(cells(stat.label), figureWidth(stat) + (noted ? noteWidth(stat) : 0))
 
 /**
  * How many tiles go on each line of a band `inner` wide, and how wide each
@@ -130,28 +132,35 @@ function figureLine(stat: Stat, width: number): Segment[] {
   return [...lead, { text: spaces(width - used - cells(glyphs)) }, { text: glyphs, color: ACCENT }]
 }
 
-/** The tiles as one framed band `width` wide: a line of figures and a line of labels per line of tiles. */
-function bandRows(stats: Stat[], width: number): Row[] {
-  const inner = width - 4
-  const { per, widths } = tileSlots(stats, inner)
-  const rows: Row[] = [{ key: 'tiles-top', segments: [{ text: `╭${'─'.repeat(Math.max(0, width - 2))}╮`, color: FRAME }] }]
-  for (let start = 0, line = 0; start < stats.length; start += per, line++) {
-    const tiles = stats.slice(start, start + per)
-    if (line > 0) rows.push(framed(`tiles-gap-${line}`, [{ text: spaces(inner) }]))
-    const join = (parts: Segment[][]): Segment[] => parts.flatMap((part, i) => (i === 0 ? part : [{ text: ' │ ', color: FRAME }, ...part]))
-    const fill = (used: number): Segment[] => (used < inner ? [{ text: spaces(inner - used) }] : [])
-    const figures = join(tiles.map((t, i) => figureLine(t, widths[i]!)))
-    const labels = join(tiles.map((t, i) => [label(t, widths[i]!), ...(t.press === undefined ? [] : [{ text: spaces(widths[i]! - cells(t.label)) }])]))
-    const used = (segments: Segment[]) => segments.reduce((n, s) => n + cells(s.text), 0)
-    rows.push(framed(`tiles-${line}-value`, [...figures, ...fill(used(figures))]))
-    rows.push(framed(`tiles-${line}-label`, [...labels, ...fill(used(labels))]))
-  }
-  rows.push({ key: 'tiles-end', segments: [{ text: `╰${'─'.repeat(Math.max(0, width - 2))}╯`, color: FRAME }] })
-  return rows
+/** One row of a tile `width` wide on the panel's ground, its edge in the tile's colour. */
+function tileRow(stat: Stat, segments: Segment[], width: number): Segment[] {
+  const edge = stat.tone === undefined ? (stat.hue ?? TITLE) : toneInk(stat.tone)
+  const used = PAD + segmentsWidth(segments)
+  return tinted([{ text: '▎', color: edge }, { text: spaces(PAD - 1) }, ...segments, ...(used < width ? [{ text: spaces(width - used) }] : [])], CARD_BG)
 }
 
-/** A band row inside its frame. */
-const framed = (key: string, segments: Segment[]): Row => ({ key, segments: [{ text: '│ ', color: FRAME }, ...segments, { text: ' │', color: FRAME }] })
+/**
+ * The tiles `width` wide: each a filled block with its label over its
+ * figure, {@link DIVIDER} cells apart, and a blank row between two lines of
+ * them. With `air`, each has a blank row of its own ground around and between
+ * the two.
+ */
+function bandRows(stats: Stat[], width: number, air: boolean): Row[] {
+  const { per, widths } = tileSlots(stats, width)
+  const rows: Row[] = []
+  for (let start = 0, line = 0; start < stats.length; start += per, line++) {
+    const tiles = stats.slice(start, start + per)
+    if (line > 0) rows.push({ key: `tiles-gap-${line}`, segments: [{ text: spaces(width) }] })
+    const row = (name: string, draw: (stat: Stat, room: number) => Segment[]): Row => {
+      const segments = tiles.flatMap((stat, i) => [...(i === 0 ? [] : [{ text: spaces(DIVIDER) }]), ...tileRow(stat, draw(stat, widths[i]! - PAD - PAD_END), widths[i]!)])
+      const used = segmentsWidth(segments)
+      return { key: `tiles-${line}-${name}`, segments: used < width ? [...segments, { text: spaces(width - used) }] : segments }
+    }
+    const gap = (name: string): Row[] => (air ? [row(name, () => [])] : [])
+    rows.push(...gap('above'), row('label', (stat, room) => [label(stat, room, stat.label.toUpperCase())]), ...gap('between'), row('value', figureLine), ...gap('below'))
+  }
+  return rows
+}
 
 /** The narrow summary line: each figure, then its label and its note (when the line has room for it), wrapped. */
 function lineRows(stats: Stat[], width: number): Row[] {
@@ -166,20 +175,20 @@ function lineRows(stats: Stat[], width: number): Row[] {
   return wrapGroups('tiles-line', groups, width, 3, 0)
 }
 
-/** The tiles at `width` for `tier`: the framed band, or the summary line when narrow. */
-export function tileRows(stats: Stat[], width: number, tier: Tier): Row[] {
+/** The tiles at `width` for `tier`: filled blocks, with `air` where there is room to spare, or the summary line when narrow. */
+export function tileRows(stats: Stat[], width: number, tier: Tier, air = false): Row[] {
   if (stats.length === 0) return []
-  return tier === 'narrow' ? lineRows(stats, width) : bandRows(stats, width)
+  return tier === 'narrow' ? lineRows(stats, width) : bandRows(stats, width, air)
 }
 
-/** The tiles as a block across the pane: drawn bare, since the band is its own frame. Null with no figures to show. */
+/** The tiles as a block across the pane: drawn bare, since each tile is a panel of its own. Null with no figures to show. */
 export function tilesBlock(stats: Stat[], tier: Tier): Block {
   return {
     key: 'tiles',
-    // The band frames itself, inside the pane's margin: `inner` is the width between the margins.
+    // `inner` is the width between the pane's margins.
     make: (inner): Section | null => {
       const rows = tileRows(stats, inner, tier)
-      return rows.length === 0 ? null : { key: 'tiles', title: '', bare: true, body: rows }
+      return rows.length === 0 ? null : { key: 'tiles', title: '', bare: true, body: rows, roomy: tileRows(stats, inner, tier, true) }
     },
   }
 }

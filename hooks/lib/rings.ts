@@ -156,7 +156,7 @@ function memberGrid(ring: Ring, at: number, room: number, selected: number, hues
   }
   // Each line opens with the cell before its first mark, and every cell after the first has one in its gap: the marked
   // component's `›` stands there, as a table's marker stands before a row's mark, and no column moves for it.
-  const marked = (i: number): Segment => (i < shown.length && at + window.start + i === selected ? { text: '›', color: ACCENT, bold: true } : { text: ' ' })
+  const marked = (i: number): Segment => (i < shown.length && at + window.start + i === selected ? { text: '▎', color: ACCENT, bold: true } : { text: ' ' })
   const lines: Segment[][] = []
   pieces.forEach((piece, i) => {
     if (i % per === 0) lines.push([marked(i)])
@@ -168,9 +168,9 @@ function memberGrid(ring: Ring, at: number, room: number, selected: number, hues
 }
 
 /** The test files that reach a ring, by file name, as many as fit one line `width` wide, then how many more. */
-function testsLine(ring: Ring, width: number): Segment[] {
+function testsLine(ring: Ring, width: number, partial: boolean): Segment[] {
   if (ring.count === 0) return []
-  if (ring.tests.count === 0) return [mark(REACH.untested, fit(' no test file reaches it', Math.max(0, width - 1)))]
+  if (ring.tests.count === 0) return [mark(REACH.untested, fit(partial ? ' test reach unknown' : ' no test file reaches it', Math.max(0, width - 1)))]
   const lead = `${REACH.tested.glyph} ${plural(ring.tests.count, 'test file', 'test files')}`
   const said = (shown: string[]): string => {
     const rest = ring.tests.count - shown.length
@@ -240,7 +240,7 @@ export function ringRows(input: RingsInput, columns: number, selected: number, o
     const room = width - 4
     if (fill < 1) rows.push(inside(`ring-${index}-standing`, d + 1, state))
     memberGrid(ring, offsets[index]!, room, selected, hues, home).forEach((line, i) => rows.push(inside(`ring-${index}-names-${i}`, d + 1, line, true)))
-    const tests = testsLine(ring, room)
+    const tests = testsLine(ring, room, input.truncated || input.testsPartial === true)
     if (tests.length > 0) rows.push(inside(`ring-${index}-tests`, d + 1, tests))
   }
   const centre = input.centre
@@ -269,7 +269,7 @@ function ringLists(input: RingsInput, columns: number, selected: number, offset:
     const beside = segmentsWidth(head) + PART_GAP + segmentsWidth(state) <= columns
     const rows: Row[] = beside ? [{ key: `ring-${index}-head`, segments: [...head, apart(), ...state] }] : [{ key: `ring-${index}-head`, segments: clip(head, columns) }, { key: `ring-${index}-standing`, segments: clip([bodyIndent(PART_GAP), ...state], columns) }]
     memberGrid(ring, offsets[index]!, room, selected, hues, input.centre?.boundary ?? null).forEach((line, i) => rows.push({ key: `ring-${index}-names-${i}`, segments: [bodyIndent(1), ...line] }))
-    const tests = testsLine(ring, room)
+    const tests = testsLine(ring, room, input.truncated || input.testsPartial === true)
     if (tests.length > 0) rows.push({ key: `ring-${index}-tests`, segments: [bodyIndent(PART_GAP), ...tests] })
     return rows
   })

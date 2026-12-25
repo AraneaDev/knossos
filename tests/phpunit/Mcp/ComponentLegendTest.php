@@ -171,7 +171,7 @@ final class ComponentLegendTest extends KnossosTestCase
         $node = ['id' => 'symbol_q', 'kind' => 'class', 'canonical_name' => 'Q', 'display_name' => 'Q', 'confidence' => 'certain'];
         $envelope = new ResultEnvelope('p', 's', 'sum', ['items' => [$node, $node]]);
 
-        $compact = $enricher->enrich($envelope, 'find_component', 'compact')->jsonSerialize();
+        $compact = $enricher->enrich($envelope, 'find_component', 'standard')->jsonSerialize();
         assertSame(['Q', 'Q'], $compact['data']['items']);
         assertSame('class', $compact['data']['component_legend']['Q']['kind']);
 
@@ -270,7 +270,7 @@ final class ComponentLegendTest extends KnossosTestCase
     public function testFindComponentCompactCandidatesAreNamesWithResolvableEvidence(): void
     {
         // Drives find_component through the real compact dispatch path
-        // (ToolService::call, default verbosity). Its `components` list entries
+        // (ToolService::call, default response_profile). Its `components` list entries
         // must be hoisted to canonical-name strings resolving in
         // component_legend, and its evidence keeps component_id with the name
         // reference added beside it.
@@ -342,7 +342,7 @@ final class ComponentLegendTest extends KnossosTestCase
         $package = ['id' => 'symbol_' . str_repeat('2', 64), 'kind' => 'package', 'canonical_name' => 'core.auth'];
         $envelope = new ResultEnvelope('p', 's', 'sum', ['items' => [$module, $package]], [['dependant_id' => $package['id'], 'path' => 'x']]);
 
-        $entry = $enricher->enrich($envelope, 'impact_analysis', 'compact')->jsonSerialize()['evidence'][0];
+        $entry = $enricher->enrich($envelope, 'impact_analysis', 'standard')->jsonSerialize()['evidence'][0];
 
         assertSame('symbol_' . str_repeat('2', 64), $entry['dependant_id']);
         assertSame('core.auth (package)', $entry['dependant']);

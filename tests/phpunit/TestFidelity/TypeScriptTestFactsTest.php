@@ -36,6 +36,7 @@ final class TypeScriptTestFactsTest extends KnossosTestCase
         . "  load(): Row { throw new Error(); }\n"
         . "  fetch(): Promise<Row> { throw new Error(); }\n"
         . "  both(): Row & Stamp { throw new Error(); }\n"
+        . "  find(): Row | Stamp { throw new Error(); }\n"
         . "  list(): Row[] { throw new Error(); }\n"
         . "  count(): number { return 0; }\n"
         . "}\n";
@@ -140,12 +141,17 @@ final class TypeScriptTestFactsTest extends KnossosTestCase
             "vi.spyOn(repo, 'both').mockImplementation(() => ({ id: 'a', status: 'open', at: 1 }));",
             "vi.spyOn(repo, 'both').mockImplementation(() => ({ id: 'a', status: 'open' }));",
             "vi.spyOn(repo, 'load').mockImplementation(() => { return; });",
+            "vi.spyOn(repo, 'find').mockImplementation(() => { const id = 'a'; return { id, status: 'open' }; });",
+            "vi.spyOn(repo, 'find').mockImplementation(() => { const at = 1; return { at }; });",
+            "vi.spyOn(repo, 'find').mockImplementation(() => { const at = 'now'; return { at }; });",
+            "vi.spyOn(repo, 'find').mockImplementation(() => ({ ...loose }));",
         ]);
 
         assertSame([
             5 => true, 6 => true, 7 => false, 8 => true, 9 => false, 10 => false, 11 => true,
             12 => 'unknown', 13 => true, 14 => false, 15 => 'unknown', 16 => true, 17 => false,
             18 => false, 19 => 'unknown', 20 => true, 21 => false, 22 => 'unknown',
+            23 => true, 24 => true, 25 => false, 26 => 'unknown',
         ], $answers);
     }
 

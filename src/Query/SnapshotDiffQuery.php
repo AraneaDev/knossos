@@ -6,20 +6,15 @@ namespace Knossos\Query;
 
 use Closure;
 use InvalidArgumentException;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Store\SnapshotBounds;
 use Knossos\Store\SnapshotFacts;
+use Knossos\Store\SqliteValues;
 use PDO;
 
-/**
- * Architectural changes between two snapshots: `snapshot_diff`.
- *
- * Compares two graphs one table at a time and one row at a time, keeping
- * a hash and a few fields of each row, so a diff never holds two whole
- * graphs, nor two whole tables, at once. Release
- * notes in `architecture_trends` are built from the same diff, so the two
- * cannot count a change differently.
- */
+/** Stream snapshot changes for snapshot_diff and architecture_trends release notes. */
 final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
 {
     private SnapshotResolver $snapshots;
@@ -46,13 +41,8 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
         $fromFiles = self::all($from['each'], 'files');
         $toFiles = self::all($to['each'], 'files');
 
-        // Pass one compares slim rows: a hash of each row and the few fields
-        // the counts, moves, confidence changes and rename candidates read.
-        // It counts every change but keeps only the first $maxChanges of each
-        // kind, all a result can report, and tallies confidence as it goes:
-        // the whole rows of both graphs, about 6 KB a row, ran the core out of
-        // memory on a large project. Pass two reads whole rows back only for
-        // the changes this result reports.
+        // Count all changes on slim rows and load full rows only for the
+        // displayed page. Two full graphs can exceed the memory budget.
         $confidence = ['raised' => 0, 'lowered' => 0];
         $rawDiffs = [];
         foreach (self::TABLE_MAP as $section => [$table, $key]) {
@@ -83,8 +73,7 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
                 $take($section, $table, 'moved');
             }
         }
-        // A component in another file is a move, reported under `moved` after
-        // every section with every field that changed, and not under `changed`.
+        // Component moves follow every other section.
         $take('components', 'nodes', 'moved');
 
         $whole = $this->wholeRows($from['each'], $to['each'], $picked);
@@ -113,28 +102,40 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
         $sections['components']['rename_candidates'] = array_slice($renameCandidates, 0, $taken);
         $sections['components']['counts']['rename_candidates'] = $renameCount;
         $truncated = $truncated || $taken < $renameCount;
-        // The graph's own overflow, apart from the findings': a reader that prints only the changes asks this one.
         $changesTruncated = $truncated;
 
-        // What is left of the budget after the graph's changes; findings are not graph facts, so they stay out of the totals above.
         $findings = TestFindingsDiff::of($this->pdo, $project, $from['metadata']['scan_id'], $to['metadata']['scan_id'], max(0, $remaining - $taken));
         $truncated = $truncated || $findings['truncated'];
 
-        return new ResultEnvelope(
+        $ranked = ['changes.components.rename_candidates' => $renameCandidates] + ($findings['ranked'] ?? []);
+        $presentation = [];
+        foreach ($sections as $name => $section) {
+            foreach ($rawDiffs[$name]['observed'] ?? [] as $kind => $ids) {
+                $ranked["changes.$name.$kind"] = $ids;
+            }
+            $presentation += QueryCoverage::lists($section, $section['counts'], "changes.$name.");
+        }
+        $testFindings = $findings['section'];
+        $testAnswer = isset($testFindings['counts']) ? Answer::complete() : Answer::notEvaluated('findings_not_recorded');
+        $presentation += QueryCoverage::lists($testFindings, $testFindings['counts'] ?? [], 'test_findings.');
+        return ResultFactory::analysis(
             $projectId,
             $to['metadata']['scan_id'],
             sprintf('Compared snapshots with %d added, removed, changed, or moved fact%s.', $total, $total === 1 ? '' : 's'),
             ['from' => $from['metadata'], 'to' => $to['metadata'], 'changes' => $sections, 'confidence_changes' => $confidence, 'test_findings' => $findings['section'],
+                'sections' => ['changes' => Answer::complete()->jsonSerialize(), 'test_findings' => $testAnswer->jsonSerialize()],
                 'suppressions_invalid' => $findings['suppressions_invalid'],
                 'bounds' => ['max_changes' => $maxChanges, 'reported_changes' => $maxChanges - $remaining, 'total_changes' => $total, 'changes_truncated' => $changesTruncated]],
             warnings: ['Rename candidates are conservative exact kind/display-name heuristics, not proven identity.'],
             truncated: $truncated,
+            answer: Answer::aggregate([Answer::complete(), $testAnswer]),
+            presentation: $presentation,
+            ranked: $ranked,
+            bounds: ['max_changes' => $maxChanges],
         );
     }
 
-    /**
-     * The sections a diff reports, each with its table and the column that identifies a row (none for a membership, which is its pair).
-     */
+    /** Each section names its table and row identifier, or null for a membership pair. */
     private const TABLE_MAP = [
         'components' => ['nodes', 'id'],
         'boundaries' => ['boundaries', 'id'],
@@ -259,13 +260,9 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
     }
 
     /**
-     * Compare two slim fact sets into added, removed, and changed records.
-     *
-     * Every change is counted, the first `$limit` of each kind kept. A
-     * component that changed file is `moved` rather than `changed`, and every
-     * added and removed component is kept whole besides, for the rename
-     * candidates. Confidence changes of components and roles are tallied into
-     * `$confidence`.
+     * Count all changes, keeping each kind up to the limit. Moving files
+     * counts as a move. Keep all additions and removals for rename matching
+     * and tally changes in component and role confidence.
      *
      * @param array<string, array<string, mixed>> $before
      * @param array<string, array<string, mixed>> $after
@@ -305,14 +302,17 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
     }
 
     /**
-     * Count one change of `$kind`, and keep it while fewer than `$limit` are kept.
-     *
+     * Retain ranked identities up to the page quota and hydrate only displayed changes.
      * @param array<string, mixed> $diff
      * @param array<string, mixed> $entry
      */
     private static function keep(array &$diff, string $kind, array $entry, int $limit): void
     {
-        ++$diff['counts'][$kind];
+        if (++$diff['counts'][$kind] <= 100000) {
+            $diff['observed'][$kind][] = $entry['id'];
+        } else {
+            unset($diff['observed'][$kind]);
+        }
         if (count($diff[$kind]) < $limit) {
             $diff[$kind][] = $entry;
         }
@@ -335,13 +335,9 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
     }
 
     /**
-     * The edges, slim, in one flat array ordered by relationship (kind,
-     * source, target) and then by position: each key is the relationship,
-     * a separator no id holds, the file, the zero-padded line and the id, so
-     * one sort puts every relationship's edges together in position order.
-     * A value is a list: id, file, line, confidence, a hash of the whole row
-     * and one of everything but where it is written. Nested per relationship,
-     * as it once was, an edge cost about a kilobyte.
+     * Sort flat keys by relationship (kind, source, target), file, line and id.
+     * Each value holds id, file, line, confidence and hashes with and without position.
+     * Both hashes describe the collapsed edge, excluding private list_usages coordinates.
      *
      * @param Closure(string, Closure(array<string, mixed>): void): void $each
      * @return array<string, list<mixed>>
@@ -351,6 +347,9 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
         $flat = [];
         $each('edges', static function (array $row) use (&$flat): void {
             $row = self::normalized($row);
+            if (isset($row['attributes_json']) && str_contains($row['attributes_json'], '"_call_sites"')) {
+                $row['attributes_json'] = SqliteValues::json(self::decode($row['attributes_json']));
+            }
             $key = $row['kind'] . "\0" . $row['source_id'] . "\0" . $row['target_id'] . self::GROUP_END
                 . ($row['file_id'] ?? '') . "\0" . sprintf('%011d', (int) ($row['start_line'] ?? 0)) . "\0" . $row['id'];
             $flat[$key] = [

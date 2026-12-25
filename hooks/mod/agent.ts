@@ -2,6 +2,7 @@
  * What the model is told: the note on a Read or an edit, the note after a
  * turn and after a commit, and how a note is delivered.
  */
+import { coverageCaption, retryGuidance, snapshotCaution } from '../lib/coverage'
 import { commitNote, cyclesSinceStart, REFLOG_READ, stillReported } from '../lib/agent'
 import { unreadablePolicies } from '../lib/policies'
 import { betweenTypes } from '../lib/envelopes'
@@ -74,7 +75,7 @@ export async function commitNoteFor(io: Port, loop: string): Promise<string | nu
   const key = `${loop}\u0000${note}`
   if (mod.agent.commitNoted.has(key) || !takeNoteSlot(loop)) return null
   mod.agent.commitNoted.add(key)
-  return note
+  return snapshotCaution(d) + note
 }
 
 /**
@@ -102,7 +103,10 @@ export function turnEndNote(parsed: TurnBrief, cd: string | null, debug: (line: 
     parts.push(tests.text)
     for (const t of tests.tests) mod.agent.testsNamed.add(t)
   }
-  return parts.length === 0 ? null : parts.join('\n\n')
+  const coverage = coverageCaption(parsed.sections?.tests, parsed.presentation?.tests)
+  if (coverage) parts.unshift([`Test search · ${coverage}`, retryGuidance(parsed.sections?.tests)].filter(Boolean).join(' · '))
+  if (parsed.freshness?.state === 'stale') parts.push('Refresh the graph only if a scan is allowed.')
+  return parts.length === 0 ? null : snapshotCaution(parsed) + parts.join('\n\n')
 }
 
 /**
@@ -177,7 +181,7 @@ export async function noteEdit(io: Port, reported: string, base: string | null):
   mod.turn.base ??= base
   await keepEdit(io, relative)
   const entry = fanInIndex(current).get(relative)
-  return entry === undefined || entry.dependent_files < mod.session.threshold ? null : { text: editNote(entry), path: relative }
+  return entry === undefined || entry.dependent_files < mod.session.threshold ? null : { text: snapshotCaution(current ?? {}) + editNote(entry), path: relative }
 }
 
 /**
@@ -219,7 +223,7 @@ export async function noteRead(io: Port, reported: string, loop: string): Promis
     for (const b of note.ruled) mod.agent.ruled.add(`${prefix}${b}`)
   }
   if (line !== null) mod.agent.testNoted.add(`${prefix}${relative}`)
-  return [note?.text ?? null, line].filter(t => t !== null).join(' ')
+  return snapshotCaution(d) + [note?.text ?? null, line].filter(t => t !== null).join(' ')
 }
 
 /** The fan-in and policy note for `relative` in the loop `prefix` names, or null when there is nothing new to say. */

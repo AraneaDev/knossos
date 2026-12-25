@@ -112,6 +112,36 @@ final readonly class FileFanInQuery extends AbstractArchitectureQueryService
      */
     private function select(string $projectId, ?array $paths, int $threshold, int $cap): array
     {
+        $rows = $this->counts($projectId, $paths, $threshold, $cap);
+        foreach ($this->dependentBoundaries($projectId, array_map('strval', array_keys($rows))) as $path => $names) {
+            $rows[$path]['boundaries'] = $names;
+        }
+        return $rows;
+    }
+
+    /**
+     * Count distinct dependents without reading boundary labels for risk ranking.
+     * @param list<string> $paths
+     * @return array<string,int>
+     */
+    public function countsForPaths(string $projectId, array $paths): array
+    {
+        $counts = array_fill_keys($paths, 0);
+        if ($paths !== []) {
+            foreach ($this->counts($projectId, $paths, 1, count($paths)) as $path => $row) {
+                $counts[$path] = $row['dependent_files'];
+            }
+        }
+        return $counts;
+    }
+
+    /**
+     * One grouped query shared by labelled reports and counts alone.
+     * @param list<string>|null $paths
+     * @return array<string, array{path: string, dependent_files: int, boundaries: list<string>}>
+     */
+    private function counts(string $projectId, ?array $paths, int $threshold, int $cap): array
+    {
         $kinds = implode(',', array_fill(0, count(self::IMPACT_EDGE_KINDS), '?'));
         // Every file reads the project's edges once, through the kind index.
         // A few files read their own: each file, its components, and the edges
@@ -143,9 +173,6 @@ final readonly class FileFanInQuery extends AbstractArchitectureQueryService
         $rows = [];
         foreach ($statement->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             $rows[(string) $row['path']] = ['path' => (string) $row['path'], 'dependent_files' => (int) $row['dependent_files'], 'boundaries' => []];
-        }
-        foreach ($this->dependentBoundaries($projectId, array_map('strval', array_keys($rows))) as $path => $names) {
-            $rows[$path]['boundaries'] = $names;
         }
         return $rows;
     }

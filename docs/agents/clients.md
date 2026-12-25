@@ -2,13 +2,19 @@
 
 Knossos is an MCP server first, so any client that speaks MCP over stdio can
 use its tools. This page registers it with Codex and with a client that reads
-the common `mcpServers` shape. The pane, the notes and the session brief are
-Claude Code hooks and run only there; for Claude Code, see
+the common `mcpServers` shape. The pane and automatic session brief
+injection use optional Claude Code hooks. For Claude Code, see
 [installation](../get-started/installation.md) and
 [the plugin](../claude-code/plugin.md).
 
-Every registration below pins the data directory and the roots file, so the
-server, the CLI and any hooks read one graph. See
+Choose `--no-plugin` with `install.sh` to skip Claude Code setup. For an
+installed launcher, use its absolute path as the command and pass `serve`
+as the first argument. The checkout launcher below already includes that
+argument. Codex and generic clients need their own registration. The CLI
+also works on its own.
+
+Use the same data directory and roots file for the server, CLI and hooks.
+A Docker volume has its own graph unless the CLI uses that volume too. See
 [one data directory](../get-started/installation.md#one-data-directory) for
 what goes wrong without it.
 
@@ -47,7 +53,7 @@ codex plugin list
 
 The marketplace is `.agents/plugins/marketplace.json` and the plugin source is
 `plugins/knossos`. Start a new Codex session after installing or updating it.
-The session brief and the pane are Claude Code hooks and do not run in Codex.
+Read the brief as an MCP resource or use the CLI in Codex.
 
 ## Any MCP client
 
@@ -83,3 +89,29 @@ knossos allow-root /absolute/path --execute
 
 Once the server answers, [agent integration](agent-integration.md) covers the
 tools that orient an agent before it greps.
+
+## Check a fresh connection
+
+1. Run `knossos doctor --clients --json` on the host. It checks recognized
+   user registrations. An isolated handshake leaves the live connection
+   unverified. For a missing launcher, see
+   [client repair](../operate/troubleshooting-and-migrations.md#client-repair).
+2. Open a new session in the intended checkout. Check the client's MCP server
+   list and ask it to call Knossos `server_info`. Inspect the actual tool
+   result and compare the version with the CLI. If the server is absent,
+   check the selected profile, workspace trust and registration scope.
+3. Call `list_projects` with the absolute worktree `path`. Confirm the project
+   ID and read `knossos://<project_id>/brief` if the client exposes resources.
+   Compare the identity and freshness with `knossos session-brief /absolute/project`.
+   Confirm the session can run a read such as `test_impact` for a known
+   source file and inspect the returned paths. Hooks and skills are optional.
+
+For a protocol client, read startup instructions from `initialize` on
+`2025-11-25`, then send `notifications/initialized`. On `2026-07-28`, send
+`server/discover` and declare the revision in each request's
+`_meta["io.modelcontextprotocol/protocolVersion"]`. Use `resources/list`
+and `resources/read` on both profiles. Prefer stdio. For loopback HTTP,
+configure a bearer token and exact host and origin lists. Only the older
+profile uses a session ID. Check the
+[HTTP requirements](../operate/http-threat-model.md) for mirrored headers
+and transport limitations.

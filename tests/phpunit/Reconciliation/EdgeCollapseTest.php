@@ -36,6 +36,19 @@ final class EdgeCollapseTest extends KnossosTestCase
 {
     private const OWNER = 'knossos.php:file:src/A.php';
 
+    public function testDistinctEdgesDoNotEachNeedAListAndAnAssociativeRowBeforeCollapse(): void
+    {
+        $collapse = new EdgeCollapse('p', ['src/A.php' => 'file-a']);
+        $edge = self::edge('calls', 1);
+        $before = memory_get_usage();
+        for ($i = 0; $i < 10000; $i++) {
+            $collapse->add($edge, 'S', 'T' . $i, self::OWNER);
+        }
+        $used = memory_get_usage() - $before;
+        assertCount(10000, $collapse->records());
+        self::assertLessThan(5 * 1024 * 1024, $used);
+    }
+
     public function testTwoCallsAtTwoSitesAreOneEdgeWithTheEarliestEvidence(): void
     {
         $records = $this->collapse([

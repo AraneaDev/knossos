@@ -7,11 +7,14 @@ namespace Knossos\Query;
 use Closure;
 use InvalidArgumentException;
 use Knossos\Git\GitHistoryProvider;
+use Knossos\Git\GitTimeout;
 use Knossos\Git\GitWorkingTreeProvider;
+use Knossos\Git\HistoryIndex;
+use Knossos\Result\Answer;
+use Knossos\Result\Presentation;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Scanner\Protocol\RelativePath;
-use Knossos\Store\ChunkedInQuery;
-use Knossos\Store\NodeQueries;
 use Knossos\Store\SharedNodeKinds;
 use PDO;
 use Throwable;
@@ -19,10 +22,7 @@ use Throwable;
 /**
  * Answers what a change can affect, from the graph and from Git.
  *
- * Impact is a conservative static blast radius, deliberately over- rather than
- * under-inclusive, and every answer says so: a dependant listed here may not
- * actually break. Git churn weights the result so the components that also change
- * often surface first.
+ * Git churn prioritizes frequent changes among the possible static dependants.
  */
 final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryService
 {
@@ -41,9 +41,9 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
     /** Most bytes of a Git failure quoted back, which is plenty to name the cause. */
     private const MAX_REASON_BYTES = 500;
 
-    public function __construct(PDO $pdo, ?Closure $clock, private ImpactAnalysisQuery $impactQueries, private ?GitHistoryProvider $gitHistory = null, private ?GitWorkingTreeProvider $gitWorkingTree = null)
+    public function __construct(PDO $pdo, ?Closure $clock, private ImpactAnalysisQuery $impactQueries, private ?GitHistoryProvider $gitHistory = null, private ?GitWorkingTreeProvider $gitWorkingTree = null, ?RequestBudget $budget = null, private ?HistoryIndex $historyIndex = null)
     {
-        parent::__construct($pdo, $clock);
+        parent::__construct($pdo, $clock, $budget);
     }
 
     /**
@@ -62,22 +62,24 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         if ($maxCommits < 1 || $maxCommits > 5000) {
             throw new InvalidArgumentException('max_commits must be between 1 and 5000.');
         }
+        $budget = $this->budget ?? RequestBudget::start($timeoutMs, $this->now(...));
         $project = $this->project($projectId);
-        $impact = $this->impactQueries->impactAnalysis($projectId, $symbol, $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs);
+        $paths = [];
+        $walk = $this->budget === null ? new ImpactAnalysisQuery($this->pdo, $this->clock, $budget) : $this->impactQueries;
+        $impact = $walk->impactAnalysis($projectId, $symbol, $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, paths: $paths);
         $target = $impact->data['target'] ?? null;
         if (!is_array($target)) {
-            // Carry through which failure the underlying resolution hit, so the
-            // machine-readable reason does not report ambiguity for a name that
-            // matched nothing.
             $unmatched = ($impact->data['candidates'] ?? null) === [];
-            return new ResultEnvelope(
+            return ResultFactory::analysis(
                 $projectId,
                 $project['active_scan_id'],
                 $unmatched ? sprintf('No component matched "%s".', $symbol) : 'Change-aware impact requires one unambiguous component.',
                 ['impact' => $impact->data, 'git' => ['available' => false, 'reason' => $unmatched ? 'unmatched_target' : 'ambiguous_target'], 'risk_ranking' => []],
-                $impact->evidence,
-                $impact->warnings,
-                $impact->truncated,
+                evidence: $impact->evidence,
+                warnings: $impact->warnings,
+                truncated: $impact->truncated,
+                answer: $impact->answer,
+                presentation: QueryCoverage::lists($impact->data, prefix: 'impact.') + QueryCoverage::lists(['risk_ranking' => []]),
             );
         }
         $components = [$target['id'] => ['node' => $target, 'distance' => 0, 'path_confidence' => 'certain']];
@@ -86,40 +88,30 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 'node' => $record['node'], 'distance' => $record['distance'], 'path_confidence' => $record['path_confidence'],
             ];
         }
-        $paths = $this->nodePaths(array_keys($components));
-        $gitMetadata = ['available' => false, 'reason' => 'provider_unavailable', 'since_days' => $sinceDays, 'max_commits' => $maxCommits];
-        $history = ['files' => [], 'truncated' => false];
+        $history = HistoryCoverage::read($this->historyIndex, $projectId, $project['root_realpath'], $sinceDays, $maxCommits, $budget, $this->gitHistory, array_values(array_intersect_key($paths, $components)));
+        $gitMetadata = $history->metadata;
         $warnings = $impact->warnings;
-        if ($this->gitHistory !== null) {
-            try {
-                $history = $this->gitHistory->history($project['root_realpath'], $sinceDays, $maxCommits, $timeoutMs);
-                $gitMetadata = [
-                    'available' => true, 'reason' => null, 'since_days' => $sinceDays, 'max_commits' => $maxCommits,
-                    'commits_examined' => $history['commits_examined'], 'truncated' => $history['truncated'],
-                ];
-            } catch (Throwable $error) {
-                $gitMetadata['reason'] = substr($error->getMessage(), 0, self::MAX_REASON_BYTES);
-            }
-        }
         if (!$gitMetadata['available']) {
-            $warnings[] = 'Git change signals were unavailable; static impact is returned with zero change scores: ' . $gitMetadata['reason'];
+            $warnings[] = 'Ranked by static impact only. Git history unavailable (' . $gitMetadata['reason'] . ').';
+        } elseif ($history->reasons() !== []) {
+            $warnings[] = sprintf('Limited Git history (%s). Change counts cover only the observed commits.', implode(', ', $history->reasons()));
         }
         $warnings[] = 'Change frequency and authorship are historical signals, not proof of risk or ownership.';
+        $fanIn = $budget->stopReason() === null
+            ? (new FileFanInQuery($this->pdo))->countsForPaths($projectId, array_values(array_unique(array_intersect_key($paths, $components))))
+            : [];
         $ranking = [];
         foreach ($components as $id => $component) {
             $path = $paths[$id] ?? null;
-            $signal = is_string($path) && isset($history['files'][$path])
-                ? $history['files'][$path]
-                : ['commit_count' => 0, 'authors' => [], 'last_changed_at' => null];
-            // At least 1: impact_analysis stops at max_depth, so the farthest
-            // dependant scores 1 and the target itself max_depth + 1.
+            $signal = $history->signal($path);
+            $commitWeight = $signal['commit_count'] === null ? null : $signal['commit_count'] * 3;
             $staticWeight = $maxDepth + 1 - $component['distance'];
-            $score = ($signal['commit_count'] * 3) + count($signal['authors']) + $staticWeight;
+            $score = ($commitWeight ?? 0) + ($signal['author_count'] ?? 0) + $staticWeight;
             $ranking[] = [
                 'component' => $component['node'], 'relative_path' => $path, 'distance' => $component['distance'],
                 'path_confidence' => $component['path_confidence'], 'change_signals' => $signal,
-                'score' => $score,
-                'factors' => ['commit_weight' => $signal['commit_count'] * 3, 'author_weight' => count($signal['authors']), 'static_proximity_weight' => $staticWeight],
+                'score' => $score, 'reason_code' => 'risk', 'fan_in' => $path === null ? null : ($fanIn[$path] ?? null),
+                'factors' => ['commit_weight' => $commitWeight, 'author_weight' => $signal['author_count'], 'static_proximity_weight' => $staticWeight],
             ];
         }
         usort($ranking, static fn(array $a, array $b): int => ($b['score'] <=> $a['score'])
@@ -134,58 +126,94 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 ];
             }
         }
-        return new ResultEnvelope(
+        $reasons = $impact->answer->reasons ?? throw new \LogicException();
+        $answer = QueryCoverage::search([...$reasons, ...$history->reasons()], true);
+        $summary = sprintf('Ranked %d statically impacted component%s', count($ranking), count($ranking) === 1 ? '' : 's');
+        $summary .= match (true) {
+            !$gitMetadata['available'] => ' by static impact only. Git history ' . $gitMetadata['state'] . '.',
+            $history->reasons() !== [] => sprintf(' with limited Git history (%d of %d days, %s).', $gitMetadata['covered_days'], $sinceDays, implode(', ', $history->reasons())),
+            default => ' with recent Git change signals.',
+        };
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
-            sprintf('Ranked %d statically impacted component%s with recent Git change signals.', count($ranking), count($ranking) === 1 ? '' : 's'),
-            ['target' => $target, 'git' => $gitMetadata, 'risk_ranking' => $ranking, 'static_impact' => $impact->data],
-            $evidence,
-            $warnings,
-            $impact->truncated || $history['truncated'],
+            $summary,
+            [...ChangeImpactReport::recovery($impact->data, $answer), 'target' => $target, 'git' => $gitMetadata, 'risk_ranking' => $ranking, 'static_impact' => $impact->data,
+                'ordering' => [
+                    'mode' => 'risk', 'order' => 'score desc, distance asc, canonical_name asc',
+                    'formula' => '3 * commit_count + author_count + max_depth + 1 - distance',
+                    'context_only' => 'last_changed_at and fan_in (distinct dependent files). Missing counts contribute no points.',
+                ]],
+            evidence: $evidence,
+            warnings: $warnings,
+            truncated: $impact->truncated || ($gitMetadata['available'] && $history->reasons() !== []),
+            historyGeneration: $gitMetadata['generation'],
+            answer: $answer,
+            presentation: QueryCoverage::lists(['risk_ranking' => $ranking]) + QueryCoverage::lists($impact->data, array_map(static fn(array $counts): int => $counts['found'], $impact->presentation), 'static_impact.'),
+            ranked: ['static_impact.dependants' => $impact->ranked['dependants'] ?? $impact->data['dependants']],
+            bounds: $impact->bounds + ['since_days' => $sinceDays, 'max_commits' => $maxCommits],
         );
     }
 
     /**
-     * What a changed file set touches, directly and transitively.
-     *
-     * One impact analysis per direct component, all under one deadline set
-     * before Git is asked. The deadline is checked before each analysis as
-     * well as inside it: past it, an analysis still resolves its component
-     * and builds its answer, which over a thousand components took seconds.
-     * Once it is spent the fan-out stops, and the summary and a warning name
-     * `time_limit` and how many components were read in full; the impacted
-     * components listed are those reached by the ones read.
-     *
-     * `bounds.truncation_reasons` names every bound that cut the answer, as
-     * `test_impact`'s does: `changed_file_limit` and `direct_component_limit`
-     * for a cut change set, what cut an analysis (`time_limit`,
-     * `result_limit`, an edge bound), `time_limit` for a fan-out that stopped,
-     * and `result_limit` for a list cut to `limit`.
-     *
+     * Walk each directly changed component under one deadline shared with Git.
+     * A limit that stops a component walk affects coverage. Cutting the merged
+     * list for display only affects presentation.
      * @param list<string> $files @param list<string> $edgeKinds
      */
     public function changedFilesImpact(string $projectId, array $files = [], bool $workingTree = false, ?string $baseRef = null, int $maxDepth = 4, int $limit = 100, array $edgeKinds = [], string $minConfidence = 'possible', int $timeoutMs = 1000): ResultEnvelope
     {
-        // One deadline shared across the whole request, Git and fan-out alike,
-        // instead of each per-component analysis resetting its own timeout (which
-        // could otherwise multiply into minutes of wall time for a single call).
-        $deadline = $this->now() + ($timeoutMs * 1_000_000);
+        if ($maxDepth < 1 || $maxDepth > 8) {
+            throw new InvalidArgumentException('max_depth must be between 1 and 8.');
+        }
+        if ($limit < 1 || $limit > ImpactAnalysisQuery::MAX_LIMIT) {
+            throw new InvalidArgumentException(sprintf('Limit must be between 1 and %d.', ImpactAnalysisQuery::MAX_LIMIT));
+        }
+        $this->confidenceThreshold($timeoutMs, $minConfidence);
+        self::selectedEdgeKinds($edgeKinds, self::IMPACT_EDGE_KINDS, 'impact');
+        // Git and the whole fan-out share one deadline.
+        $deadline = $this->deadline($timeoutMs);
         $changeSet = $this->changeSet($projectId, $files, $workingTree, $baseRef, $deadline);
         ['project' => $project, 'files' => $files, 'git' => $git, 'direct' => $direct, 'unresolved' => $unresolved] = $changeSet;
         $impacted = [];
+        $overflow = [];
         $entryPoints = [];
         $warnings = [];
         $truncated = $changeSet['truncation_reasons'] !== [];
         $reasons = $changeSet['truncation_reasons'];
+        $searchReasons = $reasons;
         $timedOut = false;
         // The direct components whose impact was read in full.
         $read = 0;
+        $walks = [];
+        $recovery = [];
         foreach ($direct as $node) {
-            if ($this->now() > $deadline) {
+            if ($this->now() > $deadline || $this->budget?->spent() || $this->budget?->fallbackClaimed()) {
                 $timedOut = true;
                 break;
             }
-            $impact = $this->impactQueries->impactAnalysis($projectId, $node['id'], $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, $deadline);
+            $workLimit = $this->budget?->workLimit();
+            if ($workLimit !== null) {
+                $truncated = true;
+                $searchReasons[] = $reasons[] = $workLimit;
+                break;
+            }
+            $walk = $this->impactQueries->impactWalk($projectId, $node['id'], $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, $deadline);
+            $walk->rewind();
+            $walks[] = $walk;
+        }
+        // Release each frontier as soon as its result has been folded into the union.
+        for ($index = 0; isset($walks[$index]); ++$index) {
+            $walk = $walks[$index];
+            unset($walks[$index]);
+            $walk->next();
+            [$impact, $overflowId] = $walk->getReturn();
+            if (isset($impact->data['recovery'])) {
+                $recovery = ['recovery' => $impact->data['recovery']];
+            }
+            if ($overflowId !== null) {
+                $overflow[$overflowId] = $impact->ranked['dependants'][count($impact->data['dependants'])];
+            }
             foreach ($impact->data['dependants'] ?? [] as $record) {
                 $id = $record['node']['id'];
                 if (!isset($impacted[$id]) || self::nearerOrSurer($record, $impacted[$id])) {
@@ -197,10 +225,11 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             }
             $warnings = [...$warnings, ...$impact->warnings];
             $truncated = $truncated || $impact->truncated;
+            array_push($searchReasons, ...($impact->answer->reasons ?? throw new \LogicException()));
             $reasons[] = $impact->data['bounds']['truncation_reason'] ?? null;
             if (($impact->data['bounds']['truncation_reason'] ?? null) === 'time_limit') {
                 $timedOut = true;
-            } else {
+            } elseif ($impact->answer->state !== 'inconclusive') {
                 ++$read;
             }
         }
@@ -208,46 +237,55 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         if ($stopped !== null) {
             $truncated = true;
             $reasons[] = 'time_limit';
+            $searchReasons[] = 'time_limit';
             $warnings[] = $stopped . ': the dependants and entry points of the rest are not listed. Raise timeout_ms to read them all.';
         }
         uasort($impacted, static fn(array $a, array $b): int => ($a['distance'] <=> $b['distance']) ?: ($a['node']['canonical_name'] <=> $b['node']['canonical_name']));
+        $found = count($impacted) + count(array_diff_key($overflow, $impacted));
+        $answer = ChangeImpactReport::answer($searchReasons, $unresolved, $read > 0 || $found > 0);
+        $allImpacted = array_values($impacted + $overflow);
         [$impacted, $cut] = Page::cut(array_values($impacted), $limit);
         $truncated = $truncated || $cut;
         $reasons[] = $cut ? 'result_limit' : null;
         ksort($entryPoints, SORT_STRING);
-        $evidence = array_map(static fn(array $node): array => [
-            'component_id' => $node['id'], 'path' => $node['relative_path'],
-            'start_line' => $node['start_line'], 'end_line' => $node['end_line'],
-        ], array_slice($direct, 0, self::MAX_EVIDENCE));
+        $evidence = self::citations($changeSet['observed']);
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
-            sprintf('Mapped %d changed file%s to %d direct and %d impacted component%s.', count($files), count($files) === 1 ? '' : 's', count($direct), count($impacted), count($impacted) === 1 ? '' : 's')
+            ChangeImpactReport::summary($answer, count($files), count($direct), $found)
                 . ($stopped === null ? '' : ' ' . $stopped . '.'),
-            ['changed_files' => $files, 'unresolved_files' => $unresolved, 'direct_components' => $direct,
+            $data = [...ChangeImpactReport::recovery($recovery, $answer), 'changed_files' => $files, 'unresolved_files' => $unresolved, 'direct_components' => $direct,
                 'impacted_components' => $impacted, 'entry_points' => array_values($entryPoints), 'git' => $git,
                 'bounds' => ['max_files' => self::MAX_FILES, 'max_direct_components' => self::MAX_DIRECT_COMPONENTS, 'limit' => $limit, 'max_depth' => $maxDepth, 'timeout_ms' => $timeoutMs,
                     'truncation_reasons' => array_values(array_unique(array_filter($reasons, static fn(?string $reason): bool => $reason !== null)))]],
-            $evidence,
-            array_values(array_unique($warnings)),
-            $truncated,
+            evidence: array_slice($evidence, 0, self::MAX_EVIDENCE),
+            warnings: array_values(array_unique($warnings)),
+            truncated: $truncated,
+            answer: $answer,
+            presentation: QueryCoverage::lists($data, ['impacted_components' => $found, 'direct_components' => $changeSet['direct_found']])
+                + ['evidence' => Presentation::list($changeSet['direct_found'], min(count($direct), self::MAX_EVIDENCE))],
+            bounds: ChangeImpactReport::bounds($data['bounds']),
+            ranked: ['impacted_components' => $allImpacted, 'direct_components' => $changeSet['observed'], 'evidence' => $evidence],
         );
     }
 
     /**
-     * What review_diff reads of a changed file set: the change set as
-     * {@see self::changedFilesImpact()} maps it, and what depends on it, read
-     * by one walk from all its direct components ({@see ImpactAnalysisQuery::changeReach()})
-     * to `$maxDepth`, every edge of each node read, under one deadline.
-     *
-     * `impacted_components` lists the first `$limit` of the impacted set,
-     * nearest first, then by name and id; the second value is every impacted
-     * id, listed or not, nearest first, for the review to match policies and
-     * cycles against. The impacted set excludes the direct components, which
-     * are the walk's sources. `bounds.truncation_reasons` names only what cut
-     * the reading (the change set's limits, `time_limit`), never the list.
-     *
+     * Cite each observed component in producer order before the display cut.
+     * @param list<array<string, mixed>> $nodes
+     * @return list<array<string, mixed>>
+     */
+    private static function citations(array $nodes): array
+    {
+        return array_map(static fn(array $node): array => [
+            'component_id' => $node['id'], 'path' => $node['relative_path'],
+            'start_line' => $node['start_line'], 'end_line' => $node['end_line'],
+        ], $nodes);
+    }
+
+    /**
+     * Review the union of dependants in one walk with all direct components as sources.
+     * Return the nearest page alongside every reached id for policy and cycle checks.
      * @param list<string> $files
      * @return array{0: ResultEnvelope, 1: list<string>}
      */
@@ -257,7 +295,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             throw new InvalidArgumentException('max_depth must be between 1 and 8.');
         }
         self::assertLimit($limit);
-        $deadline = $this->now() + ($timeoutMs * 1_000_000);
+        $deadline = $this->deadline($timeoutMs);
         $changeSet = $this->changeSet($projectId, $files, $workingTree, $baseRef, $deadline);
         $direct = $changeSet['direct'];
         $reach = $direct === [] ? ['dependants' => [], 'truncation_reasons' => []]
@@ -272,62 +310,101 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $warnings[] = sprintf('Stopped at time_limit before every dependant of the %d direct components was read: those not reached are not listed. Raise timeout_ms to read them all.', count($direct));
         }
 
-        return [new ResultEnvelope(
+        $answer = ChangeImpactReport::answer($reasons, $changeSet['unresolved'], $impacted !== [] || ($direct !== [] && $reach['truncation_reasons'] === []));
+        $evidence = self::citations($changeSet['observed']);
+        return [ResultFactory::analysis(
             $projectId,
             $changeSet['project']['active_scan_id'],
-            sprintf('Mapped %d changed file%s to %d direct and %d impacted component%s.', count($changeSet['files']), count($changeSet['files']) === 1 ? '' : 's', count($direct), count($impacted), count($impacted) === 1 ? '' : 's'),
-            ['changed_files' => $changeSet['files'], 'unresolved_files' => $changeSet['unresolved'], 'direct_components' => $direct,
+            ChangeImpactReport::summary($answer, count($changeSet['files']), count($direct), count($impacted)),
+            $data = [...ChangeImpactReport::recovery($reach, $answer), 'changed_files' => $changeSet['files'], 'unresolved_files' => $changeSet['unresolved'], 'direct_components' => $direct,
                 'impacted_components' => array_slice($impacted, 0, $limit), 'git' => $changeSet['git'],
                 'bounds' => ['max_files' => self::MAX_FILES, 'max_direct_components' => self::MAX_DIRECT_COMPONENTS, 'limit' => $limit, 'max_depth' => $maxDepth, 'timeout_ms' => $timeoutMs, 'truncation_reasons' => $reasons]],
-            array_map(static fn(array $node): array => [
-                'component_id' => $node['id'], 'path' => $node['relative_path'],
-                'start_line' => $node['start_line'], 'end_line' => $node['end_line'],
-            ], array_slice($direct, 0, self::MAX_EVIDENCE)),
-            $warnings,
-            $reasons !== [],
+            evidence: array_slice($evidence, 0, self::MAX_EVIDENCE),
+            warnings: $warnings,
+            truncated: $reasons !== [],
+            answer: $answer,
+            presentation: QueryCoverage::lists($data, ['impacted_components' => count($impacted), 'direct_components' => $changeSet['direct_found']])
+                + ['evidence' => Presentation::list($changeSet['direct_found'], min(count($direct), self::MAX_EVIDENCE))],
+            bounds: ChangeImpactReport::bounds($data['bounds']),
+            ranked: ['impacted_components' => $impacted, 'direct_components' => $changeSet['observed'], 'evidence' => $evidence],
         ), array_map(static fn(array $record): string => (string) $record['node']['id'], $impacted)];
     }
 
     /**
-     * Which test files statically reach a changed file set: a lower bound,
-     * never a guarantee. Data-driven tests and glob-only discovery are
-     * invisible to the graph.
-     *
-     * The search is {@see TestReachSearch}, with bounds of its own. It used to
-     * be an impact analysis capped at 100 dependants per changed component,
-     * with test roles filtered out afterwards, so a hub's production callers
-     * filled the window before any test was met and the answer read "0 test
-     * files". Every bound that cuts the search or the list is named in
-     * `bounds.truncation_reasons` and in the summary.
-     *
-     * @param list<string> $files @param list<string> $edgeKinds
+     * Return every observed test before display limits so pane readers can merge overlapping chunks.
+     * @param list<string> $files
+     * @param list<string> $edgeKinds
+     * @return array{changeSet: array, search: array,
+     *     candidates: list<array<string,mixed>>,
+     *     reasons: list<string>, answer: Answer}
      */
-    public function testImpact(string $projectId, array $files = [], bool $workingTree = false, ?string $baseRef = null, int $maxDepth = 4, int $limit = 100, array $edgeKinds = [], string $minConfidence = 'possible', int $timeoutMs = 1000): ResultEnvelope
+    public function testReach(string $projectId, array $files, int $maxDepth, int $timeoutMs, bool $workingTree = false, ?string $baseRef = null, array $edgeKinds = [], string $minConfidence = 'possible'): array
     {
         if ($maxDepth < 1 || $maxDepth > self::MAX_TEST_DEPTH) {
             throw new InvalidArgumentException(sprintf('max_depth must be between 1 and %d.', self::MAX_TEST_DEPTH));
         }
-        self::assertLimit($limit);
         $minimumRank = $this->confidenceThreshold($timeoutMs, $minConfidence)[$minConfidence];
         $edgeKinds = self::selectedEdgeKinds($edgeKinds, self::IMPACT_EDGE_KINDS, 'impact');
         // One deadline for the whole request, Git included.
-        $deadline = $this->now() + ($timeoutMs * 1_000_000);
+        $deadline = $this->deadline($timeoutMs);
         $changeSet = $this->changeSet($projectId, $files, $workingTree, $baseRef, $deadline);
         $search = (new TestReachSearch($this->pdo, $this->clock))
-            ->search($projectId, array_column($changeSet['direct'], 'id'), $maxDepth, $edgeKinds, $minimumRank, $deadline);
-        // A file holding any test that reaches the change by a call is a direct one;
-        // the rest reach it only because they build the application.
-        $testFiles = $this->testFiles(array_diff_key($search['tests'], $search['wired']));
-        $direct = array_flip(array_column($testFiles, 'path'));
-        $wiredFiles = array_values(array_filter(
-            $this->testFiles(array_intersect_key($search['tests'], $search['wired'])),
-            static fn(array $entry): bool => !isset($direct[$entry['path']]),
-        ));
+            ->search($projectId, array_column($changeSet['direct'], 'id'), $maxDepth, $edgeKinds, $minimumRank, $deadline, budget: $this->budget);
+        $candidates = [];
+        foreach ($search['tests'] as $id => $distance) {
+            [$path, $name] = $search['details'][$id];
+            if ($path !== null) {
+                $candidates[] = [
+                    'path' => $path, 'via' => [$name], 'test' => $name,
+                    'reason_code' => isset($search['wired'][$id]) ? 'wiring' : 'structural',
+                ] + ($search['support'][$id] ?? [
+                    'distance' => $distance, 'path_confidence' => $distance === 0 ? 'certain' : 'possible', 'start_line' => null,
+                ]);
+            }
+        }
+        $reasons = [...$changeSet['truncation_reasons'], ...$search['truncation_reasons']];
+        $answer = ChangeImpactReport::answer(
+            $search['depth_horizon'] ? [...$reasons, 'depth_horizon'] : $reasons,
+            $changeSet['unresolved'],
+            $candidates !== [] || ($search['edges_examined'] > 0 && !in_array('time_limit', $reasons, true)) || ($changeSet['direct'] !== [] && $reasons === []),
+        );
+        return compact('changeSet', 'search', 'candidates', 'reasons', 'answer');
+    }
+
+    /**
+     * Find tests that statically reach the change. Search beyond production hubs
+     * before limiting the direct and wiring lists. Data-driven tests and glob-only
+     * discovery can remain invisible even after a complete graph walk.
+     * @param list<string> $files @param list<string> $edgeKinds
+     */
+    public function testImpact(string $projectId, array $files = [], bool $workingTree = false, ?string $baseRef = null, int $maxDepth = 4, int $limit = 100, array $edgeKinds = [], string $minConfidence = 'possible', int $timeoutMs = 1000): ResultEnvelope
+    {
+        self::assertLimit($limit);
+        $budget = $this->budget ?? RequestBudget::start($timeoutMs, static fn(): int => hrtime(true));
+        ['changeSet' => $changeSet, 'search' => $search, 'candidates' => $candidates, 'reasons' => $reasons, 'answer' => $answer]
+            = $this->testReach($projectId, $files, $maxDepth, $timeoutMs, $workingTree, $baseRef, $edgeKinds, $minConfidence);
+        [$rows, $generation, $warning] = $this->rankTests($projectId, $candidates, $changeSet['files'], $budget);
+        $testFiles = $wiredFiles = [];
+        foreach ($rows as $row) {
+            if ($row['reason_code'] === 'wiring') {
+                $wiredFiles[] = $row;
+            } else {
+                $testFiles[] = $row;
+            }
+        }
         $found = count($testFiles);
         $foundWired = count($wiredFiles);
-        $reasons = [...$changeSet['truncation_reasons'], ...$search['truncation_reasons']];
-        $summary = sprintf('%d test file%s statically exercise the change.', min($found, $limit), min($found, $limit) === 1 ? '' : 's');
-        if ($foundWired > 0) {
+        $summary = match (true) {
+            $answer->state === 'inconclusive' => QueryCoverage::cause($answer),
+            $changeSet['files'] === [] => 'Git reported no changed files.',
+            $found === 0 && $foundWired > 0 => sprintf('%s%d test file%s the change only through application wiring.', $answer->state === 'partial' ? 'At least ' : '', $foundWired, $foundWired === 1 ? ' reaches' : 's reach'),
+            $found === 0 && $answer->state === 'partial' => QueryCoverage::cause($answer),
+            default => sprintf('%s%d test file%s statically exercise%s the change.', $answer->state === 'partial' ? 'At least ' : '', $found, $found === 1 ? '' : 's', $found === 1 ? 's' : ''),
+        };
+        if ($changeSet['unresolved'] !== [] && $found + $foundWired > 0) {
+            $summary .= ' Some supplied paths did not resolve to components.';
+        }
+        if ($found > 0 && $foundWired > 0) {
             $summary .= sprintf(' %d more reach it only through a composition root that builds the application (test_files_via_wiring).', $foundWired);
         }
         if ($reasons !== []) {
@@ -341,6 +418,8 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 self::MAX_TEST_DEPTH,
             );
         }
+        $evidence = array_map(static fn(array $entry): array => ['path' => $entry['path'], 'start_line' => $entry['start_line'], 'end_line' => $entry['start_line']], $testFiles);
+        $ranked = ['test_files' => $testFiles, 'test_files_via_wiring' => $wiredFiles, 'evidence' => $evidence];
         // One limit for both lists, the direct files first.
         if ($found + $foundWired > $limit) {
             $reasons[] = 'result_limit';
@@ -349,13 +428,15 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
             $wiredFiles = array_slice($wiredFiles, 0, $limit - count($testFiles));
         }
 
-        return new ResultEnvelope(
+        $routes = QueryCoverage::routePreviews($testFiles, 'test_files') + QueryCoverage::routePreviews($wiredFiles, 'test_files_via_wiring');
+        return ResultFactory::analysis(
             $projectId,
             $changeSet['project']['active_scan_id'],
             $summary,
-            [
+            $data = [
                 'changed_files' => $changeSet['files'],
                 'unresolved_files' => $changeSet['unresolved'],
+                ...ChangeImpactReport::recovery($search, $answer),
                 'test_files' => $testFiles,
                 'test_files_via_wiring' => $wiredFiles,
                 'bounds' => [
@@ -365,55 +446,33 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                     'test_files_found' => $found, 'test_files_via_wiring_found' => $foundWired, 'truncation_reasons' => $reasons,
                 ],
             ],
-            array_slice(array_map(static fn(array $entry): array => ['path' => $entry['path'], 'start_line' => null, 'end_line' => null], $testFiles), 0, self::MAX_EVIDENCE),
-            ['Test impact is a static lower bound: run these first, not only these. Data-driven tests, fixtures, and glob-only discovery are not visible to the graph, and the test search is bounded; see bounds.truncation_reasons.'],
-            $reasons !== [],
+            evidence: array_slice($evidence, 0, min(count($testFiles), self::MAX_EVIDENCE)),
+            warnings: $warning === null ? [TestRelevance::LIMITATION] : [TestRelevance::LIMITATION, $warning],
+            truncated: $reasons !== [],
+            answer: $answer,
+            presentation: QueryCoverage::lists($data, ['test_files' => $found, 'test_files_via_wiring' => $foundWired]) + $routes
+                + ['evidence' => Presentation::list($found, min(count($testFiles), self::MAX_EVIDENCE))],
+            bounds: ChangeImpactReport::bounds($data['bounds']),
+            ranked: $ranked,
+            historyGeneration: $generation,
         );
     }
 
     /**
-     * Group test components by file: nearest distance first, then path, with up to three class names each.
-     *
-     * @param array<string, int> $tests test node id => shortest distance
-     * @return list<array{path: string, distance: int, via: list<string>}>
+     * Rank a complete search or a union of bounded searches before any display cuts.
+     * @param list<array<string,mixed>> $candidates
+     * @param list<string> $seeds
+     * @return array{list<array<string,mixed>>,?string,?string} rows, generation and optional ranking warning
      */
-    private function testFiles(array $tests): array
+    public function rankTests(string $projectId, array $candidates, array $seeds, RequestBudget $budget): array
     {
-        $ids = array_map('strval', array_keys($tests));
-        $paths = $this->nodePaths($ids);
-        $names = $this->displayNames($ids);
-        $byPath = [];
-        foreach ($tests as $id => $distance) {
-            $path = $paths[$id] ?? null;
-            if ($path === null) {
-                continue;
-            }
-            $byPath[$path] ??= ['path' => $path, 'distance' => PHP_INT_MAX, 'via' => []];
-            $byPath[$path]['distance'] = min($byPath[$path]['distance'], $distance);
-            $byPath[$path]['via'][] = $names[$id] ?? '';
+        $budget = $this->budget ?? $budget;
+        [$pairs, $generation, $reason] = [[], null, $this->historyIndex === null ? 'unavailable' : $budget->stopReason()];
+        if ($candidates !== [] && $reason === null) {
+            [$pairs, $generation, $reason] = TestRelevance::history($this->historyIndex, $projectId, $this->project($projectId)['root_realpath'], $candidates, $seeds, $budget);
         }
-        $testFiles = [];
-        foreach ($byPath as $entry) {
-            sort($entry['via'], SORT_STRING);
-            $entry['via'] = array_slice(array_values(array_unique($entry['via'])), 0, 3);
-            $testFiles[] = $entry;
-        }
-        usort($testFiles, static fn(array $a, array $b): int => ($a['distance'] <=> $b['distance']) ?: ($a['path'] <=> $b['path']));
-        return $testFiles;
-    }
-
-    /**
-     * Display names for a node set, one query per 500 ids.
-     *
-     * @param list<string> $nodeIds @return array<string, string>
-     */
-    private function displayNames(array $nodeIds): array
-    {
-        $names = [];
-        foreach (ChunkedInQuery::rows($this->pdo, 'SELECT id, display_name FROM nodes WHERE id IN (%s)', $nodeIds) as $row) {
-            $names[(string) $row['id']] = (string) $row['display_name'];
-        }
-        return $names;
+        $rows = TestRelevance::rank($candidates, $seeds, $pairs);
+        return [$rows, $generation, TestRelevance::fallbackWarning($rows, $seeds === [] ? null : $reason)];
     }
 
     /**
@@ -426,7 +485,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
      * request's `$deadline` as its timeout, not the request's whole budget.
      *
      * @param list<string> $files
-     * @return array{project: array<string, mixed>, files: list<string>, git: array<string, mixed>, direct: list<array<string, mixed>>, unresolved: list<string>, truncation_reasons: list<string>}
+     * @return array{project: array<string, mixed>, files: list<string>, git: array<string, mixed>, direct_found: int, observed: list<array<string, mixed>>, direct: list<array<string, mixed>>, unresolved: list<string>, truncation_reasons: list<string>}
      */
     private function changeSet(string $projectId, array $files, bool $workingTree, ?string $baseRef, int $deadline): array
     {
@@ -448,7 +507,10 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
                 throw new InvalidArgumentException('Working-tree change discovery is unavailable.');
             }
             try {
-                $changes = $this->gitWorkingTree->changes($project['root_realpath'], $baseRef, self::MAX_FILES, max(1, (int) ceil(($deadline - $this->now()) / 1_000_000)));
+                $gitMs = GitTimeout::remaining($deadline, $this->now());
+                $changes = $this->gitWorkingTree->changes($project['root_realpath'], $baseRef, self::MAX_FILES, $gitMs);
+            } catch (GitTimeout) {
+                return ['project' => $project, 'files' => [], 'git' => $git, 'direct' => [], 'observed' => [], 'unresolved' => [], 'direct_found' => 0, 'truncation_reasons' => ['time_limit']];
             } catch (Throwable $error) {
                 throw new InvalidArgumentException('Working-tree change discovery failed: ' . substr($error->getMessage(), 0, self::MAX_REASON_BYTES), previous: $error);
             }
@@ -465,13 +527,8 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         $direct = [];
         if ($files !== []) {
             $placeholders = implode(',', array_fill(0, count($files), '?'));
-            // An `external_*` node is a symbol from outside the project (`count`, a vendor
-            // class) and an `endpoint` is a URL; each is filed under whichever file first
-            // named it. Neither is part of that file: counting it would make every other
-            // caller of the built-in or URL depend on the file. Read from the
-            // files to their nodes (CROSS JOIN keeps that order): left to the
-            // planner, every node of the project was read to keep the files'
-            // (the unary + keeps the project out of the node lookup).
+            // Read file first and exclude external symbols and endpoints
+            // merely referenced from this file.
             $statement = $this->pdo->prepare(
                 'SELECT n.id, n.kind, n.canonical_name, n.display_name, n.confidence, f.relative_path, n.start_line, n.end_line ' .
                 'FROM files f CROSS JOIN nodes n ON n.file_id = f.id WHERE f.project_id = ? AND f.relative_path IN (' . $placeholders . ') AND +n.project_id = f.project_id ' .
@@ -487,12 +544,13 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         if ($git['truncated']) {
             $reasons[] = 'changed_file_limit';
         }
-        [$direct, $cut] = Page::cut($direct, self::MAX_DIRECT_COMPONENTS);
+        $directFound = count($direct);
+        [$direct, $cut] = Page::cut($observed = $direct, self::MAX_DIRECT_COMPONENTS);
         if ($cut) {
             $reasons[] = 'direct_component_limit';
         }
 
-        return ['project' => $project, 'files' => $files, 'git' => $git, 'direct' => $direct, 'unresolved' => $unresolved, 'truncation_reasons' => $reasons];
+        return ['project' => $project, 'files' => $files, 'git' => $git, 'direct' => $direct, 'observed' => $observed, 'unresolved' => $unresolved, 'direct_found' => $directFound, 'truncation_reasons' => $reasons];
     }
 
     /**
@@ -513,15 +571,5 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         return $candidate['distance'] < $kept['distance']
             || ($candidate['distance'] === $kept['distance']
                 && self::CONFIDENCE_RANK[$candidate['path_confidence']] > self::CONFIDENCE_RANK[$kept['path_confidence']]);
-    }
-
-    /**
-     * Evidence paths for a node set, used to map files back to components.
-     *
-     * @param list<string> $nodeIds @return array<string, string>
-     */
-    private function nodePaths(array $nodeIds): array
-    {
-        return NodeQueries::paths($this->pdo, $nodeIds);
     }
 }

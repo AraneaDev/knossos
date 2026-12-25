@@ -35,6 +35,8 @@ export type Port = {
   fs: Pick<Engine['fs'], 'stat'>
   store: Pick<Engine['store'], 'get' | 'set'>
   config: Pick<Engine['config'], 'list'>
+  /** How many colours the terminal draws; a host that draws the pane itself has none to ask. Never rejects. */
+  depth?: () => Promise<PluginState['knossos']['depth']>
   command: Pick<Engine['command'], 'register'>
   prompt: Pick<Engine['prompt'], 'submit'>
   plugin: { root: string }

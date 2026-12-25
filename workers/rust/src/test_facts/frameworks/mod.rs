@@ -321,7 +321,7 @@ impl<'a> FrameworkContext<'a> {
         }
         let resolved = match head.as_str() {
             "self" | "super" => return rebase(container, &names.join("::")),
-            "crate" => self.scope.crate_module.clone(),
+            "crate" => self.scope.crate_module.get().to_owned(),
             _ => self.head(container, head, 0, &mut BTreeSet::new())?,
         };
         Some(

@@ -5,7 +5,7 @@
  * a route drawn, and where the focus ring and the wheel go.
  */
 import type { Inspected, KnossosView, PaneTab } from '../../types'
-import { wheelMove } from '../lib/cards'
+import { wheelMove } from '../lib/wheel'
 import { nextTarget } from '../lib/boundaries'
 import { TABS } from '../lib/chrome'
 import { editorCommand } from '../lib/editor'
@@ -91,7 +91,7 @@ async function openLocation(io: Port, loc: Loc, surface?: RenderSurface): Promis
   if (failed === null) return say(io, '✓ opened in editor', 'ok')
   const copied = await io.ui.copy({ text: target, ...(surface === undefined ? {} : { surface }) })
   const program = command[0]!.split('/').pop()!
-  await say(io, `✗ ${program} ${failed}${copied.isCopied ? ' · path copied' : ''}`, 'alert')
+  await say(io, `✕ ${program} ${failed}${copied.isCopied ? ' · path copied' : ''}`, 'alert')
   io.ui.toast(`knossos ran "${command.join(' ')}" to open the file. Set another editor command with ${EDITOR_SETTING[mod.session.host]}.`)
 }
 

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { paneFocused } from "./focus.mjs";
 import { TABS } from "../../hooks/lib/chrome.ts";
 import { topRow } from "../../hooks/lib/cards.ts";
 import { ringsBlock, ringsInput } from "../../hooks/lib/rings.ts";
@@ -9,7 +10,6 @@ import {
     checkStill,
     keepPartial,
     lapse,
-    paneFocused,
     parseArgs,
     promptText,
     shown,
@@ -21,6 +21,7 @@ import {
     COMMAND_LIST,
     COMMAND_LISTED,
     NEVER_SHOWN,
+    FILE_LOADED,
     RINGS_LOADED,
     SHOTS,
     STEP_KINDS,
@@ -135,10 +136,10 @@ describe("markedRow", () => {
     // The Hubs list as the terminal shows it: Claude Code on the left, the pane after its border.
     const list = (at) =>
         [
-            "❯ /knossos   │       name                 boundary      in out cross",
+            "❯ /knossos   │       NAME                 BOUNDARY      IN OUT CROSS",
             ...["Alpha", "Beta", "Gamma"].map(
                 (n, i) =>
-                    `               │  ${i === at ? "›" : " "}  C ${n}     ■ Core       9   1     0`,
+                    `               │  ${i === at ? "▎" : " "}  C ${n}     ■ Core       9   1     0  ▎  the detail beside it`,
             ),
             "               │     12 more ↓",
         ].join("\n");
@@ -227,7 +228,7 @@ describe("RINGS_LOADED", () => {
             ),
         ).toBe(false);
     });
-    it("is waited for before every End, so End scrolls the page the rings make", () => {
+    it("is waited for before every End, or a file's dependents are, so End scrolls the whole page", () => {
         for (const [name, shot] of entries) {
             shot.steps.forEach((step, i) => {
                 if (step.do !== "press" || step.key !== "End") return;
@@ -235,7 +236,9 @@ describe("RINGS_LOADED", () => {
                 const before = shot.steps
                     .slice(0, i)
                     .findLast((s) => s.do === "wait" || s.until !== undefined);
-                expect(before?.match ?? before?.until, name).toBe(RINGS_LOADED);
+                expect([RINGS_LOADED, FILE_LOADED], name).toContain(
+                    before?.match ?? before?.until,
+                );
             });
         }
     });
@@ -265,6 +268,8 @@ describe("parseArgs", () => {
         const plain = parseArgs([]);
         expect(plain.ref).toBe("HEAD");
         expect(plain.plugin).toBe(path.join(REPO, ".plugin"));
+        expect(plain.notes).toBe(REPO);
+        expect(parseArgs(["--notes=/p"]).notes).toBe("/p");
         const given = parseArgs(["--ref=origin/topic", "--plugin=/p/.plugin"]);
         expect(given.ref).toBe("origin/topic");
         expect(given.plugin).toBe("/p/.plugin");
@@ -297,8 +302,8 @@ describe("the terminal and browser shots", () => {
         );
         expect(shot.size[0]).toBeGreaterThan(130);
         const beside = new RegExp(shot.steps.at(-2).match, "m");
-        const list = `   name\n › C ${FIXTURE.firstHub} ■ Query`;
-        expect(beside.test(`${list}  ◇ x\n ⇄ Dependencies ── used by 3`)).toBe(
+        const list = `   NAME\n ▎ C ${FIXTURE.firstHub} ■ Query`;
+        expect(beside.test(`${list}  ◇ x\n ⇄ DEPENDENCIES  used by 3`)).toBe(
             true,
         );
         expect(beside.test(list)).toBe(false);
@@ -313,7 +318,7 @@ describe("the terminal and browser shots", () => {
         });
         expect(shot.size[0]).toBe(1440);
         expect(shot.steps).toBeUndefined();
-        expect(new RegExp(shot.match, "m").test("⇄ Cross-boundary flows")).toBe(
+        expect(new RegExp(shot.match, "m").test("⇄ CROSS-BOUNDARY FLOWS")).toBe(
             true,
         );
     });
@@ -510,15 +515,17 @@ describe("the slash command list", () => {
 describe("a marked row", () => {
     it("matches the name after the marker, with or without a one-glyph mark before it", () => {
         const re = new RegExp(marked("StableId"), "m");
-        expect(re.test("  ›  C StableId                 ■ Store")).toBe(true);
-        expect(re.test("  ›  StableId                   ■ Store")).toBe(true);
+        expect(re.test("  ▎  C StableId                 ■ Store")).toBe(true);
+        expect(re.test("  ▎  StableId                   ■ Store")).toBe(true);
         // A change's mark sits against the marker.
         expect(
             new RegExp(marked("hooks/lib/paths.ts"), "m").test(
-                "  ›~ hooks/lib/paths.ts ■ hooks",
+                "  ▎~ hooks/lib/paths.ts ■ hooks",
             ),
         ).toBe(true);
-        expect(re.test("  ›  C StableIdMap              ■ Store")).toBe(false);
+        // The edge of a panel headed by the name is no marker.
+        expect(re.test("  ▎◇ StableId                   ■ Store")).toBe(false);
+        expect(re.test("  ▎  C StableIdMap              ■ Store")).toBe(false);
         expect(re.test("     C StableId                 ■ Store")).toBe(false);
     });
 });

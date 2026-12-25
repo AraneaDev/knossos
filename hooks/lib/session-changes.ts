@@ -54,7 +54,7 @@ export function accumulate(changes: SessionChanges, brief: TurnBrief): SessionCh
     }
     const impact = brief.impact[path]
     // How many tests reach it, as the latest brief that knew says.
-    const reached = impact?.tests ?? before?.tests
+    const reached = impact?.tests ?? (brief.sections?.tests && brief.sections.tests.state !== 'complete' ? undefined : before?.tests)
     files[path] = {
       status: settle(before?.status, status),
       dependents: impact?.dependent_files ?? before?.dependents ?? 0,
@@ -112,6 +112,7 @@ export function fromLedger(ledger: SessionLedger, turns: SessionChanges, edited:
   if (withOrigins) for (const [path, file] of Object.entries(ledger.files)) origins[path] = edited.has(path) || (file.scans ?? []).some(ours) ? 'session' : 'outside'
   const timeline = (ledger.scans ?? []).map(scan => ({ snapshot: scan.snapshot_id, origin: ours(scan.snapshot_id) ? ('session' as const) : ('outside' as const) }))
   return {
+    ...(ledger.answer ? { answer: ledger.answer, sections: ledger.sections, presentation: ledger.presentation } : {}),
     turns: turns.turns,
     files: ledger.files,
     tests,
@@ -162,7 +163,7 @@ export function ledgerChanges(ledger: SessionLedger, turns: SessionChanges, edit
   const origins = host !== 'web'
   if (ledger.status !== 'ok') {
     const words = baselineWords(host)
-    return { ...turns, files: {}, tests: {}, fallback: ledger.status === 'no-git' ? words.notGit : words.unread }
+    return { ...turns, files: {}, tests: {}, fallback: ledger.status === 'no-git' ? words.notGit : ledger.reason ?? words.unread }
   }
   const when = began === null ? '' : ` (${stamp(began)})`
   if (!ledger.complete) {

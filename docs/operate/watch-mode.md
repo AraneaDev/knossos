@@ -143,3 +143,52 @@ the table above included. A process that takes the lead at once starts with
 
 A follower is `stale` when the leader's own heartbeat is more than 60 seconds
 old: alive, but not polling.
+
+## Local Git history
+
+A successful scan schedules a background history refresh. The watcher checks
+at idle poll boundaries about every 15 seconds, even if source files stayed
+unchanged. This picks up a new HEAD, a deepened shallow checkout, expired
+commits or a changed configuration. No worker fetches from a remote.
+`KNOSSOS_NO_WARM=1` suppresses background launches.
+
+The project file `knossos.json` defaults to 365 days. Set `history.days` from
+1 through 3650 or set `history.enabled` to `false` to stop indexing and hide
+historical suggestions. Existing companion records remain stored.
+
+```json
+{
+    "version": 1,
+    "history": { "enabled": true, "days": 90 }
+}
+```
+
+From the scanned project root, run `knossos history-refresh .` to schedule a
+refresh. Use `knossos history-refresh . --foreground --json` to see the result
+of a bounded run. A project ID requires a configured root grant. A single
+writer checkpoints progress. If the result is `building`, the next refresh
+continues the work. For `busy`, let the other writer finish first.
+
+`knossos churn . --json` requests 30 days and at most 500 commits. It ranks
+up to 300 frequently changed paths and shows 40 hotspots. Read `history`
+for the generation, HEAD, requested and covered days and limits. A shallow
+checkout, a shorter configured window or a commit cap can leave part of the
+requested range unseen. In that case an empty list is inconclusive. The Churn
+tab shows the same limitation. Reopen it after refreshing history.
+[Change impact](../guides/change-review.md#git-change-signals-and-time-aware-impact)
+reports this coverage in `data.git`. Graph freshness is independent.
+
+The index follows unambiguous Git renames inside the project. Git checks
+changed files as copy sources and can report a copy from an unchanged file
+as an addition. Both start a new file history. For a rename with edits,
+the index also checks unchanged copy sources and follows the move only
+when both searches agree. When Git reports multiple destinations for one
+source, none inherits the source's earlier activity.
+
+Each worktree has a disposable SQLite database under `<graph-file>.history/`.
+It holds commit IDs, times, path changes and local author keys for counting
+distinct authors. Source, commit messages and raw author identities stay out
+of the index. The index is separate from graph bundles. A move retires the
+old project's index. Refresh the new root to rebuild. Preview removal with
+`knossos remove-project <project-id>`. Adding `--execute` removes the project
+and its history database. The empty writer lock file can remain.

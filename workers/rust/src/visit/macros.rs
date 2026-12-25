@@ -168,12 +168,12 @@ pub(super) fn token_calls(
                 _ => break,
             }
         }
-        let called = matches!(
-            tokens.get(end),
-            Some(TokenTree::Group(group)) if group.delimiter() == proc_macro2::Delimiter::Parenthesis
-        );
         let keyword = segments.len() == 1 && NOT_CALLS.contains(&first.to_string().as_str());
-        if called && !excluded && !keyword {
+        if let Some(TokenTree::Group(arguments)) = tokens.get(end) {
+            if excluded || keyword || arguments.delimiter() != proc_macro2::Delimiter::Parenthesis {
+                index = end;
+                continue;
+            }
             let mut path = syn::Path {
                 leading_colon: None,
                 segments: syn::punctuated::Punctuated::new(),
@@ -181,7 +181,9 @@ pub(super) fn token_calls(
             for segment in &segments {
                 path.segments.push(syn::PathSegment::from(segment.clone()));
             }
-            out.push((path, first.span()));
+            if let Some(span) = first.span().join(arguments.span_close()) {
+                out.push((path, span));
+            }
         }
         index = end;
     }

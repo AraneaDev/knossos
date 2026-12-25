@@ -13,8 +13,8 @@ file's detail as the snapshot holds it, `e` opens the file. `d` again, or a
 tab, hides them.
 
 ```text
-Drifted since the snapshot                                 3
-›  hooks/lib/changes.ts                            hooks
+DRIFTED SINCE THE SNAPSHOT                                 3
+▎  hooks/lib/changes.ts                            hooks
  + hooks/lib/files.ts
    src/Query/DashboardService.php                  core
 ```

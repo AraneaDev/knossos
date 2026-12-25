@@ -9,12 +9,17 @@ import type { RenderSurface } from 'claude-code'
 import { diffView } from '../lib/diff'
 import { detailInput } from '../lib/views'
 import { fileDetailInput } from '../lib/files'
-import { listFor } from '../lib/pane-list'
+import { couplingPair, listFor } from '../lib/pane-list'
 import { paneInput } from '../lib/pane-input'
 import type { Openable } from '../lib/views'
 import type { PaneInput } from '../lib/pane-types'
 import { huesOf } from '../lib/palette'
 import { presentPythons, shownChanges } from './port'
+import type { Evidence, PaneFacts, RetrySource } from '../../types'
+import { paneCoverage } from '../lib/coverage'
+import { formatAge } from '../lib/band'
+import { validCursor, recoveryAction } from '../lib/envelopes'
+import { projectOf } from './recovery'
 import type { Port } from './port'
 import { mod } from './state'
 
@@ -26,7 +31,7 @@ import { mod } from './state'
  * outlives the session (a teardown under it) must.
  */
 export type Handlers = {
-  press: (id: string, surface?: RenderSurface) => void
+  press: (id: string, surface?: RenderSurface, pageBinding?: string) => void
   type: (field: string, value: string) => void
   submit: (field: string, value: string) => void
 }
@@ -64,7 +69,59 @@ export async function currentInput(io: Port, terminal: boolean): Promise<PaneInp
   if (side !== null && peeked !== null) side.diff = diffView(peeked.shown, await io.state.fileDiff.read(), await io.state.sessionRev.read(), null, host)
   const session = await shownChanges(io, d.project_root)
   const pythons = await presentPythons(io, d.project_root, Object.keys(session.tests))
-  return paneInput({ dashboard: d, brief: await io.state.brief.read(), refresh: await io.state.refresh.read(), rescan: await io.state.rescan.read(), view: v, now: await io.clock.now(), terminal, detail: shown, allow: await io.state.allow.read(), session, sessionRoot: await io.state.sessionRoot.read(), pythons, live: await io.state.live.read(), extras, peek: side })
+  const refresh = await io.state.refresh.read()
+  const now = await io.clock.now()
+  const input = paneInput({ dashboard: d, brief: await io.state.brief.read(), refresh, rescan: await io.state.rescan.read(), view: v, now, terminal, detail: shown, allow: await io.state.allow.read(), session, sessionRoot: await io.state.sessionRoot.read(), pythons, live: await io.state.live.read(), extras, peek: side })
+  if (refresh.upgrade || input.showKeys) return input
+
+  // Select the same subject as the visible card. A different cached read cannot offer a working retry.
+  type Facts = Partial<PaneFacts> & { status?: string }
+  type Cell = Evidence & { phase: string; snapshot?: string | null; answer?: Facts | null }
+  const offer = (source: RetrySource, cell?: Cell | null, facts = cell?.answer): boolean => {
+    if (!cell || (cell.phase !== 'done' && cell.phase !== 'idle') || (cell.project && cell.project !== projectOf(d))) return false
+    if ('snapshot' in cell && cell.snapshot !== d.snapshot_id) return false
+    const failed = cell.failed || !facts || facts.status === 'error'
+    const id = recoveryAction(source, facts, failed)
+    let caption = source === 'churn' && input.churn.limitation ? input.churn.limitation : paneCoverage(facts).caption
+    if (failed && id) {
+      const age = cell.fetchedAt === undefined ? 'age unknown' : formatAge(now - cell.fetchedAt) + ' old'
+      const previous = cell.evidenceSnapshot && cell.evidenceSnapshot !== d.snapshot_id
+      caption = facts?.status === 'ok' ? `refresh failed · ${age}${previous ? ' · previous graph' : ''}` : 'read failed'
+    } else if (id === 'find') caption = facts?.status === 'ambiguous' ? 'ambiguous name' : 'not found'
+    else if (id === 'refresh' && !caption) caption = 'unscanned'
+    if (!caption || (!id && input.recovery)) return false
+    const label = source === 'rings' ? 'Blast radius' : source[0]!.toUpperCase() + source.slice(1)
+    input.coverage = label + ' · ' + caption
+    input.recovery = id && (id !== 'refresh' || input.canRescan) ? id : undefined
+    // A detail's generic freshness warning still leaves room for a more specific rings failure.
+    return (id !== null && id !== 'refresh') || facts?.status !== 'ok'
+  }
+  const { search, route, rings, notes, couplings, churn } = extras
+  const pair = couplingPair(input)
+  if (v.finding) {
+    if (search?.query.trim() && search.for === search.query.trim()) offer('search', search)
+  } else if (v.route) {
+    if (route?.from === v.route.from.name && route.to === v.route.to.name) offer('route', route)
+  } else if (v.inspect) {
+    if (stored?.name === v.inspect.name && stored.snapshot_id === d.snapshot_id && !!stored.file === !!v.inspect.file) {
+      const detail = v.inspect.file ? stored.fileDetail : stored.detail
+      const history = shown?.historical
+      if (history && !stored.failed && shown?.leadCounts?.more && validCursor(history.next) && stored.fileDetail?.project_id === d.project_id && stored.fileDetail.snapshot_id === d.snapshot_id) {
+        input.pageAction = 'page:history'
+        input.pageBinding = JSON.stringify([projectOf(d), d.snapshot_id, history.path, history.next])
+      }
+      // Replaced history pages show their exact range on the card. The
+      // generic preview caption would present the running offset as visible.
+      const facts = history && detail?.presentation
+        ? { ...detail, presentation: Object.fromEntries(Object.entries(detail.presentation).filter(([name]) => name !== 'history')) }
+        : detail
+      if (!offer('detail', stored, facts) && shown?.component && rings?.name === v.inspect.name) offer('rings', rings)
+    }
+  } else if (v.tab === 'branch') offer('branch', extras.branch)
+  else if (v.tab === 'notes' && notes?.filter === (v.notesFilter ?? 'all') && notes.text === (v.notesText ?? '') && notes.version === mod.notes.version) offer('notes', notes)
+  else if (v.tab === 'churn' && churn?.head === (extras.git?.rev ?? null)) offer('churn', churn)
+  else if (pair && couplings?.from === pair.from && couplings.to === pair.to) offer('couplings', couplings)
+  return input
 }
 
 /** The rows the selection walks on what the pane shows, from state. */

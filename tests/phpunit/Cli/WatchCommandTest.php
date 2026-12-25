@@ -45,6 +45,33 @@ final class WatchCommandTest extends KnossosTestCase
         }
     }
 
+    #[Group('cli')]
+    public function testInvalidLimitsThrowLocallyAndStopSharedWatchWithEvents(): void
+    {
+        $root = self::scratchDirectory();
+        $database = self::scratchPath('watch') . '.sqlite';
+        $context = new CliCommandContext(new CliOptionParser(), new CliInputLoader(), new RuntimeFactory(self::repositoryRoot()), $database);
+        $watch = new WatchCommand();
+        $error = self::captureThrown(
+            static fn() => $watch->run('watch', [$root], ['max-queue' => ['0']], $context),
+            \InvalidArgumentException::class,
+        );
+        self::assertSame('--max-queue must be between 1 and 10000.', $error->getMessage());
+        self::assertFileExists($database);
+        ob_start();
+        try {
+            $exit = $watch->run('watch', [$root], ['shared' => [''], 'db' => [$database], 'debounce-ms' => ['-1']], $context);
+            $events = explode("\n", trim((string) ob_get_contents()));
+        } finally {
+            ob_end_clean();
+        }
+        self::assertSame(0, $exit);
+        self::assertSame([
+            ['event' => 'error', 'message' => '--debounce-ms must be between 0 and 60000.', 'retryable' => false],
+            ['event' => 'stopped', 'reason' => 'error'],
+        ], array_map(static fn(string $line): array => json_decode($line, true, flags: JSON_THROW_ON_ERROR), $events));
+    }
+
     /**
      * A watch that stopped on a failure no retry could fix exited 0, or (when
      * the initial scan failed) 2 before it emitted anything: the exit code now

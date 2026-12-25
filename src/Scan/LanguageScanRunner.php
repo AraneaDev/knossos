@@ -341,7 +341,7 @@ final readonly class LanguageScanRunner
         // ContributionCacheService::leftOutConfigurationHash().
         $leftOutHash = ContributionCacheService::leftOutConfigurationHash(
             $plan->preparation->configurationHashes[$descriptor->key],
-            $plan->preparation->executionPolicy->limits(),
+            $plan->preparation->executionPolicy->limits($descriptor->key),
         );
         $partition = $this->partitionFor($descriptor, $files, $plan, $manifest, $analysisHash, $leftOutHash, $cancellation);
         $parsing->begin(count($files) - count($partition->filesToScan));

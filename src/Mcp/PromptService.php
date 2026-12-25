@@ -10,6 +10,13 @@ namespace Knossos\Mcp;
  */
 final readonly class PromptService
 {
+    /** Project selection and recovery shared with server discovery. */
+    public const PROJECT = 'First call list_projects with path set to the absolute active worktree directory' . self::RECOVERY;
+    private const RECOVERY = ' under an allowed root. Ask if ambiguous. Confirm any ancestor match. Read knossos://{project_id}/brief or use knossos session-brief <path> locally. For missing or stale graphs, use scan_project only with permission on that worktree.';
+
+    /** Route checks to the owning type even when the edited symbol is a method. */
+    public const CHECKS = 'Before changing a signature, use find_component to locate the owning type and pass its canonical name as symbol to verify_test_doubles. After editing, refresh the graph with permission and run audit_tests. Use test_impact with the changed files to recommend tests. Run tests only within authorized verification scope.';
+
     /** @return list<array<string, mixed>> */
     public function list(): array
     {
@@ -17,9 +24,9 @@ final readonly class PromptService
             [
                 'name' => 'orient',
                 'title' => 'Orient in a scanned project',
-                'description' => 'Scan (or refresh) a project, then survey its architecture before coding.',
+                'description' => 'Identify the active worktree and survey its architecture before coding.',
                 'arguments' => [
-                    ['name' => 'path', 'description' => 'Absolute project path under an allowed root; omit to reuse an already-scanned project.', 'required' => false],
+                    ['name' => 'path', 'description' => 'Absolute project path under an allowed root. Defaults to the active worktree.', 'required' => false],
                 ],
             ],
             [
@@ -68,8 +75,9 @@ final readonly class PromptService
     private static function orientText(?string $path): string
     {
         $scanLine = $path === null
-            ? 'If no project is scanned yet, call list_projects to find the project_id; call scan_project if the graph is missing or stale.'
-            : sprintf('Call scan_project with path "%s" (it is incremental and cheap when nothing changed), and use the returned project_id below.', $path);
+            ? self::PROJECT
+            : 'First call list_projects with path ' . json_encode($path, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . self::RECOVERY;
+        $checks = self::CHECKS;
         return <<<TEXT
             Orient yourself in this codebase using the Knossos architecture graph instead of reading the source tree.
 
@@ -78,21 +86,26 @@ final readonly class PromptService
             3. Call list_boundaries to learn how the codebase is partitioned.
             4. Call architecture_health (defaults exclude test helpers and external symbols) for the key hubs and risk spots.
 
+            Before edits, check list_usages and impact_analysis. {$checks}
+
             Then report: the major modules and boundaries, the main entry points, the most depended-on components, and anything architecture_health flags. Cite the evidence paths the tools return.
             TEXT;
     }
-    /** The change-review workflow, which is one review_diff call rather than several queries. */
+    /** Review the selected changes and check test fidelity for signature edits. */
 
     private static function reviewDiffText(?string $baseRef): string
     {
         $target = $baseRef === null
             ? 'the uncommitted working tree (omit base_ref)'
             : sprintf('the changes since "%s" (pass base_ref: "%s")', $baseRef, $baseRef);
+        $project = self::PROJECT;
+        $checks = self::CHECKS;
         return <<<TEXT
             Review the architectural blast radius of {$target} using the Knossos graph.
 
-            1. Resolve the project_id via list_projects (scan_project first if the graph is stale, or pass refresh_if_stale: true).
+            1. {$project}
             2. Call review_diff: one call returns the impacted components, boundary-policy violations touching the change, the quality-gate delta, and any dependency cycles the change participates in. Policies and budgets default to the project's knossos.json.
+            3. {$checks}
 
             Then report: what the change can break (with the evidence edges), any policy violations, and any budget regressions. Impact is a conservative static blast radius. Say so when reporting.
             TEXT;

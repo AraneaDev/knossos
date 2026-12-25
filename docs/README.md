@@ -100,7 +100,7 @@ What to ask the graph for one kind of task, through the MCP tools or the CLI.
 - [CLI reference](reference/cli.md): which commands and options exist?
   Generated from `bin/knossos help`.
 - [Response envelopes](reference/response-envelopes.md): what shape does every
-  answer share, and what do verbosity, size budgets and staleness do to it?
+  answer share, and what do response profiles, size budgets and staleness do to it?
 - [Language API reference](reference/api.md): which PHP interfaces and worker
   surfaces may an extension rely on? Generated from their docblocks.
 - [Scanner worker protocol v1](reference/scanner-protocol-v1.md): what does a

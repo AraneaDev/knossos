@@ -3,7 +3,7 @@
  * most depended on, and {@link PaneInput}, everything a render reads from
  * state. Types only; `pane-input.ts` builds it.
  */
-import type { Feedback, GitHead, HubSort, PaneTab } from '../../types'
+import type { PageAction, Feedback, GitHead, HubSort, PaneTab, RecoveryId } from '../../types'
 import type { BoundariesInput, CouplingView } from './boundaries'
 import type { ChangesInput, LookAt } from './changes'
 import type { DriftInput } from './files'
@@ -48,6 +48,10 @@ export type FileHub = { path: string; dependents: number; boundary: string | nul
 /** Everything the pane draws, read from state once per render. */
 export type PaneInput = {
   project: string
+  coverage?: string
+  recovery?: RecoveryId
+  pageAction?: PageAction
+  pageBinding?: string
   status: PaneStatus
   canRescan: boolean
   summary: string[]

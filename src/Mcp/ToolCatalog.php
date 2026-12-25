@@ -37,6 +37,7 @@ final readonly class ToolCatalog
             // tool list never promises something this wiring cannot do.
             ...($withEnvironment ? self::environmentDefinitions() : []),
             ...self::projectDefinitions(),
+            GraphWalkToolDefinitions::continuation(),
             ...self::componentDefinitions(),
             ...self::analysisDefinitions(),
             ...self::maintenanceDefinitions(),
@@ -106,12 +107,11 @@ final readonly class ToolCatalog
             [
                 'name' => 'list_projects',
                 'title' => 'List projects',
-                'description' => 'Start here to find a project_id. Lists scanned projects with freshness and graph size so you can pick the right project_id before any other call.',
+                'description' => 'Find a project_id using path for the active allowed worktree. Omit path only for offline inventory, which can include unrelated or inaccessible projects.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
-                        // Without refresh_if_stale: this tool takes no
-                        // project_id, and a refresh is something that happens
+                        // A refresh is something that happens
                         // to one project. Advertising the option here promised
                         // a rescan that ToolService returns from before it
                         // scans anything, so the annotation below can also say
@@ -119,6 +119,7 @@ final readonly class ToolCatalog
                         ...self::commonReadProperties(withRefresh: false),
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 50],
                         'offset' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 100000, 'default' => 0],
+                        'path' => ['type' => 'string', 'minLength' => 1, 'description' => 'Absolute worktree directory or subdirectory. Ask which root to use if ambiguous.'],
                         'include_roots' => ['type' => 'boolean', 'default' => false],
                     ],
                     'additionalProperties' => false,
@@ -173,7 +174,7 @@ final readonly class ToolCatalog
             [
                 'name' => 'snapshot_diff',
                 'title' => 'Snapshot diff',
-                'description' => 'See what changed architecturally between two scans. Use after a rescan to review added/removed components and relationships instead of eyeballing a code diff. `test_findings` counts the test findings each side has that the other lacks (`not_recorded` when a side kept none), counted as distinct keys rather than the dashboard\'s one row per finding; `bounds.changes_truncated` says whether the graph\'s own changes were cut; `suppressions_invalid` says why a malformed knossos.json suppressed nothing.',
+                'description' => 'Compare added, removed and changed graph facts between two scans. Read presentation for omitted rows. The test_findings section counts distinct keys and reports findings_not_recorded in sections.test_findings.reasons when a side kept none. suppressions_invalid explains configuration errors.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -200,7 +201,7 @@ final readonly class ToolCatalog
                         'baseline_snapshot' => ['type' => 'string', 'minLength' => 1],
                         'budgets' => QualityBudgetsSchema::schema(),
                         'policies' => ['type' => 'array', 'maxItems' => 50, 'items' => self::policySchema()],
-                        'sarif' => ['type' => 'boolean', 'default' => false],
+                        'sarif' => ['type' => 'boolean', 'default' => false, 'description' => 'Include the whole SARIF log. If it exceeds the response budget, meta.omitted_artifacts lists sarif and actions gives the CLI export command.'],
                         'propose_baseline' => ['type' => 'boolean', 'default' => false],
                     ],
                     'required' => ['project_id', 'baseline_snapshot', 'budgets'],
@@ -317,7 +318,6 @@ final readonly class ToolCatalog
                     'properties' => [
                         ...self::commonReadProperties(),
                         'project_id' => ['type' => 'string', 'minLength' => 1],
-                        'max_chars' => ['type' => 'integer', 'minimum' => 1000, 'maximum' => 20000, 'default' => 4000, 'description' => 'Brief size budget; whole sections are omitted (and reported) to fit.'],
                     ],
                     'required' => ['project_id'],
                     'additionalProperties' => false,
@@ -338,6 +338,7 @@ final readonly class ToolCatalog
             ...self::componentLookupDefinitions(),
             self::fileMetricsDefinition(), self::untestedCodeDefinition(),
             CreationBriefToolDefinition::definition(), AuditTestsToolDefinition::definition(), ...TestFidelityToolDefinitions::definitions(),
+            FileHistoryToolDefinition::definition(),
             [
                 'name' => 'file_context',
                 'title' => 'File context',
@@ -474,7 +475,7 @@ final readonly class ToolCatalog
             [
                 'name' => 'changed_files_impact',
                 'title' => 'Changed files impact',
-                'description' => 'Map changed files to the components they affect, to scope review or tests to what a change touches. Pass either files, or working_tree: true (optionally with base_ref) to let Git supply them. bounds.truncation_reasons names each bound that cut the answer (time_limit, result_limit, direct_component_limit, changed_file_limit).',
+                'description' => 'Map changed files to the components they affect, to scope review or tests to what a change touches. Pass either files, or working_tree: true (optionally with base_ref) to let Git supply them. Read answer.reasons for unfinished work and presentation for omitted rows.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -509,7 +510,7 @@ final readonly class ToolCatalog
             [
                 'name' => 'test_impact',
                 'title' => 'Test impact',
-                'description' => 'Map a change set to the test files that statically exercise it, ranked by distance. Use to run the relevant tests first in an edit-test loop; the list is a lower bound, so the full suite still has to run. A `launches` hop (a test driving a script in another process) costs no depth; when the search stops at max_depth with dependants unread, bounds.truncation_reasons names depth_horizon.',
+                'description' => 'Map a change set to the test files that statically exercise it, ranked by distance. Use to run the relevant tests first in an edit-test loop; the list is a lower bound, so the full suite still has to run. A `launches` hop (a test driving a script in another process) costs no depth; when the search stops at max_depth with dependants unread, answer.reasons includes depth_horizon. Read presentation for observed and displayed test counts.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -532,7 +533,7 @@ final readonly class ToolCatalog
             [
                 'name' => 'review_diff',
                 'title' => 'Review diff',
-                'description' => 'One-call architectural review of a change set: blast radius, boundary-policy violations touching the change, quality-gate delta vs the last snapshot, and cycles the change participates in. Defaults to the working tree; policies/budgets default to knossos.json. The change\'s dependants are read by one walk from all its components; limit caps only the change.impacted_components listed, change.impacted_total counts them all (direct components apart), and the policy and cycle sections match the whole set; cycles_touching_change lists at most 100 cycles and cycles_total counts them all once its search finished. A change whose reading was cut (its time share, Git\'s or the components\' cap) is status truncated, with change.truncation_reasons naming the bounds; so are policy_check and cycles_touching_change when their own check was cut (the policy counts then lower bounds, the cycle section without cycles_total), and quality_gate when the budget ran out before it finished (no passed).',
+                'description' => 'One-call architectural review of a change set: blast radius, boundary-policy violations touching the change, quality-gate delta vs the last snapshot, and cycles the change participates in. Defaults to the working tree; policies/budgets default to knossos.json. The change\'s dependants are read by one walk from all its components; limit caps only the change.impacted_components listed, change.impacted_total counts them all (direct components apart), and the policy and cycle sections match the whole set; cycles_touching_change lists at most 100 cycles and cycles_total counts them all once its search finished. Read answer.state and answer.reasons in each section. Unfinished counts are lower bounds. An optional check without a baseline reports not_evaluated.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -546,7 +547,7 @@ final readonly class ToolCatalog
                         'max_depth' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 8, 'default' => 4],
                         'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 100],
                         'min_confidence' => ['type' => 'string', 'enum' => ConfidenceRank::enum(), 'default' => 'possible'],
-                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => ReviewDiffService::MAX_TIMEOUT_MS, 'default' => ReviewDiffService::DEFAULT_TIMEOUT_MS, 'description' => 'Budget for the whole review, in milliseconds. The quality gate runs last with what the other sections left; once that is spent it reports status truncated (reason time_limit) instead of a verdict.'],
+                        'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => ReviewDiffService::MAX_TIMEOUT_MS, 'default' => ReviewDiffService::DEFAULT_TIMEOUT_MS, 'description' => 'Budget for the whole review, in milliseconds. The quality gate runs last with what the other sections left; once that is spent its answer is inconclusive with reason time_limit.'],
                     ],
                     'required' => ['project_id'],
                     'additionalProperties' => false,
@@ -560,11 +561,10 @@ final readonly class ToolCatalog
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
-                        'verbosity' => ['type' => 'string', 'enum' => ['compact', 'full'], 'default' => 'compact', 'description' => 'compact (default) trims evidence to a preview; full returns all evidence.'],
+                        ...self::commonReadProperties(false),
                         'project_id' => ['type' => 'string', 'minLength' => 1],
                         'task_description' => ['type' => 'string', 'maxLength' => 2000],
                         'files' => ['type' => 'array', 'maxItems' => 50, 'items' => ['type' => 'string', 'minLength' => 1]],
-                        'max_chars' => ['type' => 'integer', 'minimum' => 4000, 'maximum' => 100000, 'default' => 30000],
                         'timeout_ms' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 5000, 'default' => 1500],
                         'include_source' => ['type' => 'boolean', 'default' => false, 'description' => 'Inline bounded source snippets (≤40 lines each) for the included dossiers, read from the working tree.'],
                     ],
@@ -744,8 +744,8 @@ final readonly class ToolCatalog
             // for on every turn of every session: one clause each. The full
             // behaviour is in docs/reference/mcp-tools.md and in the result's
             // own meta (dropped_items, the staleness warning).
-            'verbosity' => ['type' => 'string', 'enum' => ['compact', 'full'], 'default' => 'compact', 'description' => 'full returns all evidence; compact a preview.'],
-            'max_chars' => ['type' => 'integer', 'minimum' => 4000, 'maximum' => 100000, 'default' => 30000, 'description' => 'Result size budget; evidence is trimmed first.'],
+            'response_profile' => ['type' => 'string', 'enum' => array_keys(ResponseOptions::CEILINGS), 'default' => ResponseOptions::DEFAULT_PROFILE, 'description' => 'Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively.'],
+            'max_bytes' => ['type' => 'integer', 'minimum' => ResponseOptions::CEILINGS['minimal'], 'maximum' => ResponseOptions::CEILINGS['full'], 'description' => 'Lower the profile ceiling for one UTF-8 result.'],
         ];
         if ($withRefresh) {
             $properties['refresh_if_stale'] = ['type' => 'boolean', 'default' => true, 'description' => 'Rescan a stale graph first when it fits the latency budget.'];

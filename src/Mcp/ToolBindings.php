@@ -7,7 +7,9 @@ namespace Knossos\Mcp;
 use Closure;
 use InvalidArgumentException;
 use Knossos\Query\ArchitectureQueryService;
-use Knossos\Query\GraphSizedBudget;
+use Knossos\Query\MissingGraph;
+use Knossos\Query\RequestBudget;
+use Knossos\Result\OperationKinds;
 use Knossos\Result\ResultEnvelope;
 use LogicException;
 
@@ -15,19 +17,8 @@ use LogicException;
  * What each query tool calls, and with which arguments in which order: the one
  * table both front ends build their calls from.
  *
- * {@see ToolService} reads an MCP call's arguments through it, and the CLI's
- * {@see \Knossos\Cli\Command\QueryCommand} builds the same arguments from its
- * positionals and options and then reads them the same way. Before, each tool
- * was written out three times, the schema in {@see ToolCatalog}, an adapter in
- * ToolService and another in QueryCommand, and two of the ToolService adapters'
- * docblocks had already come to describe a different tool.
- *
- * An argument is read as its schema declares it ({@see ToolArgumentSpec::read()}),
- * so a default, a bound, a maxLength or a maxItems lives only in the catalogue.
- * Per argument the table adds only what the schema cannot say: that the CLI
- * takes it as a positional (and the error when it is missing), or under an
- * option whose name is not the argument's in kebab case, or a reader of its
- * own where the tool's contract is not the schema's plain reading.
+ * ToolService and QueryCommand share these positionals and the catalogue's
+ * defaults, bounds and readers. Bindings may override an individual reader.
  *
  * The tools in {@see self::HAND_WRITTEN} keep their own adapters in ToolService:
  * they scan, describe the server, or maintain the database, rather than ask
@@ -94,6 +85,11 @@ final class ToolBindings
             }
         }
 
+        if (in_array('response_profile', ToolArgumentSpec::for($tool)->properties(), true)) {
+            $options['response-profile'] = 'response_profile';
+            $options['max-bytes'] = 'max_bytes';
+        }
+
         return $options;
     }
 
@@ -105,7 +101,7 @@ final class ToolBindings
      * @param array<string, mixed> $arguments
      * @return array<string, mixed>
      */
-    public static function read(string $tool, array $arguments): array
+    public static function read(string $tool, array $arguments, ?ResponseOptions $response = null): array
     {
         $binding = self::binding($tool);
         if (isset($binding['guard'])) {
@@ -114,6 +110,11 @@ final class ToolBindings
         $spec = ToolArgumentSpec::for($tool);
         $values = [];
         foreach ($binding['arguments'] as $argument => $declared) {
+            // These producers also budget their own sections before final fitting.
+            if ($argument === 'max_bytes') {
+                $values[$argument] = $response->maxBytes ?? ResponseOptions::DEFAULT_BYTES;
+                continue;
+            }
             $values[$argument] = isset($declared['read']) ? ($declared['read'])($arguments) : $spec->read($arguments, $argument);
         }
 
@@ -121,29 +122,37 @@ final class ToolBindings
     }
 
     /**
-     * Ask the query `$tool` is bound to, with the values {@see self::read()} returned.
-     *
-     * A walk tool's `timeout_ms` reads as null when the caller left it out,
-     * and becomes the project's `limits.walk_timeout_ms` or the budget its
-     * graph is sized for here ({@see GraphSizedBudget}), so the service
-     * reports the budget it ran with.
-     *
+     * Run a validated binding against services scoped to this request.
      * @param array<string, mixed> $values
+     * @param (Closure(string): bool)|null $admit
      */
-    public static function call(string $tool, ArchitectureQueryService $queries, array $values): ResultEnvelope
+    public static function call(string $tool, ArchitectureQueryService $queries, array $values, ?RequestBudget $budget = null, ?ResponseOptions $response = null, ?Closure $admit = null): ResultEnvelope
     {
+        if ($budget !== null) {
+            $budget->clampWait($queries->services()->pdo);
+            if ($budget->spent()) {
+                return $budget->exhausted($values['project_id'] ?? '');
+            }
+            $queries = $queries->services()->forRequest($budget);
+        }
         if (array_key_exists('timeout_ms', $values) && $values['timeout_ms'] === null) {
-            $projectId = (string) ($values['project_id'] ?? '');
-            // A project's walk_timeout_ms is held to the tool's own maximum,
-            // and a tool that walks the whole graph scales for it.
-            $maximum = ToolArgumentSpec::for($tool)->range('timeout_ms')['maximum'];
-            $values['timeout_ms'] = min(
-                (new GraphSizedBudget($queries->services()->pdo))->timeoutMs($projectId, $queries->projectRoot($projectId), $maximum === GraphSizedBudget::MAX_MS),
-                $maximum,
-            );
+            $values['timeout_ms'] = $budget->timeoutMs ?? QueryAdmission::timeout($tool, $queries, $values);
         }
 
-        return (self::binding($tool)['call'])($queries, array_values($values), $values);
+        if ($tool === 'continue_result') {
+            $values[] = $response;
+        }
+        if ($tool === 'continue_result' || $tool === 'list_projects') {
+            $values[] = $admit;
+        }
+        try {
+            return (self::binding($tool)['call'])($queries, array_values($values), $values);
+        } catch (MissingGraph $error) {
+            if (OperationKinds::for('tool', $tool) !== 'analytical') {
+                throw $error;
+            }
+            return $error->result();
+        }
     }
 
     /**
@@ -210,7 +219,14 @@ final class ToolBindings
         return [
             'list_projects' => [
                 'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->catalogQueries->listProjects(...$v),
-                'arguments' => ['limit' => [], 'offset' => [], 'include_roots' => []],
+                'arguments' => ['limit' => [], 'offset' => [], 'include_roots' => [], 'path' => []],
+            ],
+            'continue_result' => [
+                'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->stalenessProbe->continuations($v[3])->resume($v[0], $v[1], $v[2], $q->services()->budget),
+                'arguments' => [
+                    'project_id' => self::at('Usage: knossos continue-result <path|project-id> <cursor>'),
+                    'cursor' => self::at('A result cursor is required.'),
+                ],
             ],
             'list_snapshots' => [
                 'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->catalogQueries->listSnapshots(...$v),
@@ -391,6 +407,7 @@ final class ToolBindings
     private static function noteTools(): array
     {
         return [
+            'file_history' => FileHistoryToolDefinition::binding(),
             // MCP only: the CLI's file-context is the pane's, a different answer.
             'file_context' => [
                 'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->fileContext(...$v),
@@ -446,8 +463,8 @@ final class ToolBindings
                 ],
             ],
             'export_agent_brief' => [
-                'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->briefQueries->exportAgentBrief(...$v),
-                'arguments' => ['project_id' => self::at('Usage: knossos export-agent-brief <path|project-id> [--max-chars=N] [--out=FILE] [--json]'), 'max_chars' => []],
+                'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->briefQueries->exportAgentBrief($v[0], $v[1], deferFit: true),
+                'arguments' => ['project_id' => self::at('Usage: knossos export-agent-brief <path|project-id> [--max-bytes=N] [--out=FILE] [--json]'), 'max_bytes' => []],
             ],
         ];
     }
@@ -570,12 +587,12 @@ final class ToolBindings
                 ],
             ],
             'architecture_context' => [
-                'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->contextQueries->architectureContext(...$v),
+                'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->contextQueries->architectureContext(...$v, deferFit: true),
                 'arguments' => [
                     'project_id' => self::at('Usage: knossos architecture-context <path|project-id> [files...] --task=TEXT [options]'),
                     // Optional, and empty when absent rather than null.
                     'task_description' => ['option' => 'task', 'read' => static fn(array $a): string => ToolArguments::text($a, 'task_description', 2000, allowEmpty: true, default: '')],
-                    'files' => self::rest(), 'max_chars' => [], 'timeout_ms' => [], 'include_source' => [],
+                    'files' => self::rest(), 'max_bytes' => [], 'timeout_ms' => [], 'include_source' => [],
                 ],
             ],
         ];

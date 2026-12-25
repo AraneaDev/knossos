@@ -100,4 +100,42 @@ final class SnapshotDiffTest extends KnossosTestCase
             $this->removeTempTree($root);
         }
     }
+
+    #[Group('query')]
+    public function testRepeatedCallsAndConstructorsMoveTogetherWithoutChangingTheirRelationships(): void
+    {
+        $root = self::scratchDirectory('snapshot-call-sites');
+        $source = <<<'PHP'
+            <?php
+            class Helper { public static function shine(): void {} }
+            function run(): void {
+                new Helper();
+                new Helper();
+                Helper::shine();
+                Helper::shine();
+            }
+            PHP;
+        file_put_contents($root . '/Caller.php', $source);
+        $pdo = $this->freshTestDatabase();
+        $scanner = new \Knossos\Scan\ProjectScanService($pdo, self::repositoryRoot(), [$root]);
+        $first = $scanner->scan($root);
+        file_put_contents($root . '/Caller.php', str_replace('<?php', "<?php\n// comment", $source));
+        $scanner->scan($root);
+        self::assertSame(2, (int) $pdo->query("SELECT COUNT(*) FROM edges WHERE json_array_length(attributes_json, '$._call_sites') = 2")->fetchColumn());
+
+        $queries = ArchitectureQueryService::forDatabase($pdo)->services()->diffQueries;
+        $diff = $queries->snapshotDiff($first->projectId, $first->snapshotId);
+        $relationships = $diff->data['changes']['relationships'];
+        self::assertSame(0, $relationships['counts']['changed']);
+        $moved = array_column(array_column($relationships['moved'], 'after'), 'kind');
+        self::assertContains('calls', $moved);
+        self::assertContains('constructs', $moved);
+        self::assertStringNotContainsString('_call_sites', json_encode($diff, JSON_THROW_ON_ERROR));
+
+        // A semantic attribute on the same collapsed edge still matters.
+        $pdo->exec("UPDATE edges SET attributes_json = json_set(attributes_json, '$.speculative', 1) WHERE kind = 'calls'");
+        $changed = $queries->snapshotDiff($first->projectId, $first->snapshotId);
+        self::assertSame(['calls'], array_column(array_column($changed->data['changes']['relationships']['changed'], 'after'), 'kind'));
+        self::assertStringNotContainsString('_call_sites', json_encode($changed, JSON_THROW_ON_ERROR));
+    }
 }

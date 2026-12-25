@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Knossos\Mcp;
 
+use Knossos\Result\ResultWire;
+
 /**
  * The JSON-RPC 2.0 wire: its error codes, its two envelopes, and how a
  * message is encoded for a transport.
@@ -52,10 +54,10 @@ final class JsonRpc
 
     /**
      * The flags a message is encoded with on the wire. ResultEnricher
-     * measures max_chars with them, so a result is measured at the size the
+     * measures max_bytes with them, so a result is measured at the size the
      * transport sends.
      */
-    public const WIRE_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE;
+    public const WIRE_FLAGS = ResultWire::FLAGS;
 
     private function __construct() {}
 

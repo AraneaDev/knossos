@@ -202,13 +202,15 @@ export class TableDispatch {
                 checker.getResolvedSignature(child)?.declaration === undefined
             )
                 this.boundCall(child, type, source);
-            else if (held !== null && readsBinding(checker, child, binding))
+            else if (held !== null && readsBinding(checker, child, binding)) {
+                const call = calledAt(child);
                 this.note(
-                    child,
-                    calledAt(child) ? "calls" : "references",
+                    call ?? child,
+                    call ? "calls" : "references",
                     source,
                     held,
                 );
+            }
             ts.forEachChild(child, visit);
         };
         visit(body);
@@ -332,15 +334,15 @@ function readsBinding(checker, node, binding) {
     );
 }
 
-/** Whether the read `node` is what a call calls, `close()`, past parentheses. */
+/** The call whose callee is this read, looking through parentheses. */
 function calledAt(node) {
     let current = node;
     while (ts.isParenthesizedExpression(current.parent))
         current = current.parent;
-    return (
-        ts.isCallExpression(current.parent) &&
+    return ts.isCallExpression(current.parent) &&
         current.parent.expression === current
-    );
+        ? current.parent
+        : null;
 }
 
 /**

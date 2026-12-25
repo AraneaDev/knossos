@@ -370,7 +370,7 @@ final class RefreshIfStaleTest extends KnossosTestCase
             // one.
             $stale = new StalenessSnapshot($projectId, ['state' => 'stale', 'scanned_at' => null, 'age_seconds' => null], 'scan-that-was-active-then');
 
-            $result = $enricher->enrich(new ResultEnvelope($projectId, $answered, 'ok', []), 'architecture_summary', 'compact', null, $stale);
+            $result = $enricher->enrich(new ResultEnvelope($projectId, $answered, 'ok', []), 'architecture_summary', 'standard', null, $stale);
 
             assertSame('fresh', $result->staleness['state'], 'The answer came out of the current graph, so the verdict attached to it has to be that graph\'s.');
         } finally {
@@ -397,7 +397,7 @@ final class RefreshIfStaleTest extends KnossosTestCase
             $answered = $this->activeScanId($pdo, $projectId);
             $probed = new StalenessSnapshot($projectId, ['state' => 'unverified', 'scanned_at' => null, 'age_seconds' => null], $answered);
 
-            $result = $enricher->enrich(new ResultEnvelope($projectId, $answered, 'ok', []), 'architecture_summary', 'compact', null, $probed);
+            $result = $enricher->enrich(new ResultEnvelope($projectId, $answered, 'ok', []), 'architecture_summary', 'standard', null, $probed);
 
             assertSame('unverified', $result->staleness['state'], 'Same graph, same question, one answer: probing again is the cost this memo exists to avoid.');
         } finally {

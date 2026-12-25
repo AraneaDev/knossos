@@ -1,3 +1,4 @@
+import { ledgerFacts } from '../__tests__/coverage'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { SessionLedger } from '../../types'
 import { FOLLOWED_SCAN_MS } from '../lib/activity'
@@ -8,7 +9,7 @@ import { ensureWatcher, followHead } from './watcher'
 import { channel, dashboard, fakePort, ROOT, settle } from '../__tests__/watcher-port'
 
 const SCRIPT = '/plugin/hooks/scripts/knossos-run.sh'
-const ledger = (since: string, files: SessionLedger['files'] = {}): SessionLedger => ({ status: 'ok', since, complete: true, files, files_truncated: false, tests: [], tests_truncated: false })
+const ledger = (since: string, files: SessionLedger['files'] = {}): SessionLedger => ({ ...ledgerFacts, status: 'ok', since, complete: true, files, files_truncated: false, tests: [], tests_truncated: false })
 const options = { fanInThreshold: 20, enforcePolicies: true, agentNotes: true, watch: true, watchPollMs: 1000, notifications: true }
 
 /** The watcher's lookback (poll 1000 + debounce 300 + grace 1500), as `attributeScan` widens a scan's window by. */

@@ -120,4 +120,42 @@ final class ProcessGitProviderLimitsTest extends KnossosTestCase
         }
         self::assertCount(1, $runner->commandsWith('log'));
     }
+
+    public function testRetryUsesTheRemainderAndNeverLaunchesAfterExpiry(): void
+    {
+        foreach ([60, 100] as $spent) {
+            $now = 0;
+            $clock = static function () use (&$now): int {
+                return $now;
+            };
+            $runner = new RecordingGitRunner(static function () use (&$now, $spent): string {
+                if ($now === 0) {
+                    $now = $spent * 1_000_000;
+                    throw new GitOutputLimitExceeded('too large');
+                }
+                return self::LOG;
+            });
+            try {
+                (new ProcessGitHistoryProvider(runner: $runner, clock: $clock))->history(sys_get_temp_dir(), 30, 500, 100);
+            } catch (RuntimeException $error) {
+                self::assertStringContainsString('timed out', $error->getMessage());
+            }
+            self::assertSame($spent === 60 ? [100, 40] : [100], $runner->timeouts);
+        }
+    }
+
+    public function testNoCommandStartsWhenLessThanOneMillisecondRemains(): void
+    {
+        $now = 0;
+        $clock = static function () use (&$now): int {
+            return $now += 600_000;
+        };
+        $runner = new RecordingGitRunner(static fn(): string => 'true');
+        try {
+            (new ProcessGitWorkingTreeProvider(runner: $runner, clock: $clock))->changes(sys_get_temp_dir(), null, 10, 1);
+        } catch (RuntimeException $error) {
+            self::assertStringContainsString('timed out', $error->getMessage());
+        }
+        self::assertSame([], $runner->timeouts);
+    }
 }

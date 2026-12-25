@@ -165,7 +165,7 @@ function put(line: Line, column: number, s: PageSegment, ctx: Context): void {
   if (s.press !== undefined) {
     const hotkey = s.press.hotkey
     lay(line, column, hotkey === undefined ? s.press.label : `${hotkey}: ${s.press.label}`, style, width)
-    if (hotkey !== undefined) lay(line, column, hotkey, { ...style, fg: ctx.frame.colours.suggestion, faint: s.press.dim === true }, Math.min(width, cells(hotkey)))
+    if (hotkey !== undefined) lay(line, column, hotkey, { ...style, fg: ctx.frame.colours.suggestion }, Math.min(width, cells(hotkey)))
   } else lay(line, column, s.text, style, width)
   const hit: Hit = { column, width }
   if (s.press !== undefined) hit.press = s.press.id

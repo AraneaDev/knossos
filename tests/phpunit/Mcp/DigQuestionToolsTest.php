@@ -17,6 +17,7 @@ final class DigQuestionToolsTest extends KnossosTestCase
      * a scan or a note, is listed here as `writes`.
      */
     private const NOT_QUESTIONS = [
+        'continue_result' => 'reads retained rows of the original answer without asking another question',
         'server_info' => 'runtime',
         'diagnose_runtime' => 'runtime',
         'list_projects' => 'inventory',
@@ -28,6 +29,7 @@ final class DigQuestionToolsTest extends KnossosTestCase
         'list_snapshots' => 'history',
         'snapshot_diff' => 'history',
         'architecture_trends' => 'history',
+        'file_history' => 'historical co-change cannot establish a missing structural edge',
         'architecture_summary' => 'overview',
         'list_diagnostics' => 'diagnostics',
         'quality_gate' => 'gate',

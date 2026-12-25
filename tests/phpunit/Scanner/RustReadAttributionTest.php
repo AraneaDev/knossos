@@ -425,6 +425,26 @@ final class RustReadAttributionTest extends KnossosTestCase
         $this->assertMatchesAFullScan($pdo);
     }
 
+    /** A second parent changes the inferred module's re-export without editing the module or its caller. */
+    public function testChangingTheParentOfAnInferredModuleRefreshesCallersOfItsReExport(): void
+    {
+        $this->write('Cargo.toml', "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n[[test]]\nname = \"alpha\"\npath = \"tests/alpha.rs\"\n");
+        $this->write('tests/alpha.rs', "mod shared; pub fn probe() {} fn run() { shared::alias(); }\n");
+        $this->write('tests/shared.rs', "pub fn probe() {} pub use crate::probe as alias;\n");
+        $this->write('tests/beta.rs', "pub fn probe() {}\n");
+        $pdo = $this->scannedAndStamped();
+
+        $calls = "SELECT n.canonical_name FROM edges e JOIN nodes n ON n.id = e.target_id WHERE e.kind = 'calls' AND e.owner_key = 'knossos.rust:file:tests/alpha.rs'";
+        assertSame(['tests::alpha::probe'], $pdo->query($calls)->fetchAll(PDO::FETCH_COLUMN));
+        foreach (["mod shared; pub fn probe() {}\n", "pub fn probe() {}\n"] as $beta) {
+            $this->write('tests/beta.rs', $beta);
+            assertSame('incremental', $this->scan($pdo)->data['mode']);
+            $this->assertMatchesAFullScan($pdo);
+            self::assertContains('tests/alpha.rs', $this->rescannedFiles($pdo));
+            $this->stampCacheRows($pdo);
+        }
+    }
+
     /**
      * `user.rs` calls `crate::a::thing()`, which `a.rs` re-exports from `b`,
      * which re-exports it from `c`: retargeting the middle `pub use` to `d`

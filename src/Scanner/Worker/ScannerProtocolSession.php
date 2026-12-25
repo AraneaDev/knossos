@@ -293,15 +293,19 @@ final class ScannerProtocolSession
         }
     }
 
-    /** Ask the worker to exit cleanly, then release the channel. */
-    public function shutdown(): void
+    /**
+     * Ask the worker to exit cleanly, then release the channel.
+     *
+     * @param callable(): bool|null $cancelled stop waiting and force cleanup
+     */
+    public function shutdown(?callable $cancelled = null): void
     {
         if (!$this->process->isRunning()) {
             return;
         }
 
         try {
-            $this->request(Protocol::METHOD_SHUTDOWN, []);
+            $this->request(Protocol::METHOD_SHUTDOWN, [], $cancelled);
         } catch (WorkerException) {
             // Shutdown remains best-effort; process cleanup below is authoritative.
         } finally {
@@ -329,9 +333,11 @@ final class ScannerProtocolSession
     /**
      * Send one request and read its reply, under the deadline and size caps.
      *
-     * @param array<string, mixed> $params @return array<string, mixed>
+     * @param array<string, mixed> $params
+     * @param callable(): bool|null $cancelled
+     * @return array<string, mixed>
      */
-    private function request(string $method, array $params): array
+    private function request(string $method, array $params, ?callable $cancelled = null): array
     {
         $id = $this->nextId++;
         $deadline = $this->channel->beginRequest();
@@ -340,11 +346,11 @@ final class ScannerProtocolSession
             'id' => $id,
             'method' => $method,
             'params' => $params,
-        ]);
+        ], $cancelled);
 
         try {
             while (true) {
-                $message = $this->channel->readMessage($deadline);
+                $message = $this->channel->readMessage($deadline, $cancelled);
                 if (!array_key_exists('id', $message)) {
                     continue;
                 }

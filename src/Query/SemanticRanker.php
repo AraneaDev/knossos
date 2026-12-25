@@ -18,7 +18,7 @@ interface SemanticRanker
     public function id(): string;
 
     /**
-     * Score bounded candidate text without changing deterministic base factors.
+     * Score only eligible candidate text. History stays local and breaks ties after scoring.
      *
      * @param list<array{id: string, text: string}> $candidates
      * @return array<string, float|int> Candidate ID to normalized score [0, 1].

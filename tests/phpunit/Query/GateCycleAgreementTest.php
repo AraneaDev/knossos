@@ -191,7 +191,7 @@ final class GateCycleAgreementTest extends KnossosTestCase
             }
 
             self::assertNotSame(0, $status);
-            self::assertStringStartsWith('Architecture quality budgets failed.', $output);
+            self::assertStringStartsWith('Snapshot only (unverified). Architecture quality budgets failed.', $output);
             self::assertStringContainsString("New cycle of 2: crate::engine::a (src/Checkout.php:1), crate::engine::b (src/Checkout.php:1)\n", $output);
         } finally {
             @unlink($path);

@@ -135,3 +135,15 @@ export function selectAblations(rows, tasks, { threshold = 0.2 } = {}) {
             (a.tool < b.tool ? -1 : a.tool > b.tool ? 1 : 0),
     );
 }
+
+export function spread(values) {
+    const xs = values.filter(Number.isFinite);
+    return xs.length
+        ? {
+              n: xs.length,
+              min: Math.min(...xs),
+              median: median(xs),
+              max: Math.max(...xs),
+          }
+        : null;
+}

@@ -140,6 +140,19 @@ final class CommandRouterTest extends \Knossos\Tests\Phpunit\KnossosTestCase
         );
     }
 
+    public function testIncompleteFindComponentReportsUsageBeforeOpeningDatabase(): void
+    {
+        $database = self::scratchDirectory('unopenable-db');
+        $router = $this->newRouter();
+        foreach ([[], ['p']] as $arguments) {
+            $error = self::captureThrown(
+                fn() => $router->route('find-component', $arguments, ['db' => [$database]]),
+                InvalidArgumentException::class,
+            );
+            self::assertStringStartsWith($arguments === [] ? 'Usage: knossos find-component' : 'A component name is required.', $error->getMessage());
+        }
+    }
+
     public function testRouterRoutesMaintenanceCommandAndPropagatesThrow(): void
     {
         // M8 / route() -> MaintenanceCommand -> removeProject().

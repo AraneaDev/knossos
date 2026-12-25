@@ -52,19 +52,23 @@ final readonly class QualityGateFindings
 
     /**
      * The gate's findings as a SARIF 2.1.0 log: the policy violations, then
-     * the test findings, then the diagnostics, 200 results at most.
+     * the test findings, then all native diagnostics.
      *
      * @return array<string, mixed>
      */
     public function sarif(string $projectId, ?ResultEnvelope $policyResult, ActiveTestFindings $activeFindings): array
     {
         $results = [];
-        $policyEvidence = $policyResult === null ? [] : $policyResult->evidence;
-        foreach ($policyEvidence as $evidence) {
-            $results[] = ['ruleId' => 'knossos.boundary', 'level' => 'error', 'message' => ['text' => 'Architecture boundary policy violation.'],
-                'locations' => [['physicalLocation' => ['artifactLocation' => ['uri' => $evidence['path']], 'region' => ['startLine' => $evidence['start_line'] ?? 1]]]]];
+        $locations = array_column($policyResult->evidence ?? [], null, 'edge_id');
+        foreach ($policyResult->data['violations'] ?? [] as $violation) {
+            $evidence = $locations[$violation['relationship']['id']] ?? null;
+            $result = ['ruleId' => 'knossos.boundary', 'level' => 'error', 'message' => ['text' => 'Architecture boundary policy violation.']];
+            if ($evidence !== null) {
+                $result['locations'] = [['physicalLocation' => ['artifactLocation' => ['uri' => $evidence['path']], 'region' => ['startLine' => $evidence['start_line'] ?? 1]]]];
+            }
+            $results[] = $result;
         }
-        foreach ($activeFindings->find(limit: max(0, 200 - count($results))) as $finding) {
+        foreach ($activeFindings->find() as $finding) {
             $result = ['ruleId' => $finding['rule_id'] . ($finding['sub_rule'] === '' ? '' : '/' . $finding['sub_rule']),
                 'level' => $finding['confidence'] === 'definite' ? 'error' : 'warning', 'message' => ['text' => $finding['message']]];
             if ($finding['file'] !== null) {
@@ -72,11 +76,9 @@ final readonly class QualityGateFindings
             }
             $results[] = $result;
         }
-        // Read for SARIF alone, and only as many as the 200 results allow.
         // Not an enricher's diagnostics: like the budgets, the gate's findings describe the code.
-        $diagnostics = $this->pdo->prepare("SELECT severity, code, message FROM diagnostics WHERE project_id = ? AND severity IN ('error', 'warning')" . EnrichedFacts::nativeCondition('diagnostics') . ' ORDER BY +id LIMIT ?');
+        $diagnostics = $this->pdo->prepare("SELECT severity, code, message FROM diagnostics WHERE project_id = ? AND severity IN ('error', 'warning')" . EnrichedFacts::nativeCondition('diagnostics') . ' ORDER BY +id');
         $diagnostics->bindValue(1, $projectId);
-        $diagnostics->bindValue(2, max(0, 200 - count($results)), PDO::PARAM_INT);
         $diagnostics->execute();
         while (($diagnostic = $diagnostics->fetch(PDO::FETCH_ASSOC)) !== false) {
             $results[] = ['ruleId' => 'knossos.' . $diagnostic['code'], 'level' => $diagnostic['severity'],

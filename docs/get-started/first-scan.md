@@ -134,8 +134,8 @@ $ knossos file-metrics project_1b4f41… --limit=3 --json
 
 Answers that rest on inference say so: the impact warning above, and dead-code
 candidates that report an absence of evidence. Over MCP the same calls default
-to a compact verbosity that names each component once, and the saving grows
-with the result; see [response envelopes](../reference/response-envelopes.md#verbosity).
+to a standard response profile that names each component once, and the saving grows
+with the result; see [response envelopes](../reference/response-envelopes.md#response-profiles).
 
 ## Let the server read it
 

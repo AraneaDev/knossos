@@ -17,3 +17,7 @@ export const parsedContentHashes = new WeakMap();
  * one that could not be read, why.
  */
 export const componentSources = new WeakMap();
+
+// Original text before any component rewrite, and the encoding and prefix
+// removed by decodeLikeTypeScript. Compiler positions count UTF-16 units.
+export const sourceCoordinates = new WeakMap();

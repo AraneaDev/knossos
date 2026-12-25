@@ -60,6 +60,16 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT TERM
 
+# Cargo creates workers/rust/target before the shell suite builds a release
+# there. Both steps need the same owner, including in an all-lanes run.
+run_as_test_user() {
+    if quality_in_container && [ "$(id -u)" = "0" ]; then
+        runuser -u knossos -- env HOME=/home/knossos "$@"
+    else
+        "$@"
+    fi
+}
+
 # Run the PHPUnit suite, and with it the SessionStart hook's shell-level
 # failure-mode tests: `composer test` runs both, because the hook's fail-silent
 # contract is a property of a shell script that no PHP test can reach, and a
@@ -78,15 +88,13 @@ trap 'exit 130' INT TERM
 # work of the run for no new verdict. This lane then runs only the shell tests.
 # Locally it is unset, so `tools/quality` runs the whole suite.
 run_test_suite() {
-    suite='test'
     if [ "${KNOSSOS_PHPUNIT_IN_COVERAGE:-0}" = "1" ]; then
-        suite='test:shell'
         quality_opted_out 'PHPUnit in the tests lane' 'KNOSSOS_PHPUNIT_IN_COVERAGE=1: it runs in the coverage lane'
-    fi
-    if [ "${KNOSSOS_QUALITY_CONTAINER:-0}" = "1" ] && [ "$(id -u)" = "0" ]; then
-        runuser -u knossos -- env HOME=/home/knossos composer "$suite"
+        run_as_test_user composer test:shell
     else
-        composer "$suite"
+        # The unsharded PHPUnit run can exceed 20 minutes on WSL.
+        # Keep the override local to this invocation and respect caller limits.
+        run_as_test_user env COMPOSER_PROCESS_TIMEOUT="${COMPOSER_PROCESS_TIMEOUT:-1500}" composer test
     fi
 }
 
@@ -186,6 +194,9 @@ npm run lint:js
 # resolve `claude-code` through the stand-in (hooks/engine.d.ts), because the
 # engine's own declarations exist only where a session has loaded the mod.
 npm run typecheck:mod
+# The shared pane kit is a copy from aranea-marketplace: a change made here
+# would be lost with the next copy.
+node scripts/check-ui-kit.mjs hooks/kit
 npm run format:check
 npm run lint:md
 # The tests are linted and formatted alongside the worker they exercise: a
@@ -202,9 +213,9 @@ fi
 
 if in_lane rust; then
 if quality_has cargo 'cargo fmt, clippy and test of the Rust worker'; then
-    cargo fmt --manifest-path workers/rust/Cargo.toml --check
-    cargo clippy --locked --manifest-path workers/rust/Cargo.toml --all-targets -- -D warnings
-    cargo test --locked --manifest-path workers/rust/Cargo.toml
+    run_as_test_user cargo fmt --manifest-path workers/rust/Cargo.toml --check
+    run_as_test_user cargo clippy --locked --manifest-path workers/rust/Cargo.toml --all-targets -- -D warnings
+    run_as_test_user cargo test --locked --manifest-path workers/rust/Cargo.toml
 fi
 fi
 

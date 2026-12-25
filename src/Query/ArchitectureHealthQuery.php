@@ -6,7 +6,9 @@ namespace Knossos\Query;
 
 use Closure;
 use InvalidArgumentException;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Scanner\Protocol\ConfidenceRank;
 use Knossos\Store\EdgeQueries;
 use Knossos\Store\EnrichedFacts;
@@ -47,9 +49,9 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
      * @param DeadCodeCandidates|null $candidates the whole-project candidate
      *   search; built over the same connection when the caller holds none.
      */
-    public function __construct(PDO $pdo, ?Closure $clock = null, ?DependencyCycleQuery $cycles = null, ?DeadCodeCandidates $candidates = null)
+    public function __construct(PDO $pdo, ?Closure $clock = null, ?DependencyCycleQuery $cycles = null, ?DeadCodeCandidates $candidates = null, ?RequestBudget $budget = null)
     {
-        parent::__construct($pdo, $clock);
+        parent::__construct($pdo, $clock, $budget);
         $this->cycles = $cycles ?? new DependencyCycleQuery($pdo, $clock);
         $this->candidates = $candidates ?? new DeadCodeCandidates($pdo, $clock);
     }
@@ -57,39 +59,36 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
     /**
      * Hubs, hotspots, and unreferenced-code candidates, ranked for where to look first.
      *
-     * Reads as its phases: validate the bounds, count degree over a ranked
-     * node slice, fold in the cycle signal, rank, find the candidates over the
-     * whole project, and report the page.
+     * Optional pane pages reuse this ranking and its degree counts.
+     * Only the reported preview loads component descriptions and locations.
+     * Further pages hydrate retained identities on demand.
      *
      * `$cycleListing`, when given, is answered beside the report, from the
      * same read of the edges and the same search when it selects the same edges.
      *
      * @param list<string> $edgeKinds
      */
-    public function architectureHealth(string $projectId, array $edgeKinds = [], string $minConfidence = 'possible', int $limit = 20, int $maxNodes = QueryBounds::MAX_NODES, int $maxEdges = QueryBounds::MAX_EDGES, int $timeoutMs = 1000, bool $includeExternal = false, bool $includeTests = false, string $candidateConfidence = 'possible', int $candidateOffset = 0, int $candidateTimeoutMs = 5000, int $candidateLimit = 0, ?string $pathPrefix = null, bool $includeAnnotated = false, bool $includeExamples = false, bool $candidatesOnly = false, bool $includeUntypedReceiver = false, ?CycleListing $cycleListing = null): ResultEnvelope
+    public function architectureHealth(string $projectId, array $edgeKinds = [], string $minConfidence = 'possible', int $limit = 20, int $maxNodes = QueryBounds::MAX_NODES, int $maxEdges = QueryBounds::MAX_EDGES, int $timeoutMs = 1000, bool $includeExternal = false, bool $includeTests = false, string $candidateConfidence = 'possible', int $candidateOffset = 0, int $candidateTimeoutMs = 5000, int $candidateLimit = 0, ?string $pathPrefix = null, bool $includeAnnotated = false, bool $includeExamples = false, bool $candidatesOnly = false, bool $includeUntypedReceiver = false, ?CycleListing $cycleListing = null, ?PanePages $pages = null): ResultEnvelope
     {
         $project = $this->project($projectId);
         // The candidate page has its own size, so paging through the
         // candidates does not also page the hubs and hotspots; 0 is `limit`.
         // A candidates-only page carries a few fields per candidate and
         // nothing else, so it may be ten times as long.
-        $maxCandidates = $candidatesOnly ? self::MAX_COMPACT_CANDIDATES : 100;
-        if ($candidateLimit < 0 || $candidateLimit > $maxCandidates) {
-            throw new InvalidArgumentException(sprintf('candidate_limit must be between 0 and %d.', $maxCandidates));
-        }
+        self::assertCandidateLimit($candidateLimit, $candidatesOnly);
         $candidateLimit = $candidateLimit === 0 ? $limit : $candidateLimit;
         [$confidenceRank, $edgeKinds] = $this->healthArguments($edgeKinds, $minConfidence, $limit, $maxNodes, $maxEdges, $timeoutMs, $candidateConfidence, $candidateOffset, $candidateTimeoutMs);
         $minimumRank = $confidenceRank[$minConfidence];
         $pathPrefix = $pathPrefix === null || ltrim($pathPrefix, '/') === '' ? null : ltrim($pathPrefix, '/');
         $candidateBounds = ['limit' => $limit, 'max_nodes' => $maxNodes, 'max_edges' => $maxEdges, 'timeout_ms' => $timeoutMs, 'candidate_confidence' => $candidateConfidence, 'candidate_offset' => $candidateOffset, 'candidate_timeout_ms' => $candidateTimeoutMs, 'candidate_limit' => $candidateLimit, 'path_prefix' => $pathPrefix, 'include_annotated' => $includeAnnotated, 'include_examples' => $includeExamples, 'include_untyped_receiver' => $includeUntypedReceiver];
         if ($candidatesOnly) {
-            $found = $this->candidates->find($projectId, $edgeKinds, $minimumRank, $includeTests, $this->now() + ($candidateTimeoutMs * 1_000_000), $candidateConfidence, $candidateOffset, $candidateLimit, $pathPrefix, $includeAnnotated, $includeExamples, $includeUntypedReceiver);
+            $found = $this->candidates->find($projectId, $edgeKinds, $minimumRank, $includeTests, $this->deadline($candidateTimeoutMs), $candidateConfidence, $candidateOffset, $candidateLimit, $pathPrefix, $includeAnnotated, $includeExamples, $includeUntypedReceiver);
             $cycleListing?->answer($this->cycles->listing($projectId, $cycleListing, null));
 
             return $this->candidatesEnvelope($project, $candidateBounds + ['candidates_only' => true], $found);
         }
 
-        $deadline = $this->now() + ($timeoutMs * 1_000_000);
+        $deadline = $this->deadline($timeoutMs);
         $truncation = new Truncation();
         // The walk keeps three facts per node, not its row: names, files,
         // roles and boundaries are loaded for the reported page alone. A full
@@ -102,6 +101,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
             $builder = $this->cycles->graphBuilder($projectId, $edgeKinds, $minimumRank, $maxNodes, $maxEdges);
             $walk = $this->walkDegrees(CycleGraphBuilder::read($this->pdo, $projectId, $edgeKinds, $minimumRank, $maxEdges), $slice, $maxEdges, $deadline, $builder);
             $truncation->add(...$walk['truncation_reasons']);
+            $rankingReasons = $truncation->reasons();
             [$cycleMembers, $cycleScanTruncated, $graph] = $this->cycleMembers($projectId, $builder->graph($walk['truncation_reasons']), $edgeKinds, $minConfidence, $deadline, $truncation);
             $cycleListing?->answer($this->cycles->listing($projectId, $cycleListing, $graph, $timeoutMs));
         } finally {
@@ -110,8 +110,8 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
             }
         }
 
-        $ranked = $this->rankNodes($slice, $walk['metrics'], $cycleMembers, $includeExternal, $includeTests, $limit);
-        $candidateDeadline = $this->now() + ($candidateTimeoutMs * 1_000_000);
+        $ranked = $this->rankNodes($slice, $walk['metrics'], $cycleMembers, $includeExternal, $includeTests, $limit, $pages);
+        $candidateDeadline = $this->deadline($candidateTimeoutMs);
         $found = $this->candidates->find($projectId, $edgeKinds, $minimumRank, $includeTests, $candidateDeadline, $candidateConfidence, $candidateOffset, $candidateLimit, $pathPrefix, $includeAnnotated, $includeExamples, $includeUntypedReceiver);
         foreach (['hub_total', 'hotspot_total'] as $total) {
             if ($ranked[$total] > $limit) {
@@ -122,7 +122,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         return $this->healthEnvelope(
             $project,
             $candidateBounds,
-            ['slice' => $slice, 'walk' => $walk, 'ranked' => $ranked, 'found' => $found, 'cycle_members' => $cycleMembers, 'cycle_scan_truncated' => $cycleScanTruncated],
+            ['ranking_reasons' => $rankingReasons, 'slice' => $slice, 'walk' => $walk, 'ranked' => $ranked, 'found' => $found, 'cycle_members' => $cycleMembers, 'cycle_scan_truncated' => $cycleScanTruncated],
             $truncation,
         );
     }
@@ -206,6 +206,15 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         return $hubs;
     }
 
+    /** A full report has a smaller candidate page than a candidates-only report. */
+    public static function assertCandidateLimit(int $candidateLimit, bool $candidatesOnly): void
+    {
+        $maxCandidates = $candidatesOnly ? self::MAX_COMPACT_CANDIDATES : 100;
+        if ($candidateLimit < 0 || $candidateLimit > $maxCandidates) {
+            throw new InvalidArgumentException(sprintf('candidate_limit must be between 0 and %d.', $maxCandidates));
+        }
+    }
+
     /**
      * The validated bounds of an architecture_health call, checked in the
      * order the tool has always reported them, with the confidence ranks and
@@ -255,9 +264,9 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         $cycleScanTruncated = false;
         if ($this->now() <= $deadline) {
             $remainingMs = max(1, min(GraphSizedBudget::MAX_MS, (int) (($deadline - $this->now()) / 1_000_000)));
-            $graph = $this->cycles->searched($graph, $this->now() + ($remainingMs * 1_000_000));
+            $graph = $this->cycles->searched($graph, $this->deadline($remainingMs));
             $cycleResult = $this->cycles->listing($projectId, new CycleListing($edgeKinds, $minConfidence, 100, $graph['read']['max_nodes'], $graph['read']['max_edges'], $remainingMs), $graph);
-            $cycleScanTruncated = $cycleResult->truncated;
+            $cycleScanTruncated = $cycleResult->answer?->state !== 'complete' || $cycleResult->presentation['cycles']['more'];
             foreach ($cycleResult->data['cycles'] as $cycle) {
                 // Collect from the full pre-slice membership so participants
                 // beyond the 100-member detail cap still earn the cycle signal.
@@ -282,7 +291,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
      *
      * @param array<string, mixed> $project
      * @param array{limit: int, max_nodes: int, max_edges: int, timeout_ms: int, candidate_confidence: string, candidate_offset: int, candidate_timeout_ms: int, candidate_limit: int, path_prefix: ?string, include_annotated: bool, include_examples: bool, include_untyped_receiver: bool} $bounds the caller's bounds, reported first and in this order
-     * @param array{slice: array<string, mixed>, walk: array{metrics: array{in: list<int>, out: list<int>, cross: list<int>}, edges_examined: int}, ranked: array<string, mixed>, found: array<string, mixed>, cycle_members: array<string, true>, cycle_scan_truncated: bool} $result
+     * @param array{ranking_reasons: list<string>, slice: array<string, mixed>, walk: array{metrics: array{in: list<int>, out: list<int>, cross: list<int>}, edges_examined: int}, ranked: array<string, mixed>, found: array<string, mixed>, cycle_members: array<string, true>, cycle_scan_truncated: bool} $result
      */
     private function healthEnvelope(array $project, array $bounds, array $result, Truncation $truncation): ResultEnvelope
     {
@@ -313,12 +322,19 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         [$hubs, $hotspots, $evidence, $deadCandidates] = $this->reportedPage($ranked, $slice, $result['walk']['metrics'], $deadCandidates, $result['cycle_members']);
         $shown = $bounds['candidate_offset'] + count($deadCandidates);
         $truncationReasons = $truncation->reasons();
+        $sections = [
+            'hubs' => QueryCoverage::search($result['ranking_reasons'], $ranked['hub_total'] > 0),
+            'static_hotspots' => QueryCoverage::search(array_values(array_diff($truncationReasons, ['result_limit'])), $ranked['hotspot_total'] > 0),
+            'dead_code_candidates' => QueryCoverage::search(array_values(array_diff($candidateTruncationReasons, ['result_limit'])), $candidatesTotal > 0),
+        ];
+        $answer = Answer::aggregate($sections);
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $project['id'],
             $project['active_scan_id'],
-            self::healthSummary(count($hubs), count($hotspots), $candidatesTotal, count($deadCandidates), $testOnlyCandidates, $probableCandidates, $truncationReasons, $candidateTruncationReasons) . self::untypedSummary($found['untyped_receiver'], $bounds['include_untyped_receiver']),
-            [
+            ($answer->state === 'complete' ? '' : QueryCoverage::cause($answer) . ' ') . self::healthSummary(count($hubs), count($hotspots), $candidatesTotal, count($deadCandidates), $testOnlyCandidates, $probableCandidates, $truncationReasons, $candidateTruncationReasons) . self::untypedSummary($found['untyped_receiver'], $bounds['include_untyped_receiver']),
+            $data = [
+                'sections' => array_map(static fn(Answer $section): array => $section->jsonSerialize(), $sections),
                 'hubs' => $hubs, 'static_hotspots' => $hotspots, 'dead_code_candidates' => $deadCandidates, 'in_degree_histogram' => $ranked['in_degree'],
                 // The candidates are the paged list: a page trimmed to fit a
                 // character budget resumes at the first one it left out.
@@ -352,13 +368,17 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
                     'cycle_scan_truncated' => $result['cycle_scan_truncated'], 'truncation_reasons' => $truncationReasons,
                 ],
             ],
-            $evidence,
-            [
+            evidence: $evidence,
+            warnings: [
                 'Hotspots are static structural signals, not change-frequency or defect predictions.',
                 'Dead-code results are candidates only; reflection, configuration, templates, registry arrays, callbacks, dispatch tables, and framework conventions may reference a component without a visible static edge.',
                 'Each candidate carries a reachability class: `unreferenced` means nothing references it at all, `test_only` means the only references come from test code. Components reached by convention — controllers, commands, entry points, config — are excluded rather than reported, and counted in bounds.excluded_convention_discovered.',
             ],
-            $truncation->any(),
+            truncated: $truncation->any(),
+            answer: $answer,
+            ranked: ['hubs' => $ranked['hub_ids'], 'static_hotspots' => $ranked['hotspot_ids']],
+            presentation: QueryCoverage::lists($data, ['hubs' => $ranked['hub_total'], 'static_hotspots' => $ranked['hotspot_total'], 'dead_code_candidates' => $candidatesTotal]),
+            bounds: $bounds,
         );
     }
 
@@ -414,14 +434,15 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
             $found['total'] - $found['probable'],
         ) . self::untypedSummary($found['untyped_receiver'], $bounds['include_untyped_receiver']);
         if (in_array('time_limit', $candidateTruncationReasons, true)) {
-            $summary .= ' The candidate search ran out of time, so the candidate list is partial.';
+            $summary = $found['total'] === 0 ? 'The candidate search ran out of time before finding evidence.'
+                : 'The candidate search ran out of time, so the candidate list is partial. ' . $summary;
         }
         if (in_array('result_limit', $candidateTruncationReasons, true)) {
             $summary .= ' More candidates follow this page; candidate_offset pages past it.';
         }
         $excluded = $found['excluded'];
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $project['id'],
             $project['active_scan_id'],
             $summary,
@@ -446,12 +467,15 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
                     'annotated_intentional' => $excluded['annotated_intentional'] ?? 0,
                 ],
             ],
-            [],
-            [
+            evidence: [],
+            warnings: [
                 'Dead-code results are candidates only; reflection, configuration, templates, registry arrays, callbacks, dispatch tables, and framework conventions may reference a component without a visible static edge.',
                 'reason_code names why a candidate is only possible: `framework_role` (a framework role may reach it by convention), `dynamic_origin` (it was found by a fallback, not the syntax tree), `untyped_receiver`, `shape_contract`, `uncontracted_literal`, `external_ancestor`, `macro_items` (a module invoking a macro among its items, whose expansion is not seen) or `implicit_protocol`; `unreferenced` or `test_only` when nothing qualifies it. inspect_component or the full answer gives the reason in words.',
             ],
-            $found['truncated'] || $candidateTruncationReasons !== [],
+            truncated: $found['truncated'] || $candidateTruncationReasons !== [],
+            answer: QueryCoverage::search(array_values(array_diff($candidateTruncationReasons, ['result_limit'])), $found['total'] > 0),
+            presentation: QueryCoverage::lists(['dead_code_candidates' => $compact], ['dead_code_candidates' => $found['total']]),
+            bounds: $bounds,
         );
     }
 
@@ -724,12 +748,12 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
      * Dead-code candidates are not drawn from the slice; DeadCodeCandidates
      * finds them over the whole project. Nothing here reads the database.
      *
-     * @param array{ids: list<string>, external: list<bool>, test: array<int, true>} $slice
+     * @param array{ids: list<string>, index: array<string, int>, external: list<bool>, test: array<int, true>} $slice
      * @param array{in: list<int>, out: list<int>, cross: list<int>} $metrics
      * @param array<string, true> $cycleMembers
-     * @return array{hubs: array<int, int>, hotspots: array<int, int>, hub_total: int, hotspot_total: int, excluded_external: int, excluded_tests: int, in_degree: list<array{from: int, to: int|null, components: int}>}
+     * @return array{hubs: array<int, int>, hotspots: array<int, int>, hub_ids: list<string>, hotspot_ids: list<string>, hub_total: int, hotspot_total: int, excluded_external: int, excluded_tests: int, in_degree: list<array{from: int, to: int|null, components: int}>}
      */
-    private function rankNodes(array $slice, array $metrics, array $cycleMembers, bool $includeExternal, bool $includeTests, int $limit): array
+    private function rankNodes(array $slice, array $metrics, array $cycleMembers, bool $includeExternal, bool $includeTests, int $limit, ?PanePages $pages): array
     {
         $hubs = $hotspots = [];
         $excludedExternal = $excludedTests = 0;
@@ -756,9 +780,12 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         // Stable: equal scores keep the slice's order, degree then name.
         arsort($hubs);
         arsort($hotspots);
+        $pages?->capture($slice['index'], $metrics, $hotspots);
 
         return [
             'hubs' => array_slice($hubs, 0, $limit, true), 'hotspots' => array_slice($hotspots, 0, $limit, true),
+            'hub_ids' => array_map(static fn(int $i): string => $slice['ids'][$i], array_keys($hubs)),
+            'hotspot_ids' => array_map(static fn(int $i): string => $slice['ids'][$i], array_keys($hotspots)),
             'hub_total' => count($hubs), 'hotspot_total' => count($hotspots),
             'excluded_external' => $excludedExternal, 'excluded_tests' => $excludedTests, 'in_degree' => self::histogram($histogram),
         ];
@@ -841,51 +868,10 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
     }
 
     /**
-     * The one-line summary for architecture_health, naming the bound when the
-     * ranking was truncated.
-     *
-     * A bounded ranking must not read as an exhaustive one: "Ranked 0 hubs, 0
-     * static hotspots, and 0 unreferenced-code candidates" is the same sentence
-     * a genuinely clean project gets, and a hub sitting beyond the node, edge,
-     * time, or result cap is invisible in it. Naming the bound here is what lets
-     * a caller tell the two apart without reading bounds.truncation_reasons —
-     * the same contract {@see DependencyCycleQuery::dependencyCycles()} keeps.
-     *
-     * Extracted rather than inlined because architectureHealth is up against
-     * the repository's own function-length budget.
-     *
-     * The two categories are named side by side, never one inside the other:
-     * "N unreferenced-code candidates, M of them reached only by tests" read
-     * as if a reset hook its tests call were code nothing calls. The test-only
-     * tally is the half of the list worth acting on first: a symbol nothing references may be waiting on
-     * a caller nobody has written yet, but one its own test is the sole caller
-     * of is finished work no product path reaches, and both it and the test
-     * guarding it can go.
-     *
-     * `$testOnlyCandidates` has to be counted by the caller BEFORE `limit`
-     * slices the candidate list, not passed in as the (already sliced) list
-     * itself: candidates are ordered unreferenced-first, so once there are
-     * enough of those to fill the limit on their own, every test_only finding
-     * sits past the cut and a tally taken from the slice reads as zero while
-     * the full list still has some.
-     *
-     * `cycle_scan` among the reasons means the cycle check was cut short
-     * (by its own bounds or by the deadline), so a hotspot may be missing the
-     * cycle-participant bonus it would otherwise carry.
-     *
-     * The hub walk's truncation and the candidate search's are reported
-     * apart: the node bound limits the ranking only, and a candidate search
-     * that ran out of time must not read as a complete list.
-     *
-     * The candidate count is the whole list's, the one the test-only tally is
-     * taken from; the page's own size is named apart when it differs. A page
-     * of 1 once read "1 unreferenced-code candidates, 87 of them reached only
-     * by tests".
-     *
-     * The confidence split is named too, counted over the whole list like the
-     * test-only tally: a bare count read as that much dead code, when most of
-     * a framework project's candidates are only possibly dead.
-     *
+     * Summarize hub and hotspot rankings independently from candidate coverage.
+     * A cut cycle search may hide the cycle bonus in hotspot scores. Test-only
+     * candidates sort last, so report their count and the confidence split
+     * from the full candidate list even when the displayed page contains none.
      * @param list<string> $truncationReasons
      * @param list<string> $candidateTruncationReasons
      */
@@ -899,6 +885,9 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
             $candidatesTotal - $testOnlyCandidates,
             $testOnlyCandidates,
         );
+        if ($candidatesTotal === 0 && in_array('time_limit', $candidateTruncationReasons, true)) {
+            $summary = sprintf('Ranked %d hubs and %d static hotspots.', $hubs, $hotspots);
+        }
         if ($candidatesTotal > 0) {
             $possible = $candidatesTotal - $probableCandidates;
             $summary .= sprintf(' By confidence: %d probable, %d possible.', $probableCandidates, $possible);

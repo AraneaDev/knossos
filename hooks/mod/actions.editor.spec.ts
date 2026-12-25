@@ -80,7 +80,7 @@ describe('e on a place: the editor', () => {
         await settle()
         expect(copy).toHaveBeenCalledTimes(1)
         expect(copy).toHaveBeenCalledWith({ text: '/work/app/src/A.php:12', surface: SURFACE })
-        expect(feedback()).toEqual({ text: '✗ code exited 1 · path copied', tone: 'alert', until: NOW + FEEDBACK_MS })
+        expect(feedback()).toEqual({ text: '✕ code exited 1 · path copied', tone: 'alert', until: NOW + FEEDBACK_MS })
     })
 
     it('treats an editor command that cannot start (ENOENT) as not opened, and copies instead', async () => {
@@ -90,14 +90,14 @@ describe('e on a place: the editor', () => {
         editing(io, SURFACE)
         await settle()
         expect(copy).toHaveBeenCalledWith({ text: '/work/app/src/A.php:12', surface: SURFACE })
-        expect(feedback()).toEqual({ text: '✗ code did not start · path copied', tone: 'alert', until: NOW + FEEDBACK_MS })
+        expect(feedback()).toEqual({ text: '✕ code did not start · path copied', tone: 'alert', until: NOW + FEEDBACK_MS })
     })
 
     it('says only how the editor failed when the clipboard refuses too', async () => {
         const { io, feedback } = port(exited(127), async () => ({ isCopied: false, reason: 'no clipboard' }))
         editing(io, SURFACE)
         await settle()
-        expect(feedback()).toEqual({ text: '✗ code exited 127', tone: 'alert', until: NOW + FEEDBACK_MS })
+        expect(feedback()).toEqual({ text: '✕ code exited 127', tone: 'alert', until: NOW + FEEDBACK_MS })
     })
 
     it('runs the editor command the plugin is set to, and says where to set it when it fails', async () => {
@@ -110,7 +110,7 @@ describe('e on a place: the editor', () => {
         const failed = port(exited(2))
         editing(failed.io, SURFACE)
         await settle()
-        expect(failed.feedback()).toMatchObject({ text: '✗ idea exited 2 · path copied', tone: 'alert' })
+        expect(failed.feedback()).toMatchObject({ text: '✕ idea exited 2 · path copied', tone: 'alert' })
         expect(failed.toasts).toEqual(['knossos ran "idea --line 12 /work/app/src/A.php" to open the file. Set another editor command with /plugin configure knossos@knossos.'])
     })
 

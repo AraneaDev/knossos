@@ -1,3 +1,4 @@
+import { paneFacts } from '../__tests__/coverage'
 /**
  * The finder against the real wrapper: the mod's search runs
  * hooks/scripts/knossos-run.sh itself, with KNOSSOS_BIN pointing at a stub
@@ -47,7 +48,7 @@ function realPort() {
   for (const dir of [project, bin]) mkdirSync(dir, { recursive: true })
   const ran = join(work, 'ran')
   const stub = join(bin, 'knossos')
-  writeFileSync(stub, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${ran}'\nprintf '%s\\n' '${JSON.stringify({ status: 'ok', results: [GREETER] })}'\n`, { mode: 0o755 })
+  writeFileSync(stub, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${ran}'\nprintf '%s\\n' '${JSON.stringify({ ...paneFacts, status: 'ok', results: [GREETER] })}'\n`, { mode: 0o755 })
   const values: Record<string, unknown> = {
     view: { inspect: null, isBandHidden: false, tab: 'hubs', selected: 0, showKeys: false, filter: '', filtering: false, sort: 'in', finding: true } as KnossosView,
     search: { query: '', for: null, phase: 'idle', answer: null } as SearchState,

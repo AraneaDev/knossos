@@ -34,6 +34,35 @@ final class ProjectListCommandTest extends KnossosTestCase
         parent::tearDown();
     }
 
+    public function testAConcurrentRescanCannotChangeTheSnapshotBeingListed(): void
+    {
+        [, $writer, $ids] = $this->storeFixture(null, $this->pdo());
+        $project = $ids['project'];
+        $writer->completeScan($project, $ids['scan']);
+        $next = StableId::scan($project, 'new-scan');
+        $context = new CliCommandContext(new CliOptionParser(), new CliInputLoader(), new RuntimeFactory(self::repositoryRoot()), $this->database);
+        $clock = static function () use ($writer, $project, $next): int {
+            static $called = false;
+            if (!$called) {
+                $called = true;
+                $writer->createScan($next, $project, 'full', hash('sha256', 'scanner-set'));
+                $writer->completeScan($project, $next);
+            }
+            return hrtime(true);
+        };
+        ob_start();
+        try {
+            $status = (new ProjectListCommand($clock))->run('dead-code', [$project], ['json' => ['']], $context);
+        } finally {
+            $json = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+        }
+        self::assertSame(0, $status);
+        self::assertSame($ids['scan'], $json['snapshot_id']);
+        self::assertSame('unverified', $json['freshness']['state']);
+        self::assertStringContainsString('not the active scan', $json['freshness']['guidance']);
+        self::assertFalse($context->database()->inTransaction());
+    }
+
     public function testDeadCodeListsEveryCandidatePastOnePageAndLeavesAnnotatedOnesOut(): void
     {
         [, $repository, $ids] = $this->storeFixture(null, $this->pdo());
@@ -44,7 +73,7 @@ final class ProjectListCommandTest extends KnossosTestCase
         $repository->completeScan($ids['project'], $ids['scan']);
         ArchitectureQueryService::forDatabase($this->pdo())->services()->annotationQueries->upsertAnnotation($ids['project'], 'App\\Orphan000', 'intentional', 'parked', execute: true);
 
-        $out = $this->runList('dead-code', [$ids['project']], ['json' => ['1']]);
+        $out = $this->runList('dead-code', [$ids['project']], ['json' => ['1'], 'response-profile' => ['full']]);
         $names = array_column(array_column($out['candidates'], 'component'), 'canonical_name');
         self::assertContains('App\\Orphan129', $names);
         self::assertNotContains('App\\Orphan000', $names);
@@ -110,7 +139,7 @@ final class ProjectListCommandTest extends KnossosTestCase
             $json = json_decode((string) ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
         }
         self::assertSame(3, $status);
-        self::assertTrue($json['truncated']);
+        self::assertSame(['state' => 'inconclusive', 'reasons' => ['time_limit']], $json['answer']);
 
         $errors = fopen('php://memory', 'w+');
         self::assertIsResource($errors);
@@ -233,6 +262,12 @@ final class ProjectListCommandTest extends KnossosTestCase
             $output = (string) ob_get_clean();
         }
 
-        return $json ? json_decode($output, true, 512, JSON_THROW_ON_ERROR) : $output;
+        if (!$json) {
+            return $output;
+        }
+        $result = json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame(2, $result['schema_version']);
+        self::assertSame('complete', $result['answer']['state']);
+        return $result['data'];
     }
 }

@@ -1,13 +1,12 @@
 /**
- * The pane's colours, as Claude Code theme keys. A theme key follows the
- * person's theme (dark, light, daltonized, ANSI), so the pane matches the
- * rest of the screen instead of carrying a palette of its own.
+ * The pane's colours by name. A name is a Claude Code theme key or a ground of
+ * the pane's own; `inks.ts` says what each looks like. In the dark and light
+ * themes with true colour that is the AraneaDev house style. Everywhere else
+ * it is the person's own theme (daltonized, ANSI).
  *
- * Colour marks what matters first: a boundary, a status, the selection. It
- * also gives the pane its life within the theme: card titles in Claude's own
- * orange, each stat tile its hue, language chips in theirs, histograms shaded
- * cool to hot. Secondary text stays `inactive`, tracks, rules and empty cells
- * `subtle`; `suggestion` marks the selection and the active tab.
+ * Colour marks what matters: a boundary, a status, the selection. Titles are
+ * violet, the selection and the keys mint, a warning amber, an error red.
+ * Secondary text stays `inactive`, tracks, rules and empty cells `subtle`.
  *
  * Kept apart from the layout so every view colours a boundary the same way.
  */
@@ -23,55 +22,30 @@ export const FAINT = 'subtle'
 export const ACCENT = 'suggestion'
 
 /**
- * The few backgrounds the pane lays: the marked row's faint tint and the
- * language chips (`userMessageBackground`, the grey Claude Code lays under
- * the person's own prompts), the hover card's ground (the same), and the
- * text set on a solid fill (the active tab, the status pill): `inverseText`.
+ * The few backgrounds the pane lays: the marked row's and the open tab's
+ * ground, a panel's, and a changed row's. `ON_FILL` is text on a solid fill.
  */
-export const SELECTED_BG = 'userMessageBackground'
+export const SELECTED_BG = 'selected'
 /** The ground a row changed by the latest scan is lit on for a moment: a cool tint, apart from the marked row's and the footer bar's. */
 export const FLASH_BG = 'memoryBackgroundColor'
-export const CHIP_BG = 'userMessageBackground'
-export const CARD_BG = 'userMessageBackground'
+/** The ground of a panel: a tile, a card of text, a hover card. */
+export const CARD_BG = 'panel'
+/** Every second row of a list with columns. */
+export const STRIPE_BG = 'stripe'
 export const ON_FILL = 'inverseText'
 
 export const STATUS_COLOURS = { ok: 'success', warn: 'warning', alert: 'error' } as const
 export type Tone = keyof typeof STATUS_COLOURS
 
-/** A card's title: the orange Claude Code marks itself with, so the cards read as part of the screen around them. */
+/** A card's title and the names of columns: violet. */
 export const TITLE = 'claude'
 
 /**
- * Each stat tile's figure, coloured when nothing is wrong with it: a tone
- * (cycles or issues above zero) still wins. Cycles and issues sit in the
- * success colour at rest, so a clean graph reads clean at a glance; issues
- * only while there are none. No hue here is a boundary's, nor the
- * selection's: those mean a boundary, and the marker and the open tab.
+ * The edge of a stat tile when nothing is wrong with it, for the figures that
+ * are a status: no cycles and no issues is good. A tone (some above zero)
+ * still wins; every other tile's edge is a title's violet.
  */
-export const STAT_HUES = {
-  components: 'remember',
-  boundaries: 'permission',
-  cycles: STATUS_COLOURS.ok,
-  degree: 'merged',
-  issues: STATUS_COLOURS.ok,
-  drifted: 'ide',
-} as const
-
-/** Each language's chip colour, by its short name: theme keys no boundary uses. Exported for the specs, which give each a web colour. */
-export const LANGUAGE_COLOURS: Record<string, string> = {
-  php: 'merged',
-  ts: 'ide',
-  js: 'autoAccept',
-  py: 'planMode',
-  rs: 'bashBorder',
-}
-const LANGUAGE_SHORT: Record<string, string> = { typescript: 'ts', javascript: 'js', python: 'py', rust: 'rs' }
-
-/** A language's chip colour, by its chip (`PHP`) or its full name (`typescript`); secondary text for one with none. */
-export function languageColour(language: string): string {
-  const name = language.toLowerCase()
-  return LANGUAGE_COLOURS[LANGUAGE_SHORT[name] ?? name] ?? SECONDARY
-}
+export const STAT_HUES = { cycles: STATUS_COLOURS.ok, issues: STATUS_COLOURS.ok } as const
 
 /** Cool to hot, the order {@link heat} steps through. */
 const HEAT = [ACCENT, STATUS_COLOURS.ok, STATUS_COLOURS.warn, STATUS_COLOURS.alert] as const

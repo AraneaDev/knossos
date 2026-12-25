@@ -17,10 +17,10 @@ describe('the mark registry', () => {
   })
 
   it('colours a mark by its tone and never by colour alone', () => {
-    expect(mark(SEVERITY.error)).toEqual({ text: '✗', color: STATUS_COLOURS.alert })
+    expect(mark(SEVERITY.error)).toEqual({ text: '✕', color: STATUS_COLOURS.alert })
     expect(mark(REACH.testsOnly, ' ')).toEqual({ text: '◐ ', color: STATUS_COLOURS.warn })
     expect(mark(CERTAINTY.possible)).toEqual({ text: '○', dim: true })
-    expect(mark(CERTAINTY.probable)).toEqual({ text: '●' })
+    expect(mark(CERTAINTY.probable)).toEqual({ text: '◕' })
     expect(mark(PLACE.centre)).toEqual({ text: '◉', color: ACCENT })
   })
 
@@ -37,11 +37,11 @@ describe('the mark registry', () => {
   })
 
   it('builds a legend of the marks shown, in the order given, leaving out zero counts', () => {
-    expect(legend([[CERTAINTY.probable, 25], [REACH.testsOnly, 17]])).toBe('● 25 probable · ◐ 17 tests only')
+    expect(legend([[CERTAINTY.probable, 25], [REACH.testsOnly, 17]])).toBe('◕ 25 probable · ◐ 17 tests only')
     expect(legend([[CERTAINTY.probable, 0], [REACH.testsOnly, 3]])).toBe('◐ 3 tests only')
     expect(legend([[CERTAINTY.probable, 0]])).toBe('')
     expect(legend([[RANKING.hotspotOnly, '']])).toBe('✦ hotspot only')
-    expect(legend([[SEVERITY.error, 1], [SEVERITY.warn, 2]])).toBe('✗ 1 error · ▲ 2 warnings')
+    expect(legend([[SEVERITY.error, 1], [SEVERITY.warn, 2]])).toBe('✕ 1 error · ▲ 2 warnings')
   })
 
   it('names the kinds shown, in the registry\'s order, each once, unknown ones left out', () => {
