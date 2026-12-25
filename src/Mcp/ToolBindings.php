@@ -511,7 +511,7 @@ final class ToolBindings
                 ],
             ],
             'architecture_health' => [
-                'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->healthQueries->architectureHealth(...$v),
+                'call' => static fn(ArchitectureQueryService $q, array $v): ResultEnvelope => $q->services()->storedHealth->answer(...$v),
                 'arguments' => [
                     'project_id' => self::at('Usage: knossos architecture-health <path|project-id> [options]'),
                     'edge_kinds' => self::as('edge-kind'), 'min_confidence' => [], 'limit' => [], 'max_nodes' => [], 'max_edges' => [],

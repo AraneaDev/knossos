@@ -22,12 +22,14 @@ use Throwable;
  * order and stores each as it finishes:
  *
  * 1. the live graph's trend point ({@see SnapshotMetricsCache::live()});
- * 2. the quality gate's figures of the newest retained archive, the baseline
+ * 2. the default health answer ({@see StoredHealth}), whose reads take longer
+ *    than its time window once the graph has left the page cache;
+ * 3. the quality gate's figures of the newest retained archive, the baseline
  *    `review_diff` and `quality_gate` default to after a scan;
- * 3. every complete archive among the trend's newest
+ * 4. every complete archive among the trend's newest
  *    {@see DashboardService::TREND_POINTS} whose trend figures the cache
  *    misses, newest first, since the pane's deltas compare the newest;
- * 4. the project's dashboard picture ({@see DashboardPictures}), when it has
+ * 5. the project's dashboard picture ({@see DashboardPictures}), when it has
  *    one (its pane was opened before) and no read stored this scan's yet, so
  *    the pane opens on the last scan whoever ran it.
  *
@@ -52,6 +54,7 @@ final readonly class SnapshotMetricsWarmer
      * @param ProjectCatalogQueryService $catalog the snapshot listing the trend walks
      * @param Closure|null $clock nanosecond clock, injectable so the budget is testable
      * @param int $budgetMs how long a warm may go on starting work
+     * @param StoredHealth|null $health the health answer to prepare; null prepares none
      */
     public function __construct(
         private PDO $pdo,
@@ -59,6 +62,7 @@ final readonly class SnapshotMetricsWarmer
         private ProjectCatalogQueryService $catalog,
         private ?Closure $clock = null,
         private int $budgetMs = self::BUDGET_MS,
+        private ?StoredHealth $health = null,
     ) {
         $this->snapshots = new SnapshotResolver($pdo);
         $this->metrics = new SnapshotMetrics($pdo, $clock);
@@ -68,7 +72,7 @@ final readonly class SnapshotMetricsWarmer
     /** A warmer over the services of one database. */
     public static function of(QueryServices $services, ?Closure $clock = null, int $budgetMs = self::BUDGET_MS): self
     {
-        return new self($services->pdo, $services->gateQueries, $services->catalogQueries, $clock, $budgetMs);
+        return new self($services->pdo, $services->gateQueries, $services->catalogQueries, $clock, $budgetMs, $services->storedHealth);
     }
 
     /**
@@ -89,7 +93,7 @@ final readonly class SnapshotMetricsWarmer
      *
      * @param int $longest the longest item so far, in nanoseconds, carried in and out
      * @return array{project_id: string, scan_id: string|null, warmed: list<string>, skipped: list<string>, superseded: list<string>, stopped: string|null}
-     *         the scan it warmed last, what it stored, by item (`live:<scan>`, `baseline:<scan>`, `archive:<scan>`, `picture:<scan>`),
+     *         the scan it warmed last, what it stored, by item (`live:<scan>`, `health:<scan>`, `baseline:<scan>`, `archive:<scan>`, `picture:<scan>`),
      *         the items it could not read whole (past the row cap), the scans it left for a newer one,
      *         and why it stopped early: `time_limit`, `failed`, `no_active_scan`, or null when it finished
      */
@@ -121,6 +125,7 @@ final readonly class SnapshotMetricsWarmer
      */
     private function warmScan(string $projectId, string $scanId, int $deadline, int &$longest, array &$report): ?string
     {
+        $stamp = $this->health?->stamp($projectId);
         foreach ($this->missing($projectId, $scanId) as $item => $work) {
             $started = $this->now();
             // Never start what, taking as long as the longest so far, would end past the budget.
@@ -143,6 +148,10 @@ final readonly class SnapshotMetricsWarmer
             }
             $longest = max($longest, $this->now() - $started);
         }
+        // The history index of the same scan may land after the health answer was ranked without it.
+        if ($this->health !== null && $this->health->stamp($projectId) !== $stamp && !$this->health->fresh($projectId)) {
+            $this->health->warm($projectId);
+        }
         // Finished; a scan that published meanwhile is warmed too.
         return $this->activeScan($projectId);
     }
@@ -159,6 +168,9 @@ final readonly class SnapshotMetricsWarmer
         $work = [];
         if ($this->cache->live($projectId, $scanId) === null) {
             $work['live:' . $scanId] = fn(): bool => $this->warmLive($projectId, $scanId);
+        }
+        if ($this->health?->fresh($projectId) === false) {
+            $work['health:' . $scanId] = fn(): bool => $this->health->warm($projectId);
         }
         $archives = array_values(array_filter(
             $this->catalog->listSnapshots($projectId, DashboardService::TREND_POINTS)->data['snapshots'],

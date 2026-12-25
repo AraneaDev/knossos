@@ -12,6 +12,7 @@ use Knossos\Query\RequestBudget;
 use Knossos\Roots\AllowedRoots;
 use Knossos\Runtime\RuntimeFactory;
 use Knossos\Scan\HistorySpawner;
+use Knossos\Scan\MetricsWarmSpawner;
 use Knossos\Store\ProjectRepository;
 
 /** Schedule local history independently of scanning, or run a finite batch in this process. */
@@ -86,6 +87,10 @@ final class HistoryCommand implements CliCommand
         do {
             $result = $index->refresh($id, $root, $budget);
         } while ($result->state === 'building' && --$remaining > 0 && !$budget->spent());
+        // The prepared health answer ranks with this history: prepare it again. The warmer skips what is still good.
+        if ($result->state === 'current' && !MetricsWarmSpawner::disabled(ProjectConfigurationLoader::load($root, $roots))) {
+            (new MetricsWarmSpawner($context->installationRoot(), $context->databasePath()))->spawn($id);
+        }
 
         return $report + ['status' => $result->state, 'generation' => $result->id, 'reasons' => $result->reasons, 'offset' => $result->offset];
     }

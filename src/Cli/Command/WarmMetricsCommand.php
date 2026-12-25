@@ -62,7 +62,7 @@ final class WarmMetricsCommand implements CliCommand
 
             return CliCommand::EXIT_OK;
         }
-        $services = ArchitectureQueryService::forDatabase($context->database())->services();
+        $services = $context->queries($command, (new ProjectRepository($context->database()))->rootOf($projectId))->services();
         $report = self::warmHeld(
             $lock,
             $context->databasePath(),

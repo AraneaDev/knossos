@@ -39,7 +39,7 @@ final readonly class GodClassReport
     public function page(array $project, int $limit, int $offset, ?Closure $expired = null): array
     {
         $settings = GodClassSettings::fromProjectRoot((string) $project['root_realpath']);
-        $churn = HistoryCoverage::read($this->history, (string) $project['id'], (string) $project['root_realpath'], ChurnService::DAYS, ChurnService::COMMITS, RequestBudget::start(self::HISTORY_MS, static fn(): int => hrtime(true)));
+        $churn = $this->churn((string) $project['id'], (string) $project['root_realpath']);
         $known = $churn->metadata['available'] === true;
         $stopped = [];
         try {
@@ -66,5 +66,22 @@ final readonly class GodClassReport
             ]),
             'answer' => QueryCoverage::search($reasons, $total > 0),
         ];
+    }
+
+    /**
+     * The history the changes of a page are counted in, by name; null when
+     * there is none to count in. The window moves with the day, so its name
+     * does too.
+     */
+    public function historyUsed(string $projectId, string $root): ?string
+    {
+        $churn = $this->churn($projectId, $root);
+
+        return $churn->metadata['available'] === true ? $churn->metadata['generation'] . ' ' . gmdate('Y-m-d') : null;
+    }
+
+    private function churn(string $projectId, string $root): HistoryCoverage
+    {
+        return HistoryCoverage::read($this->history, $projectId, $root, ChurnService::DAYS, ChurnService::COMMITS, RequestBudget::start(self::HISTORY_MS, static fn(): int => hrtime(true)));
     }
 }

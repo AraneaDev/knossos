@@ -32,6 +32,7 @@ final readonly class QueryServices
         public GraphSummaryQuery $summaryQueries,
         public DependencyCycleQuery $cycleQueries,
         public ArchitectureHealthQuery $healthQueries,
+        public StoredHealth $storedHealth,
         public FlowQuery $flowQueries,
         public ImpactAnalysisQuery $impactQueries,
         public ArchitecturePolicyQueryService $policyQueries,
@@ -86,7 +87,8 @@ final readonly class QueryServices
         $locationQueries = new LocationSuggestionService($pdo, $clock, $semanticRanker, budget: $budget);
         $summaryQueries = new GraphSummaryQuery($pdo, $clock);
         $cycleQueries = new DependencyCycleQuery($pdo, $clock, budget: $budget);
-        $healthQueries = new ArchitectureHealthQuery($pdo, $clock, $cycleQueries, new DeadCodeCandidates($pdo, $clock), budget: $budget, godClasses: new GodClassReport($pdo, $historyIndex));
+        $godClasses = new GodClassReport($pdo, $historyIndex);
+        $healthQueries = new ArchitectureHealthQuery($pdo, $clock, $cycleQueries, new DeadCodeCandidates($pdo, $clock), budget: $budget, godClasses: $godClasses);
         $flowQueries = new FlowQuery($pdo, $clock, budget: $budget);
         $impactQueries = new ImpactAnalysisQuery($pdo, $clock, budget: $budget);
         $componentQueries = new ComponentQueryService($pdo, $clock, $budget, $historyIndex);
@@ -106,6 +108,7 @@ final readonly class QueryServices
             summaryQueries: $summaryQueries,
             cycleQueries: $cycleQueries,
             healthQueries: $healthQueries,
+            storedHealth: new StoredHealth($healthQueries, new AnswerInputs($pdo, $godClasses->historyUsed(...)), new StoredAnswers($pdo)),
             flowQueries: $flowQueries,
             impactQueries: $impactQueries,
             policyQueries: $policyQueries,
