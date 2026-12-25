@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.1.0](https://github.com/AraneaDev/knossos/compare/v2.0.0...v2.1.0) (2026-12-25)
+
+
+### Features
+
+* find god classes and fail the gate on new ones ([#639](https://github.com/AraneaDev/knossos/issues/639)) ([0ad7813](https://github.com/AraneaDev/knossos/commit/0ad7813f926fb36cdf99f92dd359bc9eaf642228))
+
+
+### Fixes
+
+* a string that spells a name no longer closes a dependency cycle ([#637](https://github.com/AraneaDev/knossos/issues/637)) ([855b1ec](https://github.com/AraneaDev/knossos/commit/855b1eca2e3627562fa03e3dfe55f6217c817fe6))
+
 ## [2.0.0](https://github.com/AraneaDev/knossos/compare/v1.0.0...v2.0.0) (2026-12-25)
 
 
