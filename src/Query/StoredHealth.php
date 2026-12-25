@@ -26,6 +26,7 @@ final readonly class StoredHealth
     /** The argument and the bound each timeout goes by. */
     private const TIMEOUTS = ['timeoutMs' => 'timeout_ms', 'candidateTimeoutMs' => 'candidate_timeout_ms'];
 
+    /** @param ArchitectureHealthQuery $query computes what is not kept */
     public function __construct(private ArchitectureHealthQuery $query, private AnswerInputs $inputs, private StoredAnswers $answers) {}
 
     /**
@@ -68,6 +69,7 @@ final readonly class StoredHealth
         return $this->inputs->stamp($projectId);
     }
 
+    /** The kept answer for `$stamp`, when there is one. */
     private function stored(string $projectId, ?string $stamp): ?ResultEnvelope
     {
         $answer = $stamp === null ? null : $this->answers->get($projectId, self::OPERATION, self::OPTIONS, $stamp);
@@ -75,6 +77,7 @@ final readonly class StoredHealth
         return $answer instanceof ResultEnvelope ? $answer : null;
     }
 
+    /** Keeps `$answer` when it is whole and nothing changed since `$stamp`; whether it did. */
     private function keep(string $projectId, ?string $stamp, ResultEnvelope $answer): bool
     {
         if ($stamp === null || $answer->answer?->state !== 'complete' || $this->inputs->stamp($projectId) !== $stamp) {

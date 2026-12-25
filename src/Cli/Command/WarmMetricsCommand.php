@@ -8,7 +8,6 @@ use Closure;
 use InvalidArgumentException;
 use Knossos\Cli\CliCommand;
 use Knossos\Cli\CliCommandContext;
-use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\SnapshotMetricsWarmer;
 use Knossos\Scan\MetricsWarmSpawner;
 use Knossos\Store\ProjectRepository;

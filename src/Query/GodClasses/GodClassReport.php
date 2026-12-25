@@ -80,6 +80,7 @@ final readonly class GodClassReport
         return $churn->metadata['available'] === true ? $churn->metadata['generation'] . ' ' . gmdate('Y-m-d') : null;
     }
 
+    /** The changes per file over the churn window, within the time a page may spend on them. */
     private function churn(string $projectId, string $root): HistoryCoverage
     {
         return HistoryCoverage::read($this->history, $projectId, $root, ChurnService::DAYS, ChurnService::COMMITS, RequestBudget::start(self::HISTORY_MS, static fn(): int => hrtime(true)));

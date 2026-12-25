@@ -579,13 +579,11 @@ final class DashboardServiceTest extends KnossosTestCase
             assertSame(false, $default['hubs_truncated']);
             assertSame([], $default['hubs_truncation_reasons']);
 
-            // Without the read just kept, which no time limit would touch.
-            $pdo->exec('DELETE FROM stored_answers');
             $short = static function (): int {
                 static $calls = 0;
                 return $calls++ === 0 ? 0 : 3_000_000_000;
             };
-            $tight = (new DashboardService($pdo, clock: $short, healthTimeoutMs: 1000))->dashboard($root);
+            $tight = (new DashboardService($pdo, clock: $short, healthTimeoutMs: 1000, cycleLimit: 49))->dashboard($root); // Another question, so nothing kept answers it.
             assertSame(true, $tight['hubs_truncated']);
             // The deadline also skips the cycle check, which now counts as a
             // cut of its own: hotspots lose their cycle signal.
@@ -707,9 +705,7 @@ final class DashboardServiceTest extends KnossosTestCase
             foreach ($rows as $i => [$severity, $line]) {
                 $insert->execute(["diag-{$i}", $projectId, $scan, $file, $severity, "C{$i}", str_repeat('m', 200), $line, $line, 'test']);
             }
-            // Only a scan changes the graph; this test does it by hand, so it drops the kept read too.
-            $pdo->exec('DELETE FROM stored_answers');
-            $d = (new DashboardService($pdo))->dashboard($root)['diagnostics'];
+            $d = (new DashboardService($pdo, cycleLimit: 49))->dashboard($root)['diagnostics']; // Another question: the rows went in by hand, not by a scan.
             assertSame(7, $d['total']);
             assertSame(3, $d['errors']);
             assertSame(2, $d['warnings']);

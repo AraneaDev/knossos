@@ -29,7 +29,11 @@ final class RankedRows
         }
     }
 
-    /** @return array<string, mixed> the row of `$id` as `$section`, `hubs` or `hotspots`, lists it */
+    /**
+     * The row of `$id` as `$section`, `hubs` or `hotspots`, lists it.
+     *
+     * @return array<string, mixed>
+     */
     public function row(string $id, string $section): array
     {
         [$in, $out, $cross, $score] = $this->figures[$id];
