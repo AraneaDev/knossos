@@ -1,24 +1,20 @@
+<!-- aranea-top:start -->
 <div align="center">
 
-# Knossos
+<h1><picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/banner-light.svg">
+  <img src="docs/images/banner.svg" alt="Knossos: Know what depends on your code." width="100%">
+</picture></h1>
 
-<img src="web/public/icon.svg" width="56" alt="">
+[Install](#install) · [Documentation](https://knossos.aranea.dev) · [Tool page](https://aranea.dev/tools/knossos)
 
-**Know what depends on your code.**
-
-[Install](#install) · [Documentation](https://knossos.aranea.dev/) · [Tool page](https://aranea.dev/tools/knossos)
-
-[![Release](https://img.shields.io/github/v/release/AraneaDev/knossos?label=release)](https://github.com/AraneaDev/knossos/releases)
-[![Tool page](https://img.shields.io/badge/tool%20page-aranea.dev-0b7285)](https://aranea.dev/tools/knossos)
-[![CI](https://img.shields.io/github/actions/workflow/status/AraneaDev/knossos/quality.yml?label=CI)](https://github.com/AraneaDev/knossos/actions/workflows/quality.yml)
-[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FAraneaDev%2Fknossos%2Fgh-pages%2Fcoverage.json)](https://github.com/AraneaDev/knossos/actions/workflows/quality.yml)
-[![License](https://img.shields.io/github/license/AraneaDev/knossos?label=license&color=yellow)](LICENSE)
-[![Language](https://img.shields.io/github/languages/top/AraneaDev/knossos)](https://github.com/AraneaDev/knossos)
-[![Last commit](https://img.shields.io/github/last-commit/AraneaDev/knossos?label=last%20commit)](https://github.com/AraneaDev/knossos/commits/main)
-[![Conventional Commits](https://img.shields.io/badge/commits-conventional-fe5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/)
-[![MCP Observatory](https://mcpobservatory.com/servers/github:AraneaDev/knossos/badge.svg)](https://mcpobservatory.com/servers/github:AraneaDev/knossos/security)
+[![Release](https://img.shields.io/github/v/release/AraneaDev/knossos?label=release&labelColor=191d26&color=00744a)](https://github.com/AraneaDev/knossos/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/AraneaDev/knossos/quality.yml?branch=main&label=CI&labelColor=191d26)](https://github.com/AraneaDev/knossos/actions/workflows/quality.yml)
+[![License](https://img.shields.io/github/license/AraneaDev/knossos?label=license&labelColor=191d26&color=5b3fe0)](LICENSE)
+[![MCP Observatory](https://mcpobservatory.com/servers/github:AraneaDev/knossos/badge.svg)](https://mcpobservatory.com/servers/github:AraneaDev/knossos)
 
 </div>
+<!-- aranea-top:end -->
 
 Knossos builds a local dependency graph from PHP, JavaScript, TypeScript, Python and Rust.
 Follow a relationship back to its file and line, inspect the impact of an edit, or ask your
@@ -70,4 +66,12 @@ reaches it. Check the assertions to see what the test actually verifies.
 - [Browse the CLI](https://knossos.aranea.dev/reference/cli) or [MCP tools](https://knossos.aranea.dev/reference/mcp-tools)
 - [Update Knossos](https://knossos.aranea.dev/operate/updating)
 
-[License](LICENSE) · [Changelog](CHANGELOG.md)
+<!-- aranea-end:start -->
+
+---
+
+[Documentation](https://knossos.aranea.dev) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
+
+See the other [Aranea tools](https://aranea.dev/tools).
+
+<!-- aranea-end:end -->

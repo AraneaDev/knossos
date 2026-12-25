@@ -2004,6 +2004,7 @@ js	hooks/register.freshness.test.ts
 js	hooks/register.test-findings.test.ts
 js	hooks/register.test.ts
 js	hooks/register.tsx
+js	scripts/check-doc-kit.mjs
 js	scripts/check-ui-kit.mjs
 js	tools/capture/driver.mjs
 js	tools/capture/driver.spec.mjs
@@ -2188,7 +2189,9 @@ js	website/.vitepress/slug.mjs
 js	website/.vitepress/slug.spec.mjs
 js	website/.vitepress/theme/index.mjs
 js	website/check.mjs
-js	website/og-image.mjs
+js	website/kit/define-docs.mjs
+js	website/kit/pages.mjs
+js	website/kit/theme.mjs
 js	workers/typescript/bin/worker.js
 js	workers/typescript/src/__tests__/ambient-declarations.test.js
 js	workers/typescript/src/__tests__/angular-inject.test.js
