@@ -234,6 +234,12 @@ intentional. The key says how many items it sends and roughly how large the
 prompt is (`l: ask about all 14 (~600 tokens)`). A long list goes in as its
 first 25 items with the total.
 
+After its verdict Claude offers to record the false alarms and the intentional
+ones, and does so only when you agree. Dead code gets the same marks as one
+written by hand, a whole group in one call. Test findings and god classes go to
+their suppressions in `knossos.json`. What is recorded stays out of the list
+from then on. Cycles have no such record.
+
 The mod submits a prompt in three places only, each on your press: these two,
 and the request to scan a project that has no graph yet.
 

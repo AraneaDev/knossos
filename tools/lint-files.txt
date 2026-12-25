@@ -252,6 +252,7 @@ php	src/Install/VersionSwitch.php
 php	src/Maintenance/DatabaseMaintenanceService.php
 php	src/Maintenance/HistoryRetirement.php
 php	src/Maintenance/ProjectMoveService.php
+php	src/Mcp/AnnotateToolDefinition.php
 php	src/Mcp/AuditTestsToolDefinition.php
 php	src/Mcp/BoundaryLegend.php
 php	src/Mcp/ChildProcessScanner.php
@@ -378,6 +379,7 @@ php	src/Query/GodClasses/GodClassTimeout.php
 php	src/Query/GraphSearchService.php
 php	src/Query/GraphSizedBudget.php
 php	src/Query/GraphSummaryQuery.php
+php	src/Query/GroupMarks.php
 php	src/Query/HealthSummary.php
 php	src/Query/HistoryCoverage.php
 php	src/Query/ImpactAnalysisQuery.php
@@ -1149,6 +1151,7 @@ php	tests/phpunit/Query/GodClasses/GodClassRuleTest.php
 php	tests/phpunit/Query/GraphScaleTest.php
 php	tests/phpunit/Query/GraphSearchServiceTest.php
 php	tests/phpunit/Query/GraphSizedBudgetPlanTest.php
+php	tests/phpunit/Query/GroupMarksTest.php
 php	tests/phpunit/Query/HealthCycleReadTest.php
 php	tests/phpunit/Query/HealthFiltersTest.php
 php	tests/phpunit/Query/HealthTest.php
@@ -1832,6 +1835,8 @@ js	hooks/lib/branch-rows.ts
 js	hooks/lib/branch.spec.ts
 js	hooks/lib/branch.ts
 js	hooks/lib/card-ask.spec.ts
+js	hooks/lib/card-ask.ts
+js	hooks/lib/card-ask.ts
 js	hooks/lib/card-ask.ts
 js	hooks/lib/cards.spec.ts
 js	hooks/lib/cards.ts

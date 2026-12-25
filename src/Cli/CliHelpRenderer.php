@@ -284,7 +284,7 @@ TEXT;
                               [--response-profile=PROFILE] [--max-bytes=N]
   knossos annotate-component <path|project-id> <component> <kind> [value]
                              [--remove] [--replace] [--confirm] [--move-to=NAME]
-                             [--evidence=PATH]... [--execute] [--db=PATH] [--json]
+                             [--evidence=PATH]... [--also=NAME]... [--execute] [--db=PATH] [--json]
   knossos list-annotations <path|project-id> [--component=NAME] [--kind=KIND]
                            [--limit=N] [--offset=N] [--db=PATH] [--json]
                            [--response-profile=PROFILE] [--max-bytes=N]
