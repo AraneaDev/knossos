@@ -39,6 +39,7 @@ final class HttpTest extends KnossosTestCase
             'secret',
             maxRequestBytes: 1024,
             maxResponseBytes: 1_000_000,
+            resources: new \Knossos\Mcp\ResourceService(ArchitectureQueryService::forDatabase($pdo)),
         );
         $headers = [
             'Host' => '127.0.0.1:8080', 'Origin' => 'http://127.0.0.1:8080',
@@ -68,6 +69,9 @@ final class HttpTest extends KnossosTestCase
 
         $initialized = $endpoint->handle('POST', $headers, $initialize);
         assertSame(200, $initialized['status']);
+        $discovery = json_decode($initialized['body'], true, 512, JSON_THROW_ON_ERROR)['result'];
+        self::assertArrayHasKey('resources', $discovery['capabilities']);
+        self::assertStringContainsString('verify_test_doubles', $discovery['instructions']);
         $session = $initialized['headers']['Mcp-Session-Id'];
         assertSame(64, strlen($session));
         assertSame(0, (int) $pdo->query("SELECT COUNT(*) FROM http_sessions WHERE id = '" . $session . "'")->fetchColumn());
@@ -84,7 +88,9 @@ final class HttpTest extends KnossosTestCase
         $listed = $endpoint->handle('POST', $sessionHeaders, $list);
         assertSame(200, $listed['status']);
         $listPayload = json_decode($listed['body'], true, 512, JSON_THROW_ON_ERROR);
-        assertSame(43, count($listPayload['result']['tools']));
+        assertSame(45, count($listPayload['result']['tools']));
+        self::assertContains('continue_result', array_column($listPayload['result']['tools'], 'name'));
+        self::assertContains('file_history', array_column($listPayload['result']['tools'], 'name'));
         $cancel = json_encode(['jsonrpc' => '2.0', 'method' => 'notifications/cancelled', 'params' => ['requestId' => 99]], JSON_THROW_ON_ERROR);
         assertSame(202, $endpoint->handle('POST', $sessionHeaders, $cancel)['status']);
 

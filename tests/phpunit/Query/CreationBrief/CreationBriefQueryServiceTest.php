@@ -93,7 +93,9 @@ final class CreationBriefQueryServiceTest extends KnossosTestCase
 
     public function testANewServiceIsBriefedFromItsFolder(): void
     {
-        $data = $this->scanned()->creationBrief($this->projectId, 'src/Query/FooService.php')->data;
+        $brief = $this->scanned()->creationBrief($this->projectId, 'src/Query/FooService.php');
+        $data = $brief->data;
+        self::assertSame(['found' => 6, 'shown' => 3, 'more' => true], $brief->presentation['neighbours']);
 
         self::assertFalse($data['exists']);
         self::assertSame('source', $data['role']);

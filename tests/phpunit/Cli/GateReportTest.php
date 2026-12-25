@@ -70,11 +70,11 @@ final class GateReportTest extends KnossosTestCase
     public function testAnIndeterminateCheckFailsAndSaysWhy(): void
     {
         [$exit, $output] = $this->report(false, [
-            ['metric' => 'boundary_violations', 'actual' => 0, 'limit' => 5, 'passed' => false, 'indeterminate' => true, 'indeterminate_reason' => 'boundary_violation_scan_truncated'],
+            ['metric' => 'boundary_violations', 'actual' => 0, 'limit' => 5, 'passed' => false, 'answer' => ['state' => 'partial', 'reasons' => ['edge_limit']]],
         ]);
 
         assertSame(1, $exit);
-        assertContains('gate: boundary_violations 0, limit 5: FAIL (indeterminate: boundary_violation_scan_truncated)', $output);
+        assertContains('gate: boundary_violations 0, limit 5: FAIL (indeterminate: edge_limit)', $output);
     }
 
     public function testAPassingGatePasses(): void

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { privateFixture } from "./fixtures/private.mjs";
 import * as fsp from "node:fs/promises";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -10,6 +12,8 @@ import {
     corpusHashFor,
     legacyCorpusHash,
     loadCorpus,
+    loadPrivateKeys,
+    withSnapshot,
     TIERS,
     tierOf,
     validateRepo,
@@ -322,5 +326,271 @@ describe("task tier", () => {
         expect(validateTask({ ...task, tier: "medium" }, repos)).toEqual([
             `task ${task.id}: tier must be one of easy, hard`,
         ]);
+    });
+});
+
+describe("private validation corpus", () => {
+    it("validates full pins, metadata and unique sources", async () => {
+        const { target, load, scratch } = await privateFixture();
+        expect((await load(target)).keys).toBe("keys.json");
+        for (const [field, value] of Object.entries({
+            commit: "HEAD",
+            parent: "abcd",
+            permission: "",
+            languages: [],
+            historyDepth: 0,
+            id: "../escape",
+        }))
+            await expect(load({ ...target, [field]: value })).rejects.toThrow(
+                field,
+            );
+        await expect(load(target, target)).rejects.toThrow(/duplicate/);
+        const alias = path.join(scratch, "other");
+        await fsp.symlink(target.path, alias);
+        await expect(
+            load(target, { ...target, id: "r2", path: alias }),
+        ).rejects.toThrow(/duplicate/);
+        const copy = path.join(scratch, "copy");
+        await fsp.cp(target.path, copy, {
+            recursive: true,
+            verbatimSymlinks: true,
+        });
+        await expect(
+            load(target, { ...target, id: "r2", path: copy }),
+        ).rejects.toThrow(/duplicate/);
+        await expect(
+            load({ ...target, commit: target.parent, parent: target.commit }),
+        ).rejects.toThrow(/HEAD/);
+        await expect(
+            load({ ...target, parent: target.commit }),
+        ).rejects.toThrow(/parent/);
+    });
+    it("requires a commit ancestor within available history", async () => {
+        const { target, load, git } = await privateFixture();
+        git("tag", "-a", "base", target.parent, "-m", "not a commit");
+        await expect(
+            load({ ...target, parent: git("rev-parse", "base") }),
+        ).rejects.toThrow(/parent/);
+        const other = git("commit-tree", "HEAD^{tree}", "-m", "unrelated");
+        await expect(load({ ...target, parent: other })).rejects.toThrow(
+            /parent/,
+        );
+    });
+    it("rejects untracked, ignored, staged and hidden worktree drift", async () => {
+        const { target, load, git } = await privateFixture();
+        const code = path.join(target.path, "code");
+        for (const name of ["ignored", "extra"]) {
+            const extra = path.join(target.path, name);
+            await writeFile(extra, "new");
+            await expect(load(target)).rejects.toThrow(/dirty/);
+            await fsp.unlink(extra);
+        }
+        git("update-index", "--assume-unchanged", "code");
+        await writeFile(code, "bad");
+        await expect(load(target)).rejects.toThrow(/dirty/);
+        git("update-index", "--no-assume-unchanged", "code");
+        git("add", "code");
+        await writeFile(code, "new");
+        await expect(load(target)).rejects.toThrow(/dirty/);
+    });
+    it("isolates object files, data and hooks across replay and clean runs", async () => {
+        const { target, scratch, git } = await privateFixture();
+        const trap = path.join(scratch, "executed");
+        git("config", "filter.trap.clean", `touch "${trap}"; cat`);
+        git("config", "filter.trap.smudge", `touch "${trap}"; cat`);
+        await mkdir(path.join(target.path, ".git/hooks"));
+        await writeFile(
+            path.join(target.path, ".git/hooks/post-checkout"),
+            `#!/bin/sh\ntouch "${trap}"`,
+            { mode: 0o755 },
+        );
+        let previous;
+        const tip = await withSnapshot(
+            target,
+            scratch,
+            async (snapshot) => {
+                const { checkout, dataRoot, advance, verify } = snapshot;
+                previous = dataRoot;
+                expect(
+                    await fsp.readFile(path.join(checkout, "alias"), "utf8"),
+                ).toBe("old");
+                expect(snapshot.tree).toBe(
+                    git("rev-parse", target.parent + "^{tree}"),
+                );
+                await writeFile(path.join(dataRoot, "state"), "persist");
+                const object =
+                    ".git/objects/" +
+                    target.commit.slice(0, 2) +
+                    "/" +
+                    target.commit.slice(2);
+                expect(
+                    (await fsp.stat(path.join(checkout, object))).ino,
+                ).not.toBe(
+                    (await fsp.stat(path.join(target.path, object))).ino,
+                );
+                await advance();
+                await verify();
+                expect(
+                    await fsp.readFile(path.join(checkout, "code"), "utf8"),
+                ).toBe("new");
+                expect(
+                    await fsp.readFile(path.join(dataRoot, "state"), "utf8"),
+                ).toBe("persist");
+                return snapshot.tree;
+            },
+            { incremental: true },
+        );
+        expect(tip).toBe(git("rev-parse", "HEAD^{tree}"));
+        await expect(fsp.stat(previous)).rejects.toMatchObject({
+            code: "ENOENT",
+        });
+        await withSnapshot(target, scratch, async ({ tree, dataRoot }) => {
+            expect(tree).toBe(tip);
+            expect(dataRoot).not.toBe(previous);
+            expect(await fsp.readdir(dataRoot)).toEqual([]);
+        });
+        await expect(fsp.stat(trap)).rejects.toMatchObject({ code: "ENOENT" });
+    });
+    it("checks source and copy on exit, even after errors, and cleans up", async () => {
+        const { target, scratch } = await privateFixture();
+        await expect(
+            withSnapshot(target, target.path, vi.fn()),
+        ).rejects.toThrow(/scratch/);
+        await expect(
+            withSnapshot(target, scratch, async ({ checkout }) => {
+                await writeFile(path.join(checkout, "ignored"), "unexpected");
+                throw Error("probe failed");
+            }),
+        ).rejects.toThrow(/dirty/);
+        await expect(
+            withSnapshot(target, scratch, async () => {
+                await writeFile(path.join(target.path, "code"), "changed");
+            }),
+        ).rejects.toThrow(/dirty/);
+        expect(await fsp.readdir(scratch)).toEqual(["source"]);
+    });
+    it("rejects escaping links before scanning", async () => {
+        const { target, scratch } = await privateFixture("../");
+        const scan = vi.fn();
+        await expect(withSnapshot(target, scratch, scan)).rejects.toThrow(
+            /symlink/,
+        );
+        expect(scan).not.toHaveBeenCalled();
+    });
+});
+
+describe("private answer keys", () => {
+    /** Bind synthetic cases and their byte pin to the parsed test manifest. */
+    async function fixture() {
+        const { target, scratch, load } = await privateFixture();
+        const manifest = await load(target);
+        const file = path.join(scratch, "local.json");
+        const keys = path.join(scratch, "keys.json");
+        const point = { path: "code", line: 1 };
+        const resolve = { ...point, name: "new" };
+        const query = { tool: "list_usages", args: {}, resolve };
+        const base = {
+            id: "calls",
+            target: target.id,
+            commit: target.commit,
+            query,
+            evidence: [point],
+            limitations: [],
+            unknown: false,
+            exhaustive: true,
+            expected: ["code:1", "code:1"],
+            excluded: ["other:2"],
+        };
+        const unknown = {
+            ...base,
+            id: "dynamic",
+            expected: [],
+            unknown: true,
+            exhaustive: false,
+            limitations: ["dynamic dispatch"],
+        };
+        const absent = {
+            ...base,
+            id: "missing",
+            expected: [],
+            query: { tool: "test_impact", args: { files: ["gone"] } },
+            evidence: [{ path: "gone", absent: true }],
+        };
+        const history = {
+            ...base,
+            id: "history",
+            query: { tool: "file_history", args: { path: "code" } },
+            evidence: [{ path: "code", commit: target.parent }],
+        };
+        const read = () => loadPrivateKeys(file, manifest);
+        const check = async (...cases) => {
+            const bytes = JSON.stringify({ cases });
+            await writeFile(keys, bytes);
+            const sha256 = createHash("sha256").update(bytes).digest("hex");
+            manifest.keys = { path: "keys.json", sha256 };
+            return read();
+        };
+        return {
+            base,
+            unknown,
+            absent,
+            history,
+            read,
+            check,
+            keys,
+            point,
+            target: manifest.targets[0],
+        };
+    }
+    it("preserves multiplicity, unknowns and verified absence under a byte pin", async () => {
+        const { base, unknown, absent, history, check, keys, read } =
+            await fixture();
+        const cases = [base, unknown, absent, history];
+        await expect(check(...cases)).resolves.toEqual({ cases });
+        await fsp.appendFile(keys, "\n");
+        await expect(read()).rejects.toThrow(/hash/);
+    });
+    it("rejects contradictory, unpinned and unsupported cases", async () => {
+        const { base, check, point, target, history } = await fixture();
+        await expect(check(base, base)).rejects.toThrow(/duplicate/);
+        const invalid = (change, pattern) =>
+            expect(check({ ...base, ...change })).rejects.toThrow(pattern);
+        await invalid({ target: "other" }, /invalid target pin/);
+        await invalid({ commit: target.parent }, /invalid target pin/);
+        await invalid({ query: {} }, /invalid query/);
+        await invalid(
+            { query: { tool: "test_impact", args: { files: ["../out"] } } },
+            /tool or paths/,
+        );
+        await invalid(
+            { query: { tool: "file_history", args: {} } },
+            /tool or paths/,
+        );
+        await invalid(
+            { query: { tool: "impact_analysis", args: {} } },
+            /symbol location/,
+        );
+        await invalid(
+            {
+                query: {
+                    ...base.query,
+                    resolve: { ...point, name: "new", line: 2 },
+                },
+            },
+            /invalid evidence line/,
+        );
+        await invalid({ limitations: undefined }, /invalid limitations/);
+        await invalid({ expected: ["other:2"] }, /contradictory/);
+        await invalid({ unknown: true }, /inconsistent/);
+        await invalid({ expected: [], exhaustive: false }, /inconsistent/);
+        await invalid({ evidence: [] }, /missing evidence/);
+        const bad = (point, pattern) => invalid({ evidence: [point] }, pattern);
+        await bad(null, /invalid evidence path/);
+        await bad({ ...point, line: 2 }, /invalid evidence line/);
+        await bad({ ...point, path: "../local.json" }, /invalid evidence path/);
+        await bad({ path: "code", absent: true }, /invalid absence evidence/);
+        await bad({ path: "code", commit: SHA }, /outside pinned history/);
+        target.historyDepth = 1;
+        await expect(check(history)).rejects.toThrow(/outside pinned history/);
     });
 });

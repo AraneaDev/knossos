@@ -19,7 +19,8 @@
  * a value for it; elsewhere the cell keeps the terminal's background.
  */
 import type { Row } from './types'
-import { THEMES } from './themes'
+import { BRAND, inkOf } from './inks'
+import { CLAUDE_THEMES } from './themes'
 
 /** The engine's "terminal default" colour: bit 24 alone. */
 export const DEFAULT_COLOUR = 0x01000000
@@ -75,7 +76,7 @@ function palette(keys: Palette, background: number, categorical: Palette = CATEG
 }
 
 /** The keys a grid draws with, besides the subagent colours: the rest of a theme's keys never reach a cell. */
-const GRID_KEYS = ['text', 'inactive', 'subtle', 'suggestion', 'success', 'warning', 'error', 'userMessageBackground']
+const GRID_KEYS = ['text', 'inactive', 'subtle', 'suggestion', 'success', 'warning', 'error', 'userMessageBackground', 'selectionBg']
 
 /** The grid's keys of a shared theme table, its `#rrggbb` values as the Raster's numbers. */
 const gridOf = (theme: Record<string, string>): Palette =>
@@ -89,8 +90,8 @@ export type ThemeName = 'dark' | 'light' | 'dark-daltonized' | 'light-daltonized
 
 /** Each of Claude Code's themes' values for the keys a grid draws with. */
 export const RASTER_THEMES: Record<ThemeName, Palette> = {
-  dark: palette(gridOf(THEMES.dark), groundOf(THEMES.dark)),
-  light: palette(gridOf(THEMES.light), groundOf(THEMES.light)),
+  dark: palette(gridOf(CLAUDE_THEMES.dark), groundOf(CLAUDE_THEMES.dark)),
+  light: palette(gridOf(CLAUDE_THEMES.light), groundOf(CLAUDE_THEMES.light)),
   'dark-daltonized': palette(
     { text: 0xffffff, inactive: 0x999999, subtle: 0x505050, suggestion: 0x99ccff, success: 0x3399ff, warning: 0xffcc00, error: 0xff6666 },
     0x1e1e1e,
@@ -111,8 +112,16 @@ export const RASTER_THEMES: Record<ThemeName, Palette> = {
   ),
 }
 
-/** The grid colours for a theme by its name (`dark`, `light-daltonized`, ...); an unknown one by whether its name says light. */
-export function rasterTheme(name: string | null | undefined): Palette {
+/** The brand's values for the same keys; the heat steps start from the panel the map lies on. */
+const brandGrid = (set: 'dark' | 'light'): Palette => {
+  const keys = Object.fromEntries(Object.entries(BRAND[set]).map(([key, hex]) => [key, parseInt(hex.slice(1), 16)]))
+  return palette(keys, keys.panel!)
+}
+const BRAND_GRIDS = { dark: brandGrid('dark'), light: brandGrid('light') }
+
+/** The grid colours for a theme by its name (`dark`, `light-daltonized`, ...); an unknown one by whether its name says light. With `isBrand`, the AraneaDev colours, which only `dark` and `light` have. */
+export function rasterTheme(name: string | null | undefined, isBrand = false): Palette {
+  if (isBrand && (name === 'dark' || name === 'light')) return BRAND_GRIDS[name]
   if (typeof name === 'string' && Object.hasOwn(RASTER_THEMES, name)) return RASTER_THEMES[name as ThemeName]
   return typeof name === 'string' && name.startsWith('light') ? RASTER_THEMES.light : RASTER_THEMES.dark
 }
@@ -121,7 +130,7 @@ export function rasterTheme(name: string | null | undefined): Palette {
 export function colourValue(colour: string | undefined, theme: Palette = RASTER_THEMES.dark): number {
   if (colour === undefined) return DEFAULT_COLOUR
   if (/^#[0-9a-f]{6}$/i.test(colour)) return parseInt(colour.slice(1), 16)
-  return theme[colour] ?? DEFAULT_COLOUR
+  return theme[colour] ?? theme[inkOf(colour, 'claude') ?? ''] ?? DEFAULT_COLOUR
 }
 
 /** A printable, one-cell code point from the Basic Multilingual Plane; anything else draws as `?`. */

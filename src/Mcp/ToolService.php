@@ -9,7 +9,10 @@ use Knossos\Cancellation\CancellationToken;
 use Knossos\Maintenance\DatabaseMaintenanceService;
 use Knossos\Mcp\Protocol\ProtocolNegotiator;
 use Knossos\Query\ArchitectureQueryService;
+use Knossos\Query\RequestBudget;
+use Knossos\Query\StalenessSnapshot;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Roots\RootGuard;
 use Knossos\Runtime\ServerEnvironment;
 use Knossos\Scan\ProjectScanner;
@@ -32,7 +35,7 @@ final readonly class ToolService
      * on the machine, so these are confined to the server's allowed roots the
      * same way a scan is. Graph-only tools answer for every project.
      */
-    private const DISK_TOOLS = ['file_context', 'creation_brief', 'change_impact', 'changed_files_impact', 'test_impact', 'review_diff'];
+    private const DISK_TOOLS = ['continue_result', 'file_history', 'file_context', 'creation_brief', 'change_impact', 'changed_files_impact', 'test_impact', 'review_diff'];
 
     /** What repairs a stale graph before a read tool answers. */
     private StaleScanRefresher $refresher;
@@ -71,6 +74,7 @@ final readonly class ToolService
      */
     public function call(string $name, array $arguments, ?CancellationToken $cancellation = null): ResultEnvelope
     {
+        $admitted = ($this->queries->services()->clock)();
         $schema = ToolCatalog::schemaFor($name);
         if ($schema === null) {
             throw new ToolInputException(sprintf('Unknown tool: %s', $name));
@@ -93,6 +97,7 @@ final readonly class ToolService
         // Consistency between the two operator switches is worth more than
         // accommodating spellings nobody has asked for; if that ever changes,
         // change both switches together, not just one.
+        $retryOptions = $response->explicit + array_intersect_key($arguments, ['refresh_if_stale' => true]);
         $refreshRequested = getenv('KNOSSOS_AUTO_REFRESH') !== '0';
         if (in_array('refresh_if_stale', $declared, true) && array_key_exists('refresh_if_stale', $arguments)) {
             $refresh = $arguments['refresh_if_stale'];
@@ -106,11 +111,38 @@ final readonly class ToolService
         // Validate the request's keys before any (potentially expensive) rescan
         // so a malformed request cannot trigger a refresh it will never use.
         self::validateKeys($arguments, $schema);
-        $this->assertWithinRoots($name, $arguments);
-        // Every value is validated here too, before the refresh below, so a
-        // call that is going to be refused costs no rescan.
-        $run = $this->prepare($name, $arguments, $cancellation);
+        $cancellation?->throwIfCancelled();
+        $refresh = $refreshRequested && in_array('refresh_if_stale', $declared, true);
+        $services = $this->queries->services();
+        $timeout = is_int($arguments['timeout_ms'] ?? null) ? $arguments['timeout_ms'] : null;
+        $early = QueryAdmission::early($name, $timeout, $admitted, $services->clock);
+        $dispatch = function () use ($name, $arguments, $cancellation, $admitted, $refresh, $retryOptions, $response, $services): ResultEnvelope {
+            $this->assertWithinRoots($name, $arguments);
+            [$run, $scope, $budget, $effective] = $this->prepare($name, $arguments, $response, $cancellation, $admitted, $refresh);
+            $budget?->clampWait($services->pdo);
+            return $this->dispatch($name, $arguments, $scope + $retryOptions, $response, $run, $refresh, $cancellation, $budget, $effective);
+        };
+        if ($early === null) {
+            return $dispatch();
+        }
+        $result = $early->run($services->pdo, $dispatch, ToolArguments::normalized($arguments['project_id'] ?? null));
+        // A lock wait during root lookup can expire before dispatch and enrichment.
+        // Plan from the admitted arguments without touching the locked database again.
+        if ($result->nextSteps === [] && $result->answer?->reasons === ['time_limit']) {
+            $snapshot = new StalenessSnapshot($result->projectId, $result->staleness, $result->snapshotId);
+            return $this->enricher->enrich($result, $name, $response->profile, $response->maxBytes, $snapshot, $arguments + $retryOptions, $early);
+        }
+        return $result;
+    }
 
+    /**
+     * Run refresh, query and enrichment inside the admitted request.
+     * @param array<string, mixed> $arguments
+     * @param array<string, mixed> $scope
+     * @param array<string, mixed> $effective
+     */
+    private function dispatch(string $name, array $arguments, array $scope, ResponseOptions $response, \Closure $run, bool $refresh, ?CancellationToken $cancellation, ?RequestBudget $budget, array $effective): ResultEnvelope
+    {
         $refreshWarnings = [];
         $probed = null;
         // Gated on the tool's own schema, not on an exclude-list: declaring
@@ -120,17 +152,25 @@ final readonly class ToolService
         // never trigger one as a side effect of being called — remove_project
         // triggering a full rescan of the very project it is about to delete
         // is the case this guards against.
-        if ($refreshRequested && in_array('refresh_if_stale', $declared, true)) {
-            [$refreshWarnings, $probed] = $this->refresher->refreshIfStale($arguments, $cancellation);
+        if ($refresh && !$budget?->spent()) {
+            [$refreshWarnings, $probed] = $this->refresher->refreshIfStale($arguments, $cancellation, $budget);
+        }
+        $cancellation?->throwIfCancelled();
+        if ($cancellation !== null) {
+            $budget?->watchCancellation($cancellation);
         }
         $envelope = $run();
+        $cancellation?->throwIfCancelled();
+        if ($name === 'continue_result') {
+            return $envelope;
+        }
         if ($refreshWarnings !== []) {
             $envelope = $envelope->withWarnings($refreshWarnings);
         }
         // The verdict this call already reached is handed to the enricher
         // rather than derived a second time. It is withheld whenever a rescan
         // ran, because a repaired graph is no longer the graph that was probed.
-        return $this->enricher->enrich($envelope, $name, $response->verbosity, $response->maxChars, $probed);
+        return $this->enricher->enrich($envelope, $name, $response->profile, $response->maxBytes, $probed, $scope, $budget, $effective);
     }
 
     /**
@@ -144,7 +184,7 @@ final readonly class ToolService
      */
     private static function validateKeys(array $arguments, array $schema): void
     {
-        $required = array_diff($schema['required'], ['verbosity', 'max_chars', 'refresh_if_stale']);
+        $required = array_diff($schema['required'], ['response_profile', 'max_bytes', 'refresh_if_stale']);
         foreach ($required as $key) {
             if (!array_key_exists($key, $arguments)) {
                 throw new ToolInputException(sprintf('Missing required argument: %s', $key));
@@ -191,13 +231,22 @@ final readonly class ToolService
      * tools it lists as hand-written have an adapter here.
      *
      * @param array<string, mixed> $arguments
-     * @return \Closure(): ResultEnvelope
+     * @return array{(\Closure(): ResultEnvelope), array<string, mixed>, ?RequestBudget, array<string, mixed>} Work, supplied arguments, budget and effective scope.
      */
-    private function prepare(string $name, array $arguments, ?CancellationToken $cancellation): \Closure
+    private function prepare(string $name, array $arguments, ResponseOptions $response, ?CancellationToken $cancellation, int $admitted, bool $refresh): array
     {
         if (ToolBindings::binds($name)) {
-            $values = ToolBindings::read($name, $arguments);
-            $run = fn(): ResultEnvelope => ToolBindings::call($name, $this->queries, $values);
+            $values = ToolBindings::read($name, $arguments, $response);
+            ToolArgumentPreflight::check($name, $arguments);
+            if ($name === 'list_projects' && isset($values['path']) && ($this->environment === null || $arguments['path'] !== $values['path'])) {
+                throw new ToolInputException('Supply an exact absolute worktree path on a server with configured roots.');
+            }
+            $refreshMs = $refresh && !array_key_exists('timeout_ms', $values)
+                ? $this->refresher->configuredBudget($values['project_id'] ?? '')
+                : null;
+            $budget = QueryAdmission::budget($name, $this->queries, $values, $admitted, $refreshMs);
+            $run = fn(): ResultEnvelope => ToolBindings::call($name, $this->queries, $values, $budget, $response, $this->environment === null ? null : $this->environment->admitsRoot(...));
+            return [$run, array_intersect_key($values, $arguments), $budget, $values];
         } else {
             $spec = ToolArgumentSpec::for($name);
             $run = match ($name) {
@@ -218,7 +267,7 @@ final readonly class ToolService
         // a call that is going to be refused fails before any rescan.
         ToolArgumentPreflight::check($name, $arguments);
 
-        return $run;
+        return [$run, [], null, []];
     }
 
     /**
@@ -248,7 +297,7 @@ final readonly class ToolService
             $warnings[] = 'These configured roots do not exist on this server: ' . implode(', ', $unreachable);
         }
 
-        return new ResultEnvelope(
+        return ResultFactory::operation(
             'server',
             '',
             sprintf('Knossos %s with %d allowed root(s).', (string) $info['version'], count($roots)),
@@ -267,7 +316,7 @@ final readonly class ToolService
         $result = $this->requireEnvironment('diagnose_runtime')->doctor()->run();
         $failed = array_values(array_filter($result['checks'], static fn(array $check): bool => $check['status'] !== 'ok'));
 
-        return new ResultEnvelope(
+        return ResultFactory::operation(
             'server',
             '',
             $result['ok']

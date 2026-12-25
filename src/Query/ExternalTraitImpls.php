@@ -38,9 +38,16 @@ final class ExternalTraitImpls
      *
      * @return array<string, list<string>> method id => type id and inherent method ids
      */
-    public function of(string $projectId): array
+    public function of(string $projectId, ?RequestBudget $budget = null): array
     {
-        return $this->read[$projectId] ??= $this->read($projectId);
+        if (isset($this->read[$projectId])) {
+            return $this->read[$projectId];
+        }
+        $result = $this->read($projectId, $budget);
+        if ($budget?->stopReason() === null) {
+            $this->read[$projectId] = $result;
+        }
+        return $result;
     }
 
     /**
@@ -49,14 +56,20 @@ final class ExternalTraitImpls
      *
      * @return array<string, list<string>> method id => type id and inherent method ids
      */
-    private function read(string $projectId): array
+    private function read(string $projectId, ?RequestBudget $budget): array
     {
         $pdo = $this->pdo;
+        if ($budget !== null && $budget->stopReason() !== null) {
+            return [];
+        }
         $statement = $pdo->prepare(
             "SELECT EXISTS (SELECT 1 FROM nodes WHERE project_id = :project AND kind = 'method' AND json_extract(attributes_json, '$.impl_trait') IS NOT NULL)",
         );
         $statement->execute(['project' => $projectId]);
         if ((int) $statement->fetchColumn() === 0) {
+            return [];
+        }
+        if ($budget !== null && $budget->stopReason() !== null) {
             return [];
         }
         $statement = $pdo->prepare(
@@ -74,6 +87,9 @@ final class ExternalTraitImpls
             }
         }
         if ($impls === []) {
+            return [];
+        }
+        if ($budget !== null && $budget->stopReason() !== null) {
             return [];
         }
         $statement = $pdo->prepare(

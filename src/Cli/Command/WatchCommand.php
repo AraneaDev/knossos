@@ -11,6 +11,7 @@ use Knossos\Cli\ProjectDatabaseLocator;
 use Knossos\Query\ScannerFactory;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Runtime\RuntimeFactory;
+use Knossos\Scan\HistorySpawner;
 use Knossos\Watch\SessionLink;
 use Knossos\Watch\SharedWatch;
 use Knossos\Watch\WatchService;
@@ -56,7 +57,7 @@ final class WatchCommand implements CliCommand
         $observer = static function (array $event): void {
             fwrite(STDERR, json_encode($event, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . PHP_EOL);
         };
-        $result = (new WatchService($scanner, [$root]))->run(
+        $result = (new WatchService($scanner, [$root], history: new HistorySpawner($context->installationRoot(), $context->databasePath())))->run(
             $root,
             $context->options->integer($options, 'poll-ms', 500, 50, 60_000),
             $context->options->integer($options, 'debounce-ms', 300, 0, 60_000),

@@ -14,31 +14,28 @@ use PDO;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
- * The budget's edges: what happens at exactly max_chars, which collection pays
- * first when two are the same size, what `truncated` and `max_chars` report,
+ * The budget's edges: what happens at exactly max_bytes, which collection pays
+ * first when two are the same size, what `truncated` and `max_bytes` report,
  * and how compacted evidence refers to a hoisted component.
  *
  * ResultEnricher scored 66% under mutation testing. Its tests all sit well over
  * the budget with one obvious victim, so the inclusive comparison at the top of
  * the trimming loop, the alphabetical tie-break between equal collections, the
- * conditions under which max_chars is reported at all, and the evidence id
+ * conditions under which max_bytes is reported at all, and the evidence id
  * rewrite could all change with them green.
  *
- * The size measurer is injected for the boundary cases. It has to be: the
- * envelope that gets measured pads `result_bytes` with a nine-digit
- * placeholder, deliberately wider than any real value, so a payload sitting
- * exactly on the budget cannot be built from the outside.
+ * Inject staged sizes to force exact boundaries and observe victim selection.
  */
 final class ResultEnricherBudgetTest extends KnossosTestCase
 {
-    /** A result measuring exactly max_chars fits, and says nothing about a budget. */
+    /** A result measuring exactly max_bytes fits, and says nothing about a budget. */
     #[Group('mcp')]
     public function testAResultMeasuringExactlyTheBudgetIsKeptWhole(): void
     {
         $enricher = $this->enricherMeasuring($this->freshTestDatabase(), 4_000);
         $envelope = new ResultEnvelope('project_x', 'scan_x', 'ok', ['components' => [['a'], ['b'], ['c']]]);
 
-        $result = $enricher->enrich($envelope, 'search_architecture', 'compact', 4_000);
+        $result = $enricher->enrich($envelope, 'search_architecture', 'standard', 4_000);
 
         assertSame(3, count($result->data['components']), 'Exactly filling the budget is fitting inside it.');
         assertSame(false, $result->truncated);
@@ -46,7 +43,7 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
         // Neither dropped anything nor missed the budget, so the budget itself
         // is not part of the answer.
         assertSame(false, array_key_exists('dropped_items', $result->meta));
-        assertSame(false, array_key_exists('max_chars', $result->meta));
+        assertSame(false, array_key_exists('max_bytes', $result->meta));
         assertSame(4_000, $result->meta['result_bytes']);
     }
 
@@ -57,17 +54,11 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
         $enricher = $this->enricherMeasuring($this->freshTestDatabase(), 4_001);
         $envelope = new ResultEnvelope('project_x', 'scan_x', 'ok', ['components' => [['a'], ['b'], ['c']]]);
 
-        $result = $enricher->enrich($envelope, 'search_architecture', 'compact', 4_000);
+        $result = $enricher->enrich($envelope, 'search_architecture', 'standard', 4_000);
 
-        assertSame(0, count($result->data['components']));
-        assertSame(3, $result->meta['dropped_items']['components']);
-        assertSame(4_000, $result->meta['max_chars']);
-        assertSame(true, $result->truncated);
-        assertSame(
-            ['The max_chars budget could not be fully met by trimming result lists.'],
-            $result->warnings,
-            'A budget that trimming cannot reach is said out loud rather than met silently.',
-        );
+        self::assertSame(['response_budget'], $result->answer?->reasons);
+        self::assertSame(4_000, $result->meta['max_bytes']);
+        self::assertLessThanOrEqual(4000, strlen(json_encode($result, JsonRpc::WIRE_FLAGS)));
     }
 
     /**
@@ -94,7 +85,7 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
             'alpha' => [['a1'], ['a2']],
         ]);
 
-        $result = $enricher->enrich($envelope, 'search_architecture', 'compact', 4_000);
+        $result = $enricher->enrich($envelope, 'search_architecture', 'standard', 4_000);
 
         assertSame(['alpha' => 1], $result->meta['dropped_items']);
         assertSame(2, count($result->data['zebra']));
@@ -114,7 +105,7 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
         $path = ['nodes' => ['a', 'b', 'c', 'd', 'e'], 'hops' => [1, 2, 3, 4]];
         $envelope = new ResultEnvelope('project_x', 'scan_x', 'ok', ['paths' => [$path, $path]]);
 
-        $result = $enricher->enrich($envelope, 'explain_flow', 'compact', 4_000);
+        $result = $enricher->enrich($envelope, 'explain_flow', 'standard', 4_000);
 
         foreach ($result->data['paths'] as $kept) {
             assertSame($path, $kept, 'A kept path is whole.');
@@ -134,7 +125,7 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
         $cycle = ['members' => ['a', 'b', 'c', 'd', 'e'], 'size' => 5];
         $envelope = new ResultEnvelope('project_x', 'scan_x', 'ok', ['cycles' => [$cycle]]);
 
-        $result = $enricher->enrich($envelope, 'dependency_cycles', 'compact', 4_000);
+        $result = $enricher->enrich($envelope, 'dependency_cycles', 'standard', 4_000);
 
         assertSame(1, count($result->data['cycles']));
         assertSame(['cycles.0.members' => 1], $result->meta['dropped_items']);
@@ -148,11 +139,11 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
         $enricher = new ResultEnricher(new StalenessProbe($pdo), new NextStepPlanner());
         $envelope = new ResultEnvelope('project_x', 'scan_x', 'ok', ['components' => [1, 2, 3]], [], [], true);
 
-        $result = $enricher->enrich($envelope, 'search_architecture', 'compact', 30_000);
+        $result = $enricher->enrich($envelope, 'search_architecture', 'standard', 30_000);
 
         assertSame(true, $result->truncated, 'The upstream bound is the caller\'s answer, not this trimmer\'s.');
         assertSame(false, array_key_exists('dropped_items', $result->meta));
-        assertSame(false, array_key_exists('max_chars', $result->meta));
+        assertSame(false, array_key_exists('max_bytes', $result->meta));
         assertSame(3, count($result->data['components']));
     }
 
@@ -183,7 +174,7 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
             [['component_id' => 'symbol_abc', 'boundary_id' => 'boundary_1', 'owner' => 'symbol_abc', 'path' => 'src/A.php']],
         );
 
-        $result = $enricher->enrich($envelope, 'impact_analysis', 'compact', 30_000);
+        $result = $enricher->enrich($envelope, 'impact_analysis', 'standard', 30_000);
 
         assertSame(
             ['component_id' => 'symbol_abc', 'component' => 'A\\B::c', 'boundary_id' => 'boundary_1', 'owner' => 'symbol_abc', 'path' => 'src/A.php'],
@@ -204,7 +195,7 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
         $enricher = $this->enricherMeasuringInTurn($this->freshTestDatabase(), [5_000, 4_000]);
         $envelope = new ResultEnvelope('project_x', 'scan_x', 'ok', ['components' => self::items(10)]);
 
-        $result = $enricher->enrich($envelope, 'search_architecture', 'compact', 4_000);
+        $result = $enricher->enrich($envelope, 'search_architecture', 'standard', 4_000);
 
         assertSame(['components' => 2], $result->meta['dropped_items']);
         assertSame(8, count($result->data['components']));
@@ -223,7 +214,7 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
         $enricher = $this->enricherMeasuringInTurn($this->freshTestDatabase(), [40_000, 4_000]);
         $envelope = new ResultEnvelope('project_x', 'scan_x', 'ok', ['components' => self::items(10)]);
 
-        $result = $enricher->enrich($envelope, 'search_architecture', 'compact', 4_000);
+        $result = $enricher->enrich($envelope, 'search_architecture', 'standard', 4_000);
 
         assertSame(['components' => 5], $result->meta['dropped_items']);
         assertSame(5, count($result->data['components']));
@@ -239,7 +230,7 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
         $enricher = $this->enricherMeasuringInTurn($this->freshTestDatabase(), [5, 4]);
         $envelope = new ResultEnvelope('project_x', 'scan_x', 'ok', ['components' => self::items(10)]);
 
-        $result = $enricher->enrich($envelope, 'search_architecture', 'compact', 4);
+        $result = $enricher->enrich($envelope, 'search_architecture', 'standard', 4);
 
         assertSame(['components' => 1], $result->meta['dropped_items']);
         assertSame(9, count($result->data['components']));
@@ -247,7 +238,7 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
 
     /**
      * Decoration pays before findings even when the findings are the larger
-     * list: a three-entry legend is trimmed while fifty findings are untouched.
+     * list: an unused legend is discarded while fifty findings are untouched.
      *
      * Selecting by size alone emptied payloads while every legend entry
      * survived, which is the failure this tier ordering exists to prevent.
@@ -255,17 +246,17 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
     #[Group('mcp')]
     public function testTheSupportingTierPaysFirstEvenWhenItIsTheSmallerCollection(): void
     {
-        $enricher = $this->enricherMeasuringInTurn($this->freshTestDatabase(), [5_000, 4_000]);
+        $enricher = new ResultEnricher(new StalenessProbe($this->freshTestDatabase()));
         $envelope = new ResultEnvelope('project_x', 'scan_x', 'ok', [
             'findings' => self::items(50),
             'component_legend' => ['A\\A' => ['kind' => 'class'], 'A\\B' => ['kind' => 'class'], 'A\\C' => ['kind' => 'class']],
         ]);
 
-        $result = $enricher->enrich($envelope, 'dependency_cycles', 'compact', 4_000);
+        $result = $enricher->enrich($envelope, 'dependency_cycles', 'standard', 4_000);
 
-        assertSame(['component_legend' => 1], $result->meta['dropped_items']);
+        assertSame(['component_legend' => 3], $result->meta['dropped_items']);
         assertSame(50, count($result->data['findings']));
-        assertSame(2, count($result->data['component_legend']));
+        assertSame([], $result->data['component_legend']);
     }
 
     /**
@@ -280,7 +271,7 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
         $rows = array_map(static fn(int $i): array => ['name' => "row{$i}\xff" . str_repeat('a', 500)], range(1, 200));
         $envelope = new ResultEnvelope('catalog', '', 'rows', ['components' => $rows]);
 
-        $result = $enricher->enrich($envelope, 'search_architecture', 'compact', 4_000);
+        $result = $enricher->enrich($envelope, 'search_architecture', 'standard', 4_000);
         $wire = json_encode($result->jsonSerialize(), JsonRpc::WIRE_FLAGS);
 
         assertSame(true, $result->truncated);
@@ -290,14 +281,14 @@ final class ResultEnricherBudgetTest extends KnossosTestCase
 
     /**
      * The enricher measures with the flags the transports encode with; were
-     * they to differ, max_chars would measure something else. Both stdio and
+     * they to differ, max_bytes would measure something else. Both stdio and
      * HTTP encode through JsonRpc::encode(), which uses JsonRpc::WIRE_FLAGS.
      */
     #[Group('mcp')]
     public function testTheMeasuringFlagsAreTheTransportFlags(): void
     {
         assertSame(JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE, JsonRpc::WIRE_FLAGS);
-        foreach (['ResultEnricher.php' => 'JsonRpc::WIRE_FLAGS', 'StdioServer.php' => 'JsonRpc::encode($message, ', 'HttpEndpoint.php' => 'JsonRpc::encode($payload, '] as $file => $needle) {
+        foreach (['StdioServer.php' => 'JsonRpc::encode($message, ', 'HttpEndpoint.php' => 'JsonRpc::encode($payload, '] as $file => $needle) {
             assertSame(true, str_contains((string) file_get_contents(self::repositoryRoot() . '/src/Mcp/' . $file), $needle), $file);
         }
     }

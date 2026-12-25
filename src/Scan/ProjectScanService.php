@@ -24,14 +24,15 @@ use PDO;
  * Runs a scan end to end: plan, discover, analyse, verify the snapshot the
  * workers read, reconcile, report.
  *
- * Holds the worker pool for the scan's duration and shuts it down on the way out,
- * including when a scan fails or is cancelled. Nothing here loads or executes the
+ * Persistent callers reuse workers across scans. One-shot callers release them
+ * before building the graph. Nothing here loads or executes the
  * analysed project — the pipeline parses, and that is what makes scanning an
  * untrusted repository safe.
  */
 final class ProjectScanService implements ProjectScanner
 {
     private readonly ScanPlanner $planner;
+    private readonly \Knossos\Roots\AllowedRoots $roots;
     private readonly LanguageWorkerPool $workerPool;
     private readonly LanguageScanRunner $languageRunner;
     private readonly ScanAnalysisPipeline $analysisPipeline;
@@ -69,7 +70,9 @@ final class ProjectScanService implements ProjectScanner
         ?FolderCompanionsBuilder $companions = null,
         ?TestFidelityAnalysis $testFidelity = null,
         private ?MetricsWarmSpawner $warmer = null,
+        private ?HistorySpawner $history = null,
     ) {
+        $this->roots = \Knossos\Roots\AllowedRoots::of($allowedRoots);
         $this->planner = new ScanPlanner($pdo, $allowedRoots, $gitHead, $dirtyPaths);
         $this->workerPool = new LanguageWorkerPool();
         $this->languageRunner = new LanguageScanRunner(
@@ -164,7 +167,18 @@ final class ProjectScanService implements ProjectScanner
                 $clock->record('planning', $preparation->planningMilliseconds + Milliseconds::since($planningStarted));
 
                 // The stage's wall time: the languages' own timings overlap when they run at once.
-                $language = $clock->time('languages', fn(): LanguageScanResult => $this->languageRunner->run($plan, $cancellation, $options->progress));
+                $language = $clock->time('languages', function () use ($plan, $cancellation, $options): LanguageScanResult {
+                    if ($options->releaseWorkers) {
+                        $this->workerPool->beginOneShot($cancellation);
+                    }
+                    try {
+                        return $this->languageRunner->run($plan, $cancellation, $options->progress);
+                    } finally {
+                        if ($options->releaseWorkers) {
+                            $this->workerPool->shutdown();
+                        }
+                    }
+                });
                 $options->progress?->stage('reconcile');
                 $clock->recordAll($language->stageMilliseconds);
                 // Cancellation wins over fidelity reporting: an abandoned scan
@@ -193,10 +207,11 @@ final class ProjectScanService implements ProjectScanner
                 $fastPath = $sameNamedFiles && !($options->runEnrichers && $preparation->configuration->enrichers !== [])
                     ? $this->graphWriter->tryNoChangeFastPath($plan, $language, $preparation, $projectConfig, $options->name, $options->explicitBoundaries, $repository, $lease)
                     : null;
+                $companionHead = $preparation->configuration->historyEnabled ? $preparation->gitHead : null;
                 if ($fastPath !== null) {
                     $clock->record('reconciliation', Milliseconds::since($reconciliationStarted));
                     // Nothing changed on disk, but the facts may never have been built and the commit may have moved.
-                    $this->folderFacts->refreshUnchanged($projectId, $preparation->discovery->rootRealpath, $preparation->gitHead, $clock);
+                    $this->folderFacts->refreshUnchanged($projectId, $preparation->discovery->rootRealpath, $companionHead, $clock);
 
                     return $this->resultFactory->create($plan, $language, $fastPath, $startedAt, $clock->stages(), 'no_change', $analysis->warnings);
                 }
@@ -204,7 +219,7 @@ final class ProjectScanService implements ProjectScanner
                 $clock->record('reconciliation', Milliseconds::since($reconciliationStarted));
                 // Between two stretches nothing polls in: the commit statement and the folder facts' git run.
                 $options->progress?->tick();
-                $this->folderFacts->refresh($projectId, $preparation->discovery->rootRealpath, $preparation->gitHead, $clock);
+                $this->folderFacts->refresh($projectId, $preparation->discovery->rootRealpath, $companionHead, $clock);
                 $clock->time('planner_stats', fn() => $this->refreshPlannerStatistics());
                 // What rebuilding this graph cost, end to end, recorded here
                 // because this is the only place that knows it: reconciliation
@@ -227,6 +242,10 @@ final class ProjectScanService implements ProjectScanner
 
         if ($published) {
             $this->warm($projectId, $preparation->configuration);
+        }
+        // A no-change scan can still see a new HEAD or a deeper shallow clone.
+        if ($preparation->configuration->historyEnabled) {
+            $this->history?->spawn($projectId, $preparation->discovery->rootRealpath, $this->roots);
         }
         $options->progress?->stage('done');
 

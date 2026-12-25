@@ -1,3 +1,4 @@
+import { paneFacts } from '../__tests__/coverage'
 import { describe, expect, it } from 'vitest'
 import { streamsDashboard } from '../__tests__/streamed'
 import type { Dashboard, KnossosView } from '../../types'
@@ -12,7 +13,7 @@ const ROOT = '/work/app'
 const REAL_ROOT = '/real/app'
 const REV = 'abcdef1234567'
 const dashboard: Dashboard = {
-    status: 'ok',
+    ...paneFacts, status: 'ok',
     path: ROOT,
     project_root: ROOT,
     project_id: 'p1',

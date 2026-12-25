@@ -1,0 +1,179 @@
+{
+  "schema_version": 1,
+  "calibration": {
+    "method": "Phase 0 run 77ae4483, three languages. On each matching corpus, 31 local commits touching every source, seven NUL-delimited name-status log reads with rename detection, and a SQLite WITHOUT ROWID membership table only.",
+    "small": {
+      "log_bytes": 18904,
+      "max_log_ms": 10.02,
+      "membership_bytes": 57344
+    },
+    "medium": {
+      "log_bytes": 84376,
+      "max_log_ms": 10.98,
+      "membership_bytes": 258048
+    },
+    "large": {
+      "log_bytes": 275336,
+      "max_log_ms": 21.42,
+      "membership_bytes": 827392
+    }
+  },
+  "rationale": {
+    "source_files": "Select the smallest fitting source count, using large above 300 files.",
+    "subprocess_bytes": "Per Git process, at least 12 times the 31-commit log for a year of daily changes, rounded to the next power of two.",
+    "chunk_ms": "Wall time per chunk, at least 40 times the slowest log read for process guards, attribute checks, parsing and writes.",
+    "retained_bytes": "Per project, at least 120 times sampled membership bytes, rounded to the next power of two. Allows twelve months and tenfold overhead for full records, indexes and overlapping generations. Verify with the full index.",
+    "worker_concurrency": "One history writer per project. Calibration used a single process, so avoid multiplying memory and disk demand."
+  },
+  "sizes": {
+    "small": {
+      "source_files": 18,
+      "subprocess_bytes": 262144,
+      "chunk_ms": 500,
+      "retained_bytes": 8388608,
+      "worker_concurrency": 1
+    },
+    "medium": {
+      "source_files": 90,
+      "subprocess_bytes": 1048576,
+      "chunk_ms": 750,
+      "retained_bytes": 33554432,
+      "worker_concurrency": 1
+    },
+    "large": {
+      "source_files": 300,
+      "subprocess_bytes": 4194304,
+      "chunk_ms": 1500,
+      "retained_bytes": 134217728,
+      "worker_concurrency": 1
+    }
+  },
+  "costs": {
+    "small": {
+      "history": {
+        "refresh_seconds": 3,
+        "query_seconds": 1,
+        "peak_rss_bytes": 167772160,
+        "sidecar_bytes": 131072,
+        "git_calls": 110
+      },
+      "combined": {
+        "scan_seconds": 6,
+        "first_useful_seconds": 7,
+        "elapsed_seconds": 8,
+        "query_seconds": 2,
+        "peak_rss_bytes": 536870912,
+        "storage_bytes": 1966080,
+        "git_calls": 140,
+        "overlap_rss_bytes": 201326592
+      }
+    },
+    "medium": {
+      "history": {
+        "refresh_seconds": 3,
+        "query_seconds": 1,
+        "peak_rss_bytes": 167772160,
+        "sidecar_bytes": 131072,
+        "git_calls": 110
+      },
+      "combined": {
+        "scan_seconds": 6,
+        "first_useful_seconds": 7,
+        "elapsed_seconds": 8,
+        "query_seconds": 2,
+        "peak_rss_bytes": 570425344,
+        "storage_bytes": 5767168,
+        "git_calls": 140,
+        "overlap_rss_bytes": 234881024
+      }
+    },
+    "large": {
+      "history": {
+        "refresh_seconds": 3,
+        "query_seconds": 1,
+        "peak_rss_bytes": 167772160,
+        "sidecar_bytes": 131072,
+        "git_calls": 110
+      },
+      "combined": {
+        "scan_seconds": 6,
+        "first_useful_seconds": 7,
+        "elapsed_seconds": 8,
+        "query_seconds": 2,
+        "peak_rss_bytes": 603979776,
+        "storage_bytes": 16842752,
+        "git_calls": 140,
+        "overlap_rss_bytes": 234881024
+      }
+    }
+  },
+  "cost_calibration": {
+    "command": "tools/benchmark --budgets=benchmarks/budgets.json --history-budgets=benchmarks/history-budgets.json --report=FILE. For the three calibration passes omit the structural scenarios from a copy of budgets.json. Maxima span cold, warm and one committed TypeScript edit per pass.",
+    "environment": "Linux x86_64 WSL2 6.18.58.1, i5-12600, no cgroup memory or CPU quota, PHP 8.3.6, Node 25.9.0, Git 2.43.0, SQLite 3.45.1. Shared host under variable load.",
+    "workload": "Fresh databases per mode, OS cache retained. Same generated sources and HEAD with history disabled then enabled. Add and retire 51 PHP paths in the first two commits. Restore the first TypeScript service at commit 31. Commit 32 edits it. Require two bulk exclusions and current history after refresh.",
+    "clock": "Monotonic seconds from scan launch through change-impact completion for first useful ranking, including partial answers. Elapsed includes the concurrent foreground history-refresh and subsequent file-history. Query times measure change-impact for combined and file-history for history. Exclude fixture generation and commits, detached metrics warming and the harness itself.",
+    "memory": "Linux /proc VmRSS sampled every 5 ms, summed across live roots and descendants per sample. Shared pages count once per process. Short spikes can be missed. Overlap includes simultaneous refresh and impact trees. Combined peak also covers the scanner and history query. All new storage and RSS limits use bytes. Legacy mb values use MiB.",
+    "storage": "After commands close, total graph, continuation cache and history sidecar bytes including retained SQLite journals. Exclude source, .git, counters and transient writes.",
+    "work": "Git calls include guard probes through PATH. Log calls count invocations with a log argument. Count reported direct-only recovery and static-only impact separately. Parsed and replayed files reflect scan cache use.",
+    "caps": "Use four times the worst observed seconds across sizes per metric, rounded up to seconds, to absorb host scheduling variation. Allow 50% RSS headroom rounded up to 32 MiB for allocator and process overlap variation and 50% Git headroom rounded up to ten invocations. Double retained bytes rounded up to 64 KiB for SQLite page growth. Apply every cap to every phase independently.",
+    "maxima": {
+      "small": {
+        "history": {
+          "refresh_seconds": 0.147021,
+          "query_seconds": 0.146233,
+          "peak_rss_bytes": 92303360,
+          "sidecar_bytes": 40960,
+          "git_calls": 68
+        },
+        "combined": {
+          "scan_seconds": 1.10453,
+          "first_useful_seconds": 1.2199585039999998,
+          "elapsed_seconds": 1.355180875,
+          "query_seconds": 0.131202,
+          "peak_rss_bytes": 343613440,
+          "storage_bytes": 983040,
+          "git_calls": 90,
+          "overlap_rss_bytes": 129036288
+        }
+      },
+      "medium": {
+        "history": {
+          "refresh_seconds": 0.14649,
+          "query_seconds": 0.130103,
+          "peak_rss_bytes": 92225536,
+          "sidecar_bytes": 49152,
+          "git_calls": 68
+        },
+        "combined": {
+          "scan_seconds": 1.409013,
+          "first_useful_seconds": 1.521202,
+          "elapsed_seconds": 1.651391073,
+          "query_seconds": 0.167885,
+          "peak_rss_bytes": 369414144,
+          "storage_bytes": 2875392,
+          "git_calls": 90,
+          "overlap_rss_bytes": 135299072
+        }
+      },
+      "large": {
+        "history": {
+          "refresh_seconds": 0.544409,
+          "query_seconds": 0.13308,
+          "peak_rss_bytes": 92241920,
+          "sidecar_bytes": 65536,
+          "git_calls": 68
+        },
+        "combined": {
+          "scan_seconds": 1.192356,
+          "first_useful_seconds": 1.622822473,
+          "elapsed_seconds": 1.819610706,
+          "query_seconds": 0.461497,
+          "peak_rss_bytes": 385601536,
+          "storage_bytes": 8409088,
+          "git_calls": 90,
+          "overlap_rss_bytes": 141160448
+        }
+      }
+    }
+  }
+}

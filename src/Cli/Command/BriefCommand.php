@@ -9,6 +9,7 @@ use Knossos\Cli\CliCommandContext;
 use Knossos\Cli\CliOptionParser;
 use Knossos\Cli\ProjectDatabaseLocator;
 use Knossos\Query\PaneCommands;
+use Knossos\Query\PaneCoverage;
 use Knossos\Query\RescanService;
 use Knossos\Roots\AllowedRoots;
 use Knossos\Runtime\RuntimeFactory;
@@ -61,7 +62,12 @@ final class BriefCommand implements CliCommand
         $json = $context->options->flag($options, 'json');
         try {
             $context->options->validate($options, ['db', 'json', ...PaneCommands::options($command)]);
+            if ($command === 'pane-page' && !preg_match('/^[a-f0-9]{64}$/D', $context->options->single($options, 'cursor') ?? '')) {
+                throw new \InvalidArgumentException('Invalid page cursor.');
+            }
             [$path, $name] = PaneCommands::target($command, $positionals);
+            // Preserve explicit path authority before resolving an id through the graph.
+            $historyPath = in_array($command, ['churn', 'session-changes', 'file-detail', 'pane-page'], true) ? (realpath($path) ?: '') : '';
             // A project id in place of the path: answer for that project's root.
             [$path, $databasePath] = (new ProjectDatabaseLocator())->target($path, $options, $context);
         } catch (Throwable) {
@@ -73,8 +79,8 @@ final class BriefCommand implements CliCommand
         }
         try {
             $result = is_file($databasePath) || ($command === 'rescan' && $this->isExactAllowedRoot($path, $databasePath))
-                ? $this->answer($command, $path, $name, $databasePath, $options, $context)
-                : ['status' => 'unscanned', 'path' => realpath($path) ?: $path];
+                ? $this->answer($command, $path, $name, $databasePath, $options, $context, $historyPath)
+                : PaneCoverage::project($command, ['status' => 'unscanned', 'path' => realpath($path) ?: $path], null);
             $context->output($result, $json, (string) $result['status']);
         } catch (Throwable $failure) {
             // A database that cannot be opened fails every command; for the ones that scan, the reason is kept
@@ -119,7 +125,7 @@ final class BriefCommand implements CliCommand
      * @param array<string, list<string>> $options
      * @return array<string, mixed>
      */
-    private function answer(string $command, string $path, string $name, string $databasePath, array $options, CliCommandContext $context): array
+    private function answer(string $command, string $path, string $name, string $databasePath, array $options, CliCommandContext $context, string $historyPath): array
     {
         $pdo = (new RuntimeFactory($context->installationRoot()))->database($databasePath);
         $read = $context->options;
@@ -131,6 +137,7 @@ final class BriefCommand implements CliCommand
             static fn(string $option): bool => $read->flag($options, $option),
             [
                 'name' => $name,
+                'history_path' => $historyPath,
                 'values' => static fn(string $option): array => $read->values($options, $option),
                 'integer' => static fn(string $option, int $default, int $minimum, int $maximum): int => $read->integer($options, $option, $default, $minimum, $maximum),
                 'policies' => static fn(string $file): array => $context->input->policies($file),

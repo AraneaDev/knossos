@@ -6,18 +6,17 @@ namespace Knossos\Query;
 
 use Closure;
 use InvalidArgumentException;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Store\CountedSnapshotFigures;
 use Knossos\Store\SnapshotPayload;
 use Knossos\TestFidelity\{ActiveTestFindings, SnapshotFindingsView};
 use PDO;
 
 /**
- * The CI quality gate, the branch comparison, and the trend across snapshots.
- *
- * All three ask one question of two or more graphs: what moved. Each graph is
- * read one at a time and reduced to its {@see SnapshotMetrics} figures before
- * the next is read, so no answer here holds two graphs at once.
+ * The CI gate, branch comparison and trends process one graph at a time
+ * with {@see SnapshotMetrics} to keep memory bounded.
  */
 final readonly class QualityGateQueryService extends AbstractArchitectureQueryService
 {
@@ -38,10 +37,11 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         private ArchitecturePolicyQueryService $policyQueries,
         private ProjectCatalogQueryService $catalog,
         private SnapshotDiffQuery $diffs,
+        ?RequestBudget $budget = null,
     ) {
-        parent::__construct($pdo, $clock);
+        parent::__construct($pdo, $clock, $budget);
         $this->snapshots = new SnapshotResolver($pdo);
-        $this->metrics = new SnapshotMetrics($pdo, $clock);
+        $this->metrics = new SnapshotMetrics($pdo, $clock, $budget);
     }
 
     /**
@@ -72,12 +72,8 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
     /**
      * Budget evaluation against a baseline, optionally as SARIF for CI annotation.
      *
-     * With `$timeoutMs`, the gate checks the time between its phases (the
-     * baseline's figures, the active graph's, the test findings, the policy
-     * check) and bounds the policy check by what is left. Past the deadline it
-     * stops: `passed` false, `status` `truncated` with `reason` `time_limit`, no
-     * checks, and the envelope truncated. A gate it did not finish never passes.
-     * Without it the gate runs to the end and its policy check has 5,000 ms.
+     * The whole gate shares one optional deadline. A policy check can also
+     * reach its own 5,000 ms cap. An unfinished budget cannot pass.
      *
      * @param array<string, mixed> $budgets @param list<array<string, mixed>> $policies
      * @param int|null $timeoutMs the time the whole gate may take, in milliseconds; null for no bound
@@ -89,7 +85,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
     {
         $project = $this->project($projectId);
         self::validateBudgets($budgets, $policies);
-        $deadline = $timeoutMs === null ? null : $this->now() + max(0, $timeoutMs) * 1_000_000;
+        $deadline = $timeoutMs === null ? $this->budget?->deadline(GraphSizedBudget::MAX_MS) : $this->deadline(max(0, $timeoutMs));
         $activeScan = (string) ($project['active_scan_id'] ?? '');
         $baseline = $this->snapshots->resolve($projectId, $baselineSnapshot, $activeScan);
         $current = $this->snapshots->resolve($projectId, 'active', $activeScan);
@@ -100,17 +96,17 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         if ($this->expired($deadline)) {
             return $stopped();
         }
-        // One graph at a time, through the reader's column list: the baseline
-        // is reduced to what the gate compares and let go before the active
-        // graph is read. Reading both whole (`SELECT *` with attributes and
-        // owners) and holding them to the end cost about 78 MB on a 20,001-edge
-        // graph.
-        $before = $this->baselineFigures($projectId, $baseline);
-        unset($baseline['archived']);
-        if ($this->expired($deadline)) {
-            return $stopped();
+        // Reduce the baseline before reading the active graph to bound peak memory.
+        try {
+            $before = $this->baselineFigures($projectId, $baseline, $deadline);
+            unset($baseline['archived']);
+            if ($this->expired($deadline)) {
+                return $stopped();
+            }
+            $after = $this->metrics->gateFigures($this->snapshots->facts($projectId, $current), $before, $deadline);
+        } catch (MetricsLimit $limit) {
+            return self::stoppedGate($projectId, $activeScan, $baseline['scan_id'], $current['scan_id'], $limit->getMessage());
         }
-        $after = $this->metrics->gateFigures($this->snapshots->facts($projectId, $current), $before);
         if ($this->expired($deadline)) {
             return $stopped();
         }
@@ -131,24 +127,20 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         if ($this->expired($deadline)) {
             return $stopped();
         }
-        $policyResult = $policies === [] ? null : ($policyCheck ?? $this->policyQueries->checkArchitecture($projectId, $policies, limit: 100, maxEdges: ArchitecturePolicyQueryService::DEFAULT_MAX_EDGES, timeoutMs: $this->policyTimeout($deadline)));
-        // Edge/time truncation means not every relationship was inspected, so
-        // the count is only a lower bound: the gate cannot pass on it. A check
-        // stopped by the time when the gate's own deadline has passed too is the
-        // gate's budget spent; one stopped at its own cap (a reused check has
-        // 5,000 ms at most) with budget left is a truncated scan, indeterminate.
-        $policyReasons = $policyResult === null ? [] : ($policyResult->data['bounds']['truncation_reasons'] ?? []);
-        if (in_array('time_limit', $policyReasons, true) && $this->expired($deadline)) {
+        $policyResult = $policies === [] ? null : (($sarif ? null : $policyCheck) ?? $this->policyQueries->checkArchitecture($projectId, $policies, limit: 100, maxEdges: ArchitecturePolicyQueryService::DEFAULT_MAX_EDGES, timeoutMs: $this->policyTimeout($deadline), exportAll: $sarif));
+        // A policy scan can stop at its own cap before the gate's deadline.
+        $boundaryAnswer = $policyResult === null ? Answer::complete() : ($policyResult->answer ?? Answer::inconclusive('policy_coverage_unknown'));
+        if (in_array('time_limit', $boundaryAnswer->reasons, true) && $this->expired($deadline)) {
             return $stopped();
         }
         if ($policyResult !== null) {
-            // Exact count past the collection limit; a budget of >=100 was
-            // previously dead because the collected subset capped at 100.
+            // Count all observed violations, including those past the listing limit.
             $actual['boundary_violations'] = $policyResult->data['bounds']['violation_count'] ?? count($policyResult->data['violations']);
         }
-        $boundaryIndeterminate = in_array('edge_limit', $policyReasons, true) || in_array('time_limit', $policyReasons, true);
+        $boundaryIndeterminate = $boundaryAnswer->state !== 'complete';
+        $answers = $policyResult === null ? [] : ['boundary_violations' => $boundaryAnswer];
         $checks = [];
-        $passed = true;
+        $passed = !$boundaryIndeterminate;
         foreach ($budgets as $name => $limit) {
             $value = $actual[$name];
             $baselineMissing = $name === 'new_definite_test_findings' && $findings['baseline_missing'];
@@ -159,23 +151,44 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
                 $check['indeterminate'] = true;
                 $check['indeterminate_reason'] = $baselineMissing ? 'baseline_has_no_test_findings' : 'boundary_violation_scan_truncated';
             }
+            $answers[$name] = !$indeterminate ? Answer::complete() : ($baselineMissing
+                ? Answer::inconclusive('baseline_has_no_test_findings')
+                : $boundaryAnswer);
+            $check['answer'] = $answers[$name]->jsonSerialize();
             $checks[] = $check;
             $passed = $passed && $checkPassed;
         }
+        $answer = Answer::aggregate($answers);
         $data = ['passed' => $passed, 'baseline_snapshot' => $baseline['scan_id'], 'active_snapshot' => $current['scan_id'],
             'checks' => $checks, 'metrics' => $actual, 'new_cycle_members' => $newCycleMembers, 'suppressions_invalid' => $findings['suppressions']->invalid()];
+        if ($policyResult !== null) {
+            $data['policy_check'] = ['answer' => $boundaryAnswer->jsonSerialize()];
+        }
         if ($proposeBaseline) {
-            $data['proposed_baseline'] = ['budgets' => array_filter($actual, static fn(?int $value): bool => $value !== null), 'requires_review' => true, 'applied' => false];
+            $proposed = array_filter($actual, static fn(?int $value): bool => $value !== null);
+            foreach ($answers as $metric => $coverage) {
+                if ($coverage->state !== 'complete') {
+                    unset($proposed[$metric]);
+                }
+            }
+            $data['proposed_baseline'] = ['answer' => $answer->jsonSerialize(), 'budgets' => $proposed, 'requires_review' => true, 'applied' => false];
         }
         if ($sarif) {
             $data['sarif'] = $gateFindings->sarif($projectId, $policyResult, $findings['active']);
+            if ($boundaryIndeterminate) {
+                $data['sarif']['runs'][0]['properties']['policy_check'] = $data['policy_check'];
+            }
         }
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'] ?? '',
-            $passed ? 'Architecture quality budgets passed.' : 'Architecture quality budgets failed.',
+            $answer->state !== 'complete' ? QueryCoverage::cause($answer)
+                : ($passed ? 'Architecture quality budgets passed.' : 'Architecture quality budgets failed.'),
             $data,
             warnings: ['Baseline proposals are never applied automatically and require review.'],
+            answer: $answer,
+            presentation: QueryCoverage::lists($data),
+            bounds: $timeoutMs === null ? [] : ['timeout_ms' => $timeoutMs],
         );
     }
 
@@ -189,45 +202,32 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         return $deadline !== null && $this->now() >= $deadline;
     }
 
-    /**
-     * The policy check's time: 5,000 ms, the most the checker accepts, so that
-     * a gate, which treats a truncated scan as neither pass nor fail, is
-     * passable on a larger graph; under a deadline, no more than what is left
-     * of it, so the deadline is the check's too.
-     */
+    /** Respect the policy cap and remaining gate deadline. */
     private function policyTimeout(?int $deadline): int
     {
         return $deadline === null ? 5000 : max(1, min(5000, (int) ceil(($deadline - $this->now()) / 1_000_000)));
     }
 
-    /**
-     * A gate the time budget stopped before it finished: no check ran to an
-     * answer, so it neither passes nor fails a budget.
-     */
-    private static function stoppedGate(string $projectId, string $activeScan, string $baselineScan, string $currentScan): ResultEnvelope
+    /** Aborted metrics support neither a pass nor a failure. */
+    private static function stoppedGate(string $projectId, string $activeScan, string $baselineScan, string $currentScan, string $reason = 'time_limit'): ResultEnvelope
     {
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $activeScan,
-            'Architecture quality budgets not evaluated: the time budget ran out first.',
-            ['passed' => false, 'status' => 'truncated', 'reason' => 'time_limit', 'baseline_snapshot' => $baselineScan, 'active_snapshot' => $currentScan],
-            warnings: ['The quality gate stopped at its time budget before every budget was computed: it neither passed nor failed. Raise timeout_ms to evaluate it.'],
+            "Architecture quality budgets not evaluated ($reason).",
+            ['passed' => false, 'status' => 'truncated', 'reason' => $reason, 'baseline_snapshot' => $baselineScan, 'active_snapshot' => $currentScan],
+            warnings: ["The quality gate stopped before every budget was computed ($reason). It neither passed nor failed."],
             truncated: true,
+            answer: Answer::inconclusive($reason),
         );
     }
 
     /**
-     * The baseline's gate figures ({@see SnapshotMetrics::gateFigures()}).
-     * A retained archive never changes, so they are computed from it once and
-     * then read back ({@see SnapshotMetricsCache}); the archive is decoded
-     * again only when the code that computes them has changed. Public for the
-     * warmer, which computes the default baseline's ahead of the next review
-     * ({@see SnapshotMetricsWarmer}).
-     *
+     * Reuse complete archive figures across gates and the warmer.
      * @param array{scan_id: string, is_active: bool, archived: array<string, mixed>|null} $baseline
      * @return array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>}
      */
-    public function baselineFigures(string $projectId, array $baseline): array
+    public function baselineFigures(string $projectId, array $baseline, ?int $deadline = null): array
     {
         $archive = $baseline['is_active'] ? null : $baseline['archived'];
         $cache = new SnapshotMetricsCache($this->pdo);
@@ -236,9 +236,9 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         if ($kept !== null) {
             return $kept;
         }
-        $figures = $this->metrics->gateFigures($this->snapshots->facts($projectId, $baseline));
+        $figures = $this->metrics->gateFigures($this->snapshots->facts($projectId, $baseline), deadline: $deadline);
         $figures = ['metrics' => $figures['metrics'], 'surface' => $figures['surface'], 'cycle_of' => $figures['cycle_of'], 'cycle_kin' => $figures['cycle_kin']];
-        if ($archive !== null) {
+        if ($archive !== null && !$this->expired($deadline)) {
             $cache->putGateFigures($baseline['scan_id'], $capturedAt, $byteSize, $figures);
         }
 
@@ -246,27 +246,12 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
     }
 
     /**
-     * What a branch added to the architecture since `$baseSnapshot` (the
-     * snapshot standing in for where the branch left its default branch), up
-     * to the active graph: dependencies newly crossing from one boundary into
-     * another, cycles that were not there, components more depended on than
-     * they were, newly unreferenced components, and policy violations whose
-     * dependency is new. Each list holds the first `$limit` and counts them
-     * all.
-     *
-     * Both graphs are read whole, one after the other and with only the
-     * columns the comparison uses ({@see SnapshotGraphReader}), and analysed
-     * the way {@see self::qualityGate()} analyses them: the same reportable components, impact
-     * edges, cycles and unreferenced candidates. A component is the same in
-     * both graphs when its language, kind and full name are, the tuple its id
-     * is a hash of; a full name alone is not unique. A dependency is new when no
-     * impact edge joined the same two components before;
-     * boundaries are the active graph's labels ({@see BoundaryLabels}); a
-     * cycle is new unless all its members, or the components they only moved
-     * from, already formed one cycle; a hub
-     * has grown when at least {@see self::HUB_MIN} components depend on it
-     * now and more than before.
-     *
+     * Compare each graph with the same metrics used by qualityGate, one at
+     * a time. Match components by language, kind and full name. A dependency
+     * is new when no impact edge joined that pair before. Use active boundary
+     * labels and account for moved components when identifying new cycles.
+     * Report growing hubs once they reach HUB_MIN dependants. Count every
+     * match before limiting each list.
      * @param list<array<string, mixed>> $policies the project's declared policies (none: no violations are checked)
      * @return array<string, mixed>
      */
@@ -382,7 +367,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         if ($limit < 2 || $limit > 20) {
             throw new InvalidArgumentException('limit must be between 2 and 20.');
         }
-        $deadline = $timeoutMs === null ? null : $this->now() + $timeoutMs * 1_000_000;
+        $deadline = $timeoutMs === null ? $this->budget?->deadline(GraphSizedBudget::MAX_MS) : $this->deadline($timeoutMs);
         $cache = new SnapshotMetricsCache($this->pdo);
         // Archives first, each stored as soon as it is computed, so a read
         // killed partway (the pane's is, at 30 s) still leaves the next one less to do.
@@ -412,13 +397,9 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
     }
 
     /**
-     * Computes each complete archive among the trend's snapshots that the
-     * cache misses, newest first (the pane's deltas compare the newest), each
-     * in a read of its own, and stores its figures before the next.
-     *
-     * Past `$deadline` it starts no other: it stops before an archive that,
-     * taking as long as the longest so far, would end past it. An archive it
-     * cannot read is left to the trend's own read, which reports it as before.
+     * Cache each archive separately, newest first. Stop when another read
+     * as slow as the longest so far would exceed the deadline. The trend
+     * reports any missing figures.
      *
      * @return array<string, array{0: string, 1: int, 2: array{counts: array<string, int>, metrics: array<string, int>}}> what it computed, by scan id: the archive's captured_at and byte size, and the figures
      */
@@ -439,6 +420,8 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
             try {
                 // No active scan named: an archive the listing found is resolved as one.
                 $figures = $this->metrics->snapshotFigures($this->snapshots->facts($projectId, $this->snapshots->resolve($projectId, $scanId, '')));
+            } catch (MetricsLimit) {
+                break;
             } catch (SnapshotTooLargeException|InvalidArgumentException) {
                 continue;
             } finally {
@@ -495,6 +478,10 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
                 try {
                     // One expression, so the facts are freed once counted and never held beside the figures.
                     $figures = $this->metrics->snapshotFigures($this->snapshots->facts($projectId, $this->snapshots->resolve($projectId, $snapshot['scan_id'], $project['active_scan_id'] ?? '')));
+                } catch (MetricsLimit $limitReached) {
+                    $series[] = ['scan_id' => $snapshot['scan_id'], 'active' => $snapshot['active'], 'complete' => false, 'partial' => true, 'reason' => $limitReached->getMessage()];
+                    $timeLimited = true;
+                    continue;
                 } catch (SnapshotTooLargeException $tooLarge) {
                     // Past what a snapshot is read whole within: a partial point of what COUNT(*) says of the live tables, and why.
                     $series[] = ['scan_id' => $snapshot['scan_id'], 'active' => $snapshot['active'], 'complete' => false]
@@ -513,9 +500,19 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         foreach ($series as $at => $point) {
             $series[$at] = $point + $findings->counts((string) $point['scan_id']);
         }
+        $presentation = QueryCoverage::lists(['series' => $series], ['series' => $listed->presentation['snapshots']['found']]);
+        $ranked = [];
         $releaseNotes = null;
         if ($releaseFrom !== null) {
             $diff = $this->diffs->snapshotDiff($projectId, $releaseFrom, 'active', 100);
+            foreach ($diff->presentation as $name => $counts) {
+                if (str_starts_with($name, 'changes.')) {
+                    $presentation['release_notes.' . $name] = $counts;
+                    if (isset($diff->ranked[$name])) {
+                        $ranked['release_notes.' . $name] = $diff->ranked[$name];
+                    }
+                }
+            }
             $components = $diff->data['changes']['components']['counts'];
             $relationships = $diff->data['changes']['relationships']['counts'];
             $releaseNotes = [
@@ -537,9 +534,28 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
                 'changes' => $diff->data['changes'], 'truncated' => $diff->data['bounds']['changes_truncated'],
             ];
         }
-        return [new ResultEnvelope($projectId, $project['active_scan_id'] ?? '', sprintf('Reported architecture trends across %d snapshot%s.', count($series), count($series) === 1 ? '' : 's'), [
-            'series' => $series, 'release_notes' => $releaseNotes, 'suppressions_invalid' => $suppressions->invalid(), 'bounds' => ['limit' => $limit, 'available_truncated' => $listed->truncated, 'time_limited' => $timeLimited],
-        ], warnings: ['Trend metrics are bounded static signals and scanner/config fingerprint changes can affect comparability.'], truncated: $listed->truncated || $timeLimited || ($releaseNotes['truncated'] ?? false)), $computed];
+        $answers = [];
+        foreach ($series as &$point) {
+            $reason = $point['reason'] ?? null;
+            $code = is_array($reason) ? $reason['code'] : $reason;
+            $answers[] = $point['complete'] ? Answer::complete() : QueryCoverage::search([$code ?: 'incomplete_archive'], isset($point['counts']));
+            $point['answer'] = $answers[array_key_last($answers)]->jsonSerialize();
+        }
+        unset($point);
+        return [ResultFactory::analysis(
+            $projectId,
+            $project['active_scan_id'] ?? '',
+            sprintf('Reported architecture trends across %d snapshot%s.', count($series), count($series) === 1 ? '' : 's'),
+            [
+                'series' => $series, 'release_notes' => $releaseNotes, 'suppressions_invalid' => $suppressions->invalid(), 'bounds' => ['limit' => $limit, 'available_truncated' => $listed->truncated, 'time_limited' => $timeLimited],
+            ],
+            warnings: ['Trend metrics are bounded static signals and scanner/config fingerprint changes can affect comparability.'],
+            truncated: $listed->truncated || $timeLimited || ($releaseNotes['truncated'] ?? false),
+            answer: $answers === [] ? Answer::complete() : Answer::aggregate($answers),
+            presentation: $presentation,
+            ranked: $ranked,
+            bounds: ['limit' => $limit],
+        ), $computed];
     }
 
     /**

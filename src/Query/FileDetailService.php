@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Knossos\Query;
 
+use Knossos\Git\HistoryRecord;
+use Knossos\Result\Answer;
 use Knossos\Store\SharedNodeKinds;
 use PDO;
 
@@ -51,6 +53,38 @@ final readonly class FileDetailService
     public function detail(string $path): array
     {
         return PaneProject::answer($this->pdo, $path, ['project_id' => null, 'snapshot_id' => null, 'file' => null], $this->detailIn(...));
+    }
+
+    /**
+     * Resolve the named project once. Read the literal file in that graph even
+     * when it has since disappeared, keeping the history verdict independent.
+     * @return array<string,mixed>
+     */
+    public function withHistory(string $root, string $path, FileHistoryService $history, PanePages $pages): array
+    {
+        HistoryRecord::path($path);
+        return PaneProject::answer($this->pdo, $root, ['project_id' => null, 'snapshot_id' => null, 'file' => null], function (array $project, array $envelope) use ($path, $history, $pages): array {
+            if ($project['root'] !== $envelope['path']) {
+                throw new \InvalidArgumentException('Expected the project root.');
+            }
+            $envelope['path'] = rtrim($project['root'], '/') . '/' . $path;
+            $detail = $this->detailIn($project, $envelope);
+            $detail['sections']['file'] = $detail['file'] === null ? Answer::inconclusive('not_found') : Answer::complete();
+            try {
+                $result = $history->fileHistory($project['id'], $path, limit: PanePages::LEADS);
+            } catch (\InvalidArgumentException|\RuntimeException) {
+                $detail['sections']['history'] = Answer::inconclusive('unreadable');
+                return $detail;
+            }
+            if ($result->snapshotId !== $project['snapshot_id']) {
+                $detail['sections']['history'] = Answer::inconclusive('snapshot_changed');
+                return $detail;
+            }
+            $detail['sections']['history'] = $result->answer;
+            $detail['presentation']['history'] = $result->presentation['related'];
+            $detail['historical'] = $result->data + ['next' => $pages->retainHistory($result)];
+            return $detail;
+        });
     }
 
     /**

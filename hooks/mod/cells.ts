@@ -38,6 +38,8 @@ export const INITIAL: CellValues = {
   allow: { phase: 'idle', root: null, reason: null },
   /** The person's Claude Code theme by name (`dark`, `light`, ...): what the heat map's raw colours are resolved for. */
   theme: 'dark',
+  /** How many colours the terminal draws, until it is read. */
+  depth: 'basic',
   /** Everything this session's turn briefs reported, added up: what the Changes tab and "Look at now" draw. */
   changes: NO_CHANGES,
   /** The session's root with its links followed: a test command run from it changes to the project root first when they differ. */

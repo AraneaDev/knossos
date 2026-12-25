@@ -32,7 +32,7 @@ import type { Block, Section } from './cards'
 import { noteOf } from './cards'
 import { timelineRow, untestedText } from './changes'
 import type { ChangesInput, LookAt } from './changes'
-import { ACCENT, boundaryColour, boundaryLabel, FAINT, HEADING, heat, SECONDARY, STATUS_COLOURS } from './palette'
+import { ACCENT, boundaryColour, boundaryLabel, FAINT, HEADING, heat, SECONDARY, STATUS_COLOURS, TITLE } from './palette'
 import type { Hues } from './palette'
 import { button, clip, wrapGroups, walkedRow } from './rows'
 import { BAR_FULL, bar, TRACK } from './table'
@@ -41,7 +41,7 @@ import { cells, fit, grouped, padEnd, padStart, plural, spaces } from './text'
 import type { Row, Segment } from './types'
 import type { Openable } from './views'
 import { NOTE, PLACE, REACH, mark } from './marks'
-import { apart, bodyLine, bodyRow, bodyText, GUTTER, PART_GAP, toBody } from './spacing'
+import { apart, bodyLine, bodyRow, bodyText, GUTTER, PART_GAP, toBody, blankRow } from './spacing'
 import { countsLine } from './notes-view'
 import { baselineWords } from './baseline'
 
@@ -334,7 +334,9 @@ export function compositionBlock(data: OverviewData): Block | null {
       const totals = Math.max(...data.composition.map(c => cells(grouped(c.total))))
       const beside = columns >= BESIDE_MIN
       const body: Row[] = []
-      data.composition.forEach(c => {
+      data.composition.forEach((c, i) => {
+        // Each bar stands apart from the legend of the one before it.
+        if (i > 0) body.push(blankRow(`comp-${c.key}-gap`))
         const total: Segment[] = [{ text: padStart(grouped(c.total), totals), color: HEADING }, { text: ` ${c.unit}`, dim: true }]
         const unitWidth = Math.max(...data.composition.map(x => cells(` ${x.unit}`)))
         if (beside) {
@@ -377,7 +379,7 @@ export function concentrationBlock(data: OverviewData, selected: number, offset:
       const max = Math.max(0, ...buckets.map(b => b.components))
       const total = buckets.reduce((n, b) => n + b.components, 0)
       const top = buckets.length - 1
-      const head = bodyRow('degree-head', [{ text: padEnd('in-degree', labelWidth + 1 + width), dim: true }, { text: padStart('components', countWidth + 1), dim: true }])
+      const head = bodyRow('degree-head', [{ text: padEnd('IN-DEGREE', labelWidth + 1 + width), color: TITLE, bold: true }, { text: padStart('COMPONENTS', countWidth + 1), color: TITLE, bold: true }])
       const body = buckets.map((b, i) => {
         const glyphs = bar(b.components, max, data.grow(width))
         const segments: Segment[] = [
@@ -538,7 +540,7 @@ export function sessionBlock(changes: ChangesInput, look: LookAt | null, selecte
       const said: Segment[][] = [
         [{ text: `${grouped(changes.files.length)}${plus}`, color: HEADING }, { text: ` ${changes.files.length === 1 ? 'file' : 'files'} ·`, dim: true }],
         [{ text: grouped(dependents), color: HEADING }, { text: ` ${dependents === 1 ? 'dependent' : 'dependents'} ·`, dim: true }],
-        tests === 0 ? [warned(`${REACH.untested.glyph} no test reaches them`)] : [{ text: grouped(tests), color: HEADING }, { text: ` ${tests === 1 ? 'test reaches' : 'tests reach'} them`, dim: true }],
+        tests === 0 ? [warned(changes.truncated ? 'test reach unknown' : `${REACH.untested.glyph} no test reaches them`)] : [{ text: grouped(tests), color: HEADING }, { text: ` ${tests === 1 ? 'test reaches' : 'tests reach'} them`, dim: true }],
         // Of them, the files no test reaches at all: what a change leaves unchecked.
         ...(tests > 0 && changes.untested > 0 ? [[{ text: '· ', dim: true }, warned(`${REACH.untested.glyph} ${untestedText(changes.untested)}`)]] : []),
       ]

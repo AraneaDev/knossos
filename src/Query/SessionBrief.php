@@ -16,6 +16,7 @@ final readonly class SessionBrief
 {
     /**
      * @param string $state one of fresh, stale, unverified, missing, unscanned
+     * @param bool $scanRunning whether the latest scan is still building a graph
      * @param list<string> $rules boundary policies, already formatted one per line
      * @param list<string> $notes annotations from earlier sessions
      * @param list<string> $entryPoints graph-derived, rendered only when fresh
@@ -100,5 +101,6 @@ final readonly class SessionBrief
         public int $missingNotes = 0,
         public array $checks = [],
         public array $gates = ['declared' => [], 'found' => []],
+        public bool $scanRunning = false,
     ) {}
 }

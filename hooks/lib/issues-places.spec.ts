@@ -22,22 +22,22 @@ const drawn = (columns: number) => {
 
 describe('an issue row gives up its cells in the order its kind asks', () => {
   it('keeps both names of a policy row first: the folders go, then the file name is cut from its front, then the boundary chip', () => {
-    expect(drawn(60)[0]).toBe(' ›✗ ArchitectureQueryServic… → ■ FactCollector …ice.php:191')
-    expect(drawn(100)[0]).toBe('  ›✗ ArchitectureQueryService::fileMetrics → ■ FactCollector ■ core …hitectureQueryService.php:191')
-    expect(drawn(140)[0]).toBe('  ›✗ ArchitectureQueryService::fileM… → ■ FactCollector …ice.php:191')
+    expect(drawn(60)[0]).toBe(' ▎✕ ArchitectureQueryServic… → ■ FactCollector …ice.php:191')
+    expect(drawn(100)[0]).toBe('  ▎✕ ArchitectureQueryService::fileMetrics → ■ FactCollector ■ core …hitectureQueryService.php:191')
+    expect(drawn(140)[0]).toBe('  ▎✕ ArchitectureQueryService::fileM… → ■ FactCollector …ice.php:191')
   })
 
   it('keeps the place of a row of one name: its folders go first, then the name to its floor, then the file name', () => {
     expect(drawn(60).slice(1)).toEqual([
-      "  ✗ TS2307 Cannot find module '@scope… …/src/scanner.ts:14",
+      "  ✕ TS2307 Cannot find module '@scope… …/src/scanner.ts:14",
       '  ○ ∅ m FactCollector::… ■ php-worker FactCollector.php:108',
     ])
     expect(drawn(100).slice(1)).toEqual([
-      "   ✗ TS2307 Cannot find module '@scope/missing' or its correspo… …/typescript/src/scanner.ts:14",
+      "   ✕ TS2307 Cannot find module '@scope/missing' or its correspo… …/typescript/src/scanner.ts:14",
       '   ○ ∅ m FactCollector::beforeTraverse ■ php-worker …/php/src/FactCollector.php:108',
     ])
     expect(drawn(140).slice(1)).toEqual([
-      "   ✗ TS2307 Cannot find module '@scope/miss… …/src/scanner.ts:14",
+      "   ✕ TS2307 Cannot find module '@scope/miss… …/src/scanner.ts:14",
       '   ○ ∅ m FactCollector::beforeTraverse ■ php-worker workers/php/src/FactCollector.php:108',
     ])
   })

@@ -14,6 +14,14 @@ use PHPUnit\Framework\Attributes\Group;
 final class ListUsagesTest extends KnossosTestCase
 {
     #[Group('query')]
+    public function testMaximumLimitSuggestsNarrowingTheSearch(): void
+    {
+        $summary = \Knossos\Result\UsagePresentation::summary('Service', ['total_matched' => 502, 'total_shown' => 500, 'observed' => 501, 'outside_tests' => 502, 'limit' => 500]);
+        self::assertStringContainsString('narrow', $summary);
+        self::assertStringNotContainsString('larger limit', $summary);
+    }
+
+    #[Group('query')]
     public function testListsEveryUsageOccurrenceWithEvidence(): void
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
@@ -165,10 +173,11 @@ final class ListUsagesTest extends KnossosTestCase
         assertSame(1, count($result->data['usages']));
         // Compact rows keep what a reader of the list uses; full keeps the bookkeeping too.
         $row = $result->data['usages'][0];
-        assertSame(['kind', 'confidence', 'source', 'path', 'start_line', 'end_line', 'test'], array_keys($row));
-        $full = $tools->call('list_usages', ['project_id' => $ids['project'], 'symbol' => 'App\\InvoiceService', 'verbosity' => 'full'])->data['usages'][0];
+        assertSame(['kind', 'confidence', 'source', 'path', 'start_line', 'end_line', 'test', 'reason_code', 'occurrence_id'], array_keys($row));
+        $full = $tools->call('list_usages', ['project_id' => $ids['project'], 'symbol' => 'App\\InvoiceService', 'response_profile' => 'full'])->data['usages'][0];
         assertSame(true, isset($full['edge_id'], $full['origin']));
         assertSame([], $full['attributes']);
+        assertSame($full['edge_id'], $row['occurrence_id']);
         assertThrows(fn() => $tools->call('list_usages', ['project_id' => $ids['project'], 'symbol' => 'X', 'limit' => 0]), InvalidArgumentException::class);
     }
 }

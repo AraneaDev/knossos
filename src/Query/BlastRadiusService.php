@@ -123,6 +123,7 @@ final readonly class BlastRadiusService
             'path' => $places[$node]['path'], 'line' => $places[$node]['line'], 'boundary' => $labels[$node] ?? null,
             'confidence' => $confidence[$node], 'via_member' => $viaMember[$node] ?? null];
         $rings = [];
+        $presentation = [];
         foreach ($impact->data['rings'] as $core) {
             $ring = (int) $core['hop'];
             $in = static fn(string $node): bool => $ring < 3 ? $hop[$node] === $ring : $hop[$node] >= 3;
@@ -139,6 +140,9 @@ final readonly class BlastRadiusService
                 $files[$file] = min($files[$file] ?? PHP_INT_MAX, $at);
             }
             uksort($files, static fn(string $a, string $b): int => [$files[$a], $a] <=> [$files[$b], $b]);
+            $index = count($rings);
+            $presentation["rings.$index.items"] = \Knossos\Result\Presentation::list(count($members), min(self::NAMED, count($members)));
+            $presentation["rings.$index.tests.items"] = \Knossos\Result\Presentation::list(count($files), min(self::NAMED, count($files)));
             $rings[] = [
                 'hop' => $ring,
                 'count' => (int) $core['count'],
@@ -154,6 +158,9 @@ final readonly class BlastRadiusService
             'status' => 'ok',
             'component' => ['name' => (string) $target['display_name'], 'canonical_name' => (string) $target['canonical_name'], 'kind' => (string) $target['kind'], 'boundary' => $labels[(string) $target['id']] ?? null],
             'rings' => $rings,
+            'sections' => ['rings' => $impact->answer, 'tests' => QueryCoverage::search($beyondCut || $farCut || $insideCut ? ['test_search_limit'] : [], $covered !== [])],
+            'presentation' => $presentation,
+            'bounds' => $impact->bounds,
             'truncated' => $impact->truncated,
             'truncation_reasons' => $reason === null ? [] : [(string) $reason],
             'tests_partial' => $beyondCut || $farCut || $insideCut,

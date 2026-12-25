@@ -9,8 +9,7 @@
  * be its own. The render hook places it; a surface without a pointer never
  * shows it.
  */
-import { FRAME } from './cards'
-import { boundaryLabel, CARD_BG, HEADING, NO_HUES } from './palette'
+import { boundaryLabel, CARD_BG, FAINT, HEADING, NO_HUES } from './palette'
 import type { Hues } from './palette'
 import { segmentsWidth } from './rows'
 import { chip } from './chips'
@@ -41,7 +40,7 @@ function line(key: string, segments: Segment[], inner: number): Row {
   const ground = (s: Segment): Segment => ({ ...s, bg: CARD_BG })
   return {
     key,
-    segments: [{ text: '│ ', color: FRAME }, ...fitted, { text: spaces(inner - used) + ' ' }, { text: '│', color: FRAME }].map(ground),
+    segments: [{ text: '│ ', color: FAINT }, ...fitted, { text: spaces(inner - used) + ' ' }, { text: '│', color: FAINT }].map(ground),
   }
 }
 
@@ -61,13 +60,13 @@ export function previewCard(key: string, facts: CardFacts, room: number, hues: H
   const inner = Math.max(1, width - 4)
   const ground = (s: Segment): Segment => ({ ...s, bg: CARD_BG })
   const rows: Row[] = [
-    { key: `${key}-top`, segments: [{ text: `╭${'─'.repeat(Math.max(0, width - 2))}╮`, color: FRAME }].map(ground) },
+    { key: `${key}-top`, segments: [{ text: `╭${'─'.repeat(Math.max(0, width - 2))}╮`, color: FAINT }].map(ground) },
     line(`${key}-name`, head, inner),
     line(`${key}-figures`, facts.figures, inner),
     ...(tops.length === 0
       ? [line(`${key}-none`, [{ text: 'no other file depends on it', dim: true }], inner)]
       : tops.map((path, i) => line(`${key}-dep-${i}`, [{ text: '← ', dim: true }, ...placeSegments(path, inner - 2)], inner))),
-    { key: `${key}-end`, segments: [{ text: `╰${'─'.repeat(Math.max(0, width - 2))}╯`, color: FRAME }].map(ground) },
+    { key: `${key}-end`, segments: [{ text: `╰${'─'.repeat(Math.max(0, width - 2))}╯`, color: FAINT }].map(ground) },
   ]
   return { key, rows, width }
 }

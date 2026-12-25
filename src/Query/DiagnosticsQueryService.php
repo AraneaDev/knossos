@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Knossos\Query;
 
 use InvalidArgumentException;
+use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Result\ResultFactory;
 use Knossos\Store\ProjectRepository;
 use PDO;
 
@@ -70,15 +72,18 @@ final readonly class DiagnosticsQueryService extends AbstractArchitectureQuerySe
         ], $statement->fetchAll(PDO::FETCH_ASSOC));
         $next = $offset + count($rows) < $total ? $offset + count($rows) : null;
 
-        return new ResultEnvelope(
+        return ResultFactory::analysis(
             $projectId,
             $project['active_scan_id'],
             sprintf('%d diagnostic%s.', $total, $total === 1 ? '' : 's')
                 . ($suppressedCount > 0 ? sprintf(' %d more the project suppresses.', $suppressedCount) : ''),
             ['diagnostics' => $rows, 'total' => $total, 'suppressed' => $suppressedCount, 'pagination' => ['offset' => $offset, 'next_offset' => $next]],
-            [],
-            [],
-            $next !== null,
+            evidence: [],
+            warnings: [],
+            truncated: $next !== null,
+            answer: Answer::complete(),
+            presentation: QueryCoverage::lists(['diagnostics' => $rows], ['diagnostics' => $total]),
+            bounds: ['limit' => $limit, 'offset' => $offset],
         );
     }
 

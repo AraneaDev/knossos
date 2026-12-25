@@ -10,7 +10,7 @@ files changed since its scan:
 ```text
 STALE (2 files, 1m). Run scan_project path=/home/me/shop first.
 Knossos project_b003edea9a1368da547daaad922429bad1e5828ffb41edda0e3e1fb8e4131283 (shop)
-Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.
+Use native search by default for direct calls, imports and simple lookups. For two-hop callers on a fresh index, consider list_usages. Verify partial results in source. See the `knossos:graph` skill.
 Rules:
   app -x-> cli, tests
   cli --> only app
@@ -25,7 +25,7 @@ shows:
 ```text
 FRESH (scanned 3m ago).
 Knossos project_4e273d56974562dde33b88495d8118a6604b19633c9dacd56efa42ec8c0eee3f (shop)
-Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.
+Use native search by default for direct calls, imports and simple lookups. For two-hop callers on a fresh index, consider list_usages. Verify partial results in source. See the `knossos:graph` skill.
 Hubs:
   run (method, degree 2)
   B (class, degree 2)
@@ -54,10 +54,14 @@ Each renders one line. The placeholders are filled in when it renders:
 | `fresh`      | `FRESH (scanned {age} ago).`                                                                |
 | `stale`      | `STALE ({n} files, {age}). Run scan_project path={path} first.`                             |
 | `unverified` | `UNVERIFIED ({n} files, over probe limit; scanned {age} ago). Rescan if exactness matters.` |
-| `missing`    | `NO GRAPH. Run scan_project path={path} first.`                                             |
-| `unscanned`  | `NOT SCANNED. Run scan_project path={path} to map this repository.`                         |
+| `missing`    | `NO GRAPH. With permission, run scan_project path={path} first.`                            |
+| `unscanned`  | `NOT SCANNED. With permission, run scan_project path={path} to map this repository.`        |
 
 `age` is a coarse, single-token duration (`17d`, `3h`, `9m`).
+
+During the first scan the verdict remains `NO GRAPH`. During a rescan it
+reports the previous snapshot as `STALE`. Both direct you to wait for the
+running scan to finish and read the brief again.
 
 Every state except `fresh` has two more forms, because a `scan_project` the
 server would refuse is advice nobody can follow:
@@ -90,8 +94,9 @@ started in resolved to an ancestor project, it says so, in one of two forms:
 - `…, rooted at {root}. {path} lies inside it and is not a scanned project of its own.`
 - `…, rooted at {root}. {path} does not exist; this describes the project it would lie inside.`
 
-That matters for a repository nested inside a scanned one: everything below the
-line describes the ancestor.
+Everything below the line describes the ancestor. A Git checkout boundary
+stops that lookup. A directory containing multiple scanned projects without a
+matching root asks you to choose the active worktree.
 
 **Rules**: the boundary policies from `knossos.json` on disk, so a policy edited
 since the last scan is still the one CI enforces. `core -x-> tests` means core
@@ -115,12 +120,11 @@ references and test code left out.
 **The pointer**, always the line after the verdict and identity:
 
 ```text
-Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.
+Use native search by default for direct calls, imports and simple lookups. For two-hop callers on a fresh index, consider list_usages. Verify partial results in source. See the `knossos:graph` skill.
 ```
 
-It is what arms the [routing skill](skill.md) for the rest of the session. It names
-the tools because a client that defers them can only load one by name. Said
-last, under the hubs, agents read past it and grepped.
+The [routing skill](skill.md) describes the available tools. A client can skip
+project discovery entirely when native search answers the question.
 
 **The note rule**, after the sections, for every state that has a project:
 
@@ -192,10 +196,13 @@ then:
 1. `--db=FILE`, when given.
 2. `KNOSSOS_DATA_DIR`, as the plugin's hooks set it (see
    [the data directory](plugin.md#the-data-directory)).
-3. `.knossos/knossos.sqlite` under the path, then under each of its parents,
-   the nearest that exists.
+3. Compare the nearest `.knossos/knossos.sqlite` under the path or its
+   parents with the installation graph in `~/.knossos`. Prefer the database
+   with the most specific matching project. Home wins a tie for that project.
 
 The parent walk lets a session started in `src/` reach its repository's graph.
+Project lookup stops at a Git checkout boundary, including the `.git` file
+of a linked worktree. A new checkout inside a scanned project needs its own scan.
 No database found renders `NOT SCANNED` and touches nothing. The hook changes
 into the project directory before it calls the binary, so the working
 directory and the path agree.

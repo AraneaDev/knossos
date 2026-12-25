@@ -61,7 +61,7 @@ describe('text glyphs only', () => {
   it('catches what it is meant to', () => {
     // The selector is flagged and so is the glyph it turns into an emoji.
     expect(offenders('⚠ ▶ ✖ 🙂 ✓\u{FE0F}')).toHaveLength(6)
-    expect(offenders('► ◄ ▲ ▼ ✓ ✗ ● ◆ ↻ ╫ !')).toEqual([])
+    expect(offenders('► ◄ ▲ ▼ ✓ ✕ ● ◆ ↻ ╫ !')).toEqual([])
   })
 })
 

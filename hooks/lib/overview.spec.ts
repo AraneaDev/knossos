@@ -204,8 +204,8 @@ describe('the overview cards', () => {
     const bar = rows.find(r => r.key === 'comp-boundaries')!
     // At the body, past the gutter.
     expect(plainText(bar)).toMatch(/^ {3}boundaries [█▌]+░+ +9,167 components$/)
-    // The dimensions one after the other, their names in one column: no blank row between them.
-    expect(rows.slice(2).filter(r => plainText(r).trim() === '')).toEqual([])
+    // The dimensions one after the other, their names in one column, a blank row between two of them.
+    expect(rows.slice(2).filter(r => plainText(r).trim() === '').map(r => r.key)).toEqual(['comp-languages-gap', 'comp-kinds-gap'])
     expect(rows.filter(r => /^comp-[a-z]+$/.test(r.key)).map(r => plainText(r).search(/\S/))).toEqual([3, 3, 3])
     // Two hues side by side keep a sliver of ground: each full-block part ends in a half block.
     expect(bar.segments.filter(s => /^█*▌$/.test(s.text)).length).toBeGreaterThanOrEqual(4)
@@ -224,8 +224,8 @@ describe('the overview cards', () => {
   it('draws the in-degree histogram shaded cool to hot, counts right-aligned, the hubs bucket marked, each bucket a press', () => {
     const rows = rowsOf(concentrationBlock(data, 5, 1)!, 100)
     const top = rows.find(r => r.key === 'degree-4')!
-    expect(plainText(top)).toMatch(/^›◆ 101\+ +━*╸?·+ +26 hubs$/)
-    expect(top.tint).toBe('userMessageBackground')
+    expect(plainText(top)).toMatch(/^▎◆ 101\+ +━*╸?·+ +26 hubs$/)
+    expect(top.tint).toBe('selected')
     expect(top.segments.find(s => s.press)?.press).toEqual({ id: 'row:5', label: '101+' })
     // Each bucket's bar in its place on the heat scale: the fewest dependants cool, the hubs hot.
     const barOf = (i: number) => rows.find(r => r.key === `degree-${i}`)!.segments.find(s => /^[━╸]+$/.test(s.text))
@@ -235,7 +235,7 @@ describe('the overview cards', () => {
     // The counts end in one column.
     const ends = rows.filter(r => /^degree-\d$/.test(r.key)).map(r => rawText(r).search(/\d(?=[^\d,]*$)/))
     expect(new Set(ends).size).toBe(1)
-    expect(plainText(rows.find(r => r.key === 'concentration-head')!)).toMatch(/Dependency concentration +3,642 components/)
+    expect(plainText(rows.find(r => r.key === 'concentration-head')!)).toMatch(/DEPENDENCY CONCENTRATION +3,642 components/)
     expect(rows.some(r => plainText(r).includes('tests and external code left out'))).toBe(true)
   })
 
@@ -288,7 +288,7 @@ describe('the overview cards', () => {
     // None to show: one line.
     const none = rowsOf(flowsBlock({ ...data, flows: [] }, hues, -1, 0), 100)
     expect(none).toHaveLength(1)
-    expect(plainText(none[0]!)).toMatch(/^Cross-boundary flows +none$/)
+    expect(plainText(none[0]!)).toMatch(/^CROSS-BOUNDARY FLOWS +none$/)
   })
 
   it('sums the session up in a few rows, and says nothing changed in one', () => {
@@ -296,7 +296,7 @@ describe('the overview cards', () => {
     expect(rows.map(plainText).join('\n')).toMatch(/1 file · 41 dependents · 1 test reaches them/)
     const quiet = rowsOf(sessionBlock(changesInput(NO_CHANGES, ROOT), null, -1), 100)
     expect(quiet).toHaveLength(1)
-    expect(plainText(quiet[0]!)).toMatch(/^This session +nothing changed yet$/)
+    expect(plainText(quiet[0]!)).toMatch(/^THIS SESSION +nothing changed yet$/)
     const untested = changesInput({ ...session, tests: {} }, ROOT, hues)
     const warned = rowsOf(sessionBlock(untested, lookAtOf(untested), -1), 100).flatMap(r => r.segments).find(s => s.text.startsWith('▲'))
     expect(warned).toMatchObject({ text: '▲ no test reaches them', color: 'warning' })

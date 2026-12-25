@@ -12,7 +12,8 @@
  * file's own lines.
  */
 
-import { componentSources } from "./source-caches.js";
+import ts from "typescript";
+import { componentSources, sourceCoordinates } from "./source-caches.js";
 
 export class FactAccumulator {
     constructor(sourceFile, relative, evidence, own = {}) {
@@ -21,6 +22,7 @@ export class FactAccumulator {
         this.evidence = evidence;
         this.nodesById = new Map();
         this.edgeList = [];
+        this.callEnds = [];
         this.ownEnd = own.end ?? Infinity;
         this.moduleId = own.moduleId;
         this.lastLine =
@@ -49,7 +51,27 @@ export class FactAccumulator {
         return [...this.nodesById.values()];
     }
 
+    /** Resolve calls in source order so even nested sites share one pass over the text. */
+    resolveCallEnds() {
+        const original = sourceCoordinates.get(this.sourceFile);
+        if (!original || !this.callEnds.length) return;
+        const { text, utf16, prefix } = original;
+        let bytes = prefix;
+        let previous = 0;
+        for (const { end, attributes } of this.callEnds.sort(
+            (a, b) => a.end - b.end,
+        )) {
+            bytes += utf16
+                ? 2 * (end - previous)
+                : Buffer.byteLength(text.slice(previous, end));
+            attributes._call_end = bytes - 1;
+            previous = end;
+        }
+        this.callEnds.length = 0;
+    }
+
     get edges() {
+        this.resolveCallEnds();
         return this.edgeList.filter((edge) => !this.appended.has(edge.target));
     }
 
@@ -139,6 +161,18 @@ export class FactAccumulator {
     ) {
         const location = this.located(node);
         if (this.appended.has(source)) source = this.moduleId;
+        // An inferred builder edge can point at a declaration, and a
+        // component can append synthetic syntax beyond the original file.
+        if (
+            ((kind === "calls" && ts.isCallExpression(node)) ||
+                (kind === "constructs" && ts.isNewExpression(node))) &&
+            node.end > 0 &&
+            node.end <= this.ownEnd &&
+            node.getSourceFile() === this.sourceFile
+        ) {
+            attributes = { ...attributes };
+            this.callEnds.push({ end: node.end, attributes });
+        }
         this.edgeList.push({
             kind,
             source,

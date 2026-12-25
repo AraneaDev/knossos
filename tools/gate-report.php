@@ -39,7 +39,8 @@ $failed = [];
 foreach ($checks as $check) {
     $metric = (string) ($check['metric'] ?? '?');
     $passed = ($check['passed'] ?? false) === true;
-    $reason = isset($check['indeterminate_reason']) ? sprintf(' (indeterminate: %s)', (string) $check['indeterminate_reason']) : '';
+    $reasons = $check['answer']['reasons'] ?? [];
+    $reason = $reasons !== [] ? sprintf(' (indeterminate: %s)', implode(', ', $reasons)) : '';
     printf(
         "gate: %s %s, limit %s: %s%s\n",
         $metric,

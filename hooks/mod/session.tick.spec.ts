@@ -1,3 +1,4 @@
+import { paneFacts } from '../__tests__/coverage'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { streamsDashboard } from '../__tests__/streamed'
 import type { Dashboard, KnossosView } from '../../types'
@@ -26,7 +27,7 @@ const hub = (i: number) => ({
     top_dependents: [],
 })
 const dashboard: Dashboard = {
-    status: 'ok',
+    ...paneFacts, status: 'ok',
     path: ROOT,
     project_root: ROOT,
     project_id: 'p1',

@@ -4,10 +4,17 @@ declare(strict_types=1);
 
 namespace Knossos\Tests\Phpunit\Reconciliation;
 
+use Knossos\Boundary\BoundaryFact;
+use Knossos\Discovery\DiscoveredFile;
+use Knossos\Discovery\DiscoveryResult;
+use Knossos\Reconciliation\FullScanRequest;
+use Knossos\Reconciliation\GraphReconciler;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Scan\ScanOptions;
+use Knossos\Scanner\Protocol\{Confidence, Evidence, NodeFact, Origin, ScanContribution};
 use Knossos\Store\MigrationRunner;
 use Knossos\Store\SqliteConnection;
+use Knossos\Store\SqliteGraphRepository;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -20,6 +27,41 @@ use PHPUnit\Framework\Attributes\Group;
  */
 final class IncrementalWriteTest extends KnossosTestCase
 {
+    #[Group('reconciliation')]
+    public function testRescanPrunesOverlappingBoundariesWithoutHoldingEveryMembershipRow(): void
+    {
+        $pdo = SqliteConnection::open(':memory:');
+        (new MigrationRunner($pdo, self::repositoryRoot() . '/migrations'))->migrate();
+        $reconciler = new GraphReconciler(new SqliteGraphRepository($pdo));
+        $file = new DiscoveredFile('A.php', '/src/A.php', 'php', 1, 1, 'hash');
+        $discovery = new DiscoveryResult('/src', [$file], [], [], 'input', 'config');
+        $nodes = $references = $boundaries = [];
+        for ($i = 0; $i < 1001; $i++) {
+            $references[] = $reference = 'php:class:A' . $i;
+            $nodes[] = new NodeFact($reference, 'class', 'A' . $i, 'A' . $i, Origin::Ast, Confidence::Certain, new Evidence('A.php', 1, 1));
+        }
+        $contributions = [new ScanContribution('knossos.php:file:A.php', $nodes, [], [])];
+        for ($i = 0; $i < 16; $i++) {
+            $boundaries[] = new BoundaryFact('B' . $i, [], 'explicit', $references);
+        }
+        // Exclude snapshot compression and graph assembly from the write budget.
+        $config = ['snapshot_retention' => 0];
+        $first = $reconciler->reconcile(new FullScanRequest('p', 'P', $discovery, [], $contributions, $config, boundaries: $boundaries));
+        array_pop($boundaries);
+        $before = 0;
+        $request = new FullScanRequest('p', 'P', $discovery, [], $contributions, $config, boundaries: $boundaries, mode: 'incremental');
+        $reconciler->reconcile($request, static function () use (&$before): void {
+            memory_reset_peak_usage();
+            $before = memory_get_usage();
+        });
+        $peak = memory_get_peak_usage() - $before;
+
+        assertSame(15015, (int) $pdo->query('SELECT COUNT(*) FROM boundary_memberships')->fetchColumn());
+        assertSame([$first->scanId], $pdo->query('SELECT DISTINCT last_scan_id FROM boundary_memberships')->fetchAll(\PDO::FETCH_COLUMN));
+        assertSame([], $pdo->query('PRAGMA foreign_key_check')->fetchAll());
+        self::assertLessThan(10 * 1024 * 1024, $peak);
+    }
+
     #[Group('reconciliation')]
     public function testEditingOneFileWritesRowsInProportionToTheChangeNotTheProject(): void
     {

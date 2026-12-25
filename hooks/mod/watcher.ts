@@ -7,18 +7,18 @@
 import type { LiveState, RescanState, WatchEvent } from '../../types'
 import { activeBetween, FOLLOWED_SCAN_MS, lookbackMs, scanWindow } from '../lib/activity'
 import type { JobState } from '../lib/band'
-import { memoryGuardSignal, parseActiveScan, parseRescan, parseSessionLedger, parseTurnBrief, rescanReason } from '../lib/envelopes'
+import { UPGRADE } from '../lib/coverage'
+import { memoryGuardSignal, parseActiveScan, parseRescan, parseTurnBrief, rescanReason } from '../lib/envelopes'
 import type { TurnBrief } from '../lib/envelopes'
-import { ledgerFlashKeys } from '../lib/flash'
-import { changesInput } from '../lib/changes'
 import { accumulate } from '../lib/session-changes'
 import { cdFor } from '../lib/test-commands'
 import { isWatching, LIVE_OFF, liveAfter, liveChanged, snapshotOf, watchLines } from '../lib/live'
 import { SingleFlight } from '../lib/scheduler'
 import { deliverNote, turnEndNote } from './agent'
+import { projectOf, readScope, worktree } from './recovery'
 import { refreshDashboard } from './loaders'
-import { readHeadRev } from './session-baseline'
-import { disable, keepScan, light, presentPythons, shownChanges, sleep, wrapper } from './port'
+import { loadLedger, requestLedger, settleUntested } from './session-ledger'
+import { disable, keepScan, presentPythons, sleep, wrapper } from './port'
 import type { Port } from './port'
 import { startMotion } from './motion'
 import { exclusively, mod } from './state'
@@ -27,8 +27,7 @@ import type { StreamAnswer } from './scan-stream'
 import { outwaitOther } from './other-scan'
 import { stalledReason } from '../lib/scan-progress'
 
-/** What `session-changes` is asked: the changes since the snapshot the session began at, or (`null`, the web host) what git says is not committed. */
-export const ledgerArgs = (since: string | null): string[] => [since === null ? '--working-tree' : `--since=${since}`]
+export { followHead, ledgerArgs } from './session-ledger'
 
 /** What a turn brief is asked: the turn's files, the snapshot it began at, whether the watcher's scan is reused, and whether policies count. */
 export const briefArgs = (files: string[], base: string | null, watching: boolean, enforce: boolean): string[] => [
@@ -79,79 +78,6 @@ export const ACTIVE_SCAN_POLL_MS = 15_000
 /** The wrapper bounds active-scan at 10 s, plus room for it to exit on its own. */
 const ACTIVE_SCAN_TIMEOUT_MS = 12_000
 
-/** The wrapper bounds session-changes at 15 s. */
-const LEDGER_TIMEOUT_MS = 20_000
-
-/**
- * Asks for the changes since the session began again (from the scan ledger),
- * coalesced with a read in flight. In Claude Code only while a watcher keeps
- * that ledger: without one the Changes tab shows the turn briefs. On the web
- * the read is git's, which needs no watcher. Called from the watcher's loop,
- * after a turn's brief and from {@link followHead}, never inside a render.
- */
-function requestLedger(io: Port): void {
-  if (mod.session.disabled || (mod.watcher.stream === null && mod.session.host !== 'web')) return
-  void (mod.loads.ledgerFlight ??= new SingleFlight(() => loadLedger(io))).request().catch(() => undefined)
-}
-
-/**
- * One read of the changes since the session began; silence or an error keeps
- * the last one. On the web host there is no session: the read is what is not
- * committed yet, and nothing can begin again under it. There `no-git` is
- * kept, and so is an error with nothing read before it, so the Changes tab
- * says why it lists nothing.
- */
-async function loadLedger(io: Port): Promise<void> {
-  const web = mod.session.host === 'web'
-  const since = web ? null : await io.state.sessionStart.read()
-  if ((!web && since === null) || mod.session.disabled) return
-  const parsed = parseSessionLedger(await wrapper(io, 'session-changes', ledgerArgs(web ? null : since), LEDGER_TIMEOUT_MS))
-  if (parsed?.status === 'no-binary') return disable(io)
-  if (web && (parsed?.status === 'no-git' || (parsed?.status === 'error' && (await io.state.sessionLedger.read())?.status !== 'ok'))) {
-    await io.state.sessionLedger.update(() => parsed)
-    return
-  }
-  if (parsed?.status !== 'ok') return
-  // A session that began again (a /clear) while this read ran reads since its own start.
-  if (!web && (await io.state.sessionStart.read()) !== since) return
-  await light(io, ledgerFlashKeys(await io.state.sessionLedger.read(), parsed), await io.clock.now())
-  await io.state.sessionLedger.update(() => parsed)
-  await settleUntested(io)
-}
-
-/**
- * Reads where the checkout stands and, when its commit is not the one the
- * Changes tab counts from, counts from it: the commit is kept as the one the
- * session began at, the open diff (drawn against the old one) is dropped and
- * the changes are read again. True when the commit moved. With no live
- * watcher to say when a file changed, the changes are read again on every
- * call, moved or not. Only the web host calls it; Claude Code counts from
- * where its session began.
- */
-export async function followHead(io: Port): Promise<boolean> {
-  const head = await readHeadRev(io)
-  const known = await io.state.sessionRev.read()
-  const moved = head?.status === 'ok' && !(known?.status === 'ok' && known.rev === head.rev)
-  if (moved) {
-    await io.state.sessionRev.update(() => head)
-    await io.state.fileDiff.update(() => null)
-  }
-  if (moved || mod.watcher.stream === null || !isWatching(await io.state.live.read())) requestLedger(io)
-  return moved
-}
-
-/**
- * The Changes list narrowed to the files no test reaches goes back to every
- * file once none is left, so a later file none reaches does not narrow it
- * again unasked.
- */
-async function settleUntested(io: Port): Promise<void> {
-  if (!(await io.state.untestedOnly.read())) return
-  const d = await io.state.dashboard.read()
-  const root = d?.status === 'ok' ? (d.project_root ?? null) : null
-  if (changesInput(await shownChanges(io, root), root).untested === 0) await io.state.untestedOnly.update(() => false)
-}
-
 /** Stores what a turn brief says, by its status; resolves true when it is a fresh `ok`. */
 async function settleBrief(io: Port, parsed: TurnBrief | null, now: number): Promise<boolean> {
   if (parsed?.status === 'no-binary') {
@@ -160,6 +86,7 @@ async function settleBrief(io: Port, parsed: TurnBrief | null, now: number): Pro
     return false
   }
   if (parsed === null || parsed.status === 'error') {
+    if (parsed?.reason === UPGRADE) io.ui.toast(UPGRADE)
     await io.state.job.update((): JobState => ({ phase: 'failed', lastAttemptAt: now }))
     return false
   }
@@ -290,12 +217,18 @@ async function shellFiles(io: Port): Promise<string[]> {
  * queued or running adds nothing: the scan it asks for is already coming.
  */
 export function requestRescan(io: Port): void {
-  const flight = (mod.scans.rescanFlight ??= new SingleFlight(() => rescanSafely(io)))
-  if (mod.scans.rescanQueued || flight.isRunning) return
+  if (mod.scans.rescanQueued || mod.scans.rescanFlight?.isRunning) return
+  const tree = worktree(io).catch(() => null)
+  const flight = new SingleFlight(async () => {
+    const expected = await tree
+    if (expected) await rescanSafely(io, { tree: expected })
+  })
+  mod.scans.rescanFlight = flight
   mod.scans.rescanQueued = true
   io.clock.after(0, () => {
+    if (flight !== mod.scans.rescanFlight) return
     mod.scans.rescanQueued = false
-    void flight.request()
+    void flight.request().catch(() => undefined)
   })
 }
 
@@ -303,16 +236,31 @@ export function requestRescan(io: Port): void {
  * The rescan of `root` right after the person allowed it: the first scan, which
  * creates the project there. Shown like any rescan; never throws.
  */
-export async function rescanRoot(io: Port, root: string): Promise<void> {
-  await rescanSafely(io, root)
+export async function rescanRoot(io: Port, root: string, scope?: ScanScope): Promise<void> {
+  await rescanSafely(io, scope ?? { tree: await worktree(io) }, root)
 }
 
+/** A successful scan can advance its own dashboard. Its caller follows only that transition. */
+export type ScanScope = { tree: string }
+
 /** One rescan; a run that throws leaves the header saying it failed rather than scanning forever. */
-async function rescanSafely(io: Port, root?: string): Promise<void> {
+async function rescanSafely(io: Port, scope: ScanScope, root?: string): Promise<void> {
+  const initial = await readScope(io)
   try {
-    await runRescan(io, root)
+    await runRescan(io, scope, root)
   } catch {
+    if (scope.tree !== await worktree(io)) return
     await io.state.rescan.update((): RescanState => ({ phase: 'failed', reason: null })).catch(() => undefined)
+  } finally {
+    // The watcher may already have reloaded the dashboard before outwaitOther wakes up.
+    if (mod.scans.rescanOwner === scope) {
+      const current = await readScope(io).catch(() => null)
+      if (current?.project === initial.project && current.tree !== scope.tree) {
+        await io.state.rescan.update((r): RescanState =>
+          mod.scans.rescanOwner === scope && r.phase === 'scanning' ? { phase: 'idle', reason: null } : r).catch(() => undefined)
+      }
+    }
+    if (mod.scans.rescanOwner === scope) mod.scans.rescanOwner = null
   }
 }
 
@@ -337,24 +285,30 @@ type Landed = { kind: 'ok'; degraded: string | null; retry: boolean } | { kind: 
  * of for its lock ({@link outwaitOther}), and scans itself only when that one
  * left the graph where it was.
  */
-async function runRescan(io: Port, root?: string): Promise<void> {
-  if (mod.session.disabled) return
+async function runRescan(io: Port, scope: ScanScope, root?: string): Promise<void> {
+  if (mod.session.disabled || scope.tree !== await worktree(io)) return
+  mod.scans.rescanOwner = scope
   await io.state.rescan.update((): RescanState => ({ phase: 'scanning', reason: null }))
   await startMotion(io, null)
-  if ((await outwaitOther(io)) === 'landed' || mod.session.disabled) {
+  const otherScan = await outwaitOther(io)
+  if (scope.tree !== await worktree(io)) return
+  if (otherScan === 'landed' || mod.session.disabled) {
     await io.state.rescan.update((): RescanState => ({ phase: 'idle', reason: null }))
     return
   }
-  let landed = await scanOnce(io, root)
+  let landed = await scanOnce(io, root, scope)
+  if (!landed) return
   if (landed.kind === 'failed' ? landed.retry : landed.kind === 'ok' && landed.retry) {
     // Still `scanning` while it waits; the watcher's own retry is a separate path.
     const other = await outwaitOther(io)
     if (other === 'none') await sleep(io, RESCAN_RETRY_MS)
+    if (scope.tree !== await worktree(io)) return
     if (mod.session.disabled || other === 'landed') {
       await io.state.rescan.update((): RescanState => ({ phase: 'idle', reason: null }))
       return
     }
-    landed = await scanOnce(io, root)
+    landed = await scanOnce(io, root, scope)
+    if (!landed) return
   }
   if (landed.kind === 'off') {
     await io.state.rescan.update((): RescanState => ({ phase: 'idle', reason: null }))
@@ -373,14 +327,17 @@ async function runRescan(io: Port, root?: string): Promise<void> {
  * Streamed where the port can spawn (no time limit, its progress shown, stopped when it goes quiet); a host
  * without spawn keeps the bounded `$.process.run`.
  */
-async function scanOnce(io: Port, root?: string): Promise<Landed> {
+async function scanOnce(io: Port, root: string | undefined, scope: ScanScope): Promise<Landed | null> {
+  const { tree } = scope
   const started = await io.clock.now()
   // Only a just-allowed root is named: its scan is the project's first, a full one.
   const first = root !== undefined
   const args = first ? FIRST_SCAN_ARGS : []
-  const answer = await exclusively(async (): Promise<StreamAnswer> =>
-    canStream(io) ? streamRescan(io, args, root) : { stdout: await wrapper(io, 'scan', args, first ? FIRST_SCAN_TIMEOUT_MS : RESCAN_TIMEOUT_MS, root), stalled: null },
-  )
+  const answer = await exclusively(async (): Promise<StreamAnswer | null> => {
+    if (tree !== await worktree(io) || mod.session.disabled) return null
+    return canStream(io) ? streamRescan(io, args, root) : { stdout: await wrapper(io, 'scan', args, first ? FIRST_SCAN_TIMEOUT_MS : RESCAN_TIMEOUT_MS, root), stalled: null }
+  })
+  if (!answer || tree !== await worktree(io)) return null
   // Stopped for going quiet: another try would only go quiet again.
   if (answer.stalled !== null) return { kind: 'failed', reason: stalledReason(answer.stalled.at), refusedRoot: null, retry: false }
   const parsed = parseRescan(answer.stdout)
@@ -397,7 +354,22 @@ async function scanOnce(io: Port, root?: string): Promise<Landed> {
       (parsed?.status === 'scan-failed' && (parsed.failure_class === 'lock' || (parsed.failure_class === 'killed' && memoryGuardSignal(parsed.signal))))
     return { kind: 'failed', reason: rescanReason(parsed), refusedRoot: refused, retry }
   }
-  await refreshDashboard(io)
+  if (tree !== await worktree(io)) return null
+  const generation = mod.loads.graphGeneration
+  const session = mod.generations.register
+  const host = await io.session.root().catch(() => null)
+  const prior = await io.state.dashboard.read()
+  const loaded = await refreshDashboard(io)
+  const next = await worktree(io)
+  if (tree !== next) {
+    const d = await io.state.dashboard.read()
+    // A watcher can land an even newer snapshot before the reload. Follow one transition within the scanned project.
+    if (!loaded || session !== mod.generations.register || host !== await io.session.root().catch(() => null) ||
+        mod.loads.graphGeneration !== generation + 1 || d?.status !== 'ok') return null
+    if (root && d.project_root !== root) return null
+    if (!root && prior?.status === 'ok' && projectOf(prior) !== projectOf(d)) return null
+    scope.tree = next
+  }
   const degraded = typeof parsed.degraded_reason === 'string' && parsed.degraded_reason !== '' ? parsed.degraded_reason : null
   return { kind: 'ok', degraded, retry: degraded !== null && memoryGuardSignal(parsed.signal) }
 }

@@ -4,8 +4,14 @@ declare(strict_types=1);
 
 namespace Knossos\Tests\Phpunit;
 
+use Knossos\Scan\LanguageDescriptor;
+use Knossos\Scan\ScanBatchQueue;
+use Knossos\Scanner\Worker\WorkerErrorCode;
+use Knossos\Scanner\Worker\WorkerException;
+use Knossos\Scanner\Worker\WorkerLimits;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /**
  * The benchmark refuses a run over its limits, a run that measured nothing, and
@@ -35,6 +41,284 @@ final class BenchmarkBudgetTest extends KnossosTestCase
         $this->directory = self::scratchPath('knossos-benchmark-budget');
         mkdir($this->directory . '/data', 0o700, true);
         mkdir($this->directory . '/tmp', 0o700);
+    }
+
+    /** Synthetic dense files fit individual frames but oversized requests discard their work. */
+    #[TestWith(['php', 60, 10])]
+    #[TestWith(['python', 60, 10])]
+    #[TestWith(['rust', 24, 25])]
+    public function testDenseScanSendsEachFileOnce(string $language, int $count, int $expansion): void
+    {
+        $descriptors = array_column(LanguageDescriptor::defaults(''), null, 'key');
+        $descriptor = $descriptors[$language];
+        $files = array_map(static fn(int $id) => (object) ['id' => $id, 'size' => 60_000], range(1, $count));
+        $budget = $descriptor->scanBatchSourceBytes;
+        $queue = new ScanBatchQueue($files, $descriptor, $budget);
+        $sent = 0;
+        $completed = [];
+        while (($batch = $queue->next()) !== null) {
+            $sent += count($batch['files']);
+            if (array_sum(array_column($batch['files'], 'size')) * $expansion > (new WorkerLimits())->maxOutputBytes) {
+                $queue->retry($batch, new WorkerException(WorkerErrorCode::OutputLimit->value, 'Synthetic overflow'));
+                continue;
+            }
+            array_push($completed, ...$batch['files']);
+        }
+        assertSame($files, $completed);
+        assertSame($count, $sent);
+    }
+
+    /** Worker CPU and writes survive reaping even if a worker fits between RSS samples. */
+    public function testProfileShortLivedWorker(): void
+    {
+        $profile = $this->profile(<<<'PHP'
+            $pid = pcntl_fork();
+            if (!$pid) {
+                $start = getrusage();
+                while (getrusage()['ru_utime.tv_usec'] - $start['ru_utime.tv_usec'] < 20000) {}
+                file_put_contents('/dev/null', str_repeat('a', 1000000));
+                exit;
+            }
+            pcntl_waitpid($pid, $status);
+            PHP);
+        self::assertGreaterThan(19, $profile['cpuMs']);
+        assertSame(1000000, $profile['logicalWriteBytes']);
+    }
+
+    /** Retained allocations must show up after repeated requests, including when idle. */
+    public function testProfileGrowingProcess(): void
+    {
+        $profile = $this->profile(<<<'PHP'
+            for ($i = 0; $i < 3; ++$i) {
+                usleep(100000);
+                posix_kill(posix_getppid(), SIGUSR1);
+                usleep(30000);
+                $data[] = str_repeat('a', 8388608);
+            }
+            usleep(100000);
+            PHP);
+        self::assertGreaterThan(24 * 1024 * 1024, $profile['peakRssBytes']);
+        self::assertGreaterThan(5, $profile['samples']);
+        self::assertCount(3, $profile['idle']);
+        self::assertGreaterThan(12000000, $profile['idle'][2] - $profile['idle'][0]);
+    }
+
+    /** Three PHP lanes are three workers even with one language and multiple samples per PID. */
+    public function testProfileConcurrentWorkers(): void
+    {
+        $profile = $this->profile(<<<'PHP'
+            for ($i = 0; $i < 3; ++$i) {
+                if (pcntl_fork() === 0) {
+                    pcntl_exec(PHP_BINARY, ['-n', '-r', 'usleep(250000);', '/fixture/workers/php/bin/worker']);
+                    exit(1);
+                }
+            }
+            while (pcntl_wait($status) > 0) {}
+            PHP);
+        assertSame(3, $profile['peakWorkers']);
+        assertSame(['php' => 3], $profile['workers']);
+        self::assertGreaterThan(3, $profile['activity']['php']);
+    }
+
+    /** Missing procfs readings are distinct from an observed zero. */
+    public function testProfileMissingMetrics(): void
+    {
+        require_once self::guardTool('lib/benchmark-profile.php');
+        assertSame(null, \benchmarkTree(-1));
+        assertSame(null, \benchmarkIoDelta(false, false)['logicalReadBytes']);
+        assertSame(null, \benchmarkIoDelta('', '')['writeBytes']);
+    }
+
+    /** @return array<string,mixed> */
+    private function profile(string $script): array
+    {
+        if (!function_exists('pcntl_fork') || !is_readable('/proc/self/io')) {
+            self::markTestSkipped('Linux procfs and pcntl required.');
+        }
+        [$code, , $error] = $this->runFixtureCommandOutput([
+            PHP_BINARY, self::guardTool('benchmark.php'), '--profile', PHP_BINARY, '-r', $script,
+        ]);
+        assertSame(0, $code, $error);
+
+        $lines = preg_split('/\n+/', trim($error)) ?: [];
+        $profile = json_decode((string) array_pop($lines), true, flags: JSON_THROW_ON_ERROR);
+        foreach ($profile['idle'] as $index => $rss) {
+            assertSame('knossos-idle ' . ($index + 1), $lines[$index] ?? null);
+        }
+
+        return $profile;
+    }
+
+    /** A pair needs every planned repetition under the same conditions. */
+    public function testPairedSamplesRequireCompleteCompatibleRuns(): void
+    {
+        $pin = str_repeat('a', 64);
+        $scenario = ['scenario' => 'example/query', 'cache' => 'warm', 'workers' => 1, 'unit' => 'ms', 'corpus' => $pin];
+        $builds = ['baseline' => str_repeat('a', 40), 'candidate' => str_repeat('b', 40)];
+        $rows = [];
+        foreach ([1, 2, 3] as $i) {
+            foreach ($builds as $arm => $sha) {
+                $rows[] = $scenario + ['arm' => $arm, 'analyzer' => $sha, 'iteration' => $i, 'environment' => $pin, 'value' => $arm === 'baseline' ? 100 : 80 + $i];
+            }
+        }
+        $compare = static fn(array $samples): array => \benchmarkComparison([$scenario], $builds, $pin, $samples);
+        $summary = $compare($rows)[0];
+        assertSame([-19, -18, -17], $summary['differences']);
+        assertSame('improvement', $summary['flag']);
+        assertSame(82, $summary['candidate']['median']);
+        $changed = $rows;
+        $changed[1]['value'] = 150;
+        $changed[3]['value'] = 110;
+        $summary = $compare($changed)[0];
+        assertSame('regression', $summary['flag']);
+        assertSame(true, $summary['uncertain']);
+        $changed[3]['value'] = 109;
+        assertSame(null, $compare($changed)[0]['flag']);
+        $baseline = \benchmarkComparison([$scenario], ['baseline' => $builds['baseline']], $pin, [$rows[0], $rows[2], $rows[4]]);
+        assertSame(0, $baseline[0]['baseline']['spread']);
+        self::assertArrayNotHasKey('flag', $baseline[0]);
+        $invalid = [[], array_slice($rows, 1), [...$rows, $rows[0]]];
+        foreach (['environment', 'analyzer', 'corpus', 'workers', 'unit', 'cache', 'iteration', 'scenario', 'arm', 'value'] as $field) {
+            $changed = $rows;
+            $changed[1][$field] = $field === 'value' ? null : 'different';
+            $invalid[] = $changed;
+        }
+        foreach ($invalid as $samples) {
+            try {
+                $compare($samples);
+                self::fail('Accepted missing or incompatible samples.');
+            } catch (\InvalidArgumentException $exception) {
+                self::assertNotEmpty($exception->getMessage());
+            }
+        }
+    }
+
+    /** Missing and invalid samples fail even when the remaining measurements fit. */
+    public function testMissingMeasurementCannotPass(): void
+    {
+        assertSame(0, \benchmarkPeak([10, 0, 20]));
+        assertSame(20, \benchmarkPeak([10, 20]));
+        assertSame(['history.small.warm was not measured'], \benchmarkCostViolations('history.small.warm', ['seconds' => 2], []));
+        $limits = ['seconds' => 2, 'peak_rss_bytes' => 200];
+        foreach ([null, 0, '10', NAN, -1] as $sample) {
+            $actual = ['seconds' => 1];
+            if ($sample !== null) {
+                $actual['peak_rss_bytes'] = $sample;
+            }
+            assertSame(['history.small.cold.peak_rss_bytes was not measured'], \benchmarkCostViolations('history.small.cold', $limits, $actual));
+        }
+        foreach (['history', 'combined'] as $group) {
+            $name = $group . '.small.warm';
+            assertSame([], \benchmarkCostViolations($name, $limits, $limits));
+            assertSame([$name . '.seconds 3 exceeds 2'], \benchmarkCostViolations($name, $limits, ['seconds' => 3] + $limits));
+        }
+        $actual = $this->measured(['query_seconds' => 31]);
+        unset($actual['sqlite_mb']);
+        assertSame(['tiny.query_seconds 31.00 exceeds 30.00', 'tiny.sqlite_mb was not measured'], \benchmarkViolations('tiny', self::GENEROUS, $actual, true));
+    }
+
+    /** Control measurements are mandatory even though only enabled costs have upper bounds. */
+    public function testMissingDisabledControlCannotPass(): void
+    {
+        $caps = $this->historyBudgets()['costs']['small'];
+        $sample = $caps + ['disabled' => $caps['combined']];
+        $sample['disabled']['peak_rss_bytes'] *= 2;
+        assertSame([], \benchmarkPhaseViolations('small.cold', $caps, $sample));
+        foreach (['peak_rss_bytes', 'overlap_rss_bytes', 'scan_seconds', 'query_seconds'] as $metric) {
+            $incomplete = $sample;
+            unset($incomplete['disabled'][$metric]);
+            $error = ["disabled.small.cold.$metric was not measured"];
+            assertSame($error, \benchmarkPhaseViolations('small.cold', $caps, $incomplete));
+            $incomplete['disabled'][$metric] = 0;
+            assertSame($error, \benchmarkPhaseViolations('small.cold', $caps, $incomplete));
+        }
+        assertSame(['disabled.small.cold was not measured'], \benchmarkPhaseViolations('small.cold', $caps, $caps));
+    }
+
+    /** The combined measurement includes both live command trees and their children. */
+    public function testConcurrentMemory(): void
+    {
+        if (!is_dir('/proc/self')) {
+            self::markTestSkipped('RSS measurement requires Linux procfs.');
+        }
+        $child = 'usleep(250000);';
+        $worker = [PHP_BINARY, '-r', 'passthru(escapeshellarg(PHP_BINARY) . " -r " . escapeshellarg("usleep(250000);"));'];
+        $runs = \measureCommands(['graph' => [PHP_BINARY, '-r', $child], 'worker' => $worker], 5);
+        $graph = $runs['graph'];
+        $worker = $runs['worker'];
+        self::assertSame(0, $worker['exit_code']);
+        self::assertGreaterThan($graph['peak_rss_bytes'], $worker['peak_rss_bytes']);
+        self::assertGreaterThan($worker['peak_rss_bytes'], $graph['overlap_rss_bytes']);
+        self::assertLessThanOrEqual($graph['peak_rss_bytes'] + $worker['peak_rss_bytes'], $graph['group_peak_rss_bytes']);
+    }
+
+    /** Pin every original structural and runtime limit independently of the new calibration. */
+    public function testExistingLimitsAreUnchanged(): void
+    {
+        assertSame('259ab102d7f2425d41e70e48c9e039141f0318233c98e8f02a5c615c4561ae0c', hash_file('sha256', self::repositoryRoot() . '/benchmarks/budgets.json'));
+        $history = $this->historyBudgets();
+        assertSame([
+            'small' => [18, 262144, 500, 8388608, 1],
+            'medium' => [90, 1048576, 750, 33554432, 1],
+            'large' => [300, 4194304, 1500, 134217728, 1],
+        ], array_map('array_values', $history['sizes']));
+    }
+
+    /** The real worker and graph command must both be accounted for, even on a failed gate. */
+    public function testComparativeCosts(): void
+    {
+        $history = $this->historyBudgets();
+        $history['costs']['small']['history']['refresh_seconds'] = 0;
+        $history['costs']['small']['combined']['storage_bytes'] = 0;
+        [$exit, $output, $errors] = $this->benchmark(['schema_version' => 1, 'sizes' => ['small' => ['files_per_language' => 6] + self::GENEROUS]], $history);
+        assertSame(1, $exit, $output . $errors);
+        $report = $this->report();
+        assertSame(false, $report['passed']);
+        foreach (['cold', 'warm', 'incremental'] as $phase) {
+            assertContains("history.small.$phase.refresh_seconds", $errors);
+            assertContains("combined.small.$phase.storage_bytes", $errors);
+            $row = $report['costs']['small'][$phase];
+            $worker = $row['history'];
+            $total = $row['combined'];
+            self::assertGreaterThan(0, $worker['git_calls']);
+            self::assertGreaterThan(0, $worker['bulk_commits']);
+            self::assertGreaterThan($worker['sidecar_bytes'], $total['storage_bytes']);
+            if (is_dir('/proc/self')) {
+                self::assertGreaterThan(0, $total['overlap_rss_bytes']);
+                self::assertGreaterThanOrEqual($worker['peak_rss_bytes'], $total['peak_rss_bytes']);
+                self::assertGreaterThan(0, $row['disabled']['overlap_rss_bytes']);
+                self::assertGreaterThan(0, $row['disabled']['peak_rss_bytes']);
+            } else {
+                foreach (['disabled', 'combined', 'history'] as $group) {
+                    assertContains("$group.small.$phase.peak_rss_bytes was not measured", $errors);
+                }
+                assertContains("disabled.small.$phase.overlap_rss_bytes was not measured", $errors);
+                assertContains("combined.small.$phase.overlap_rss_bytes was not measured", $errors);
+            }
+            assertSame($total['graph_bytes'] + $total['cache_bytes'] + $worker['sidecar_bytes'], $total['storage_bytes']);
+            assertSame(0, $row['disabled']['sidecar_bytes']);
+            assertSame(0, $row['disabled']['git_log_calls']);
+            assertSame(0, $total['fallback_count']);
+        }
+        assertSame(19, $report['costs']['small']['warm']['combined']['replayed_files']);
+        assertSame([], array_values(array_diff((array) scandir($this->directory . '/tmp'), ['.', '..'])));
+    }
+
+    /** A malformed history file must fail before generating any fixtures. */
+    public function testInvalidHistoryBudget(): void
+    {
+        $history = $this->historyBudgets();
+        unset($history['costs']['small']['combined']['peak_rss_bytes']);
+        [$exit, $output, $errors] = $this->benchmark(['schema_version' => 1, 'sizes' => ['small' => ['files_per_language' => 6] + self::GENEROUS]], $history);
+        assertSame(2, $exit, $errors);
+        assertContains('costs.small.combined.peak_rss_bytes', $errors);
+        assertSame('', $output);
+    }
+
+    /** @return array<string,mixed> */
+    private function historyBudgets(): array
+    {
+        return json_decode((string) file_get_contents(self::repositoryRoot() . '/benchmarks/history-budgets.json'), true, flags: JSON_THROW_ON_ERROR);
     }
 
     public function testARunWithinItsLimitsPasses(): void
@@ -273,14 +557,19 @@ final class BenchmarkBudgetTest extends KnossosTestCase
      * @param array<string, mixed> $budgets
      * @return array{0: int, 1: string, 2: string}
      */
-    private function benchmark(array $budgets): array
+    private function benchmark(array $budgets, ?array $history = null): array
     {
         $file = $this->directory . '/budgets.json';
         file_put_contents($file, json_encode($budgets, JSON_THROW_ON_ERROR));
 
+        $options = [];
+        if ($history !== null) {
+            file_put_contents($this->directory . '/history.json', json_encode($history, JSON_THROW_ON_ERROR));
+            $options[] = '--history-budgets=' . $this->directory . '/history.json';
+        }
         return $this->runFixtureCommandOutput([
             'env', 'KNOSSOS_DATA_DIR=' . $this->directory . '/data', 'TMPDIR=' . $this->directory . '/tmp',
-            PHP_BINARY, self::guardTool('benchmark.php'), '--budgets=' . $file, '--report=' . $this->directory . '/report.json',
+            PHP_BINARY, self::guardTool('benchmark.php'), '--budgets=' . $file, '--report=' . $this->directory . '/report.json', ...$options,
         ]);
     }
 

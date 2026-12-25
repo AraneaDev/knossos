@@ -61,6 +61,21 @@ final readonly class DoctorService
     }
 
     /**
+     * User registrations only. No ordinary database or worker checks run here.
+     *
+     * @return array{ok:bool,clients:array<string,array<string,string|null>>}
+     */
+    public static function clients(string $installationRoot, string $databasePath): array
+    {
+        $diagnostics = new ClientDiagnostics($installationRoot, $databasePath);
+        $clients = [];
+        foreach (['claude', 'codex'] as $name) {
+            $clients[$name] = $diagnostics->inspect(ClientRegistration::read($name, $installationRoot));
+        }
+        return ['ok' => !in_array('error', array_column($clients, 'status'), true), 'clients' => $clients];
+    }
+
+    /**
      * Run every check, reporting each rather than stopping at the first failure.
      *
      * `warnings` counts the checks that passed with a warning: they leave the

@@ -1,4 +1,8 @@
 {
+  "pane_format": 2,
+  "answer": { "state": "complete", "reasons": [] },
+  "sections": {},
+  "presentation": {},
   "status": "ok",
   "path": "@ROOT@",
   "project_root": "@ROOT@",

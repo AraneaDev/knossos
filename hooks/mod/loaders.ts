@@ -6,7 +6,11 @@
  * runs on a timer, never inside a render, and stores its answer only while
  * it is still the one wanted.
  */
-import type { BranchState, ChurnState, ComponentDetail, NotesFilter, NotesState, CouplingState, Dashboard, DetailState, DiffState, FileDetail, Inspected, KnossosView, RefreshState, RescanState, RingsState, RouteState } from '../../types'
+import { readPage as loadPage } from './pages'
+import { evidence, graphChanged, missed, projectOf, resetFinder, retryOnce, viewKey, worktree } from './recovery'
+import type { Current } from './recovery'
+import type { Evidence, RetrySource, BranchState, ChurnState, ComponentDetail, NotesFilter, NotesState, CouplingState, Dashboard, DetailState, DiffState, FileDetail, Inspected, KnossosView, RefreshState, RescanState, RingsState, RouteState } from '../../types'
+import { UPGRADE } from '../lib/coverage'
 import { alertKeys, freshAlerts, readAgain } from '../lib/alerts'
 import { BASELINES_KEY, baselinesOf, remember } from '../lib/baseline'
 import type { JobState } from '../lib/band'
@@ -62,12 +66,15 @@ export const dashboardArgs = (): string[] => [`--fan-in-threshold=${mod.session.
  */
 export async function showStored(io: Port): Promise<boolean> {
   if (mod.session.disabled || (await io.state.dashboard.read()) !== null) return false
+  const tree = await worktree(io)
   const stored = parseStoredDashboard(await wrapper(io, 'dashboard-stored', dashboardArgs(), STORED_TIMEOUT_MS))
+  if (tree !== await worktree(io)) return false
   if (stored?.status === 'no-binary') await disable(io)
   if (stored?.status !== 'ok') return false
   const now = await io.clock.now()
   // A read that landed meanwhile is the newer one.
   const shown = await io.state.dashboard.update(d => d ?? { ...stored, stored: true })
+  if (shown?.stored) graphChanged(null, shown)
   await io.state.refresh.update((r): RefreshState => ({ ...r, fetchedAt: r.fetchedAt ?? now }))
   return shown?.stored === true
 }
@@ -89,16 +96,16 @@ export async function refreshDashboard(io: Port): Promise<boolean> {
 }
 
 /** One dashboard load; records in `mod.loads.dashboardStored` whether it stored what it read. */
-async function loadDashboard(io: Port): Promise<void> {
+async function loadDashboard(io: Port, current?: Current): Promise<void> {
   mod.loads.dashboardStored = false
   if (mod.session.disabled) return
   mod.loads.dashboardTriedAt = await io.clock.now()
   // The pane with no figures says a read is on its way, not that the last one failed, while this one runs.
   await io.state.refresh.update(r => ({ ...r, loading: true }))
   try {
-    await readDashboard(io)
+    await readDashboard(io, current)
   } finally {
-    await io.state.refresh.update((r): RefreshState => ({ fetchedAt: r.fetchedAt, failed: r.failed }))
+    await io.state.refresh.update((r): RefreshState => r.loading !== true ? r : ({ fetchedAt: r.fetchedAt, failed: r.failed, ...(r.upgrade ? { upgrade: r.upgrade } : {}) }))
   }
 }
 
@@ -116,21 +123,23 @@ async function clearSuperseded(io: Port): Promise<void> {
 }
 
 /** The read itself and what it stores; a failed one counts towards how soon the pane with no figures asks again. */
-async function readDashboard(io: Port): Promise<void> {
+async function readDashboard(io: Port, current?: Current): Promise<void> {
   // Every boundary, up to the core's cap: an older pane that draws only the heat map does not ask, and gets the twelve it can draw.
+  const tree = await worktree(io)
   const stdout = await askDashboard(io)
+  if (tree !== await worktree(io) || (current && !await current())) return
   const parsed = parseDashboard(stdout)
   if (parsed?.status === 'no-binary') {
     await disable(io)
     return
   }
-  if (parsed === null || parsed.status === 'error') {
+  if (missed(parsed)) {
     mod.loads.dashboardMisses++
     // The wait before the next try runs from this answer, not from when the read began.
     mod.loads.dashboardTriedAt = await io.clock.now()
   } else mod.loads.dashboardMisses = 0
-  if (parsed === null || (parsed.status === 'error' && (await io.state.dashboard.read())?.status === 'ok')) {
-    await io.state.refresh.update(r => ({ ...r, failed: true }))
+  if (parsed === null || (missed(parsed) && (await io.state.dashboard.read())?.status === 'ok')) {
+    await io.state.refresh.update(r => ({ ...r, failed: true, upgrade: parsed?.reason === UPGRADE ? UPGRADE : undefined }))
     return
   }
   const now = await io.clock.now()
@@ -139,6 +148,8 @@ async function readDashboard(io: Port): Promise<void> {
   const before = shown?.stored === true ? null : shown
   // The rows the new snapshot changed light up for a moment once it lands, and the pane's motion plays.
   await light(io, flashKeys(before, parsed as Dashboard), now)
+  if (shown && projectOf(shown) !== projectOf(parsed)) await resetFinder(io)
+  graphChanged(shown, parsed)
   await io.state.dashboard.update(() => parsed)
   if (parsed.status === 'ok' && before?.status === 'ok' && before.snapshot_id !== parsed.snapshot_id) {
     await startMotion(io, now)
@@ -172,6 +183,10 @@ async function readDashboard(io: Port): Promise<void> {
   if (inspected !== null) await requestDetail(io, inspected)
   // And the Boundaries tab's cell: its couplings are read for the graph on show; and the Branch tab's comparison.
   await request(io, 'couplings')
+  if ((await io.state.churn.read())?.answer?.history) {
+    await io.state.churn.update(() => null)
+    await request(io, 'churn')
+  }
   await request(io, 'branch')
   await request(io, 'peek')
   await request(io, 'route')
@@ -184,9 +199,11 @@ async function readDashboard(io: Port): Promise<void> {
  * a loading line from state until the answer is stored.
  */
 export async function showComponent(io: Port, shown: Inspected): Promise<void> {
+  const before = mod.loads.retries.size ? await io.state.view.read() : null
   // The detail's marker starts on its first row; the tab's is kept for `b` to put back.
   await io.state.view.update(v => ({ ...v, inspect: shown, selected: 0, opened: v.inspect === null ? v.selected : v.opened, route: null, picking: null }))
-  // A detail opened anew shows its diff closed, even the same file's: what was opened is for the look that opened it.
+  if (before && viewKey(before) !== viewKey(await io.state.view.read())) mod.loads.selection++
+  if (shown.file) await io.state.detail.update(c => c?.fileDetail?.sections?.history ? null : c) // A publication can change between opens.
   await io.state.diffFold.update(() => null)
   await requestDetail(io, shown)
 }
@@ -224,7 +241,7 @@ export type Loader<S, W, P extends { status: string }> = {
   holds: (current: S | null, want: W) => boolean
   loading: (current: S | null, want: W) => S
   ask: (io: Port, want: W) => Promise<Ask>
-  parse: (stdout: string, want: W) => P | null
+  parse: (stdout: string, want: W, dashboard: Dashboard | null) => P | null
   landed: (current: S | null, want: W, parsed: P | null) => S | null
   flight?: { key: (want: W) => string; same: (current: S | null, want: W) => boolean }
   debounceMs?: number
@@ -232,13 +249,14 @@ export type Loader<S, W, P extends { status: string }> = {
 }
 
 /** A component's detail or a file's, as both the detail and the detail beside the tab look it up: a file by its path under the project root. */
-async function lookup(io: Port, shown: Inspected): Promise<Ask> {
+async function lookup(io: Port, shown: Inspected, history = false): Promise<Ask> {
   const root = shown.file === true ? ((await io.state.dashboard.read())?.project_root ?? undefined) : undefined
-  return { sub: shown.file === true ? 'file-detail' : 'component-detail', args: [shown.name], timeoutMs: DETAIL_TIMEOUT_MS, root }
+  return { sub: shown.file === true ? 'file-detail' : 'component-detail', args: history && shown.file ? [shown.name, '--history'] : [shown.name], timeoutMs: DETAIL_TIMEOUT_MS, root }
 }
 
 /** A lookup's answer as a detail holds it: a file's, or a component's. */
-const looked = (shown: Inspected, stdout: string): FileDetail | ComponentDetail | null => (shown.file === true ? parseFileDetail(stdout) : parseComponentDetail(stdout))
+const looked = (stdout: string, { shown, snapshot }: { shown: Inspected; snapshot: string | null }, dashboard: Dashboard | null) =>
+  shown.file ? parseFileDetail(stdout, { dashboard, snapshot, name: shown.name }) : parseComponentDetail(stdout)
 const answerOf = (shown: Inspected, parsed: FileDetail | ComponentDetail | null) => (shown.file === true ? { fileDetail: parsed as FileDetail | null } : { detail: parsed as ComponentDetail | null })
 
 /** Every read the pane draws from that is keyed to what it shows, by name. Each runs on a timer, never in a render. */
@@ -286,8 +304,8 @@ export const LOADERS = {
     want: async (io, shown) => (shown === undefined ? null : { shown, snapshot: (await io.state.dashboard.read())?.snapshot_id ?? null }),
     holds: (c, w) => sameDetail(c, w.shown, w.snapshot) && c?.phase === 'done' && (w.shown.file === true ? c.fileDetail : c.detail) != null,
     loading: (_, w): DetailState => ({ snapshot_id: w.snapshot, name: w.shown.name, ...(w.shown.file === true ? { file: true } : {}), detail: null, phase: 'loading' }),
-    ask: (io, w) => lookup(io, w.shown),
-    parse: (stdout, w) => looked(w.shown, stdout),
+    ask: (io, w) => lookup(io, w.shown, true),
+    parse: looked,
     landed: (c, w, parsed) => (sameDetail(c, w.shown, w.snapshot) ? { ...c!, ...answerOf(w.shown, parsed), phase: 'done' } : c),
     // A lookup for this name already in flight: when the detail has since moved to another name (A, then B, then A
     // again inside one lookup), its loading state is put back so the answer on its way is stored when it lands.
@@ -319,7 +337,7 @@ export const LOADERS = {
     holds: (c, w) => c !== null && c.shown.name === w.shown.name && (c.shown.file === true) === (w.shown.file === true) && c.detail.snapshot_id === w.snapshot,
     loading: (_, w) => ({ shown: w.shown, detail: { snapshot_id: w.snapshot, name: w.shown.name, ...(w.shown.file === true ? { file: true as const } : {}), detail: null, phase: 'loading' as const } }),
     ask: (io, w) => lookup(io, w.shown),
-    parse: (stdout, w) => looked(w.shown, stdout),
+    parse: looked,
     landed: (c, w, parsed) => (c !== null && c.shown.name === w.shown.name && c.detail.snapshot_id === w.snapshot ? { shown: c.shown, detail: { ...c.detail, ...answerOf(w.shown, parsed), phase: 'done' as const } } : c),
     debounceMs: PEEK_DEBOUNCE_MS,
     // A file shows its change beside the tab too.
@@ -340,11 +358,7 @@ export const LOADERS = {
     parse: parseBranchDiff,
     landed: (c, w, parsed) => (c !== null && c.snapshot === w.snapshot ? { snapshot: w.snapshot, phase: 'done', answer: parsed } : c),
   } satisfies Loader<BranchState, { snapshot: string | null; root: string | undefined }, NonNullable<ReturnType<typeof parseBranchDiff>>>,
-  /**
-   * The churn hotspots while the Churn tab is open, for the commit the
-   * checkout is at: the history is kept per commit, so a new commit, not a
-   * new scan, reads it again. The last answer stays on show meanwhile.
-   */
+  /** Reopening the tab or refreshing the dashboard can reveal a new generation at the same HEAD. */
   churn: {
     cell: io => io.state.churn,
     want: async io => {
@@ -355,7 +369,7 @@ export const LOADERS = {
       return { head: (await io.state.gitHead.read())?.rev ?? null, root: d.project_root ?? undefined }
     },
     holds: (c, w) => c !== null && c.head === w.head,
-    loading: (c, w): ChurnState => ({ head: w.head, phase: 'loading', answer: c?.answer ?? null }),
+    loading: (c, w): ChurnState => ({ head: w.head, phase: 'loading', answer: c?.answer?.history ? null : c?.answer ?? null }),
     ask: async (_, w) => ({ sub: 'churn', args: [], timeoutMs: CHURN_TIMEOUT_MS, root: w.root }),
     parse: parseChurn,
     landed: (c, w, parsed) => (c !== null && c.head === w.head ? { head: w.head, phase: 'done', answer: parsed } : c),
@@ -416,7 +430,43 @@ export const LOADERS = {
 export type LoaderKey = keyof typeof LOADERS
 
 /** Any loader, as the keyed functions below drive it. */
-type AnyLoader = Loader<unknown, unknown, { status: string }>
+type Reply = { status: string } | null
+type ReadCell = Evidence & { loadingGeneration?: number; snapshot?: string | null; snapshot_id?: string | null; phase?: string; answer?: Reply; detail?: Reply; fileDetail?: Reply }
+type AnyLoader = Loader<ReadCell, unknown, { status: string }>
+type Section = Exclude<RetrySource, 'dashboard' | 'search'>
+
+/** A page miss can only restart the original bounded dashboard read. */
+export const readPage = (io: Port, id: string, binding?: string) => loadPage(io, id, binding, () => retryRead(io, 'dashboard'))
+
+/** Rebuild the call from the current pane, through the same bounded loader used on first opening it. */
+export async function retryRead(io: Port, key: Section | 'dashboard'): Promise<void> {
+  if (key === 'dashboard') {
+    return retryOnce(io, key, dashboardArgs(), async current => {
+      if (mod.loads.dashboardFlight?.isRunning) return
+      // Only this read belongs to the press. A trailing background refresh has its own scope.
+      let guard: Current | undefined = current
+      mod.loads.dashboardFlight = new SingleFlight(() => {
+        const first = guard
+        guard = undefined
+        return loadDashboard(io, first)
+      })
+      await mod.loads.dashboardFlight.request()
+    })
+  }
+  const generation = mod.loads.selection
+  const loader = LOADERS[key] as unknown as AnyLoader
+  const shown = (await io.state.view.read()).inspect ?? undefined
+  const want = await loader.want(io, shown)
+  const cell = await loader.cell(io).read()
+  if (!want || cell?.phase !== 'done') return
+  if (!(loader.flight?.same(cell, want) ?? loader.holds(cell, want))) return
+  const ask = await loader.ask(io, want)
+  const d = await io.state.dashboard.read()
+  if (generation !== mod.loads.selection || (cell.project && cell.project !== projectOf(d))) return
+  await retryOnce(io, key, ask.args, async current => {
+    await load(io, loader, want, undefined, d, current)
+  })
+}
 
 /**
  * Starts the read `key` names (for `shown`, where it reads for a shown
@@ -430,21 +480,42 @@ export async function request(io: Port, key: LoaderKey, shown?: Inspected): Prom
   const want = await loader.want(io, shown)
   if (want === null) return
   const cell = loader.cell(io)
+  const d = await io.state.dashboard.read()
   // Checked and set with no await between, so two presses in the same tick cannot both start one.
-  const flight = loader.flight?.key(want)
+  const generation = mod.loads.graphGeneration
+  const project = projectOf(d)
+  const stamp = { project, loadingGeneration: generation }
+  const flight = loader.flight && JSON.stringify([generation, project, loader.flight.key(want)])
   if (flight !== undefined) {
     if (mod.loads.fetching.has(flight)) {
-      if (!loader.flight!.same(await cell.read(), want)) await cell.update(c => loader.loading(c, want))
+      if (!loader.flight!.same(await cell.read(), want)) await cell.update(c => ({ ...loader.loading(c, want), ...stamp }))
       return
     }
     mod.loads.fetching.add(flight)
   }
-  if (loader.holds(await cell.read(), want)) {
+  const previous = await cell.read()
+  const prior = mod.loads.previousGraph
+  const restored = previous?.phase === 'done' && !previous.project && prior && prior.snapshot === (previous.snapshot_id ?? previous.snapshot)
+  const owner = previous?.project ?? (restored ? prior.project : null)
+  const sameProject = owner === project || (!owner && !generation && previous?.phase !== 'loading')
+  const currentLoad = previous?.loadingGeneration === undefined || previous.loadingGeneration === generation
+  if (sameProject && currentLoad && loader.holds(previous, want)) {
     if (flight !== undefined) mod.loads.fetching.delete(flight)
     return
   }
-  await cell.update(c => loader.loading(c, want))
-  const run = () => void load(io, loader, want, flight).catch(() => undefined)
+  await cell.update(c => {
+    const fresh = () => ({ ...loader.loading(!owner && !generation ? c : null, want), ...stamp })
+    if (!c || !sameProject || !owner) return fresh()
+    // Keep evidence for the same selection across graph revisions. The evidence's own snapshot stays unchanged.
+    const revision = 'snapshot_id' in c ? { snapshot_id: d?.snapshot_id } : { snapshot: d?.snapshot_id }
+    const refreshed = { ...c, ...revision }
+    if (!loader.holds(refreshed, want)) return fresh()
+    return { ...refreshed, ...stamp, ...(restored ? { evidenceSnapshot: prior.snapshot } : {}), phase: 'loading' }
+  })
+  const run = () => {
+    if (generation === mod.loads.graphGeneration) void load(io, loader, want, flight, d).catch(() => undefined)
+    else if (flight) mod.loads.fetching.delete(flight)
+  }
   if (loader.debounceMs === undefined) {
     io.clock.after(0, run)
     return
@@ -460,14 +531,32 @@ export async function request(io: Port, key: LoaderKey, shown?: Inspected): Prom
 }
 
 /** One read: its answer is stored only while the cell still wants it ({@link Loader}`.landed`); `no-binary` turns the mod off. */
-async function load(io: Port, loader: AnyLoader, want: unknown, flight: string | undefined): Promise<void> {
+async function load(io: Port, loader: AnyLoader, want: unknown, flight: string | undefined, d: Dashboard | null, current?: Current): Promise<void> {
   if (mod.session.disabled) return
   try {
     await loader.prepare?.(io, want)
     const ask = await loader.ask(io, want)
-    const parsed = loader.parse(await wrapper(io, ask.sub, ask.args, ask.timeoutMs, ask.root), want)
+    const tree = await worktree(io, d)
+    const parsed = loader.parse(await wrapper(io, ask.sub, ask.args, ask.timeoutMs, ask.root), want, d)
+    const now = await io.clock.now()
+    if (tree !== await worktree(io) || (current && !await current())) return
     if (parsed?.status === 'no-binary') return await disable(io)
-    await loader.cell(io).update(c => loader.landed(c, want, parsed))
+    await loader.cell(io).update(c => {
+      const next = loader.landed(c, want, parsed)
+      if (!next || next === c) return next
+      delete next.loadingGeneration
+      if (!('answer' in next || 'snapshot_id' in next)) return { ...next, project: projectOf(d) }
+      const previous = c?.answer ?? c?.fileDetail ?? c?.detail
+      if (c && previous?.status === 'ok' && missed(parsed)) {
+        const kept = { ...c, phase: 'done', failed: true }
+        delete kept.loadingGeneration
+        return kept
+      }
+      if (parsed?.status === 'ok') return { ...next, ...evidence(d, now) }
+      delete next.fetchedAt
+      delete next.evidenceSnapshot
+      return { ...next, failed: missed(parsed), project: projectOf(d) }
+    })
   } finally {
     // A lost write leaves the loading line; the next request asks again.
     if (flight !== undefined) mod.loads.fetching.delete(flight)

@@ -47,9 +47,9 @@ final class SupertypeMethods
      * @param list<string> $nodeIds
      * @return array<string, list<string>> method id => supertype method ids
      */
-    public static function of(PDO $pdo, string $projectId, array $nodeIds): array
+    public static function of(PDO $pdo, string $projectId, array $nodeIds, ?RequestBudget $budget = null): array
     {
-        return self::related($pdo, $projectId, $nodeIds, Direction::Outgoing);
+        return self::related($pdo, $projectId, $nodeIds, Direction::Outgoing, $budget);
     }
 
     /**
@@ -74,7 +74,7 @@ final class SupertypeMethods
      * @param list<string> $nodeIds
      * @return array<string, list<string>>
      */
-    private static function related(PDO $pdo, string $projectId, array $nodeIds, Direction $direction): array
+    private static function related(PDO $pdo, string $projectId, array $nodeIds, Direction $direction, ?RequestBudget $budget = null): array
     {
         if ($nodeIds === []) {
             return [];
@@ -84,22 +84,22 @@ final class SupertypeMethods
         $owners = [];
         $sql = 'SELECT e.target_id, e.source_id, m.display_name FROM edges e JOIN nodes c ON c.id = e.source_id JOIN nodes m ON m.id = e.target_id '
             . "WHERE e.project_id = ? AND e.kind = 'contains' AND m.kind = 'method' AND c.kind IN ({$kinds}) AND e.target_id IN (%s)";
-        foreach (ChunkedInQuery::rows($pdo, $sql, array_values(array_unique($nodeIds)), [$projectId], mode: PDO::FETCH_NUM) as [$method, $class, $name]) {
+        foreach (ChunkedInQuery::rows($pdo, $sql, array_values(array_unique($nodeIds)), [$projectId], mode: PDO::FETCH_NUM, stopReason: $budget?->checkpoint()) as [$method, $class, $name]) {
             $owners[(string) $method] = [(string) $class, (string) $name];
         }
         if ($owners === []) {
             return [];
         }
         // Every class's related classes, level by level from the methods' classes.
-        $links = EdgeWalk::reach($pdo, $projectId, self::EDGE_KINDS, $direction, array_values(array_unique(array_column($owners, 0))), self::MAX_DEPTH);
+        $links = EdgeWalk::reach($pdo, $projectId, self::EDGE_KINDS, $direction, array_values(array_unique(array_column($owners, 0))), self::MAX_DEPTH, budget: $budget);
         $reached = [];
         foreach (array_unique(array_column($owners, 0)) as $class) {
             $reached[$class] = EdgeWalk::closure($class, $links);
         }
         // The related classes' methods, by name.
-        $declared = self::declared($pdo, $projectId, array_values(array_unique(array_merge(...array_values($reached) ?: [[]]))));
+        $declared = self::declared($pdo, $projectId, array_values(array_unique(array_merge(...array_values($reached) ?: [[]]))), $budget);
         $fromTraits = $direction === Direction::Outgoing
-            ? self::throughTraitUsers($pdo, $projectId, $owners, $declared)
+            ? self::throughTraitUsers($pdo, $projectId, $owners, $declared, $budget)
             : self::traitImplementations($pdo, $projectId, $owners, $reached, $declared);
         $matches = [];
         foreach ($owners as $method => [$class, $name]) {
@@ -127,14 +127,14 @@ final class SupertypeMethods
      * @param array<string, array<string, list<string>>> $declared class id => name => method ids
      * @return array<string, list<string>>
      */
-    private static function throughTraitUsers(PDO $pdo, string $projectId, array $owners, array $declared): array
+    private static function throughTraitUsers(PDO $pdo, string $projectId, array $owners, array $declared, ?RequestBudget $budget = null): array
     {
         $classes = array_values(array_unique(array_column($owners, 0)));
-        $userLinks = EdgeWalk::reach($pdo, $projectId, ['uses_trait'], Direction::Incoming, $classes, self::MAX_DEPTH);
+        $userLinks = EdgeWalk::reach($pdo, $projectId, ['uses_trait'], Direction::Incoming, $classes, self::MAX_DEPTH, budget: $budget);
         if ($userLinks === []) {
             return [];
         }
-        $declared += self::declared($pdo, $projectId, array_values(array_diff(array_unique(array_merge(...array_values($userLinks))), array_keys($declared))));
+        $declared += self::declared($pdo, $projectId, array_values(array_diff(array_unique(array_merge(...array_values($userLinks))), array_keys($declared))), $budget);
         $users = [];
         foreach ($owners as $method => [$class, $name]) {
             if (isset($userLinks[$class])) {
@@ -145,8 +145,8 @@ final class SupertypeMethods
         if ($all === []) {
             return [];
         }
-        $links = EdgeWalk::reach($pdo, $projectId, self::EDGE_KINDS, Direction::Outgoing, $all, self::MAX_DEPTH);
-        $declared += self::declared($pdo, $projectId, array_values(array_diff(array_unique(array_merge(...array_values($links) ?: [[]])), array_keys($declared))));
+        $links = EdgeWalk::reach($pdo, $projectId, self::EDGE_KINDS, Direction::Outgoing, $all, self::MAX_DEPTH, budget: $budget);
+        $declared += self::declared($pdo, $projectId, array_values(array_diff(array_unique(array_merge(...array_values($links) ?: [[]])), array_keys($declared))), $budget);
         $matches = [];
         foreach ($users as $method => $methodUsers) {
             $name = $owners[$method][1];
@@ -202,7 +202,7 @@ final class SupertypeMethods
      * @param list<string> $classes
      * @return array<string, array<string, list<string>>> class id => name => method ids
      */
-    private static function declared(PDO $pdo, string $projectId, array $classes): array
+    private static function declared(PDO $pdo, string $projectId, array $classes, ?RequestBudget $budget = null): array
     {
         if ($classes === []) {
             return [];
@@ -210,7 +210,7 @@ final class SupertypeMethods
         $declared = array_fill_keys($classes, []);
         $sql = 'SELECT e.source_id, e.target_id, m.display_name FROM edges e JOIN nodes m ON m.id = e.target_id '
             . "WHERE e.project_id = ? AND e.kind = 'contains' AND m.kind = 'method' AND e.source_id IN (%s)";
-        foreach (ChunkedInQuery::rows($pdo, $sql, $classes, [$projectId], mode: PDO::FETCH_NUM) as [$class, $method, $name]) {
+        foreach (ChunkedInQuery::rows($pdo, $sql, $classes, [$projectId], mode: PDO::FETCH_NUM, stopReason: $budget?->checkpoint()) as [$class, $method, $name]) {
             $declared[(string) $class][(string) $name][] = (string) $method;
         }
 

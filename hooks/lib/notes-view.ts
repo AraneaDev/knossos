@@ -255,7 +255,7 @@ function detailSection(n: NoteItem, columns: number, hues: Hues): Section {
       return lines.length > DETAIL_LINES ? [...shown, ...wrapWords(`+${plural(lines.length - DETAIL_LINES, 'more line', 'more lines')}: o opens the component with the note in full`, width).map((part): Segment[] => [{ text: part, dim: true }])] : shown
     },
   }
-  return { key: 'notes-detail', title: noteName(n), glyph: CARD_ICON.notes, note: noteOf(`${n.author === 'user' ? 'yours' : 'model'} · ${n.date}`), body: labelledRows([where, ...(why.length === 0 ? [] : [status]), text], columns) }
+  return { key: 'notes-detail', named: true, title: noteName(n), glyph: CARD_ICON.notes, note: noteOf(`${n.author === 'user' ? 'yours' : 'model'} · ${n.date}`), body: labelledRows([where, ...(why.length === 0 ? [] : [status]), text], columns) }
 }
 
 /**
@@ -311,7 +311,7 @@ export function notesArrangement(input: NotesInput, selected: number, hues: Hues
         body.push(entryRow(`notes-${i}`, entries[i]!, spec, hues))
       }
       body.push(...moreRows('notes-window', window, walk.length, columns, 0))
-      return { key: 'notes', title, note, body, window: shownOf(window, walk.length) }
+      return { key: 'notes', listed: true, title, note, body, window: shownOf(window, walk.length) }
     },
   }
   const marked = markedNote(input, selected)

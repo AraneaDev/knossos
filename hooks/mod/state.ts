@@ -146,6 +146,8 @@ export function initialScans() {
     rescanFlight: null as SingleFlight | null,
     /** Set between a rescan press and the timer that starts it. */
     rescanQueued: false,
+    /** Only the scan that set the indicator may clear it after a watcher reload. */
+    rescanOwner: null as object | null,
     /** The tail of the scans queued so far: a turn's scan and a rescan never write one graph at once. */
     queue: Promise.resolve() as Promise<unknown>,
     /** When the scan on its way began (the watcher's `scan_started`, or the leader's while following); null when none is. */
@@ -158,6 +160,13 @@ export function initialScans() {
 /** The pane's reads (`loaders.ts`): the dashboard, the ledger, component lookups and the reads that wait out a pause. */
 export function initialLoads() {
   return {
+    /** A selection can move away and back before a pending retry returns. */
+    selection: 0,
+    /** Monotonic across project and snapshot replacements within this load. */
+    graphGeneration: 0,
+    projectGeneration: 0,
+    previousGraph: null as { project: string; snapshot: string | null } | null,
+    retries: new Map<string, SingleFlight>(),
     /** Dashboard loads, one at a time: an older, slower load can never land over a newer one. */
     dashboardFlight: null as SingleFlight | null,
     /** Whether the latest dashboard load stored what it read. */

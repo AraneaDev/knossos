@@ -82,16 +82,17 @@ export function routeInput(state: RouteState | null, from: { name: string; label
     const end = answer.unresolved === 'to' ? to.label : from.label
     return { ...base, loading: false, said: [answer.status === 'not-found' ? `knossos knows no component called ${end}.` : `More than one component goes by ${end}; pick it from the finder by its full name.`], warn: true }
   }
-  if (answer.status !== 'ok') return { ...base, loading: false, said: ['knossos did not look for a route.'], warn: true }
+  if (answer.status !== 'ok') return { ...base, loading: false, said: [answer.reason ?? 'knossos did not look for a route.'], warn: true }
   const routes = answer.routes.map(r => ({
     nodes: r.nodes.map(n => ({ name: displayName(n), canonical: n.canonical_name, kind: n.kind, boundary: n.boundary })),
     hops: r.hops.map(h => ({ kind: h.kind, place: placeText(h.path, h.line), loc: locIn(root, h.path, h.line), confidence: h.confidence, derived: h.derived === true, ...(h.step === undefined ? {} : { step: h.step }), ...(h.origin === undefined ? {} : { origin: h.origin }) })),
   }))
   const shown = Math.min(Math.max(0, index), Math.max(0, routes.length - 1))
   const depth = `within ${plural(6, 'hop', 'hops')}`
+  if (routes.length === 0 && answer.answer && answer.answer.state !== 'complete') return { ...base, loading: false, said: ['The search could not establish whether a route exists.'], warn: true }
   if (routes.length === 0) return { ...base, loading: false, said: [`No route from ${from.label} to ${to.label}, either way, ${depth}.`], warn: true }
   const found = `${plural(routes.length, 'route', 'routes')}${answer.truncated ? ' (the search stopped at its bounds)' : ''}, the strongest first.`
-  const said = answer.reversed ? [`No route from ${from.label} to ${to.label} ${depth}; ${to.label} reaches ${from.label}: ${found}`] : [`${found}`]
+  const said = answer.reversed && !answer.truncated ? [`No route from ${from.label} to ${to.label} ${depth}; ${to.label} reaches ${from.label}: ${found}`] : [`${found}`]
   return { ...base, loading: state.phase === 'loading', said, warn: answer.reversed, routes, index: shown, truncated: answer.truncated }
 }
 
@@ -161,6 +162,7 @@ export function routeArrangement(input: RouteInput, selected: number, hues: Hues
     key: 'route',
     make: columns => ({
       key: 'route',
+      named: true,
       title: `${input.from} → ${input.to}`,
       ...(input.loading ? { note: noteOf(busy('looking…')) } : {}),
       // The warning's mark in the gutter, as every warning line's.

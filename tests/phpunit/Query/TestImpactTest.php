@@ -38,6 +38,35 @@ final class TestImpactTest extends KnossosTestCase
         assertSame(true, str_contains(implode(' ', $result->warnings), 'lower bound'));
     }
 
+    #[Group('query')]
+    public function testDirectProbableCallSurvivesCertainDetoursBeforeTheDisplayCut(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $service = $this->component($repository, $ids, 'src/Service.php', 'App\\Service');
+        $gateway = $this->component($repository, $ids, 'src/Gateway.php', 'App\\Gateway');
+        $this->calls($repository, $ids, $service, $ids['checkout']);
+        $this->calls($repository, $ids, $gateway, $service);
+        foreach (['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'] as $name) {
+            $test = $this->component($repository, $ids, "tests/{$name}Test.php", "Tests\\{$name}Test", test: true);
+            $this->calls($repository, $ids, $test, $gateway);
+        }
+        // Zulu also has a direct call. Its longer certain route must not replace this evidence.
+        $direct = $this->component($repository, $ids, 'tests/ZuluTest.php', 'Tests\\ZuluTest', test: true);
+        $this->calls($repository, $ids, $direct, $gateway);
+        $this->calls($repository, $ids, $direct, $ids['checkout'], 'probable');
+        $repository->completeScan($ids['project'], $ids['scan']);
+
+        $queries = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries;
+        $result = $queries->testImpact($ids['project'], ['src/Checkout.php'], limit: 5);
+        $rows = $result->data['test_files'];
+        self::assertSame(['tests/ZuluTest.php', 'tests/AlphaTest.php', 'tests/BravoTest.php', 'tests/CharlieTest.php', 'tests/DeltaTest.php'], array_column($rows, 'path'));
+        self::assertSame([1, 3, 3, 3, 3], array_column($rows, 'distance'));
+        self::assertSame('probable', $rows[0]['path_confidence']);
+        self::assertSame('calls', $rows[0]['edge_kind']);
+        self::assertSame('structural', $rows[0]['reason_code']);
+        self::assertSame('certain', $rows[1]['path_confidence']);
+    }
+
     /**
      * A symbol from outside the project (`count`, `Array.prototype.flatMap`)
      * is filed under whichever file first named it. It is no part of that
@@ -171,9 +200,13 @@ final class TestImpactTest extends KnossosTestCase
 
         $result = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->testImpact($ids['project'], files: ['src/Checkout.php']);
 
-        self::assertSame([['path' => 'tests/HubTest.php', 'distance' => 2, 'via' => ['HubTest']]], $result->data['test_files']);
+        self::assertSame([[
+            'path' => 'tests/HubTest.php', 'via' => ['HubTest'], 'test' => 'HubTest', 'reason_code' => 'structural',
+            'distance' => 2, 'path_confidence' => 'certain', 'start_line' => 5, 'edge_kind' => 'calls',
+            'target_id' => StableId::symbol($ids['project'], 'php', 'class', 'App\Caller150'),
+        ]], $result->data['test_files']);
         self::assertFalse($result->truncated);
-        self::assertSame('1 test file statically exercise the change.', $result->summary);
+        self::assertSame('1 test file statically exercises the change.', $result->summary);
         self::assertSame([], $result->data['bounds']['truncation_reasons']);
         self::assertGreaterThanOrEqual(152, $result->data['bounds']['visited_nodes']);
         self::assertSame(1, $result->data['bounds']['test_files_found']);
@@ -182,11 +215,11 @@ final class TestImpactTest extends KnossosTestCase
             ['max_files', 'max_direct_components', 'limit', 'max_depth', 'timeout_ms', 'max_visited', 'max_edges', 'visited_nodes', 'edges_examined', 'test_files_found', 'test_files_via_wiring_found', 'truncation_reasons'],
             array_keys($result->data['bounds']),
         );
-        self::assertStringContainsString('the test search is bounded; see bounds.truncation_reasons', implode(' ', $result->warnings));
+        self::assertStringContainsString('the test search is bounded; see answer.reasons and presentation', implode(' ', $result->warnings));
     }
 
     #[Group('query')]
-    public function testASearchCutByItsDeadlineSaysTruncatedInTheSummary(): void
+    public function testTimeoutBeforeFirstEdge(): void
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
         $this->hubWithATestBehindIt($repository, $ids);
@@ -198,6 +231,11 @@ final class TestImpactTest extends KnossosTestCase
         $result = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->changeQueries->testImpact($ids['project'], files: ['src/Checkout.php'], timeoutMs: 1);
 
         self::assertTrue($result->truncated);
+        self::assertSame('inconclusive', $result->answer?->state);
+        self::assertStringNotContainsString('0 test', $result->summary);
+        $leaf = ArchitectureQueryService::forDatabase($pdo, static fn(): int => 0)->services()->changeQueries->testImpact($ids['project'], files: ['src/Caller001.php']);
+        self::assertSame('complete', $leaf->answer?->state);
+        self::assertSame([], $leaf->data['test_files']);
         self::assertContains('time_limit', $result->data['bounds']['truncation_reasons']);
         self::assertStringContainsString('The search was truncated (time_limit), so test files beyond that bound are not listed.', $result->summary);
     }
@@ -215,9 +253,12 @@ final class TestImpactTest extends KnossosTestCase
         $result = ArchitectureQueryService::forDatabase($pdo)->services()->changeQueries->testImpact($ids['project'], files: ['src/Checkout.php'], limit: 2);
 
         self::assertCount(2, $result->data['test_files']);
+        self::assertSame('complete', $result->answer?->state);
+        self::assertSame(['found' => 3, 'shown' => 2, 'more' => true], $result->presentation['test_files']);
+        self::assertSame(['found' => 3, 'shown' => 2, 'more' => true], $result->jsonSerialize()['presentation']['evidence']);
         self::assertSame(3, $result->data['bounds']['test_files_found']);
         self::assertSame(['result_limit'], $result->data['bounds']['truncation_reasons']);
-        self::assertSame('2 test files statically exercise the change. The list was truncated to the first 2 of 3 test files.', $result->summary);
+        self::assertSame('3 test files statically exercise the change. The list was truncated to the first 2 of 3 test files.', $result->summary);
     }
 
     #[Group('query')]
@@ -236,6 +277,7 @@ final class TestImpactTest extends KnossosTestCase
         self::assertSame(12, $deep->data['bounds']['max_depth']);
         self::assertSame(['depth_horizon'], $cut->data['bounds']['truncation_reasons']);
         self::assertTrue($cut->truncated);
+        self::assertSame(['depth_horizon'], $cut->answer?->reasons);
         self::assertStringContainsString('max_depth', $cut->summary);
         self::assertSame([], $leaf->data['bounds']['truncation_reasons']);
         self::assertFalse($leaf->truncated);
@@ -329,8 +371,8 @@ final class TestImpactTest extends KnossosTestCase
     }
 
     /** @param array<string, string> $ids */
-    private function calls(GraphRepository $repository, array $ids, string $source, string $target): void
+    private function calls(GraphRepository $repository, array $ids, string $source, string $target, string $confidence = 'certain'): void
     {
-        $repository->saveEdge(StableId::edge($ids['project'], 'calls', $source, $target, 'impact'), $ids['project'], 'calls', $source, $target, $ids['file'], 1, 1, 'ast', 'certain', [], 'php:file:src/Checkout.php', $ids['scan']);
+        $repository->saveEdge(StableId::edge($ids['project'], 'calls', $source, $target, 'impact'), $ids['project'], 'calls', $source, $target, $ids['file'], 1, 1, 'ast', $confidence, [], 'php:file:src/Checkout.php', $ids['scan']);
     }
 }

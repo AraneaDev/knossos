@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Knossos\Tests\Phpunit\Result;
 
+use JsonSchema\Validator;
+use Knossos\Result\Answer;
+use Knossos\Result\Presentation;
 use Knossos\Result\ResultEnvelope;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -413,4 +416,120 @@ final class ResultEnvelopeTest extends TestCase
         assertSame(['only'], $envelope->warnings);
     }
 
+    public function testV2PreservesQualificationsThroughCopies(): void
+    {
+        $answer = Answer::partial('depth_horizon');
+        $presentation = ['tests' => Presentation::list(26, 5)];
+        $envelope = new ResultEnvelope(
+            'example',
+            's1',
+            'At least 26 tests found. Deeper callers remain unchecked.',
+            [],
+            evidence: [['file' => 'src/A.php']],
+            truncated: true,
+            answer: $answer,
+            presentation: $presentation,
+            bounds: ['max_depth' => 3],
+        );
+        $copy = $envelope->with(meta: ['duration' => 1])
+            ->withData(['tests' => ['A', 'B', 'C', 'D', 'E']])
+            ->withWarnings(['warning']);
+        $actions = [[
+            'kind' => 'query', 'tool' => 'test_impact',
+            'args' => ['project_id' => 'example', 'files' => ['src/A.php'], 'max_depth' => 6],
+        ]];
+        $result = $copy->v2(['state' => 'fresh'], $actions);
+        assertSame([
+            'schema_version' => 2,
+            'project_id' => 'example',
+            'snapshot_id' => 's1',
+            'summary' => $envelope->summary,
+            'answer' => ['state' => 'partial', 'reasons' => ['depth_horizon']],
+            'freshness' => ['state' => 'fresh'],
+            'presentation' => $presentation,
+            'data' => $copy->data,
+            'evidence' => $envelope->evidence,
+            'actions' => $actions,
+            'bounds' => ['max_depth' => 3],
+            'warnings' => ['warning'],
+            'meta' => ['duration' => 1],
+        ], $result);
+        $this->assertMatchesSchema($result);
+        $this->assertSame(2, $copy->jsonSerialize()['schema_version']);
+        $this->assertMatchesSchema($copy->jsonSerialize());
+    }
+
+    public function testEmptyEvidenceRecordsEncodeAsMaps(): void
+    {
+        $result = new ResultEnvelope('p', 's', 'Empty record', [], evidence: [[]], answer: Answer::complete());
+        $this->assertMatchesSchema($result->jsonSerialize());
+        $this->assertSame('[{}]', json_encode($result->jsonSerialize()['evidence'], JSON_THROW_ON_ERROR));
+    }
+
+    public function testSchemaRejectsIncompleteOrAmbiguousResults(): void
+    {
+        $envelope = new ResultEnvelope('p', 's', 'Empty', [], answer: Answer::complete());
+        $valid = $envelope->v2(['state' => 'not_applicable'], []);
+        $this->assertMatchesSchema($valid);
+        foreach (array_keys($valid) as $key) {
+            $invalid = $valid;
+            unset($invalid[$key]);
+            $this->assertMatchesSchema($invalid, false);
+        }
+        foreach ([
+            'schema_version' => 1,
+            'answer' => ['state' => 'not_evaluated', 'reasons' => ['unconfigured']],
+            'freshness' => ['state' => 'unknown'],
+            'presentation' => ['tests' => ['found' => -1, 'shown' => 0, 'more' => false]],
+            'actions' => [['kind' => 'query']],
+            'truncated' => true,
+        ] as $key => $value) {
+            $this->assertMatchesSchema([$key => $value] + $valid, false);
+        }
+    }
+
+    private function assertMatchesSchema(array $result, bool $expected = true): void
+    {
+        $file = dirname(__DIR__, 3) . '/schemas/analytical-result-v2.schema.json';
+        $schema = json_decode(file_get_contents($file), false, 512, JSON_THROW_ON_ERROR);
+        $wire = json_decode(json_encode($result, JSON_THROW_ON_ERROR), false, 512, JSON_THROW_ON_ERROR);
+        $validator = new Validator();
+        $validator->validate($wire, $schema);
+        $this->assertSame($expected, $validator->isValid(), json_encode([$result, $validator->getErrors()], JSON_THROW_ON_ERROR));
+    }
+
+    public function testV2EncodesEmptyQueryArgumentsAsAnObject(): void
+    {
+        $envelope = new ResultEnvelope('p', 's', 'Empty', [], answer: Answer::complete());
+        $this->assertMatchesSchema($envelope->v2(['state' => 'fresh'], [
+            ['kind' => 'query', 'tool' => 'list_projects', 'args' => []],
+            ['kind' => 'cli', 'command' => 'knossos scan'],
+        ]));
+    }
+
+    public function testEnvelopeRejectsInconsistentPresentation(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        new ResultEnvelope(
+            'p',
+            's',
+            'Empty',
+            [],
+            answer: Answer::complete(),
+            presentation: ['tests' => ['shown' => 5, 'found' => 26, 'more' => false]],
+        );
+    }
+
+    public function testV2RequiresAnExplicitVerdict(): void
+    {
+        $this->expectException(\LogicException::class);
+        (new ResultEnvelope('p', 's', 'sum', []))->v2(['state' => 'fresh'], []);
+    }
+
+    public function testV2CannotPublishAnOptionalVerdictAtTopLevel(): void
+    {
+        $this->expectException(\LogicException::class);
+        (new ResultEnvelope('p', 's', 'sum', [], answer: Answer::notEvaluated('unconfigured')))
+            ->v2(['state' => 'fresh'], []);
+    }
 }

@@ -53,8 +53,8 @@ final readonly class ProcessGitWorkingTreeProvider implements GitWorkingTreeProv
         if ($maxFiles < 1 || $maxFiles > 1000) {
             throw new RuntimeException('max_files must be between 1 and 1000.');
         }
-        $git = GitCommand::checked($projectRoot, $timeoutMs);
         $deadline = ($this->clock)() + $timeoutMs * 1_000_000;
+        $git = GitCommand::checked($projectRoot, $timeoutMs);
         if ($baseRef !== null && preg_match('/^[A-Za-z0-9][A-Za-z0-9._\/@{}~^:+-]{0,199}$/D', $baseRef) !== 1) {
             throw new RuntimeException('base_ref contains unsupported characters.');
         }
@@ -101,12 +101,11 @@ final readonly class ProcessGitWorkingTreeProvider implements GitWorkingTreeProv
 
     /**
      * What is left of the query's deadline for the next git command, in
-     * milliseconds: at least one, so a spent budget makes the command time
-     * out rather than run unbounded.
+     * whole milliseconds. Stop before launching another process on exhaustion.
      */
     private function left(int $deadline): int
     {
-        return max(1, (int) ceil(($deadline - ($this->clock)()) / 1_000_000));
+        return GitTimeout::remaining($deadline, ($this->clock)());
     }
 
     /**
@@ -123,6 +122,8 @@ final readonly class ProcessGitWorkingTreeProvider implements GitWorkingTreeProv
     {
         try {
             $inside = trim($this->runner->run([...$git, 'rev-parse', '--is-inside-work-tree'], $timeoutMs, 'working-tree query'));
+        } catch (GitTimeout $timeout) {
+            throw $timeout;
         } catch (Throwable $error) {
             throw new NotAWorkTree($error->getMessage(), previous: $error);
         }
@@ -141,6 +142,8 @@ final readonly class ProcessGitWorkingTreeProvider implements GitWorkingTreeProv
     {
         try {
             return trim($this->runner->run([...$git, 'rev-parse', '--verify', '-q', 'HEAD'], $timeoutMs, 'working-tree query')) !== '';
+        } catch (GitTimeout $timeout) {
+            throw $timeout;
         } catch (Throwable) {
             return false;
         }

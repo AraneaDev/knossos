@@ -407,24 +407,26 @@ final class QueryTest extends KnossosTestCase
             $ids['project'],
             'fix checkout billing behavior',
             ['src/Checkout.php'],
+            maxBytes: 30_000,
         );
         $second = $queries->services()->contextQueries->architectureContext(
             $ids['project'],
             'fix checkout billing behavior',
             ['src/Checkout.php'],
+            maxBytes: 30_000,
         );
         assertSame($first->data, $second->data);
         assertSame('included', $first->data['context']['sections']['summary']['status']);
         assertSame('included', $first->data['context']['sections']['locations']['status']);
         assertSame('included', $first->data['context']['sections']['change_impact']['status']);
-        assertSame(true, $first->data['budget']['actual_chars'] <= 30_000);
+        assertSame(true, $first->meta['result_bytes'] <= 30_000);
         assertSame(true, $first->data['budget']['dossier_candidates'] >= 1);
 
-        $bounded = $queries->services()->contextQueries->architectureContext($ids['project'], 'refactor checkout', maxChars: 4000);
-        assertSame(true, $bounded->data['budget']['actual_chars'] <= 4000);
+        $bounded = $queries->services()->contextQueries->architectureContext($ids['project'], 'refactor checkout', maxBytes: 4000);
+        assertSame(true, $bounded->meta['result_bytes'] <= 4000);
         assertSame(true, $bounded->truncated);
         assertThrows(fn() => $queries->services()->contextQueries->architectureContext($ids['project']), InvalidArgumentException::class);
-        assertThrows(fn() => $queries->services()->contextQueries->architectureContext($ids['project'], 'task', maxChars: 3999), InvalidArgumentException::class);
+        assertThrows(fn() => $queries->services()->contextQueries->architectureContext($ids['project'], 'task', maxBytes: 1999), InvalidArgumentException::class);
     }
 
     #[Group('query')]
@@ -486,10 +488,12 @@ final class QueryTest extends KnossosTestCase
             assertSame(7, count($lines));
             $responses = array_map(fn(string $line): array => json_decode($line, true, 512, JSON_THROW_ON_ERROR), $lines);
             assertSame('2025-11-25', $responses[0]['result']['protocolVersion']);
-            // 43 graph tools plus server_info and diagnose_runtime, which a real
+            // 45 graph tools plus server_info and diagnose_runtime, which a real
             // `serve` offers because it wires a ServerEnvironment.
             $toolNames = array_column($responses[1]['result']['tools'], 'name');
-            assertSame(45, count($toolNames));
+            assertSame(47, count($toolNames));
+            assertArrayContains('file_history', $toolNames);
+            assertArrayContains('continue_result', $toolNames);
             assertArrayContains('server_info', $toolNames);
             assertArrayContains('diagnose_runtime', $toolNames);
             assertSame(true, $responses[2]['result']['isError']);

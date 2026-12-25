@@ -10,6 +10,8 @@
 //! whether it exists or not: an edit to one, its deletion, or a file added at
 //! one of those paths can change the answer.
 
+mod custom_targets;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::resolve::module_path_in_crate;
@@ -62,6 +64,7 @@ pub struct Layout {
     /// `src/net_tests.rs` in `crate::net::tests`, not in a `crate::net_tests`
     /// its path spells. `cfg` alternatives (`#[cfg(unix)] #[path = "unix.rs"]
     /// mod native;` beside a Windows one) place two files in one module.
+    /// Custom Cargo targets also register their reachable paths here.
     /// Read from the project's files by [`place_path_modules`].
     pub placements: BTreeMap<String, String>,
     /// The files a `#[path]` declaration loads, which keep the files their
@@ -77,6 +80,10 @@ pub struct Layout {
     /// `crate::events`, declared as `crate::main::events`, which is where a
     /// `super` in it counts from. Read by [`place_path_modules`].
     pub declared_at: BTreeMap<String, String>,
+    /// Files that look like standalone Cargo targets by convention but
+    /// another root loads with `mod`, plus children of custom targets.
+    /// For custom targets two distinct parents suffice to rule out a unique root.
+    pub target_parents: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// One bodiless `mod name;` a file declares: what [`place_path_modules`]
@@ -410,9 +417,38 @@ impl Layout {
             }
             placed = round;
         }
-        placed.declared_at = self.root_children_declared_apart(declarations);
+        placed.target_parents.clear();
+        placed.declared_at =
+            self.root_children_declared_apart(declarations, &mut placed.target_parents);
 
+        placed.index_custom_targets(declarations);
         placed
+    }
+
+    /// A target inferred from its path whose `crate` can change when
+    /// another root adds or removes a module declaration.
+    pub(crate) fn is_inferred_target(&self, relative: &str) -> bool {
+        self.is_target_root(relative) && !self.targets.contains(relative)
+    }
+
+    /// The module `crate` names. An explicit target keeps its own root.
+    /// For an inferred target such as `tests/checks.rs`, a unique root
+    /// declaring `mod checks;` takes precedence over the path convention.
+    /// If several roots share it, do not pick one by traversal order.
+    pub(crate) fn crate_module(&self, relative: &str, module: &str) -> String {
+        if let Some(parent) = self
+            .target_parents
+            .get(relative)
+            .filter(|parents| parents.len() == 1)
+            .and_then(BTreeSet::first)
+        {
+            return self.module_of(parent);
+        }
+        if self.is_target_root(relative) {
+            module.to_owned()
+        } else {
+            module.split("::").next().unwrap_or("crate").to_owned()
+        }
     }
 
     /// The modules each crate root's bodiless `mod` items load from a file
@@ -424,6 +460,7 @@ impl Layout {
     fn root_children_declared_apart(
         &self,
         declarations: &BTreeMap<String, Vec<ModDeclaration>>,
+        target_parents: &mut BTreeMap<String, BTreeSet<String>>,
     ) -> BTreeMap<String, String> {
         let mut apart = BTreeMap::new();
         let mut in_place = BTreeSet::new();
@@ -452,6 +489,12 @@ impl Layout {
                 else {
                     continue;
                 };
+                if self.is_inferred_target(&child) {
+                    target_parents
+                        .entry(child.clone())
+                        .or_default()
+                        .insert(file.clone());
+                }
                 let mut declared = module.clone();
                 for segment in declaration.inline.iter().chain([&declaration.name]) {
                     declared.push_str("::");

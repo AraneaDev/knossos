@@ -8,6 +8,8 @@ use Closure;
 use InvalidArgumentException;
 use Knossos\Notes\NotesFile;
 use Knossos\Notes\NotesTransferService;
+use Knossos\Roots\AllowedRoots;
+use Knossos\Runtime\RuntimeFactory;
 use Knossos\Scan\ScanProgress;
 use PDO;
 
@@ -115,14 +117,16 @@ final readonly class PaneCommands
      *
      * @param Closure(string): ?string $single
      * @param Closure(string): bool $flag
-     * @param array{name?: string, values?: Closure(string): list<string>, integer?: Closure(string, int, int, int): int, policies?: Closure(string): list<array<string, mixed>>} $more
+     * @param array{name?: string, history_path?: string, values?: Closure(string): list<string>, integer?: Closure(string, int, int, int): int, policies?: Closure(string): list<array<string, mixed>>} $more
      * @return array<string, mixed>
      */
     public function answer(string $command, string $path, Closure $single, Closure $flag, array $more = []): array
     {
         $required = static fn(string $name): string => $single($name) ?? throw new InvalidArgumentException(sprintf('--%s is required.', $name));
 
-        return (self::command($command)['answer'])($this, $path, $single, $flag, $required, $more);
+        $payload = (self::command($command)['answer'])($this, $path, $single, $flag, $required, $more);
+
+        return PaneCoverage::project($command, $payload, $this->pdo);
     }
 
     /**
@@ -169,30 +173,51 @@ final readonly class PaneCommands
                 );
             }],
             'rescan' => ['options' => ['progress'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag): array => (new RescanService($p->pdo, $p->databasePath, $p->installationRoot))->rescan($path, $flag('progress') ? ScanProgress::toStream(STDERR) : null)],
+            'pane-page' => ['options' => ['cursor', 'history'], 'target' => self::PATH, 'answer' => static function (self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array {
+                $grant = $flag('history') ? ($more['history_path'] ?? '') : null;
+                return (new PanePages($p->pdo, $p->databasePath, $grant))->resume($path, $required('cursor'));
+            }],
             'dashboard' => ['options' => ['fan-in-threshold', 'boundaries', 'progress'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array => ($flag('progress') ? DashboardService::patient($p->pdo, ReadProgress::toStream(STDERR)) : new DashboardService($p->pdo))->dashboard(
                 $path,
                 ...self::dashboardOptions($more),
+                pages: new PanePages($p->pdo, $p->databasePath),
             )],
             'dashboard-stored' => ['options' => ['fan-in-threshold', 'boundaries'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array => (new DashboardService($p->pdo))->stored(
                 $path,
                 ...self::dashboardOptions($more),
             )],
             'component-detail' => ['options' => [], 'target' => self::NAMED, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array => (new ComponentDetailService($p->pdo))->detail($path, (string) ($more['name'] ?? ''))],
-            'file-detail' => ['options' => [], 'target' => self::FILE, 'answer' => static fn(self $p, string $path): array => (new FileDetailService($p->pdo))->detail($path)],
-            'file-context' => ['options' => [], 'target' => self::FILE, 'answer' => static fn(self $p, string $path): array => (new FileContextService($p->pdo))->context($path)],
-            'session-changes' => ['options' => ['since', 'working-tree'], 'target' => self::PATH, 'answer' => static function (self $p, string $path, Closure $single, Closure $flag): array {
+            'file-detail' => ['options' => ['history-file'], 'target' => self::FILE, 'answer' => static function (self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array {
+                $service = new FileDetailService($p->pdo);
+                $file = $single('history-file');
+                if ($file === null) {
+                    return $service->detail($path);
+                }
+                $grant = $more['history_path'] ?? '';
+                return $service->withHistory($path, $file, $p->testQueries($grant)->fileHistoryQueries, new PanePages($p->pdo, $p->databasePath, $grant));
+            }],
+            'file-context' => ['options' => [], 'target' => self::FILE, 'answer' => static fn(self $p, string $path): array => (new FileContextService($p->pdo, services: $p->testQueries()))->pane($path)],
+            'session-changes' => ['options' => ['since', 'working-tree'], 'target' => self::PATH, 'answer' => static function (self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array {
                 $since = $single('since');
                 $working = $flag('working-tree');
                 if (($since === null) === !$working) {
                     throw new InvalidArgumentException('Exactly one of --since and --working-tree is required.');
                 }
 
-                return $working ? (new SessionChangesService($p->pdo))->workingChanges($path) : (new SessionChangesService($p->pdo))->changes($path, (string) $since);
+                $session = new SessionChangesService($p->pdo, services: $p->testQueries($more['history_path'] ?? ''));
+                return $working ? $session->workingChanges($path) : $session->changes($path, (string) $since);
             }],
             'boundary-couplings' => ['options' => ['from', 'to'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required): array => (new BoundaryCouplingsService($p->pdo))->couplings($path, $required('from'), $required('to'))],
             'graph-search' => ['options' => ['query'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single): array => (new GraphSearchService($p->pdo))->search($path, $single('query') ?? '')],
             'branch-diff' => ['options' => [], 'target' => self::PATH, 'answer' => static fn(self $p, string $path): array => (new BranchDiffService($p->pdo))->diff($path)],
         ];
+    }
+
+    /** A file argument cannot grant access to its entire parent repository. */
+    private function testQueries(string $grant = ''): QueryServices
+    {
+        $roots = new AllowedRoots([...AllowedRoots::fromEnvironment(), $grant], $this->databasePath === '' ? null : AllowedRoots::defaultConfigPath($this->databasePath));
+        return QueryServices::wire($this->pdo, historyIndex: RuntimeFactory::historyIndex($this->pdo, $roots));
     }
 
     /**
@@ -217,7 +242,11 @@ final readonly class PaneCommands
     private static function paneReads(): array
     {
         return [
-            'churn' => ['options' => [], 'target' => self::PATH, 'answer' => static fn(self $p, string $path): array => (new ChurnService($p->pdo))->churn($path)],
+            'churn' => ['options' => [], 'target' => self::PATH, 'answer' => static function (self $p, string $path, Closure $single, Closure $flag, Closure $required, array $more): array {
+                $grant = $more['history_path'] ?? (realpath($path) ?: '');
+                $roots = new AllowedRoots([...AllowedRoots::fromEnvironment(), $grant], $p->databasePath === '' ? null : AllowedRoots::defaultConfigPath($p->databasePath));
+                return (new ChurnService($p->pdo, RuntimeFactory::historyIndex($p->pdo, $roots)))->churn($path);
+            }],
             'blast-radius' => ['options' => ['component'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required): array => (new BlastRadiusService($p->pdo))->rings($path, $required('component'))],
             'path-between' => ['options' => ['from', 'to'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required): array => (new PathBetweenService($p->pdo))->routes($path, $required('from'), $required('to'))],
             'annotate' => ['options' => ['component', 'kind', 'value', 'remove', 'author', 'execute'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required): array => $p->annotate($path, $required('component'), $single('kind') ?? 'note', $single('value') ?? '', $flag('remove'), $flag('execute'), $single('author') ?? 'user')],

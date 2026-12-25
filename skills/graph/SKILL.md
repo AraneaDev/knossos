@@ -1,19 +1,57 @@
 ---
 name: graph
-description: Use before changing, renaming, moving or deleting a class, function or method; before creating a file; when tracing how a request or command reaches some code or where a bug comes from; and before reviewing or pushing a diff, in a repository Knossos has scanned. One graph call answers what several greps and file reads would: callers, dependents, impact, where a file belongs, which tests cover it, each with file and line evidence. Also covers recording durable architectural facts for later sessions.
+description: Use Knossos for two-hop caller chains or explicit graph tasks to check test doubles before a signature change, audit tests afterward, select tests, trace a request or bug, plan a new file, review a diff before pushing, or record architectural facts for later sessions. Graph results include file and line evidence.
 ---
 
-# Asking the graph instead of reading the tree
+# Choosing when to use Knossos
 
-Knossos scans a repository once and answers structural questions from a graph
-where every fact points at a file and a line. The point is to stop re-deriving
-the same structure by reading the same files.
+Knossos maps PHP, Python, JavaScript, TypeScript and Rust with file and line
+evidence. Use native search by default for direct callers, imports and simple
+lookups. Skip discovery for those tasks. Consider the graph for callers of
+callers on a fresh index. Verify partial evidence in source.
 
-## Route these questions to the graph
+When using Knossos, call `list_projects` with `path` set to the absolute active worktree
+directory under an allowed root. Confirm an ancestor match. Ask which root to
+use if ambiguous. Never guess from a project name or unscoped inventory.
+Read `knossos://{project_id}/brief` or run `knossos session-brief <path>` locally
+if the client lacks resources or MCP is unavailable. For a missing or stale
+graph, use `scan_project` only with permission on the confirmed absolute root.
+Continue with local tools if the graph or worker is unavailable.
+
+Session setup is optional. For Claude Code only,
+`knossos install-agent-plugin` previews the setup. Never install automatically. Graph queries work without hooks.
+
+## Changing a signature
+
+1. Check `list_usages` and `impact_analysis` for pre-edit reach.
+2. Before editing, use `find_component` to locate the owning type. Pass its
+   canonical name as `symbol` to `verify_test_doubles` to identify affected mocks.
+3. After editing, refresh the graph with permission and run `audit_tests`.
+   Use `test_impact` with the changed files to recommend tests. Run only the
+   authorized verification. Check `review_diff` before pushing.
+
+## Read the answer before claiming a result
+
+- Expect `schema_version: 2` on analytical answers. Check `freshness.state`
+  separately. Lead stale or unverified claims with “Snapshot only” and name the
+  state. Preserve an explicit `refresh_if_stale: false`.
+- Check `answer.state` and each local answer. Only `complete` supports a zero
+  for the resolved scope. Static reachability cannot guarantee runtime coverage.
+  Report partial counts as lower bounds, name `answer.reasons` and unresolved
+  paths, and avoid absence or pass claims when inconclusive. An optional
+  `not_evaluated` check did not run.
+- Compare `presentation` counts. `more` means known rows are hidden. Check
+  `found` and `shown` before asking for a larger preview. A larger preview
+  cannot finish a stopped search.
+- Follow query `actions` with their project and filters. Check paths from the
+  dependant toward the target using actual hop evidence. Review CLI actions
+  for authorization. Scan a missing graph only with permission.
+
+## Tools for graph tasks
 
 | About to                                       | Ask instead                                                |
 | ---------------------------------------------- | ---------------------------------------------------------- |
-| grep for callers of a symbol                   | `list_usages`, exact call sites with line numbers          |
+| follow callers across two hops                 | `list_usages`, exact call sites with line numbers          |
 | guess what a change breaks                     | `impact_analysis`, dependants with confidence and evidence |
 | read several files to trace a request path     | `explain_flow`                                             |
 | decide where a new file belongs                | `suggest_location`                                         |
@@ -21,7 +59,8 @@ the same structure by reading the same files.
 | work out what a class is and what it touches   | `find_component`, then `inspect_component`                 |
 | see how to call a function without opening it  | `find_component`: its `signature` line                     |
 | read a file's callers before editing it        | `file_context`, boundary, rules, dependents, tests         |
-| grep for a term no symbol is named after       | `search_architecture`, which also searches note text       |
+| find files that often change together          | `file_history`, historical leads only                      |
+| search architectural notes                     | `search_architecture`, which also searches note text       |
 | find what has no test before changing it       | `untested_code`, files or functions no test reaches        |
 | trust a green suite after changing a signature | `audit_tests`, stale mocks and assertions that cannot fail |
 | create a file                                  | `creation_brief`, call it before you write the first line  |
@@ -30,9 +69,6 @@ A `certain` row from `list_usages` is a fact, not a lead: the list holds every
 static call the graph resolved, each marked `test` or not, and the summary says
 what it cannot see (calls through a string or dynamic dispatch). Grepping for
 the same symbol afterwards repeats work the graph already did.
-
-Every project-scoped tool needs a `project_id`. The session brief puts it in
-context already. If it is not there, `list_projects` returns it.
 
 ## Do not route these
 

@@ -29,7 +29,7 @@ final class PropertyOwners
      * @param list<string> $nodeIds
      * @return array<string, string> property id => class id
      */
-    public static function of(PDO $pdo, string $projectId, array $nodeIds): array
+    public static function of(PDO $pdo, string $projectId, array $nodeIds, ?RequestBudget $budget = null): array
     {
         if ($nodeIds === []) {
             return [];
@@ -38,7 +38,7 @@ final class PropertyOwners
         $owners = [];
         $sql = 'SELECT e.target_id, e.source_id FROM edges e JOIN nodes c ON c.id = e.source_id JOIN nodes p ON p.id = e.target_id '
             . "WHERE e.project_id = ? AND e.kind = 'contains' AND p.kind = 'property' AND c.kind IN ({$kinds}) AND e.target_id IN (%s)";
-        foreach (ChunkedInQuery::rows($pdo, $sql, array_values(array_unique($nodeIds)), [$projectId], mode: PDO::FETCH_NUM) as [$property, $class]) {
+        foreach (ChunkedInQuery::rows($pdo, $sql, array_values(array_unique($nodeIds)), [$projectId], mode: PDO::FETCH_NUM, stopReason: $budget?->checkpoint()) as [$property, $class]) {
             $owners[(string) $property] = (string) $class;
         }
 

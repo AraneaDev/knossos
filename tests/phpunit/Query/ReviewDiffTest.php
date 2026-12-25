@@ -217,9 +217,21 @@ final class ReviewDiffTest extends KnossosTestCase
         }
         $repository->completeScan($ids['project'], $ids['scan']);
 
-        $section = ArchitectureQueryService::forDatabase($pdo)->services()->reviewQueries->reviewDiff($ids['project'], files: ['src/Checkout.php'], budgets: [])->data['cycles_touching_change'];
+        $review = ArchitectureQueryService::forDatabase($pdo)->services()->reviewQueries->reviewDiff($ids['project'], files: ['src/Checkout.php'], budgets: []);
+        $section = $review->data['cycles_touching_change'];
+        self::assertSame(['found' => 101, 'shown' => 100, 'more' => true], $review->presentation['cycles_touching_change.cycles']);
+        self::assertSame(['found' => 2, 'shown' => 2, 'more' => false], $review->presentation['cycles_touching_change.cycles.0.members'] ?? null);
 
         assertSame(['evaluated', 100, 101, []], [$section['status'], count($section['cycles']), $section['cycles_total'], $section['truncation_reasons']]);
+
+        // Missing partner rows leave the cycles visible but their details incomplete.
+        $pdo->exec('PRAGMA foreign_keys = OFF');
+        $pdo->exec("DELETE FROM nodes WHERE canonical_name LIKE 'App\Partner%'");
+        $pdo->exec('PRAGMA foreign_keys = ON');
+        $partial = ArchitectureQueryService::forDatabase($pdo)->services()->reviewQueries->reviewDiff($ids['project'], files: ['src/Checkout.php'], budgets: []);
+        self::assertArrayNotHasKey('cycles_total', $partial->data['cycles_touching_change']);
+        self::assertSame(['found' => 101, 'shown' => 100, 'more' => true], $partial->presentation['cycles_touching_change.cycles']);
+        self::assertSame(['found' => 2, 'shown' => 1, 'more' => true], $partial->presentation['cycles_touching_change.cycles.0.members']);
     }
 
     /**

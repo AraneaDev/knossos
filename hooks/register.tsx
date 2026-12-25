@@ -12,6 +12,8 @@ import { committedSince, movedTree } from './lib/agent'
 import { handlersOf } from './mod/actions'
 import { focusLanded, focusMoved, wheelScrolled } from './mod/navigate-actions'
 import { commitNoteFor, headAt, noteEdit, noteRead, noteSafely, projectRoot, reflogAt } from './mod/agent'
+import { readLook } from './kit/look'
+import type { LookPort } from './kit/look'
 import { cellChange, INITIAL } from './mod/cells'
 import { freshDig, observe } from './mod/dig'
 import type { Port } from './mod/port'
@@ -32,6 +34,7 @@ const refresh = atom({ plugin: 'knossos', key: 'refresh' } as const, INITIAL.ref
 const rescan = atom({ plugin: 'knossos', key: 'rescan' } as const, INITIAL.rescan)
 const allow = atom({ plugin: 'knossos', key: 'allow' } as const, INITIAL.allow)
 const theme = atom({ plugin: 'knossos', key: 'theme' } as const, INITIAL.theme)
+const depth = atom({ plugin: 'knossos', key: 'depth' } as const, INITIAL.depth)
 const changes = atom({ plugin: 'knossos', key: 'changes' } as const, INITIAL.changes)
 const sessionRoot = atom({ plugin: 'knossos', key: 'sessionRoot' } as const, INITIAL.sessionRoot)
 const live = atom({ plugin: 'knossos', key: 'live' } as const, INITIAL.live)
@@ -60,6 +63,34 @@ const note = atom({ plugin: 'knossos', key: 'note' } as const, INITIAL.note)
 const startCycles = atom({ plugin: 'knossos', key: 'startCycles' } as const, INITIAL.startCycles)
 
 /**
+ * The calls the UI kit reads the terminal's colours with. The engine lists
+ * what a mod reads from the environment and refuses a name it cannot list, so
+ * each is spelled out here.
+ */
+const lookPort = ($: EngineInterface): LookPort => ({
+  config: { list: () => $.config.list() },
+  env: {
+    get: async (name: string) => {
+      switch (name) {
+        case 'COLORTERM':
+          return $.env.get('COLORTERM')
+        case 'TERM':
+          return $.env.get('TERM')
+        case 'WT_SESSION':
+          return $.env.get('WT_SESSION')
+        case 'TMUX':
+          return $.env.get('TMUX')
+        case 'CLAUDE_CODE_TMUX_TRUECOLOR':
+          return $.env.get('CLAUDE_CODE_TMUX_TRUECOLOR')
+        default:
+          return undefined
+      }
+    },
+  },
+  session: { version: () => $.session.version() },
+})
+
+/**
  * The engine as the mod's modules reach it, from this dispatch's `$`. The
  * engine follows `$` only into functions of this file and takes `read` and
  * `update` only on an atom declared here, so every call the modules make is
@@ -84,6 +115,7 @@ function portOf($: EngineInterface): Port {
     fs: { stat: (path, options) => $.fs.stat(path, options) },
     store: { get: key => $.store.get(key), set: (key, value) => $.store.set(key, value) },
     config: { list: () => $.config.list() },
+    depth: async () => (await readLook(lookPort($))).depth,
     command: { register: args => $.command.register(args) },
     prompt: { submit: args => $.prompt.submit(args) },
     plugin: { root: $.plugin.root },
@@ -98,6 +130,7 @@ function portOf($: EngineInterface): Port {
       rescan: { read: () => read($, rescan), update: change => update($, rescan, change) },
       allow: { read: () => read($, allow), update: change => update($, allow, change) },
       theme: { read: () => read($, theme), update: change => update($, theme, change) },
+      depth: { read: () => read($, depth), update: change => update($, depth, change) },
       changes: { read: () => read($, changes), update: change => update($, changes, change) },
       sessionRoot: { read: () => read($, sessionRoot), update: change => update($, sessionRoot, change) },
       live: { read: () => read($, live), update: change => update($, live, change) },

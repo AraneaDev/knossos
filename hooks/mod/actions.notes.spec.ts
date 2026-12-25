@@ -324,7 +324,7 @@ describe('z and i on the Notes tab', () => {
         port.answers.push(JSON.stringify({ status: 'refused', reason: 'cannot write' }))
         await port.press('notes-export')
         await port.runTimers()
-        expect(port.said()).toBe('✗ cannot write')
+        expect(port.said()).toBe('✕ cannot write')
         port.answers.push(busy)
         await port.press('notes-export')
         await port.runTimers()
@@ -354,7 +354,7 @@ describe('z and i on the Notes tab', () => {
         await port.press('notes-import')
         await port.runTimers()
         expect(port.view().notesImport ?? null).toBeNull()
-        expect(port.said()).toBe('✗ no knossos-notes.json in /work/app')
+        expect(port.said()).toBe('✕ no knossos-notes.json in /work/app')
     })
 
     it('z and i say when the project is not scanned yet', async () => {
@@ -363,7 +363,7 @@ describe('z and i on the Notes tab', () => {
             port.answers.push(JSON.stringify({ status: 'unscanned' }))
             await port.press(press)
             await port.runTimers()
-            expect(port.said(), press).toBe("✗ this project isn't scanned yet; r rescans it")
+            expect(port.said(), press).toBe("✕ this project isn't scanned yet; r rescans it")
         }
         expect(port.view().notesImport ?? null).toBeNull()
     })

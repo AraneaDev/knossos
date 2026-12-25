@@ -270,6 +270,31 @@ die() {
     exit 1
 }
 
+# Read a switch like CliOptionParser::flag. The last occurrence before -- wins.
+cli_flag() {
+    switch=$1
+    shift
+    enabled=no
+    for argument in "$@"; do
+        case $argument in
+            --) break ;;
+            "$switch") enabled=yes ;;
+            "$switch"=*)
+                case ${argument#*=} in
+                    [Ff][Aa][Ll][Ss][Ee] | 0 | [Nn][Oo] | [Oo][Ff][Ff]) enabled=no ;;
+                    *) enabled=yes ;;
+                esac
+                ;;
+        esac
+    done
+    [ "$enabled" = yes ]
+}
+
+# The container's HOME is private. Never diagnose or edit it as the host profile.
+if [ "${1-}" = repair-client ] || { [ "${1-}" = doctor ] && cli_flag --clients "$@"; }; then
+    die 'Client settings belong to the host. Run this command with a native Knossos installation or checkout on the host.'
+fi
+
 # What every refusal about the install directory itself says to do: the
 # installer, run again for the same install directory, repairs it in place
 # and keeps the roots list and the settings.
@@ -1056,6 +1081,13 @@ esac
 # to tell where the home directory is. claim is the one exception: it mounts
 # nothing, and without a home folder it answers `ask`, as in native mode.
 [ -n "$HOME_REAL" ] || [ "${1-}" = claim ] || die 'container mode needs HOME to point at your home directory, to keep it out of every container; set HOME and try again.'
+# A session hook must never block startup or inject an error into stdout.
+refuse_checkout() {
+    printf '%s\n' "knossos: $2 Run $1 with the absolute worktree root." >&2
+    if [ "$1" = session-brief ]; then exit 0; fi
+    exit 1
+}
+
 # Where the call works from, and the directory that decides the project root:
 # the working directory, or the path argument of a command that takes a
 # project path first (scan <path>, allow-root <path>, session-brief <path>,
@@ -1068,17 +1100,55 @@ TARGET=$HERE
 # The directory as the caller spelled it, which the project root is walked from below.
 TARGET_GIVEN=''
 takes_path=no
+checkout_path=
 case ${1-} in
-    scan | rescan | allow-root | claim | autostart | session-brief | brief | watch | record-scan-failure | move-project | \
+    scan | rescan | allow-root | claim | autostart | brief | watch | record-scan-failure | move-project | \
         turn-brief | dashboard | component-detail | file-detail | file-context | graph-search | branch-diff | churn | \
         blast-radius | path-between | annotate | notes | note-adopt | note-move | note-check | note-confirm | \
         notes-export | notes-import | session-changes | session-head | session-diff | boundary-couplings | active-scan | \
         list-snapshots | snapshot-diff | quality-gate | architecture-trends | find-component | inspect-component | \
         list-usages | architecture-summary | file-metrics | untested-code | explain-flow | impact-analysis | \
-        dependency-cycles | architecture-health | check-architecture | suggest-location | change-impact | \
+        dependency-cycles | architecture-health | check-architecture | suggest-location | history-refresh | file-history | pane-page | continue-result | change-impact | \
         changed-files-impact | test-impact | review-diff | architecture-context | export-diagram | \
         export-agent-brief | list-boundaries | search-architecture | annotate-component | list-annotations | \
-        creation-brief | audit-tests) takes_path=yes ;;
+        creation-brief) takes_path=yes ;;
+    session-brief | verify-test-doubles | audit-tests)
+        # Find the first positional even after options or --. Preserve option
+        # order and leave ids alone. Only an omitted brief defaults to HERE.
+        command=$1
+        shift
+        if [ "$command" = session-brief ]; then checkout_path=$HERE; fi
+        position=options
+        for argument in "$@"; do
+            shift
+            case $position:$argument in
+                options:--) position=next ;;
+                options:--* | found:*) ;;
+                *)
+                    position=found
+                    if [ -d "$argument" ]; then
+                        # Preserve trailing newlines until we can reject an ambiguous mount.
+                        given=$(physical "$argument" && printf .) || refuse_checkout "$command" 'Cannot resolve the project directory.'
+                        TARGET=${given%"$NEWLINE".}
+                        case $TARGET in *"$NEWLINE"*) refuse_checkout "$command" 'Cannot mount a path containing a newline.' ;; esac
+                        TARGET_GIVEN=$(absolute "$argument")
+                        checkout_path=$TARGET
+                        argument=$TARGET
+                    else
+                        # PHP can also walk up a path that no longer exists.
+                        # Check its ancestors without mounting any more files.
+                        case $argument in
+                            */*) checkout_path=$(absolute "$argument") ;;
+                            project_*) checkout_path= ;;
+                            *) checkout_path=$HERE ;;
+                        esac
+                    fi
+                    ;;
+            esac
+            set -- "$@" "$argument"
+        done
+        set -- "$command" "$@"
+        ;;
 esac
 if [ "$takes_path" = yes ] && [ $# -ge 2 ]; then
     case $2 in
@@ -1093,6 +1163,26 @@ if [ "$takes_path" = yes ] && [ $# -ge 2 ]; then
             fi
             ;;
     esac
+fi
+# list-projects takes its worktree by option. Resolve it on the host so a
+# symlink outside the mount need not be visible inside the container.
+if [ "${1-}" = list-projects ]; then
+    for argument in "$@"; do
+        case $argument in
+            --) break ;;
+            --path=/*)
+                [ -z "$TARGET_GIVEN" ] || die 'Supply --path only once.'
+                TARGET_GIVEN=${argument#--path=}
+                case $TARGET_GIVEN in *["$WHITE"]) die 'Supply the exact absolute worktree directory.' ;; esac
+                # Keep any trailing newline visible until the path is checked.
+                given=$(physical "$TARGET_GIVEN" && printf .) || die 'Choose an existing worktree directory.'
+                TARGET=${given%"$NEWLINE".}
+                checkout_path=$TARGET
+                case $TARGET in *"$NEWLINE"* | *["$WHITE"]) die 'Supply the exact absolute worktree directory.' ;; esac
+                ;;
+            --path | --path=*) die 'Supply the exact absolute worktree directory.' ;;
+        esac
+    done
 fi
 answer=$(project_root "$TARGET")
 ROOT=${answer%%"$NEWLINE"*}
@@ -1716,6 +1806,24 @@ checked=$(walk_to "$spelled" "the project root ($spelled)" 'run knossos from a p
 [ "$checked" = "$ROOT" ] || die "the project root $spelled no longer leads to $ROOT; run the command again."
 mount_problem "$ROOT" project
 
+# ProjectRepository stops the ancestor lookup at the nearest .git marker.
+# A mount below it would hide that boundary and could select an outer graph.
+# Never widen the project mount to make a host marker visible.
+if [ -n "$checkout_path" ]; then
+    ancestor=$checkout_path
+    while :; do
+        if [ -L "$ancestor/.git" ] || [ -e "$ancestor/.git" ]; then
+            if ! inside "$ancestor" "$ROOT"; then
+                refuse_checkout "$1" 'The project mount hides the checkout boundary.'
+            fi
+            break
+        fi
+        [ "$ancestor" != / ] || break
+        ancestor=${ancestor%/*}
+        ancestor=${ancestor:-/}
+    done
+fi
+
 # autostart --set changes a setting, so it is carried out by settings_run,
 # with the project root read-only beside the settings directory; reading the
 # setting runs in the project's container like any command.
@@ -1931,6 +2039,7 @@ check-architecture --policies input
 review-diff --budgets input
 review-diff --policies input
 turn-brief --policies input
+list-projects --path project
 architecture-context @2... project
 changed-files-impact @2... project
 test-impact @2... project
@@ -1938,6 +2047,8 @@ review-diff @2... project
 creation-brief @2 project
 file-context @1 project
 file-detail @1 project
+file-detail --history-file project
+file-history @2 project
 annotate-component --evidence project
 session-diff --file project
 turn-brief --files project
@@ -2175,20 +2286,7 @@ JSON=no
 INPUTS=0
 OUTPUT_EXISTING=''
 PENDING="$DATA_REAL/.knossos-files.pending-$$"
-# --json as the CLI reads a flag: on unless it says false, 0, no or off; the
-# last one counts.
-for argument in "$@"; do
-    [ "$argument" != -- ] || break
-    case $argument in
-        --json) JSON=yes ;;
-        --json=*)
-            case $(printf '%s' "${argument#--json=}" | tr '[:upper:]' '[:lower:]') in
-                false | 0 | no | off) JSON=no ;;
-                *) JSON=yes ;;
-            esac
-            ;;
-    esac
-done
+if cli_flag --json "$@"; then JSON=yes; fi
 if [ "$COMMAND" = install-agent-plugin ]; then
     die 'This is a container install: its plugin is managed from the host. Run knossos self-update there, or re-run the installer.'
 fi
@@ -2238,6 +2336,9 @@ if [ $# -gt 0 ]; then
                 place_output "$value"
                 given=$OUTPUT_SCRATCH
                 if [ "$key" = --file ]; then file_named=yes; fi
+                ;;
+            project)
+                if [ "$COMMAND" = list-projects ] && [ "$key" = --path ]; then given=$TARGET; fi
                 ;;
             input) take_input "$value" ;;
             database) take_database "$value" ;;

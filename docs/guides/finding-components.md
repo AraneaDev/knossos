@@ -25,6 +25,11 @@ What the components, edges and evidence in the answers are is explained in
 
 ## Project catalogue
 
+To [select the active checkout](../agents/agent-integration.md#select-the-active-checkout),
+use `knossos list-projects --path=/absolute/worktree` or pass that directory as
+`path` to `list_projects`. The unscoped inventory below can include offline
+graphs outside the current server grants.
+
 Knossos stores stable project IDs in SQLite. Use the catalogue instead of
 rescanning merely to recover an ID:
 
@@ -166,7 +171,7 @@ Each row also says whether its source is test code (`test`), and the summary
 and `bounds.outside_tests` count the sites outside tests. Pass
 `exclude_tests: true` (`--exclude-tests`) to list production sites only. The summary states
 what the list covers: every static reference the graph resolved, and no call
-made through a string, reflection or dynamic dispatch. In `compact` verbosity a
+made through a string, reflection or dynamic dispatch. In the `standard` profile a
 row leaves out its `edge_id`, `origin` and an empty `attributes`; `full` keeps
 them, and the evidence entries keep each edge id.
 

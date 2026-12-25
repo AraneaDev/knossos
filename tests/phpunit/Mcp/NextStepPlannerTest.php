@@ -4,18 +4,27 @@ declare(strict_types=1);
 
 namespace Knossos\Tests\Phpunit\Mcp;
 
+use Knossos\Maintenance\DatabaseMaintenanceService;
 use Knossos\Mcp\NextStepPlanner;
+use Knossos\Mcp\ResultEnricher;
+use Knossos\Mcp\ToolArgumentPreflight;
+use Knossos\Mcp\ToolBindings;
 use Knossos\Mcp\ToolCatalog;
+use Knossos\Mcp\ToolService;
+use Knossos\Query\ArchitectureQueryService;
+use Knossos\Query\StalenessProbe;
 use Knossos\Result\ResultEnvelope;
+use Knossos\Scan\ProjectScanService;
+use Knossos\Store\StableId;
+use Knossos\Tests\Phpunit\KnossosTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
 
 /**
  * The planner turns a finished tool result into follow-up suggestions. Its whole
  * contract is "suggest the obvious next call, or say nothing" — so the cases below
  * pin both halves: what it must suggest, and when it must stay silent.
  */
-final class NextStepPlannerTest extends TestCase
+final class NextStepPlannerTest extends KnossosTestCase
 {
     private NextStepPlanner $planner;
 
@@ -78,7 +87,7 @@ final class NextStepPlannerTest extends TestCase
         self::assertSame('impact_analysis', $steps[0]['tool']);
     }
 
-    public function testImpactSuggestsTracingTheFlowToADependant(): void
+    public function testImpactSuggestsTracingTheFlowFromADependant(): void
     {
         $steps = $this->plan('impact_analysis', [
             'target' => 'App\\Checkout',
@@ -87,8 +96,111 @@ final class NextStepPlannerTest extends TestCase
 
         self::assertCount(1, $steps);
         self::assertSame('explain_flow', $steps[0]['tool']);
-        self::assertSame('App\\Checkout', $steps[0]['args']['from']);
-        self::assertSame('App\\Invoice', $steps[0]['args']['to']);
+        self::assertSame('App\\Checkout', $steps[0]['args']['to']);
+        self::assertSame('App\\Invoice', $steps[0]['args']['from']);
+    }
+
+    public function testRouteIdentitySurvivesANameCollisionWithTheTarget(): void
+    {
+        $route = 'route_' . str_repeat('a', 64);
+        $target = 'symbol_' . str_repeat('b', 64);
+        $steps = $this->plan('impact_analysis', [
+            'target' => ['id' => $target, 'canonical_name' => 'checkout'],
+            'dependants' => [[
+                'node' => ['id' => $route, 'canonical_name' => 'checkout'],
+                'via' => ['kind' => 'routes_to', 'target_id' => $target],
+            ]],
+        ]);
+        self::assertSame($route, $steps[0]['args']['from']);
+        self::assertSame($target, $steps[0]['args']['to']);
+    }
+
+    public function testImpactSkipsUnusableAndUnsupportedDependantsForAFlow(): void
+    {
+        $steps = $this->planner->plan('impact_analysis', new ResultEnvelope('p1', 's1', 'summary', [
+            'target' => 'Invoice',
+            'dependants' => [
+                ['node' => ' '],
+                ['node' => 'Invoice'],
+                ['node' => 'Model', 'via' => ['kind' => 'extends']],
+                ['node' => 'Checkout', 'via' => ['kind' => 'calls']],
+            ],
+        ]), ['edge_kinds' => ['extends', 'calls']]);
+
+        self::assertSame('explain_flow', $steps[0]['tool']);
+        self::assertSame('Checkout', $steps[0]['args']['from']);
+        self::assertSame(['calls'], $steps[0]['args']['edge_kinds']);
+    }
+
+    public function testImpactWithoutAnExplicitFilterStillChecksTheRelationship(): void
+    {
+        $steps = $this->plan('impact_analysis', [
+            'target' => 'Invoice',
+            'dependants' => [['node' => 'Model', 'via' => ['kind' => 'extends']]],
+        ]);
+        self::assertSame('inspect_component', $steps[0]['tool']);
+        self::assertSame('Model', $steps[0]['args']['component']);
+    }
+
+    public function testImpactRequiresAProjectAndADistinctNamedDependant(): void
+    {
+        $data = ['target' => 'Invoice', 'dependants' => ['Invoice', ' ']];
+        self::assertSame([], $this->plan('impact_analysis', $data));
+        $data['dependants'][] = 'Checkout';
+        self::assertSame([], $this->planner->plan('impact_analysis', new ResultEnvelope('', 's1', 'summary', $data)));
+    }
+
+    public function testImpactOnlyTracesMembersThatFlowExpandsAndSkipsFrameworkStandIns(): void
+    {
+        $data = [
+            'target' => ['id' => 'invoice', 'canonical_name' => 'Invoice', 'kind' => 'module'],
+            'dependants' => [[
+                'node' => 'Checkout', 'via' => ['kind' => 'calls', 'target_id' => 'member', 'member_depth' => 1], 'via_member' => 'Invoice.send',
+            ]],
+        ];
+        self::assertSame('inspect_component', $this->plan('impact_analysis', $data)[0]['tool']);
+        $data['target']['kind'] = 'class';
+        self::assertSame('explain_flow', $this->plan('impact_analysis', $data)[0]['tool']);
+        unset($data['dependants'][0]['via_member']);
+        self::assertSame('inspect_component', $this->plan('impact_analysis', $data)[0]['tool']);
+    }
+
+    public function testNestedMemberCallerReplaysAsInspectionAndDirectMemberAsFlow(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $project = $ids['project'];
+        $parent = null;
+        foreach (['Outer' => 'class', 'Outer.Inner' => 'class', 'Outer.Inner.run' => 'method'] as $name => $kind) {
+            $id = StableId::symbol($project, 'php', $kind, $name);
+            $repository->saveNode($id, $project, 'php', $kind, $name, $name, $parent, $ids['file'], 1, 10, 'ast', 'certain', [], 'php:file:src/Checkout.php', $ids['scan']);
+            if ($parent !== null) {
+                $repository->saveEdge(StableId::edge($project, 'contains', $parent, $id, $name), $project, 'contains', $parent, $id, $ids['file'], 1, 1, 'ast', 'certain', [], 'php:file:src/Checkout.php', $ids['scan']);
+            }
+            $parent = $id;
+        }
+        $edge = StableId::edge($project, 'calls', $ids['checkout'], $id, 'src/Checkout.php:13');
+        $repository->saveEdge($edge, $project, 'calls', $ids['checkout'], $id, $ids['file'], 13, 13, 'ast', 'certain', [], 'php:file:src/Checkout.php', $ids['scan']);
+        $repository->completeScan($project, $ids['scan']);
+        $tools = new ToolService(
+            new ProjectScanService($pdo, self::repositoryRoot(), []),
+            ArchitectureQueryService::forDatabase($pdo),
+            new DatabaseMaintenanceService($pdo, ':memory:'),
+            new ResultEnricher(new StalenessProbe($pdo), $this->planner),
+        );
+        $scope = ['project_id' => $project, 'refresh_if_stale' => false];
+        $outer = $tools->call('impact_analysis', $scope + ['symbol' => 'Outer']);
+        self::assertSame('Outer.Inner.run', $outer->data['dependants'][0]['via_member']);
+        $inspect = $outer->nextSteps[0];
+        self::assertSame('inspect_component', $inspect['tool']);
+        self::assertSame($ids['checkout'], $inspect['args']['component']);
+        $tools->call($inspect['tool'], $inspect['args']);
+
+        $inner = $tools->call('impact_analysis', $scope + ['symbol' => 'Outer.Inner']);
+        $flow = $inner->nextSteps[0];
+        self::assertSame('explain_flow', $flow['tool']);
+        self::assertSame(StableId::symbol($project, 'php', 'class', 'Outer.Inner'), $flow['args']['to']);
+        $replay = $tools->call($flow['tool'], $flow['args']);
+        self::assertSame($edge, $replay->data['paths'][0]['hops'][0]['edge_id']);
     }
 
     public function testHealthSuggestsInspectingTheTopHotspot(): void
@@ -178,7 +290,7 @@ final class NextStepPlannerTest extends TestCase
             'dependants' => [['node' => ['canonical_name' => 'App\\Invoice']]],
         ]);
 
-        self::assertSame('App\\Real', $steps[0]['args']['from']);
+        self::assertSame('App\\Real', $steps[0]['args']['to']);
     }
 
     public function testDossierWithoutTheHubFlagIsNotTreatedAsAHub(): void
@@ -198,6 +310,23 @@ final class NextStepPlannerTest extends TestCase
         self::assertSame('App\\Deep', $steps[0]['args']['symbol']);
     }
 
+    /** A scan needs an authorized path that a catalogue lookup cannot supply. */
+    public function testEmptyCatalogueGuidesTheAgentWithoutIssuingAScan(): void
+    {
+        $data = ['projects' => [], 'pagination' => ['offset' => 0]];
+        $steps = $this->plan('list_projects', $data);
+        self::assertCount(1, $steps);
+        self::assertSame('guidance', $steps[0]['kind']);
+        self::assertSame([], $steps[0]['args']);
+        self::assertStringContainsString('scan_project', $steps[0]['why']);
+        self::assertStringContainsString('allowed root', $steps[0]['why']);
+        self::assertArrayNotHasKey('tool', $steps[0]);
+        self::assertArrayNotHasKey('shell', $steps[0]);
+        $data['pagination']['offset'] = 1;
+        self::assertSame([], $this->plan('list_projects', $data));
+        self::assertSame([], $this->plan('list_projects', ['projects' => [['id' => 'p1']], 'pagination' => ['offset' => 0]]));
+    }
+
     public function testFullScanSuggestsTheOrientationPluginAndIncrementalDoesNot(): void
     {
         // `mode` is a proxy for "first scan", not a synonym; pin both the positive
@@ -206,6 +335,7 @@ final class NextStepPlannerTest extends TestCase
 
         self::assertSame('knossos install-agent-plugin', $full[0]['shell'] ?? null);
         self::assertTrue(str_contains($full[0]['why'], 'session'));
+        self::assertMatchesRegularExpression('/optional.*Claude Code only/i', $full[0]['why']);
         self::assertSame([], $this->plan('scan_project', ['mode' => 'incremental']));
     }
 
@@ -263,6 +393,8 @@ final class NextStepPlannerTest extends TestCase
             if (!isset($step['tool'])) {
                 continue;
             }
+            ToolBindings::read($step['tool'], $step['args']);
+            ToolArgumentPreflight::check($step['tool'], $step['args']);
             $required = (array) (ToolCatalog::schemaFor($step['tool'])['required'] ?? []);
             self::assertSame([], array_values(array_diff($required, array_keys($step['args']))), $step['tool'] . ' step misses required arguments.');
             self::assertSame('p1', $step['args']['project_id'] ?? null, 'The step targets the project the result came from.');
@@ -271,7 +403,7 @@ final class NextStepPlannerTest extends TestCase
 
     /**
      * @param array<string, mixed> $data
-     * @return list<array{tool: string, args: array<string, mixed>, why: string}|array{shell: string, why: string}>
+     * @return list<array<string, mixed>>
      */
     private function plan(string $tool, array $data): array
     {

@@ -62,7 +62,7 @@ describe('the finder', () => {
     expect(text(state({ query: '', for: null, answer: null }))).toContain('Type letters of a component or file name, in order.')
     expect(text(state({ answer: { ...answer(0), results: [] } }))).toContain('Nothing matches "dash".')
     expect(text(state({ answer: null }))).toContain('knossos did not answer')
-    expect(text(state({ answer: answer(30) }))).toMatch(/Find +30\+ found/)
+    expect(text(state({ answer: answer(30) }))).toMatch(/FIND +30\+ found/)
   })
 
   it('keeps the marked match in view, the rows around it, however far down it is', () => {

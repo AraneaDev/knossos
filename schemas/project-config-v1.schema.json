@@ -14,6 +14,20 @@
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1 }
     },
+    "history": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Local Git history indexing and requested coverage in days. Disable indexing with enabled set to false.",
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3650,
+          "default": 365
+        }
+      }
+    },
     "limits": {
       "type": "object",
       "additionalProperties": false,

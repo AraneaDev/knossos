@@ -40,7 +40,7 @@ from knossos_python import (
     walk_path as walk_path,
 )
 
-VERSION = "0.8.0"
+VERSION = "0.8.1"
 
 
 # Every frame is ASCII (``\\u`` escapes decode to the same JSON), so a name that
@@ -196,17 +196,18 @@ def _scan_one(absolute: Path, relative: str, index: ProjectModuleIndex) -> tuple
     except RecursionError as error:
         return _diagnostic_contribution(relative, "PY_INTERNAL_ERROR", "error", error, 1, content_hash), set()
     # The shebang lives in a comment the parser drops, so it has to be read off
-    # the source. Reduce it to a flag and release the bytes here, so the loop's
-    # memory bound stays the largest single tree.
+    # the source. Also use those bytes to index call locations before the walk.
     shebang = starts_with_shebang(source)
-    del source
     # Everything the index reads from here on is this file's: a fault keeps
     # the keys read so far, since they are in input_hashes and must be named.
     index.open_scope()
     try:
         name, owner = index.adopt_parsed(absolute, relative, tree)
         collision = index.collides(absolute, PurePosixPath(relative).stem == "__init__")
-        contribution = PythonAstFactCollector(relative, tree, index, collision, shebang, name, owner).collect()
+        collector = PythonAstFactCollector(relative, tree, index, collision, shebang, name, owner)
+        collector.facts.locate_calls(source, tree)
+        del source
+        contribution = collector.collect()
         # A test file's doubles, read in the same scope so the modules their targets resolve through are its reads.
         add_test_facts(contribution, relative, tree, index, name)
         # pytest's declared python_files decide which files are test code: every

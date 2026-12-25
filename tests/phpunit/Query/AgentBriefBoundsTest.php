@@ -16,13 +16,25 @@ use PHPUnit\Framework\Attributes\Group;
  * graph cannot answer, and how it lists what it found.
  *
  * AgentBriefService scored 49% under mutation testing. Its tests read the brief
- * for the presence of names and respect a budget, so the advertised max_chars
+ * for the presence of names and respect a budget, so the advertised max_bytes
  * range, the fallbacks for a project with no languages and a scan with no finish
  * time, the five-language cap, and the path suffix on an entry point could all
  * change with them green.
  */
 final class AgentBriefBoundsTest extends KnossosTestCase
 {
+    #[Group('query')]
+    public function testOversizedHeadingCannotBeSlicedIntoAnInvalidBrief(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $repository->completeScan($ids['project'], $ids['scan']);
+        $pdo->prepare('UPDATE projects SET name = ?')->execute([str_repeat('界', 1000)]);
+        $result = ArchitectureQueryService::forDatabase($pdo)->services()->briefQueries->exportAgentBrief($ids['project'], 2000);
+        self::assertSame(['response_budget'], $result->answer?->reasons);
+        self::assertArrayNotHasKey('markdown', $result->data);
+        self::assertLessThanOrEqual(2000, strlen(json_encode($result, \Knossos\Mcp\JsonRpc::WIRE_FLAGS)));
+    }
+
     /** The advertised budget range is accepted at both ends and refused just outside. */
     #[Group('query')]
     public function testTheAdvertisedBudgetRangeIsAcceptedAtBothEnds(): void
@@ -31,10 +43,10 @@ final class AgentBriefBoundsTest extends KnossosTestCase
         $repository->completeScan($ids['project'], $ids['scan']);
         $queries = ArchitectureQueryService::forDatabase($pdo);
 
-        assertSame(1_000, $queries->services()->briefQueries->exportAgentBrief($ids['project'], 1_000)->data['max_chars']);
-        assertSame(20_000, $queries->services()->briefQueries->exportAgentBrief($ids['project'], 20_000)->data['max_chars']);
+        assertSame(2_000, $queries->services()->briefQueries->exportAgentBrief($ids['project'], 2_000)->data['max_bytes']);
+        assertSame(100_000, $queries->services()->briefQueries->exportAgentBrief($ids['project'], 100_000)->data['max_bytes']);
 
-        foreach ([999, 20_001] as $outside) {
+        foreach ([1999, 100_001] as $outside) {
             assertThrows(fn() => $queries->services()->briefQueries->exportAgentBrief($ids['project'], $outside), InvalidArgumentException::class);
         }
     }

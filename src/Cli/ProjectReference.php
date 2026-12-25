@@ -13,7 +13,7 @@ use PDO;
  *
  * An id wins only when that row exists, so a directory that happens to be
  * named like one is still a path. A path resolves the way the briefs resolve
- * it, walking up from a subdirectory to the project that holds it.
+ * it, walking up from a subdirectory only as far as the checkout root.
  */
 final readonly class ProjectReference
 {
@@ -40,7 +40,7 @@ final readonly class ProjectReference
      */
     public function find(string $argument): ?array
     {
-        $row = $this->byId($argument) ?? (new ProjectRepository($this->pdo))->resolvePath($argument);
+        $row = $this->byId($argument) ?? (new ProjectRepository($this->pdo))->resolvePath($argument, static fn(): bool => true);
 
         return is_array($row) ? ['id' => (string) $row['id'], 'root' => (string) ($row['root'] ?? $row['root_realpath'])] : null;
     }

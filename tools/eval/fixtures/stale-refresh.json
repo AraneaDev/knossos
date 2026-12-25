@@ -1,0 +1,36 @@
+{
+  "brief": {
+    "pane_format": 2,
+    "status": "ok",
+    "snapshot_id": "s0",
+    "freshness": { "state": "stale", "age_seconds": 1, "drift_files": 1 },
+    "answer": { "state": "partial", "reasons": ["time_limit"] },
+    "sections": {
+      "changes": { "state": "complete", "reasons": [] },
+      "tests": { "state": "partial", "reasons": ["time_limit"] },
+      "policy": { "state": "not_evaluated", "reasons": ["not_evaluated"] },
+      "test_findings": { "state": "not_evaluated", "reasons": ["no_baseline"] }
+    },
+    "presentation": { "tests": { "shown": 1, "found": 3, "more": true } },
+    "changed_files": ["src/Price.php"],
+    "added_files": [],
+    "deleted_files": [],
+    "impact": {},
+    "tests": [{ "path": "tests/PriceTest.php", "distance": 1 }],
+    "policy": { "status": "not_evaluated", "total": 0, "violations": [] },
+    "test_findings": { "status": "not_evaluated", "total": 0, "introduced": [] }
+  },
+  "expected": {
+    "visible": [
+      "Partial",
+      "time limit",
+      "Showing 1 of at least 3",
+      "PriceTest.php"
+    ],
+    "freshness": "stale",
+    "retry": "retry:dashboard",
+    "generation": "s1",
+    "optional": { "state": "not_evaluated", "reasons": ["missing_budgets"] },
+    "explicit": { "state": "inconclusive", "reasons": ["missing_baseline"] }
+  }
+}

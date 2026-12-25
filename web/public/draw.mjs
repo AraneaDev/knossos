@@ -57,6 +57,9 @@ function pressOf(s) {
     return `<button${dim ? ' class="dim"' : ""} data-press="${escapeHtml(id)}"${keyed} title="${escapeHtml(title)}"${styleOf(s.look)}>${text}</button>`;
 }
 
+/** A panel's coloured edge, or the marker of the marked row: a glyph the page draws as a line. */
+const EDGE = "▎";
+
 /** One segment as HTML. */
 function segmentOf(s) {
     if (s.field !== undefined) {
@@ -66,7 +69,7 @@ function segmentOf(s) {
     const drawn =
         s.press !== undefined
             ? pressOf(s)
-            : `<span${styleOf(s.look)}>${escapeHtml(s.text)}</span>`;
+            : `<span${s.text === EDGE ? ' class="edge"' : ""}${styleOf(s.look)}>${escapeHtml(s.text)}</span>`;
     return s.card === undefined
         ? drawn
         : `<span class="hover" data-card="${escapeHtml(s.card.key)}">${drawn}</span>`;

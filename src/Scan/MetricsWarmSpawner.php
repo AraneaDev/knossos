@@ -65,6 +65,12 @@ final readonly class MetricsWarmSpawner
      */
     public function spawn(string $projectId): bool
     {
+        return $this->launch('warm-metrics', $projectId);
+    }
+
+    /** Run either post-scan job with the same descriptor and session isolation. */
+    public function launch(string $job, string $projectId): bool
+    {
         $setsid = self::firstExecutable(['/usr/bin/setsid', '/bin/setsid']);
         $shell = self::firstExecutable(['/bin/sh', '/usr/bin/sh']);
         if ($setsid === null || $shell === null || !is_file($this->databasePath)) {
@@ -74,7 +80,7 @@ final readonly class MetricsWarmSpawner
         $command = [
             $shell, '-c', self::CLOSE_AND_RUN, 'knossos-warm',
             $setsid, '-f', ...($nice === null ? [] : [$nice, '-n', '10']),
-            PHP_BINARY, $this->installationRoot . '/bin/knossos', 'warm-metrics', $projectId, '--foreground', '--db=' . $this->databasePath,
+            PHP_BINARY, $this->installationRoot . '/bin/knossos', $job, $projectId, '--foreground', '--db=' . $this->databasePath,
         ];
 
         return ($this->start ?? self::detach(...))($command);
@@ -85,11 +91,12 @@ final readonly class MetricsWarmSpawner
      * it to exit, which `setsid -f` does once it has forked the warmer off.
      *
      * @param list<string> $command
+     * @param array<string,string>|null $environment Child-only settings, or inherit unchanged.
      */
-    public static function detach(array $command): bool
+    public static function detach(array $command, ?array $environment = null): bool
     {
         $null = [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']];
-        $process = @proc_open($command, $null, $pipes);
+        $process = @proc_open($command, $null, $pipes, env_vars: $environment);
 
         return is_resource($process) && proc_close($process) === 0;
     }

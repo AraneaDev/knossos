@@ -90,7 +90,7 @@ export function finderBlock(finder: FinderInput, selected: number, tier: Tier, h
       if (finder.routeFrom !== undefined && finder.query.trim() === '') said('find-route', `A route from ${finder.routeFrom}: type the letters of the component it should reach. Enter takes the first match; a click takes any.`)
       else if (finder.query.trim() === '') said('find-hint', 'Type letters of a component or file name, in order. Enter opens the first match; a click opens any.')
       else if (finder.failed) said('find-failed', 'knossos did not answer; type on to ask again.')
-      else if (!finder.searching && finder.results.length === 0) said('find-none', `Nothing matches "${finder.query.trim()}".`)
+      else if (!finder.searching && finder.results.length === 0) said('find-none', finder.truncated ? 'Search incomplete.' : `Nothing matches "${finder.query.trim()}".`)
       const list = finder.results
       if (list.length > 0) {
         // The marked match in the middle of what the card holds, wherever it is in the list: a window, as every list's, started half the card above it.
@@ -117,7 +117,7 @@ export function finderBlock(finder: FinderInput, selected: number, tier: Tier, h
         })
       }
       const note = finder.searching ? busy('searching…') : finder.query.trim() === '' ? 'components and files' : `${list.length}${finder.truncated ? '+' : ''} found`
-      return { key: 'find', title: finder.routeFrom === undefined ? 'Find' : `Route from ${finder.routeFrom} to…`, note: noteOf(note), body: rows }
+      return { key: 'find', ...(finder.routeFrom === undefined ? {} : { named: true as const }), title: finder.routeFrom === undefined ? 'Find' : `Route from ${finder.routeFrom} to…`, note: noteOf(note), body: rows }
     },
   }
 }

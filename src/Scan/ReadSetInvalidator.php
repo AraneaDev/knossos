@@ -28,8 +28,8 @@ namespace Knossos\Scan;
  * readers named it instead of what it re-exports. A file discovery hashes for
  * the first time reaches every owner that read it while it was left out,
  * whatever bytes that read saw. A scanner whose reads name
- * every file its facts came from is the exception to the transitive rule: a
- * rebuilt owner of it reaches its readers only when its own bytes changed.
+ * every file its facts came from is the exception to the transitive rule: an
+ * owner with complete direct reads reaches readers only when its own bytes change.
  */
 final class ReadSetInvalidator
 {
@@ -58,7 +58,7 @@ final class ReadSetInvalidator
      * @param array<string, true> $forced owners the caller already knows are stale, rebuilt with their readers
      * @param array<string, string> $layoutMarkers scanner id to the pattern of the paths whose deletion rebuilds all of
      *        its rows ({@see LanguageDescriptor::$layoutMarkers})
-     * @param array<string, true> $directReads scanner ids whose rebuilt owners count as a change to their
+     * @param array<string, true> $directReads scanner ids whose owners with complete reads count as a change to their
      *        readers only when their own bytes changed ({@see LanguageDescriptor::$directReads})
      * @param array<string, true> $surfaces paths whose rebuilt contribution has another surface than the stored one
      * @return array<string, true> keyed by owner key

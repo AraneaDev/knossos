@@ -26,14 +26,13 @@ The manifest records the format and version, redaction mode, canonical payload
 SHA-256, byte and fact counts, and the source scan completion timestamp. Sorted
 tables, recursively sorted object keys, a fixed compression level, and a `created_at` that is the
 source scan's finish time rather than the export time make repeated `none` exports byte-for-byte
-identical. Redacted exports are not: each one draws its own salt (see below).
+identical. Requests for `paths` or `strict` draw a fresh salt each time.
 
 The payload contains normalized files, nodes, edges, classifications,
-boundaries/memberships, and diagnostics. Edges are occurrence-level facts:
-repeated relations between the same source and target remain separate when
-their evidence locations differ. It never contains source bytes, absolute
-roots, contribution caches, retained database snapshots, commands, or
-executable payloads.
+boundaries/memberships, and diagnostics. A single graph edge can carry the
+locations of several calls or constructions in its attributes. The payload
+never contains source bytes, absolute roots, contribution caches, retained
+database snapshots, commands, or executable payloads.
 
 ## Redaction
 
@@ -82,11 +81,25 @@ a salted hash, because the hash of a well-known file names that file. It keeps
 file sizes, line counts and lower-cased extensions, and together those can still
 identify a well-known file, such as a vendored library at a known version.
 
+When a `list_usages` query includes `calls` or `constructs` (including the
+default selection), strict imports can count only surviving graph edges.
+Repeated sites may share an edge. A resolved query reports `answer.state`
+as `partial` with reason `strict_bundle_site_redaction` and sets
+`data.bounds.count_unit` to `graph_edges`. This applies to the total and the
+count outside tests, even when every row fits on one page. For individual
+sites, query the original scan or a `none` or `paths` export from that scan
+that retains site metadata.
+
+Re-exporting a strict import keeps `strict` in the manifest and omits any
+local name supplied at import. Requesting `none` preserves the previously
+redacted tables deterministically. Requesting `paths` or `strict` applies
+strict redaction again. No re-export can restore discarded attributes.
+
 The salt is 32 random bytes drawn for each export and never written to the
 bundle, its manifest or a log. Without it, a token cannot be checked against a
-guessed path. As a consequence, two redacted exports of one snapshot differ,
-token by token and in their checksums, and importing both creates two projects.
-Only `none` exports are reproducible.
+guessed path. Two exports that request redaction of the same snapshot differ in tokens
+and checksums, and importing both creates two projects. Only exports that
+request `none` are reproducible.
 
 ## Import safety
 

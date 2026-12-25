@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Knossos\Mcp;
 
+use Knossos\Query\FlowQuery;
+use Knossos\Query\GraphSizedBudget;
 use Knossos\Result\ResultEnvelope;
 
 /**
@@ -20,20 +22,36 @@ final readonly class NextStepPlanner
     /**
      * Suggest the calls that usually follow this result, so an agent is not left guessing.
      *
-     * Almost every entry names a registered tool and the `args` to call it
-     * with. The one exception carries `shell` instead of `tool` and `args`: see
-     * {@see self::afterScan()}. A caller reading these mechanically must key on
-     * which of the two is present rather than assume `tool`.
+     * Analytical actions are typed. Only a query can be replayed as a tool call.
+     * A full scan keeps its legacy shell suggestion.
      *
-     * @return list<array{tool: string, args: array<string, mixed>, why: string}|array{shell: string, why: string}>
+     * @param array<string, mixed> $arguments Normalized, explicitly supplied query arguments.
+     * @return list<array<string, mixed>>
      */
-    public function plan(string $toolName, ResultEnvelope $envelope): array
+    public function plan(string $toolName, ResultEnvelope $envelope, array $arguments = []): array
     {
         $data = $envelope->data;
+        $result = [];
+        if ($envelope->answer !== null) {
+            $arguments['project_id'] = $envelope->projectId;
+            $reasons = $envelope->answer->reasons;
+            $freshness = $envelope->staleness;
+            if (($freshness['reason'] ?? null) === 'root_denied' || array_intersect($reasons, ['root_denied', 'permission_denied'])) {
+                return [['kind' => 'guidance', 'args' => $arguments, 'why' => 'Ask the project owner to verify access to this root before retrying.']];
+            }
+            if (in_array('missing_graph', $reasons, true)) {
+                return [StaleScanRefresher::scanGuidance($arguments, true)];
+            }
+            $result = $this->recovery($toolName, $arguments, $reasons, $envelope);
+            if (($freshness['state'] ?? null) === 'stale') {
+                $result[] = StaleScanRefresher::scanGuidance($arguments, false);
+            }
+        }
         $steps = match ($toolName) {
+            'list_projects' => $this->afterCatalogue($envelope),
             'find_component' => $this->afterFind($data),
             'inspect_component' => $this->afterInspect($data),
-            'impact_analysis' => $this->afterImpact($data),
+            'impact_analysis' => $this->afterImpact($data, $arguments),
             'architecture_health' => $this->afterHealth($data),
             'scan_project' => $this->afterScan($data),
             default => [],
@@ -41,12 +59,108 @@ final readonly class NextStepPlanner
 
         // Every suggested tool is project-scoped and requires project_id, so a
         // step followed as written targets the project this result came from.
-        return array_map(
-            static fn(array $step): array => isset($step['tool']) && $envelope->projectId !== ''
-                ? ['tool' => $step['tool'], 'args' => ['project_id' => $envelope->projectId] + $step['args'], 'why' => $step['why']]
-                : $step,
-            array_slice($steps, 0, 3),
-        );
+        $scope = ['project_id' => $envelope->projectId] + array_intersect_key($arguments, ['refresh_if_stale' => true]);
+        foreach (array_slice($steps, 0, 3 - count($result)) as $step) {
+            if (isset($step['tool'])) {
+                if (trim($envelope->projectId) === '') {
+                    continue;
+                }
+                $step['args'] = $scope + $step['args'];
+                if (ToolArgumentPreflight::queryProblem($step['tool'], $step['args']) !== null) {
+                    continue;
+                }
+                $step['kind'] = 'query';
+            }
+            $result[] = $step;
+        }
+
+        return $result;
+    }
+
+    /**
+     * Never propose scanning a shared parent or infer an empty graph from a later page.
+     * @return list<array<string, mixed>>
+     */
+    private function afterCatalogue(ResultEnvelope $envelope): array
+    {
+        $data = $envelope->data;
+        if (($data['pagination']['offset'] ?? null) !== 0) {
+            return [];
+        }
+        $first = $data['projects'][0] ?? null;
+        $why = match (true) {
+            ($data['selection'] ?? null) === 'ambiguous' => $envelope->summary,
+            isset($data['selection']) && ($first['latest_scan']['status'] ?? null) === 'running' => 'Wait for the running scan and retry list_projects with the same path.',
+            ($data['projects'] ?? null) === [], isset($data['selection']) && ($first['freshness'] ?? null) === 'unscanned'
+                => 'No active graph. With permission, call scan_project on the absolute worktree path under an allowed root.',
+            default => null,
+        };
+        return $why === null ? [] : [['kind' => 'guidance', 'args' => [], 'why' => $why]];
+    }
+
+    /**
+     * Choose recovery steps from the reasons the tool could not complete its answer.
+     *
+     * @param array<string, mixed> $arguments
+     * @param list<string> $reasons
+     * @return list<array<string, mixed>>
+     */
+    private function recovery(string $tool, array $arguments, array $reasons, ResultEnvelope $envelope): array
+    {
+        $result = [];
+        if (array_intersect($reasons, ['ambiguous_target', 'unmatched_target'])) {
+            return [['kind' => 'input', 'args' => $arguments, 'why' => 'Use find_component to choose a unique component ID for the target.']];
+        }
+        if (in_array('unsupported_operation', $reasons, true)) {
+            return [['kind' => 'guidance', 'args' => $arguments, 'why' => 'Choose an operation supported by this server from tools/list.']];
+        }
+        if (in_array('unresolved_files', $reasons, true)) {
+            $result[] = ['kind' => 'input', 'args' => $arguments, 'why' => 'Check unresolved paths against the project root and correct the file selection.'];
+        }
+        if (in_array('time_limit', $reasons, true)) {
+            $result[] = $this->retry($tool, $arguments, $envelope, 'timeout_ms');
+        } elseif (in_array('depth_horizon', $reasons, true)) {
+            $result[] = $this->retry($tool, $arguments, $envelope, 'max_depth');
+        }
+        return $result;
+    }
+
+    /**
+     * Increase one exhausted bound only on a deliberate new call.
+     * @param array<string, mixed> $arguments
+     * @return array<string, mixed>
+     */
+    private function retry(string $tool, array $arguments, ResultEnvelope $envelope, string $key): array
+    {
+        $problem = ToolArgumentPreflight::queryProblem($tool, $arguments);
+        if ($problem !== null) {
+            return ['kind' => 'input', 'args' => $arguments, 'why' => $problem];
+        }
+        $narrow = ['kind' => 'guidance', 'args' => $arguments, 'why' => "Cannot increase $key further. Narrow the selection or inspect individual components."];
+        if (!in_array($key, ToolCatalog::schemaFor($tool)['properties'] ?? [], true)) {
+            return $narrow;
+        }
+        $spec = ToolArgumentSpec::for($tool);
+        $maximum = $spec->range($key)['maximum'];
+        $current = $arguments[$key] ?? $envelope->bounds[$key] ?? $spec->read([], $key) ?? GraphSizedBudget::FLOOR_MS;
+        // A pre-dispatch timeout has no snapshot and never started candidate work.
+        if ($tool === 'architecture_health' && $envelope->snapshotId !== '' && $key === 'timeout_ms'
+            && (($arguments['candidates_only'] ?? false) || in_array('time_limit', $envelope->data['sections']['dead_code_candidates']['reasons'] ?? [], true))) {
+            $candidate = $arguments['candidate_timeout_ms'] ?? $envelope->bounds['candidate_timeout_ms'] ?? $spec->read([], 'candidate_timeout_ms');
+            if ($candidate < $current) {
+                $key = 'candidate_timeout_ms';
+                $maximum = min($current, $spec->range($key)['maximum']);
+                $current = $candidate;
+            } elseif ($candidate === $current) {
+                return ['kind' => 'guidance', 'args' => $arguments, 'why' => 'The candidate and request time limits are equal. Narrow the scope or review both candidate_timeout_ms and timeout_ms.'];
+            }
+        }
+        if (!is_int($current) || $current >= $maximum) {
+            return $narrow;
+        }
+        $next = $key === 'max_depth' ? $current + 2 : max(GraphSizedBudget::FLOOR_MS, 2 * $current);
+        $arguments[$key] = min($maximum, $next);
+        return ['kind' => 'query', 'tool' => $tool, 'args' => $arguments, 'why' => "Retry with $key raised from $current to {$arguments[$key]}."];
     }
 
     /**
@@ -103,30 +217,71 @@ final readonly class NextStepPlanner
     }
 
     /**
-     * After an impact query: narrow to the tests that exercise the affected set.
+     * Impact walks incoming edges. Flow follows them back towards the target.
+     * Only direct dependants have a complete witness in the impact result.
      *
      * @param array<string, mixed> $data
+     * @param array<string, mixed> $arguments
      * @return list<array{tool: string, args: array<string, mixed>, why: string}>
      */
-    private function afterImpact(array $data): array
+    private function afterImpact(array $data, array $arguments): array
     {
-        // Real query emits `target` + `dependants` (flat, BFS-ordered so distance-1
-        // entries come first); tests use `symbol` + `impacted`.
-        $symbol = $this->nameOf($data['target'] ?? ($data['symbol'] ?? null));
-        $impacted = is_array($data['dependants'] ?? null) ? $data['dependants'] : null;
-        $impacted ??= is_array($data['impacted'] ?? null) ? $data['impacted'] : [];
-        if ($symbol === null || $impacted === []) {
+        $target = $this->impactEndpoint($data['target'] ?? ($data['symbol'] ?? null));
+        $dependants = $data['dependants'] ?? $data['impacted'] ?? [];
+        if ($target === null || !is_array($dependants)) {
             return [];
         }
-        $to = $this->nameOf($impacted[array_key_first($impacted)]);
-        if ($to === null) {
-            return [];
+
+        $filters = array_intersect_key($arguments, ['max_depth' => true, 'min_confidence' => true, 'timeout_ms' => true]);
+        $kinds = FlowQuery::FLOW_EDGE_KINDS;
+        if (!empty($arguments['edge_kinds'])) {
+            $kinds = array_values(array_intersect($arguments['edge_kinds'], $kinds));
+            $filters['edge_kinds'] = $kinds;
         }
-        return [[
-            'tool' => 'explain_flow',
-            'args' => ['from' => $symbol, 'to' => $to],
-            'why' => 'trace how the change reaches an affected component',
+
+        $inspect = null;
+        foreach ($dependants as $row) {
+            $from = $this->impactEndpoint($row);
+            if ($from === null || $from === $target) {
+                continue;
+            }
+            $inspect ??= $from;
+            $kind = $row['via']['kind'] ?? null;
+            if ($kinds === [] || ($kind !== null && !in_array($kind, $kinds, true)) || ($row['distance'] ?? 1) !== 1) {
+                continue;
+            }
+            if (isset($row['via_member'])) {
+                if (($row['via']['member_depth'] ?? null) !== 1 || !in_array($data['target']['kind'] ?? null, ['class', 'interface'], true)) {
+                    continue;
+                }
+            } elseif (($row['via']['target_id'] ?? null) !== ($data['target']['id'] ?? null)) {
+                // A framework hook may have been reached through a stand-in.
+                continue;
+            }
+            return [[
+                'tool' => 'explain_flow',
+                'args' => ['from' => $from, 'to' => $target] + $filters,
+                'why' => 'look for a static path from this dependant to the impacted component',
+            ]];
+        }
+
+        return $inspect === null ? [] : [[
+            'tool' => 'inspect_component',
+            'args' => ['component' => $inspect],
+            'why' => 'inspect the dependant because flow cannot trace the reported relationship',
         ]];
+    }
+
+    /** Preserve the resolved declaration even when several nodes share its name. */
+    private function impactEndpoint(mixed $row): ?string
+    {
+        $node = $row['node'] ?? $row['component'] ?? $row;
+        $id = $node['id'] ?? null;
+        if (is_string($id) && preg_match('/^(symbol|route)_[a-f0-9]{64}$/D', $id)) {
+            return $id;
+        }
+
+        return $this->nameOf($row);
     }
 
     /**
@@ -180,8 +335,7 @@ final readonly class NextStepPlanner
         }
         return [[
             'shell' => 'knossos install-agent-plugin',
-            'why' => 'Not a tool call: run this yourself so every session starts with this '
-                . 'project\'s boundaries, notes, and graph freshness already in context.',
+            'why' => 'Optional for Claude Code only. This command previews session setup. Never install automatically.',
         ]];
     }
 
@@ -207,13 +361,13 @@ final readonly class NextStepPlanner
     private function nameOf(mixed $value): ?string
     {
         if (is_string($value)) {
-            return $value === '' ? null : $value;
+            return trim($value) === '' ? null : $value;
         }
         if (!is_array($value)) {
             return null;
         }
         foreach (['canonical_name', 'name', 'display_name'] as $key) {
-            if (isset($value[$key]) && is_string($value[$key]) && $value[$key] !== '') {
+            if (isset($value[$key]) && is_string($value[$key]) && trim($value[$key]) !== '') {
                 return $value[$key];
             }
         }

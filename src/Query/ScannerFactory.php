@@ -6,6 +6,7 @@ namespace Knossos\Query;
 
 use Knossos\Configuration\EnrichersFile;
 use Knossos\Roots\AllowedRoots;
+use Knossos\Scan\HistorySpawner;
 use Knossos\Scan\MetricsWarmSpawner;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Scan\ScanFailureLog;
@@ -26,6 +27,7 @@ final readonly class ScannerFactory
     private EnrichersFile $enrichers;
     private ?ScanFailureLog $failures;
     private MetricsWarmSpawner $warmer;
+    private HistorySpawner $history;
 
     /**
      * @param PDO $pdo the graph database the scans write
@@ -40,6 +42,7 @@ final readonly class ScannerFactory
         $this->enrichers = EnrichersFile::forDatabase($databasePath);
         $this->failures = ScanFailureLog::forDatabase($databasePath);
         // Every scan built here starts the metrics warmer once it publishes, for the database it wrote.
+        $this->history = new HistorySpawner($installationRoot, $databasePath);
         $this->warmer = new MetricsWarmSpawner($installationRoot, $databasePath);
     }
 
@@ -50,7 +53,7 @@ final readonly class ScannerFactory
      */
     public function ledgered(AllowedRoots|array $roots): LedgeredScanner
     {
-        return LedgeredScanner::local($this->pdo, $this->installationRoot, $roots, enrichers: $this->enrichers, failures: $this->failures, warmer: $this->warmer);
+        return LedgeredScanner::local($this->pdo, $this->installationRoot, $roots, enrichers: $this->enrichers, failures: $this->failures, warmer: $this->warmer, history: $this->history);
     }
 
     /**
@@ -62,6 +65,6 @@ final readonly class ScannerFactory
      */
     public function underOwnLease(AllowedRoots|array $roots): ProjectScanService
     {
-        return new ProjectScanService($this->pdo, $this->installationRoot, $roots, enrichers: $this->enrichers, failures: $this->failures, warmer: $this->warmer);
+        return new ProjectScanService($this->pdo, $this->installationRoot, $roots, enrichers: $this->enrichers, failures: $this->failures, warmer: $this->warmer, history: $this->history);
     }
 }

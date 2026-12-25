@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Cli;
 
+use Knossos\Query\RequestBudget;
 use Knossos\Runtime\DataDirectory;
 use Knossos\Runtime\RuntimeFactory;
 use Knossos\Store\SqliteConnection;
@@ -41,7 +42,7 @@ final readonly class ProjectDatabaseLocator
      * `KNOSSOS_DATA_DIR` second (a container installation depends on it, and
      * the runtime already knows how to join it), then the installation's
      * graph in `~/.knossos` (where `tools/install` points the server and the
-     * hooks) when it holds the target's project or nothing nearer exists,
+     * hooks) when it holds an equally specific or closer match,
      * and otherwise the graph nearest the target. A project scanned into its
      * own `.knossos` is never hidden behind a home graph that never saw it.
      *
@@ -50,7 +51,7 @@ final readonly class ProjectDatabaseLocator
      *
      * @param array<string, list<string>> $options
      */
-    public function locate(string $target, array $options, CliCommandContext $context): string
+    public function locate(string $target, array $options, CliCommandContext $context, ?RequestBudget $budget = null): string
     {
         if ($context->options->single($options, 'db') !== null || DataDirectory::resolve() !== null) {
             return $context->databasePath();
@@ -59,8 +60,15 @@ final readonly class ProjectDatabaseLocator
         $isId = !str_contains($target, '/') && !file_exists($target);
         $nearest = $this->nearestDatabase($isId ? (getcwd() ?: $target) : $target);
         $home = RuntimeFactory::homeDatabasePath();
-        if ($home !== null && (!is_file($nearest) || self::holds($home, $target))) {
-            return $home;
+        if ($home !== null) {
+            if (!is_file($nearest) || $home === $nearest) {
+                return $home;
+            }
+            $homeRoot = self::matchedRoot($home, $target, $budget);
+            // Both matches are ancestors of the same path. Prefer the deepest, then home.
+            if ($homeRoot !== null && ($isId || strlen($homeRoot) >= strlen(self::matchedRoot($nearest, $target, $budget) ?? ''))) {
+                return $home;
+            }
         }
 
         return $nearest;
@@ -86,15 +94,17 @@ final readonly class ProjectDatabaseLocator
     }
 
     /**
-     * Whether the graph at `$database` knows the project `$target` names.
-     * Read only, and false for a file that is no graph at all.
+     * Root of the project this database would select, or null for a non-graph.
      */
-    private static function holds(string $database, string $target): bool
+    private static function matchedRoot(string $database, string $target, ?RequestBudget $budget): ?string
     {
         try {
-            return (new ProjectReference(SqliteConnection::open($database), $database))->find($target) !== null;
-        } catch (Throwable) {
-            return false;
+            return (new ProjectReference(SqliteConnection::open($database, min(SqliteConnection::BUSY_TIMEOUT_MS, $budget?->waitMs() ?? PHP_INT_MAX)), $database))->find($target)['root'] ?? null;
+        } catch (Throwable $error) {
+            if ($budget !== null && $error instanceof \PDOException && in_array($error->errorInfo[1] ?? null, [5, 6], true)) {
+                throw $error;
+            }
+            return null;
         }
     }
 

@@ -46,6 +46,26 @@ final class DiagnosticsContextTest extends KnossosTestCase
         assertSame(['E2', null, false, 'short'], [$short['code'], $short['source'], $short['cut'], $short['message']]);
     }
 
+    /** Equal location and code must give the same visible order even when scan-derived IDs reverse. */
+    #[Group('query')]
+    public function testDashboardDiagnosticTiesUseMessageAndSourceBeforeId(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $rows = [['Zulu', 'a'], ['Alpha', 'z'], ['Alpha', 'a.sub'], ['Alpha', 'a']];
+        foreach ($rows as $id => [$message, $owner]) {
+            $repository->saveDiagnostic('diag_' . $id, $ids['project'], $ids['scan'], $ids['file'], 'error', 'E1', $message, 3, 3, $owner . ':file:src/Checkout.php');
+        }
+        // A tie across the page limit must select by content too. These IDs sort before every diag_ row.
+        foreach (range(1, 20) as $extra) {
+            $repository->saveDiagnostic('before_' . $extra, $ids['project'], $ids['scan'], $ids['file'], 'error', 'E1', 'zzz', 3, 3, 'a');
+        }
+        $repository->completeScan($ids['project'], $ids['scan']);
+        $items = (new ProjectFindings($pdo))->diagnostics($ids['project'])['items'];
+        self::assertCount(20, $items);
+        assertSame(['Alpha', 'Alpha', 'Alpha', 'Zulu'], array_column(array_slice($items, 0, 4), 'message'));
+        assertSame(['a', 'a.sub', 'z', 'a'], array_column(array_slice($items, 0, 4), 'source'));
+    }
+
     #[Group('query')]
     public function testListDiagnosticsNamesEachSourceToo(): void
     {

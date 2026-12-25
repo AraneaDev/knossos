@@ -48,7 +48,7 @@ final class AuditTestsToolTest extends KnossosTestCase
             assertSame(['project_id'], $tool['inputSchema']['required']);
             assertFalse($tool['inputSchema']['additionalProperties']);
             $properties = $tool['inputSchema']['properties'];
-            foreach (['project_id', 'path_prefix', 'confidence', 'category', 'limit', 'offset', 'tier', 'scope', 'base_ref', 'timeout_ms', 'verbosity', 'max_chars', 'refresh_if_stale'] as $name) {
+            foreach (['project_id', 'path_prefix', 'confidence', 'category', 'limit', 'offset', 'tier', 'scope', 'base_ref', 'timeout_ms', 'response_profile', 'max_bytes', 'refresh_if_stale'] as $name) {
                 assertArrayHasKey($name, $properties);
             }
             assertSame(['definite', 'warning'], $properties['confidence']['enum']);

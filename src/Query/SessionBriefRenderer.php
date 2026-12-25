@@ -41,13 +41,8 @@ final readonly class SessionBriefRenderer
         'unscanned' => 210,
     ];
 
-    /**
-     * The line that sends a session to the graph, written as a standing
-     * instruction and naming the tools, since a ToolSearch needs a name. It
-     * sits straight after the verdict and identity: said last, under the hubs,
-     * agents read past it and grepped.
-     */
-    public const POINTER = 'Ask the graph before grepping, a standing instruction: list_usages before changing a symbol, creation_brief before a new file, explain_flow to trace a request, review_diff before a push. In Claude Code, load each by name with ToolSearch. More in the `knossos:graph` skill.';
+    /** Keep the native fallback visible even when the brief is truncated. */
+    public const POINTER = 'Use native search by default for direct calls, imports and simple lookups. For two-hop callers on a fresh index, consider list_usages. Verify partial results in source. See the `knossos:graph` skill.';
 
     /**
      * The note rule, said where a session takes its instructions. Said only in
@@ -57,11 +52,51 @@ final readonly class SessionBriefRenderer
      */
     private const NOTE_RULE = 'Record what a Knossos answer missed: when you find it by digging, write it with annotate_component before you answer, so a fresh session starts from your note. A standing instruction, not a side effect.';
 
+    private const WAIT = 'Wait for the running scan to finish, then read the brief again.';
+
+    /**
+     * Compact client-neutral resource. Omit local paths, command bodies and hook instructions.
+     * @param list<string> $rules
+     * @param array{declared: list<array{name: string, command: string}>, found: list<string>} $gates
+     */
+    public function resource(string $id, string $name, string $state, bool $scanRunning, bool $allowed, array $rules, array $gates): string
+    {
+        $lines = [sprintf('# %s (%s)', $name, $id), strtoupper($state)];
+        if ($state === 'stale' || $state === 'unverified') {
+            $lines[] = 'Snapshot only. Verify against local files before relying on it.';
+        }
+        $lines[] = match (true) {
+            $scanRunning => self::WAIT,
+            !$allowed => 'Live checks unavailable. Confirm the allowed worktree with its owner or continue with local tools.',
+            $state === 'fresh' => 'Use architecture_summary for structure. Static analysis cannot guarantee runtime behavior.',
+            default => 'With permission, call scan_project on the confirmed absolute worktree root or continue with local tools.',
+        };
+        $declared = array_column($gates['declared'], 'name');
+        if ($declared !== [] || $gates['found'] !== []) {
+            $lines[] = $declared !== [] ? 'Gates: ' . implode(', ', $declared) : 'Available scripts: ' . implode(', ', $gates['found']);
+        }
+        $lines[] = 'Check project constraints in knossos.json or knossos.jsonc before edits.';
+        foreach ($rules as $rule) {
+            if (strlen(implode("\n", $lines)) + strlen($rule) > 1800) {
+                $lines[] = 'Additional rules omitted.';
+                break;
+            }
+            $lines[] = '- ' . $rule;
+        }
+        return implode("\n", $lines);
+    }
+
     /** The brief as injected text: verdict, identity and pointer first and always present, then the optional sections kept within budget. */
     public function render(SessionBrief $brief): string
     {
         $budget = self::BUDGETS[$brief->state] ?? self::BUDGETS['unscanned'];
         $verdict = $this->verdict($brief);
+        if (in_array($brief->state, ['stale', 'unverified'], true)) {
+            $verdict .= ' Snapshot only.';
+            if (!$brief->scanRunning && $brief->pathExists && $brief->pathAllowed) {
+                $verdict .= ' Refresh only with permission.';
+            }
+        }
         $gates = SessionGatesRenderer::lines($brief->gates);
         if ($brief->state === 'unscanned') {
             // The gates follow the pointer here too, kept whatever the budget, as in a scanned brief.
@@ -198,13 +233,16 @@ final readonly class SessionBriefRenderer
     private function verdict(SessionBrief $brief): string
     {
         $state = $this->stateClause($brief);
+        if ($brief->scanRunning) {
+            return $state . '. ' . self::WAIT;
+        }
         if (!$brief->pathExists) {
             // Neither of the two commands the other forms hand out applies:
             // `scan_project` has nothing to walk, and `allow-root` refuses a
             // path that is not an existing directory. Naming both is what
             // stops the reader trying the second after the first fails.
             return sprintf(
-                '%s, and %s does not exist. Neither scan_project nor allow-root will accept it.',
+                '%s, and %s does not exist. Neither scan_project nor allow-root will accept it. Correct input by choosing an existing directory.',
                 $state,
                 $brief->path,
             );
@@ -230,11 +268,12 @@ final readonly class SessionBriefRenderer
         }
         return $state . match ($brief->state) {
             'fresh' => '.',
-            'stale', 'missing' => sprintf('. Run scan_project path=%s first.', $brief->path),
+            'stale' => sprintf('. Run scan_project path=%s first.', $brief->path),
+            'missing' => sprintf('. With permission, run scan_project path=%s first.', $brief->path),
             // Not stale's wording: probing was skipped, so the graph may well
             // be current and the instruction is conditional rather than owed.
             'unverified' => '. Rescan if exactness matters.',
-            default => sprintf('. Run scan_project path=%s to map this repository.', $brief->path),
+            default => sprintf('. With permission, run scan_project path=%s to map this repository.', $brief->path),
         };
     }
 
