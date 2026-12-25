@@ -377,7 +377,7 @@ describe('notes', () => {
 describe('card glyphs', () => {
   it('mark each kind of card with one one-cell glyph before its title, quiet, the same on every tab', () => {
     for (const glyph of Object.values(GLYPHS)) expect([...glyph]).toHaveLength(1)
-    expect(GLYPHS).toMatchObject({ look: '◬', turn: '▤', map: '▦', bounds: '▦', cycles: '↻', policy: '!', diag: '!', dead: '!', hotspots: '!', budget: '!', changes: '±' })
+    expect(GLYPHS).toMatchObject({ look: '◬', turn: '▤', map: '▦', bounds: '▦', cycles: '↻', policy: '!', diag: '!', dead: '!', hotspots: '!', gods: '!', budget: '!', changes: '±' })
     const head = topRow({ key: 'cycles', title: 'Cycles', note: [{ text: '2' }], body: [] }, 60)
     expect(head.segments.find(s => s.text === '↻')).toMatchObject({ dim: true })
     expect(rowWidth(head)).toBe(60)

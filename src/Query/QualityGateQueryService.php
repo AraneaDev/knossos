@@ -6,6 +6,8 @@ namespace Knossos\Query;
 
 use Closure;
 use InvalidArgumentException;
+use Knossos\Query\GodClasses\GodClassSettings;
+use Knossos\Query\GodClasses\GodClassSnapshot;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Result\ResultFactory;
@@ -17,6 +19,8 @@ use PDO;
 /**
  * The CI gate, branch comparison and trends process one graph at a time
  * with {@see SnapshotMetrics} to keep memory bounded.
+ *
+ * @phpstan-import-type GateFigures from SnapshotMetricsCache
  */
 final readonly class QualityGateQueryService extends AbstractArchitectureQueryService
 {
@@ -45,31 +49,6 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
     }
 
     /**
-     * The rules a budget set must meet, checked without the database.
-     *
-     * Public so a caller can refuse a malformed set before doing any work (the
-     * MCP layer runs it before refresh_if_stale rescans); qualityGate() checks
-     * through this, so the rules exist once.
-     *
-     * @param array<mixed> $budgets @param array<mixed> $policies
-     */
-    public static function validateBudgets(array $budgets, array $policies): void
-    {
-        $allowed = ['new_cycles', 'boundary_violations', 'error_diagnostics', 'warning_diagnostics', 'hub_degree_growth', 'unreferenced_candidates', 'public_surface_changes', 'new_definite_test_findings'];
-        if ($budgets === [] || array_diff(array_keys($budgets), $allowed) !== []) {
-            throw new InvalidArgumentException('budgets must contain one or more supported quality limits.');
-        }
-        foreach ($budgets as $name => $limit) {
-            if (!is_int($limit) || $limit < 0 || $limit > 100_000) {
-                throw new InvalidArgumentException(sprintf('Budget %s must be an integer between 0 and 100000.', $name));
-            }
-        }
-        if (isset($budgets['boundary_violations']) && $policies === []) {
-            throw new InvalidArgumentException('policies are required when boundary_violations is budgeted.');
-        }
-    }
-
-    /**
      * Budget evaluation against a baseline, optionally as SARIF for CI annotation.
      *
      * The whole gate shares one optional deadline. A policy check can also
@@ -84,7 +63,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
     public function qualityGate(string $projectId, string $baselineSnapshot, array $budgets, array $policies = [], bool $sarif = false, bool $proposeBaseline = false, ?int $timeoutMs = null, ?ResultEnvelope $policyCheck = null): ResultEnvelope
     {
         $project = $this->project($projectId);
-        self::validateBudgets($budgets, $policies);
+        QualityBudgets::validate($budgets, $policies);
         $deadline = $timeoutMs === null ? $this->budget?->deadline(GraphSizedBudget::MAX_MS) : $this->deadline(max(0, $timeoutMs));
         $activeScan = (string) ($project['active_scan_id'] ?? '');
         $baseline = $this->snapshots->resolve($projectId, $baselineSnapshot, $activeScan);
@@ -96,6 +75,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         if ($this->expired($deadline)) {
             return $stopped();
         }
+        $godClassSettings = GodClassSettings::fromProjectRoot((string) $project['root_realpath']);
         // Reduce the baseline before reading the active graph to bound peak memory.
         try {
             $before = $this->baselineFigures($projectId, $baseline, $deadline);
@@ -103,7 +83,12 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
             if ($this->expired($deadline)) {
                 return $stopped();
             }
-            $after = $this->metrics->gateFigures($this->snapshots->facts($projectId, $current), $before, $deadline);
+            $facts = $this->snapshots->facts($projectId, $current);
+            // Compared before the active graph is built, so neither side's classes are held beside it.
+            $newGodClasses = GodClassSnapshot::added($before['god_classes'], GodClassSnapshot::measures($facts, SnapshotMetrics::identityKeys($facts)), $godClassSettings);
+            $before['god_classes'] = [];
+            $after = $this->metrics->gateFigures($facts, $before, $deadline);
+            unset($facts);
         } catch (MetricsLimit $limit) {
             return self::stoppedGate($projectId, $activeScan, $baseline['scan_id'], $current['scan_id'], $limit->getMessage());
         }
@@ -120,6 +105,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         ];
         // Each new cycle named, so a failed budget says which cycle broke it; dependency_cycles lists the same cycle.
         $newCycleMembers = $after['new_cycles'];
+        $actual['new_god_classes'] = count($newGodClasses);
         unset($before, $after);
         $gateFindings = new QualityGateFindings($this->pdo);
         $findings = $gateFindings->newDefinite((string) $project['root_realpath'], $projectId, $baseline['scan_id'], array_key_exists('new_definite_test_findings', $budgets));
@@ -160,7 +146,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
         }
         $answer = Answer::aggregate($answers);
         $data = ['passed' => $passed, 'baseline_snapshot' => $baseline['scan_id'], 'active_snapshot' => $current['scan_id'],
-            'checks' => $checks, 'metrics' => $actual, 'new_cycle_members' => $newCycleMembers, 'suppressions_invalid' => $findings['suppressions']->invalid()];
+            'checks' => $checks, 'metrics' => $actual, 'new_cycle_members' => $newCycleMembers, 'new_god_class_members' => GodClassSnapshot::named($this->pdo, $projectId, $newGodClasses, $godClassSettings->limits, 20), 'suppressions_invalid' => $findings['suppressions']->invalid()];
         if ($policyResult !== null) {
             $data['policy_check'] = ['answer' => $boundaryAnswer->jsonSerialize()];
         }
@@ -187,7 +173,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
             $data,
             warnings: ['Baseline proposals are never applied automatically and require review.'],
             answer: $answer,
-            presentation: QueryCoverage::lists($data),
+            presentation: QueryCoverage::lists($data, ['new_god_class_members' => $actual['new_god_classes']]),
             bounds: $timeoutMs === null ? [] : ['timeout_ms' => $timeoutMs],
         );
     }
@@ -225,7 +211,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
     /**
      * Reuse complete archive figures across gates and the warmer.
      * @param array{scan_id: string, is_active: bool, archived: array<string, mixed>|null} $baseline
-     * @return array{metrics: array<string, int>, surface: array<string, true>, cycle_of: array<string, int>, cycle_kin: array<string, list<string>>}
+     * @return GateFigures
      */
     public function baselineFigures(string $projectId, array $baseline, ?int $deadline = null): array
     {
@@ -237,7 +223,7 @@ final readonly class QualityGateQueryService extends AbstractArchitectureQuerySe
             return $kept;
         }
         $figures = $this->metrics->gateFigures($this->snapshots->facts($projectId, $baseline), deadline: $deadline);
-        $figures = ['metrics' => $figures['metrics'], 'surface' => $figures['surface'], 'cycle_of' => $figures['cycle_of'], 'cycle_kin' => $figures['cycle_kin']];
+        $figures = ['metrics' => $figures['metrics'], 'surface' => $figures['surface'], 'cycle_of' => $figures['cycle_of'], 'cycle_kin' => $figures['cycle_kin'], 'god_classes' => $figures['god_classes']];
         if ($archive !== null && !$this->expired($deadline)) {
             $cache->putGateFigures($baseline['scan_id'], $capturedAt, $byteSize, $figures);
         }

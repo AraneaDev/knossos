@@ -164,6 +164,7 @@ TEXT;
                               [--max-edges=N] [--timeout-ms=N] [--include-external]
                               [--include-tests] [--candidate-confidence=LEVEL]
                               [--candidate-offset=N] [--candidate-limit=N]
+                              [--god-class-offset=N]
                               [--path-prefix=PATH] [--include-annotated]
                               [--include-examples] [--candidates-only]
                               [--include-untyped-receiver]
