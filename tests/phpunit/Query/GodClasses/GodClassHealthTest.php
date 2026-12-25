@@ -6,7 +6,9 @@ namespace Knossos\Tests\Phpunit\Query\GodClasses;
 
 use Knossos\Query\ArchitectureHealthQuery;
 use Knossos\Query\DashboardService;
+use Knossos\Query\DeadCodeCandidates;
 use Knossos\Query\GodClasses\GodClassReport;
+use Knossos\Query\RequestBudget;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Scan\ScanOptions;
 use Knossos\Tests\Phpunit\KnossosTestCase;
@@ -108,6 +110,27 @@ final class GodClassHealthTest extends KnossosTestCase
         $page = (new GodClassReport($this->pdo))->page($project, 20, 0, static fn(): bool => true);
 
         self::assertSame(['inconclusive', ['time_limit'], []], [$page['answer']->state, $page['answer']->reasons, $page['items']]);
+    }
+
+    /** The parts of the answer share one window, and a dead-code search that uses all of it leaves this list whole. */
+    public function testADeadCodeSearchThatTakesAllTheTimeLeavesTheListWhole(): void
+    {
+        $methods = implode('', array_map(static fn(int $i): string => "    public function m$i(): void {}\n", range(1, 12)));
+        [, , , $projectId] = $this->health(['src/Big.php' => "<?php\nnamespace App;\nclass Big\n{\n{$methods}}\n"], ['god_class_limits' => self::LIMITS]);
+        $now = 0;
+        $clock = static function () use (&$now): int {
+            return $now;
+        };
+        // The dead-code search's first look at the clock finds the whole window gone.
+        $slow = new DeadCodeCandidates($this->pdo, static function () use (&$now): int {
+            return $now = 60_000_000_000;
+        });
+
+        $data = (new ArchitectureHealthQuery($this->pdo, $clock, null, $slow, RequestBudget::start(5000, $clock)))->architectureHealth($projectId)->data;
+
+        self::assertSame(['time_limit'], $data['sections']['dead_code_candidates']['reasons']);
+        self::assertSame('complete', $data['sections']['god_classes']['state']);
+        self::assertSame(['App\Big'], array_column($data['god_classes'], 'component'));
     }
 
     /** The graph outlives the checkout; its classes are then judged by the default limits. */
