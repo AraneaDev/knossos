@@ -186,13 +186,26 @@ final readonly class DashboardService
         $started = hrtime(true);
         $id = $project['id'];
         $root = $project['root'];
+        $options = self::options($fanInThreshold, $boundaryAxes);
+        $question = $options + ['cycles' => $this->cycleLimit, 'fan_in_cap' => $this->fanInCap];
+        $store = new StoredDashboard($this->pdo);
+        $stamp = $store->stamp($id);
+        $kept = $store->of($id, $question, $stamp);
+        if ($kept !== null) {
+            $labelsOf = fn(array $paths): array => $paths === [] ? [] : BoundaryLabels::load($this->pdo, $id)->forFiles($id, $paths);
+            $dashboard = array_replace($kept['dashboard'], ['path' => $absolute, 'freshness' => DashboardFreshness::now($this->pdo, $id, $labelsOf, $project['snapshot_id'])]);
+            (new DashboardPictures($this->pdo))->put($id, $project['snapshot_id'], $options, $dashboard, time());
+
+            return $pages?->attach($dashboard, $kept['health'], $options, $kept['ranks']) ?? $dashboard;
+        }
+        $ranks = new RankedRows();
         $queries = QueryServices::wire($this->pdo, $this->clock);
         $this->progress?->begin('health');
         $labels = BoundaryLabels::load($this->pdo, $id);
         $freshness = DashboardFreshness::now($this->pdo, $id, static fn(array $paths): array => $labels->forFiles($id, $paths), $project['snapshot_id']);
         // The cycles are listed from the edges health reads and the cycle search it runs for its hotspots: one read and one search.
         $listing = new CycleListing(limit: $this->cycleLimit, withinType: true);
-        $healthResult = $queries->healthQueries->architectureHealth($id, limit: self::TOP, timeoutMs: $this->healthTimeoutMs, candidateTimeoutMs: max(5000, $this->healthTimeoutMs), cycleListing: $listing, pages: $pages);
+        $healthResult = $queries->healthQueries->architectureHealth($id, limit: self::TOP, timeoutMs: $this->healthTimeoutMs, candidateTimeoutMs: max(5000, $this->healthTimeoutMs), cycleListing: $listing, ranks: $ranks);
         $health = $healthResult->data;
         $hubLimits = array_values(array_diff($health['bounds']['truncation_reasons'], ['result_limit']));
         // Already ordered by the cycle search: the cycles between types largest first, then those inside one type.
@@ -282,9 +295,10 @@ final readonly class DashboardService
         $trend = $this->trendOf($queries, $id, $started);
         $dashboard = array_replace($dashboard, $trend);
         $dashboard += PaneCoverage::dashboard($dashboard, $healthResult, $cycleSearch, count($fanIn));
-        (new DashboardPictures($this->pdo))->put($id, $project['snapshot_id'], self::options($fanInThreshold, $boundaryAxes), $dashboard, time());
+        (new DashboardPictures($this->pdo))->put($id, $project['snapshot_id'], $options, $dashboard, time());
+        $store->keep($id, $question, $stamp, $dashboard, $healthResult, $ranks);
 
-        return $pages?->attach($dashboard, $healthResult, self::options($fanInThreshold, $boundaryAxes)) ?? $dashboard;
+        return $pages?->attach($dashboard, $healthResult, $options, $ranks) ?? $dashboard;
     }
 
     /**

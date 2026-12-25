@@ -579,6 +579,8 @@ final class DashboardServiceTest extends KnossosTestCase
             assertSame(false, $default['hubs_truncated']);
             assertSame([], $default['hubs_truncation_reasons']);
 
+            // Without the read just kept, which no time limit would touch.
+            $pdo->exec('DELETE FROM stored_answers');
             $short = static function (): int {
                 static $calls = 0;
                 return $calls++ === 0 ? 0 : 3_000_000_000;
@@ -705,6 +707,8 @@ final class DashboardServiceTest extends KnossosTestCase
             foreach ($rows as $i => [$severity, $line]) {
                 $insert->execute(["diag-{$i}", $projectId, $scan, $file, $severity, "C{$i}", str_repeat('m', 200), $line, $line, 'test']);
             }
+            // Only a scan changes the graph; this test does it by hand, so it drops the kept read too.
+            $pdo->exec('DELETE FROM stored_answers');
             $d = (new DashboardService($pdo))->dashboard($root)['diagnostics'];
             assertSame(7, $d['total']);
             assertSame(3, $d['errors']);

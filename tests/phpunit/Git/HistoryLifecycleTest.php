@@ -8,6 +8,7 @@ use Knossos\Git\HistoryIndex;
 use Knossos\Maintenance\DatabaseMaintenanceService;
 use Knossos\Query\ContinuationService;
 use Knossos\Query\PanePages;
+use Knossos\Query\RankedRows;
 use Knossos\Query\RequestBudget;
 use Knossos\Result\Answer;
 use Knossos\Result\Presentation;
@@ -232,17 +233,17 @@ final class HistoryLifecycleTest extends KnossosTestCase
         $this->withoutAmbientAllowedRoots(function () use ($pages, $id, $cursor, $node, $counts, $health): void {
             putenv('KNOSSOS_ALLOWED_ROOTS=' . $this->base);
             $pane = new PanePages($this->graph, $this->db);
-            $pane->capture([$node => 0], ['in' => [0], 'out' => [0], 'cross' => [0]], []);
+            $ranks = new RankedRows([$node => [0, 0, 0, 0]]);
             $answer = Answer::complete()->jsonSerialize();
             $dashboard = ['snapshot_id' => $health->snapshotId, 'presentation' => $counts, 'answer' => $answer, 'sections' => ['hubs' => $answer]];
-            $handle = $pane->attach($dashboard, $health, [])['pages']['hubs'];
+            $handle = $pane->attach($dashboard, $health, [], $ranks)['pages']['hubs'];
             self::assertSame('complete', $pages->resume($id, $cursor)->answer?->state);
             self::assertSame('ok', $pane->resume($this->repo, $handle)['status']);
             $this->git('commit', '--allow-empty', '-qm', 'next');
             self::assertSame('error', $pane->resume($this->repo, $handle)['status']);
             self::assertSame('inconclusive', $pages->resume($id, $cursor)->answer->state);
             $this->refresh($id, $this->repo);
-            self::assertNull($pane->attach($dashboard, $health, [])['pages']['hubs']);
+            self::assertNull($pane->attach($dashboard, $health, [], $ranks)['pages']['hubs']);
             self::assertNull($pages->project($id, $health->historyGeneration));
         });
     }

@@ -157,7 +157,7 @@ final readonly class ProjectCatalogQueryService extends AbstractArchitectureQuer
         $statement = $this->pdo->prepare(
             'SELECT s.id, s.mode, s.status, s.scanner_set_hash, s.started_at, s.finished_at, ' .
             'ss.config_hash, ss.complete, ss.fact_count, ss.byte_size, ss.captured_at ' .
-            'FROM scans s LEFT JOIN scan_snapshots ss ON ss.scan_id = s.id ' .
+            'FROM scans s LEFT JOIN scan_snapshots ss INDEXED BY scan_snapshots_listing_idx ON ss.scan_id = s.id ' .
             'WHERE s.project_id = :project AND (s.id = :active OR ss.scan_id IS NOT NULL) ' .
             'ORDER BY (s.id = :active) DESC, ss.rowid DESC, COALESCE(s.finished_at, s.started_at) DESC, s.id DESC LIMIT :limit OFFSET :offset',
         );
