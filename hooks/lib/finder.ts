@@ -23,7 +23,7 @@ import { placeText } from './paths'
 import { apart, bodyLine, bodyRow, bodyText, groupGap, gutter, GUTTER, PART_GAP } from './spacing'
 import type { Loc, Row } from './types'
 import type { Tier } from './table'
-import { locIn } from './views'
+import { locIn } from './loc'
 import type { Openable } from './views'
 import { busy } from './motion'
 

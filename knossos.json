@@ -438,6 +438,7 @@
   ],
   "quality_budgets": {
     "new_cycles": 0,
+    "new_god_classes": 0,
     "boundary_violations": 0,
     "error_diagnostics": 0,
     "warning_diagnostics": 0,
@@ -452,8 +453,8 @@
     },
     {
       "name": "phpstan",
-      "command": "vendor/bin/phpstan analyse --memory-limit=1G src",
-      "applies_to": ["src/*"]
+      "command": "php tools/lint-files.php --run=php -- vendor/bin/phpstan analyse --memory-limit=1G",
+      "applies_to": ["src/*", "tests/*", "tools/*", "workers/php/*", "bin/*"]
     },
     {
       "name": "docblocks",

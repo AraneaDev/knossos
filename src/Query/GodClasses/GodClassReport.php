@@ -52,17 +52,16 @@ final readonly class GodClassReport
         $limits = $settings->limits;
 
         return [
-            'items' => array_map(static fn(array $item): array => array_diff_key($item, ['id' => true]), $page),
+            // A row's limits reached follow from its measures; its changes are left out where the history cannot say.
+            'items' => array_map(static fn(array $item): array => array_diff_key($item, ['id' => true, 'reached' => true] + ($item['commits'] === null ? ['commits' => true] : [])), $page),
             'total' => $total,
-            'bounds' => [
-                'limits' => ['lines' => $limits->lines, 'methods' => $limits->methods, 'fan_out' => $limits->fanOut, 'reached' => $limits->reached],
-                'offset' => $offset,
+            // Only what is out of the ordinary beside the limits: the answer has a byte budget, and the rows come first.
+            'bounds' => ['limits' => ['lines' => $limits->lines, 'methods' => $limits->methods, 'fan_out' => $limits->fanOut, 'reached' => $limits->reached]] + array_filter([
                 'next_offset' => $offset + count($page) < $total ? $offset + count($page) : null,
                 'suppressed' => $found['suppressed'],
-                'unmeasured' => (object) $found['unmeasured'],
-                'changes_known' => $known,
+                'unmeasured' => $found['unmeasured'],
                 'configuration_invalid' => $settings->invalid,
-            ],
+            ]),
             'answer' => QueryCoverage::search($reasons, $total > 0),
         ];
     }

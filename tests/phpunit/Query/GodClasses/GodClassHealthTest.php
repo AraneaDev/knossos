@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Tests\Phpunit\Query\GodClasses;
 
 use Knossos\Query\ArchitectureHealthQuery;
+use Knossos\Query\DashboardService;
 use Knossos\Query\GodClasses\GodClassReport;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Scan\ScanOptions;
@@ -50,8 +51,7 @@ final class GodClassHealthTest extends KnossosTestCase
         [$found] = $data['god_classes'];
         self::assertStringEndsWith($name, $found['component']);
         self::assertSame([$lines, 3, 2], [$found['lines'], $found['methods'], $found['fan_out']]);
-        self::assertSame(['lines', 'methods', 'fan_out'], $found['reached']);
-        self::assertSame([], (array) $data['bounds']['god_classes']['unmeasured']);
+        self::assertArrayNotHasKey('unmeasured', $data['bounds']['god_classes']);
     }
 
     public function testTheListIsPagedAndSaysWhatItLeavesOut(): void
@@ -71,7 +71,20 @@ final class GodClassHealthTest extends KnossosTestCase
 
         $second = $query->architectureHealth($projectId, limit: 1, godClassOffset: 1)->data;
         self::assertSame(['App\Large'], array_column($second['god_classes'], 'component'));
-        self::assertNull($second['bounds']['god_classes']['next_offset']);
+        self::assertArrayNotHasKey('next_offset', $second['bounds']['god_classes']);
+    }
+
+    /** The pane lists the same classes, with how many there are and whether the search was complete. */
+    public function testThePaneListsThemWithTheirCountAndVerdict(): void
+    {
+        $methods = implode('', array_map(static fn(int $i): string => "    public function m$i(): void {}\n", range(1, 6)));
+        [, , , , , $root] = $this->health(['src/Big.php' => "<?php\nnamespace App;\nclass Big\n{\n{$methods}}\n"], ['god_class_limits' => self::LIMITS]);
+
+        $pane = (new DashboardService($this->pdo))->dashboard($root);
+
+        self::assertSame([['App\Big', 9, 6]], array_map(static fn(array $class): array => [$class['component'], $class['lines'], $class['methods']], $pane['god_classes']));
+        self::assertSame(['found' => 1, 'shown' => 1, 'more' => false], $pane['presentation']['god_classes']);
+        self::assertSame('complete', $pane['sections']['god_classes']['state']);
     }
 
     /** Settings that cannot be read fall back on the defaults, and the answer says the list is not to be relied on. */
