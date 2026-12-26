@@ -46,12 +46,12 @@ final class ChangedFilesDeadlineTest extends KnossosTestCase
         $still = static fn(): int => self::T0;
         $several = ['src/Checkout.php', 'src/Billing.php', 'src/Gone.php'];
         foreach ([
-            'shop' => [0, 100, ['src/Checkout.php'], 'cf1cfbb917bcb1735700d974e5a05ffc7abf319a5ff959aab473ff2b2edf2d97', []],
-            'synthetic, limit 100' => [300, 100, ['src/Checkout.php'], '37fb0d51b9036eb8c459d747cab3417fff6e35f6dfe39f57de3707b4c2c7f76e', ['result_limit']],
-            'synthetic, limit 5' => [300, 5, ['src/Checkout.php'], '49932b3b09cfaafab06fb9b5e3cca3d780a2562f36727b49fe1065434f9c2837', ['result_limit']],
-            'shop, three files' => [0, 100, $several, '8c968b9221a2cffbd6bf4fd0b53b98fc4b1d1d83c9bf578fddb8aac3b66aaf24', []],
-            'synthetic, three files, limit 100' => [300, 100, $several, '5261dd76db242e7d7d7dfc039c8860f11c388b2f8ed68147dfe93c53728728d9', ['result_limit']],
-            'synthetic, three files, limit 5' => [300, 5, $several, '91f397293eb540634559c1b7e0523f1b13f803730e69df408b0b48df300f68ca', ['result_limit']],
+            'shop' => [0, 100, ['src/Checkout.php'], 'b0fdb9a4b12fb8b9da936c93b1c6782f5d5b9ecaa885e5305dec2f1960c8340f', []],
+            'synthetic, limit 100' => [300, 100, ['src/Checkout.php'], '0226d32c19e086f7d214c6926ef514935336019f64dd2aa8551a6e24b1f3b47a', ['result_limit']],
+            'synthetic, limit 5' => [300, 5, ['src/Checkout.php'], '227adb4fe37be7285b08babc04889ba73d6b059acc276d9162d4252a909ed7ed', ['result_limit']],
+            'shop, three files' => [0, 100, $several, 'f91307eb6a67cd2c8a39e41f82d05337ff96a5037e7b74ff9dc5be0e2661c50c', []],
+            'synthetic, three files, limit 100' => [300, 100, $several, 'b90c012661c27f9f7609eae7940c81ef289d42f0a114451edf0235c720c87152', ['result_limit']],
+            'synthetic, three files, limit 5' => [300, 5, $several, '317091acc49d39502e576dd8fc108d8df16b4e371e2654c0856277bdbd0d5df3', ['result_limit']],
         ] as $case => [$nodes, $limit, $files, $hash, $reasons]) {
             $answer = $this->changedFiles($nodes, $still, 1000, $limit, $files);
             $wire = $answer->jsonSerialize();
@@ -237,7 +237,7 @@ final class ChangedFilesDeadlineTest extends KnossosTestCase
     /**
      * The fixture shop with `$nodes` synthetic classes in its one file, ten edges out of each.
      *
-     * Under component ids (`symbol_` and 64 hex digits) each analysis finds
+     * Under component ids (`symbol_` and 24 hex digits) each analysis finds
      * its component by id. Under SyntheticGraph's own (`node:` and 64 digits)
      * it searches every name for one and finds none: the case Task 6 met,
      * where the fan-out's cost per component is greatest.
@@ -253,8 +253,8 @@ final class ChangedFilesDeadlineTest extends KnossosTestCase
         if ($nodes > 0 && $componentIds) {
             // Ids a changed file's components resolve by, as a scan's do: `node:` and 64 digits is no component id.
             $pdo->exec('PRAGMA foreign_keys = OFF');
-            $pdo->exec("UPDATE nodes SET id = 'symbol_' || substr(id, 6) WHERE id LIKE 'node:%'");
-            $pdo->exec("UPDATE edges SET source_id = 'symbol_' || substr(source_id, 6), target_id = 'symbol_' || substr(target_id, 6) WHERE source_id LIKE 'node:%'");
+            $pdo->exec("UPDATE nodes SET id = 'symbol_' || substr(id, -24) WHERE id LIKE 'node:%'");
+            $pdo->exec("UPDATE edges SET source_id = 'symbol_' || substr(source_id, -24), target_id = 'symbol_' || substr(target_id, -24) WHERE source_id LIKE 'node:%'");
             $pdo->exec('PRAGMA foreign_keys = ON');
         }
         $repository->completeScan($ids['project'], $ids['scan']);

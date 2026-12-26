@@ -18,7 +18,49 @@ use InvalidArgumentException;
  */
 final class StableId
 {
+    /** How many characters of the hash an id keeps: 96 bits, far past any chance of two alike in one database. */
+    private const HASH_LENGTH = 24;
+
+    /** An id as versions before 2.3 made it, with the whole hash. */
+    private const FULL = '/\A[a-z_]+_[0-9a-f]{64}\z/';
+
     private function __construct() {}
+
+    /**
+     * A project's whole hash, from which the ids of its files, symbols and boundaries are made.
+     *
+     * Not an id: nothing stores it, and a scan makes it from the root again.
+     * Hashing it rather than the project's id keeps every one of those ids
+     * the start of the id earlier versions gave the same thing, so an old
+     * snapshot still names what a new one does.
+     */
+    public static function seed(string $identity): string
+    {
+        return self::full('project', [$identity]);
+    }
+
+    /** An id as it is stored now: one with the whole hash is cut, anything else is returned as it is. */
+    public static function short(string $id): string
+    {
+        return strlen($id) > 64 && preg_match(self::FULL, $id) === 1 ? substr($id, 0, self::HASH_LENGTH - 64) : $id;
+    }
+
+    /**
+     * A stored row with every id in it as {@see self::short()} gives it.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    public static function shortRow(array $row): array
+    {
+        foreach ($row as $column => $value) {
+            if (is_string($value) && strlen($value) > 64) {
+                $row[$column] = self::short($value);
+            }
+        }
+
+        return $row;
+    }
 
     /** Identity is the project's canonical root path, so one checkout is one project. */
     public static function project(string $identity): string
@@ -101,6 +143,16 @@ final class StableId
      * @param list<string> $parts
      */
     private static function make(string $prefix, array $parts): string
+    {
+        return self::short(self::full($prefix, $parts));
+    }
+
+    /**
+     * The prefix and the whole hash of the parts.
+     *
+     * @param list<string> $parts
+     */
+    private static function full(string $prefix, array $parts): string
     {
         foreach ($parts as $part) {
             if ($part === '') {

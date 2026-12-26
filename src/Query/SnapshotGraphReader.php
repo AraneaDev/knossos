@@ -11,6 +11,7 @@ use Knossos\Scanner\Protocol\NameStringEdge;
 use Knossos\Store\SnapshotBounds;
 use Knossos\Store\SnapshotFacts;
 use Knossos\Store\SnapshotPayload;
+use Knossos\Store\StableId;
 use PDO;
 
 /**
@@ -441,6 +442,8 @@ final readonly class SnapshotGraphReader
                         if (!is_array($row)) {
                             return false;
                         }
+                        // A snapshot from before 2.3 holds ids with the whole hash.
+                        $row = StableId::shortRow($row);
                         $kept = $columns[$state['table']];
                         $row = $kept === null ? $row : self::kept((string) $state['table'], $row, $kept);
                         if ($sink !== null) {
@@ -499,7 +502,7 @@ final readonly class SnapshotGraphReader
         }
         $facts = [];
         foreach ($columns as $table => $kept) {
-            $rows = $tables[$table] ?? [];
+            $rows = array_map(StableId::shortRow(...), $tables[$table] ?? []);
             $facts[$table] = $kept === null ? array_values($rows) : array_map(static fn(array $row): array => self::kept($table, $row, $kept), $rows);
         }
 

@@ -17,6 +17,7 @@ use Knossos\Roots\RootGuard;
 use Knossos\Runtime\ServerEnvironment;
 use Knossos\Scan\ProjectScanner;
 use Knossos\Scan\ScanOptions;
+use Knossos\Store\StableId;
 
 /**
  * The MCP tool surface: schemas, validation, and dispatch.
@@ -85,6 +86,10 @@ final readonly class ToolService
         // actually declares them; passing one to a tool that does not (e.g.
         // refresh_if_stale to maintain_database) is left in $arguments so the
         // key validation below rejects it as unknown.
+        // An id from an earlier session or a configuration can have the whole hash.
+        array_walk_recursive($arguments, static function (mixed &$value): void {
+            $value = is_string($value) ? StableId::short($value) : $value;
+        });
         [$response, $arguments] = ResponseOptions::take($name, $declared, $arguments);
         // On by default: an agent that has to ask for a fresh graph pays two
         // round trips to discover it needed one. RefreshPolicy is what makes

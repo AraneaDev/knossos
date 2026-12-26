@@ -73,10 +73,10 @@ final class ReviewReachEquivalenceTest extends KnossosTestCase
         SyntheticGraph::edge($pdo, $ids, 'edge:back', 'calls', 299, 150);
         // Ids a changed file's components resolve by, as a scan's do: one walk per component finds its component by id.
         $pdo->exec('PRAGMA foreign_keys = OFF');
-        $pdo->exec("UPDATE nodes SET id = 'symbol_' || substr(id, 6) WHERE id LIKE 'node:%'");
-        $pdo->exec("UPDATE edges SET source_id = 'symbol_' || substr(source_id, 6), target_id = 'symbol_' || substr(target_id, 6) WHERE source_id LIKE 'node:%'");
+        $pdo->exec("UPDATE nodes SET id = 'symbol_' || substr(id, -24) WHERE id LIKE 'node:%'");
+        $pdo->exec("UPDATE edges SET source_id = 'symbol_' || substr(source_id, -24), target_id = 'symbol_' || substr(target_id, -24) WHERE source_id LIKE 'node:%'");
         $pdo->exec('PRAGMA foreign_keys = ON');
-        $node = static fn(int $i): string => 'symbol_' . substr(SyntheticGraph::node($i), 5);
+        $node = static fn(int $i): string => 'symbol_' . substr(SyntheticGraph::node($i), -24);
         $billing = StableId::file($ids['project'], 'src/Billing.php');
         $repository->saveFile($billing, $ids['project'], 'src/Billing.php', hash('sha256', 'billing'), 40, 1, 'php', '0.1.0', $ids['scan']);
         $pdo->prepare("UPDATE nodes SET file_id = ? WHERE canonical_name = 'App\\InvoiceService' OR (canonical_name LIKE 'App\\Synthetic%' AND CAST(substr(canonical_name, -5) AS INTEGER) % 3 = 0)")->execute([$billing]);

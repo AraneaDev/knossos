@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Query\CreationBrief;
 
 use Knossos\Boundary\BoundaryReferences;
+use Knossos\Store\ProjectRepository;
 use PDO;
 
 /**
@@ -49,7 +50,7 @@ final readonly class Placement
         if ($best === null) {
             return ['boundary' => null, 'may_not_use' => []];
         }
-        $references = BoundaryReferences::fromRows($projectId, $rows);
+        $references = BoundaryReferences::fromRows(fn(): string => (new ProjectRepository($this->pdo))->seedOf($projectId), $rows);
         $denied = [];
         foreach ($policies as $policy) {
             $from = $policy['from_boundary'] ?? null;

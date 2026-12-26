@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Knossos\Boundary;
 
+use Closure;
 use InvalidArgumentException;
+use Knossos\Store\ProjectRepository;
 use Knossos\Store\StableId;
 use PDO;
 
@@ -35,19 +37,21 @@ final readonly class BoundaryReferences
         $statement = $pdo->prepare('SELECT id, name, source, matcher_json FROM boundaries WHERE project_id = :project ORDER BY id');
         $statement->execute(['project' => $projectId]);
 
-        return self::fromRows($projectId, $statement->fetchAll(PDO::FETCH_ASSOC));
+        return self::fromRows(static fn(): string => (new ProjectRepository($pdo))->seedOf($projectId), $statement->fetchAll(PDO::FETCH_ASSOC));
     }
 
     /**
      * The resolver over boundary rows as stored: `id`, `name`, `source` and `matcher_json`.
      *
+     * @param Closure(): string $seed the project's {@see StableId::seed()}, asked for only when a boundary had another name
      * @param iterable<array<string, mixed>> $rows
      */
-    public static function fromRows(string $projectId, iterable $rows): self
+    public static function fromRows(Closure $seed, iterable $rows): self
     {
         $names = [];
         $byName = [];
         $byFormer = [];
+        $hash = null;
         foreach ($rows as $row) {
             $id = (string) $row['id'];
             $names[$id] = (string) $row['name'];
@@ -59,7 +63,7 @@ final readonly class BoundaryReferences
                 // Only an inferred boundary is ever renamed, and its old id
                 // was derived from the name it had.
                 if (($row['source'] ?? null) === 'inferred') {
-                    $byFormer[StableId::boundary($projectId, $alias, 'inferred')][] = $id;
+                    $byFormer[StableId::boundary($hash ??= $seed(), $alias, 'inferred')][] = $id;
                 }
             }
         }
@@ -113,6 +117,8 @@ final readonly class BoundaryReferences
      */
     private function candidates(string $reference): array
     {
+        // A configuration can hold an id written down before ids were shortened.
+        $reference = StableId::short($reference);
         if (isset($this->names[$reference])) {
             return [$reference];
         }

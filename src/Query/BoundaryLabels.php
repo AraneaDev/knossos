@@ -6,6 +6,7 @@ namespace Knossos\Query;
 
 use Knossos\Boundary\BoundaryReferences;
 use Knossos\Store\ChunkedInQuery;
+use Knossos\Store\ProjectRepository;
 use Knossos\Store\SnapshotFacts;
 use PDO;
 
@@ -59,7 +60,7 @@ final readonly class BoundaryLabels
             $sources[(string) $row['id']] = (string) $row['source'];
         }
 
-        return new self($pdo, $ranks, $sources, BoundaryReferences::fromRows($projectId, $rows));
+        return new self($pdo, $ranks, $sources, BoundaryReferences::fromRows(static fn(): string => (new ProjectRepository($pdo))->seedOf($projectId), $rows));
     }
 
     /**

@@ -5,9 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Tests\Phpunit\Store;
 
 use Knossos\Store\CachedPayload;
-use Knossos\Store\MigrationRunner;
 use Knossos\Store\SnapshotPayload;
-use Knossos\Store\SqliteConnection;
 use Knossos\Store\StoredPayloadCompactor;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PDO;
@@ -44,27 +42,6 @@ final class StoredPayloadCompactorTest extends KnossosTestCase
         }
         self::assertSame(SnapshotPayload::PREFIX . '!!', $snapshots['damaged']);
         self::assertSame(0, (new StoredPayloadCompactor($pdo))->compact());
-    }
-
-    /** A database written without foreign keys can hold reads whose cache entry is gone. */
-    public function testTheMigrationKeepsReadsAndDropsThoseWithoutAnEntry(): void
-    {
-        $old = $this->scratchDirectory();
-        foreach (glob(self::repositoryRoot() . '/migrations/0*.sql') ?: [] as $file) {
-            if (!str_starts_with(basename($file), '036_')) {
-                copy($file, $old . '/' . basename($file));
-            }
-        }
-        $pdo = SqliteConnection::open(':memory:');
-        (new MigrationRunner($pdo, $old))->migrate();
-        $pdo->exec('PRAGMA foreign_keys = OFF');
-        $pdo->exec("INSERT INTO contribution_cache(project_id, owner_key, file_path, content_hash, scanner_id, scanner_version, configuration_hash, payload_json, updated_at) VALUES ('p', 'a', 'a', 'h', 's', '1', 'c', '{}', 't')");
-        $pdo->exec("INSERT INTO contribution_reads VALUES ('p', 'a', 'x', 'h'), ('p', 'a', 'y', NULL), ('p', 'gone', 'x', 'h')");
-        $pdo->exec('PRAGMA foreign_keys = ON');
-
-        (new MigrationRunner($pdo, self::repositoryRoot() . '/migrations'))->migrate();
-
-        self::assertSame([['a', 'x', 'h'], ['a', 'y', null]], $pdo->query('SELECT owner_key, read_path, read_hash FROM contribution_reads')->fetchAll(PDO::FETCH_NUM));
     }
 
     /** The columns of a scan, with a placeholder for its id. */

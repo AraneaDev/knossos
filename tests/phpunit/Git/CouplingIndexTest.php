@@ -10,6 +10,7 @@ use Knossos\Git\GitProcessRunner;
 use Knossos\Git\HistoryGeneration;
 use Knossos\Git\HistoryIndex;
 use Knossos\Query\RequestBudget;
+use Knossos\Store\StableId;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -30,6 +31,20 @@ final class CouplingIndexTest extends KnossosTestCase
         $this->git('init', '-q', '-b', 'main');
         // Publish multi-commit fixtures with the large-project chunk before testing pair eligibility.
         $this->index = new HistoryIndex(self::scratchPath('history'), [$this->repo], sourceFiles: 300);
+    }
+
+    /** The file is named after the project id, which was once its whole hash. */
+    public function testAFileNamedAfterTheFormerIdIsTakenOver(): void
+    {
+        $this->edit('A');
+        $former = StableId::seed('root:' . realpath($this->repo));
+        $this->index->refresh($former, $this->repo, self::budget());
+        self::assertFileExists($this->index->path($former));
+
+        $id = StableId::short($former);
+        self::assertSame('current', $this->index->refresh($id, $this->repo, self::budget())->state);
+        self::assertFileExists($this->index->path($id));
+        self::assertFileDoesNotExist($this->index->path($former));
     }
 
     public function testPairEligibleDenominators(): void

@@ -64,6 +64,17 @@ final readonly class MigrationRunner
         }
     }
 
+    /** The functions a migration can call where SQLite has none of its own. */
+    private function defineFunctions(): void
+    {
+        $define = [$this->pdo, 'createFunction'];
+        if (!is_callable($define)) {
+            // Before PHP 8.4, and on a plain PDO connection after it.
+            $define = [$this->pdo, 'sqliteCreateFunction'];
+        }
+        $define('knossos_cached', CachedPayload::encode(...), 1);
+    }
+
     /**
      * Apply the unrecorded migrations, with only the per-version write lock.
      *
@@ -71,6 +82,7 @@ final readonly class MigrationRunner
      */
     private function migrateUnlocked(): array
     {
+        $this->defineFunctions();
 
         $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS schema_migrations (' .

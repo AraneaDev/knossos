@@ -68,8 +68,31 @@ final readonly class MetricsWarmSpawner
         return $this->launch('warm-metrics', $projectId);
     }
 
+    /**
+     * Brings the database to this version's schema in the background, and says whether it started.
+     *
+     * Opening the database is what upgrades it. An upgrade that rewrites a
+     * large one takes minutes; left to the first command after an update it
+     * would run inside a session's hook, be stopped at the hook's time limit
+     * and start over in the next.
+     */
+    public function upgrade(): bool
+    {
+        return $this->launchCommand(['list-projects', '--limit=1']);
+    }
+
     /** Run either post-scan job with the same descriptor and session isolation. */
     public function launch(string $job, string $projectId): bool
+    {
+        return $this->launchCommand([$job, $projectId, '--foreground']);
+    }
+
+    /**
+     * Run one command of this installation on the database, detached.
+     *
+     * @param list<string> $arguments
+     */
+    private function launchCommand(array $arguments): bool
     {
         $setsid = self::firstExecutable(['/usr/bin/setsid', '/bin/setsid']);
         $shell = self::firstExecutable(['/bin/sh', '/usr/bin/sh']);
@@ -80,7 +103,7 @@ final readonly class MetricsWarmSpawner
         $command = [
             $shell, '-c', self::CLOSE_AND_RUN, 'knossos-warm',
             $setsid, '-f', ...($nice === null ? [] : [$nice, '-n', '10']),
-            PHP_BINARY, $this->installationRoot . '/bin/knossos', $job, $projectId, '--foreground', '--db=' . $this->databasePath,
+            PHP_BINARY, $this->installationRoot . '/bin/knossos', ...$arguments, '--db=' . $this->databasePath,
         ];
 
         return ($this->start ?? self::detach(...))($command);
