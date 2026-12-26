@@ -156,7 +156,7 @@ truncated. `bounds.visited_states` and `bounds.queued_states` say how far the
 search got. An empty `paths` list from a truncated search means none were found
 before that bound, not that none exist.
 
-![A route from ServeCommand::run to ResultEnvelope: two routes found, the strongest drawn as boxes down the pane with the call and its file and line on each hop](../images/claude-code/route.png)
+![A route from ServeCommand::run to ResultEnvelope: the route found, drawn as boxes down the pane with the call and its file and line on each hop](../images/claude-code/route.png)
 
 ## Dependency cycles
 
@@ -233,7 +233,7 @@ through an edge whose node no longer exists, which only a graph written before
 foreign keys were enforced can hold, lists the members it could load and is
 marked truncated with `missing_detail`.
 
-![The Cycles tab: a 9-member cycle inside Calls in the Rust worker drawn as a loop of boxes, an arrow from each member to the next and a return edge, and below it the list of all ten cycles, each within one type](../images/claude-code/cycles.png)
+![The Cycles tab: a 10-member cycle inside Calls in the Rust worker drawn as a loop of boxes, an arrow from each member to the next and a return edge, and below it the list of cycles, none between types and the largest within one type first](../images/claude-code/cycles.png)
 
 ## Architecture health
 

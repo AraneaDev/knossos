@@ -24,6 +24,7 @@ import overview from "./images/claude-code/overview.png";
 import overviewLight from "./images/claude-code/overview-light.png";
 import rings from "./images/claude-code/rings.png";
 import route from "./images/claude-code/route.png";
+import sessionCard from "./images/claude-code/session-card.png";
 import notes from "./images/claude-code/notes.png";
 import webClient from "./images/web-client/overview.png";
 </script>
@@ -45,6 +46,12 @@ Start with the blast radius, then follow a route to see why a caller appears. Kn
 
 <div class="kn-tiles">
 <div class="kn-tile">
+<h3 class="kn-tile-title"><span aria-hidden="true" class="glyph">±</span>This session</h3>
+<img loading="lazy" src="../website/.vitepress/theme/images/session-card.webp" :data-full="sessionCard" alt="The Overview after a turn: one method nothing uses under worse, a removed unused method under better, and the changed functions no test reaches">
+<p>What a session made worse and better, and the changed functions no test reaches, updated after each turn.</p>
+<a class="kn-more" href="./claude-code/pane/tabs#overview">The session card</a>
+</div>
+<div class="kn-tile">
 <h3 class="kn-tile-title"><span aria-hidden="true" class="glyph">◎</span>Blast radius</h3>
 <img loading="lazy" src="../website/.vitepress/theme/images/rings.webp" :data-full="rings" alt="ResultEnvelope's detail: its dependencies, and its blast radius as nested rings one, two and three or more hops out, with the tests that reach each ring">
 <p>What a change to one component reaches, ring by ring, and whether a test reaches each ring.</p>
@@ -52,13 +59,13 @@ Start with the blast radius, then follow a route to see why a caller appears. Kn
 </div>
 <div class="kn-tile">
 <h3 class="kn-tile-title"><span aria-hidden="true" class="glyph">→</span>Routes</h3>
-<img loading="lazy" src="../website/.vitepress/theme/images/route.webp" :data-full="route" alt="A route from ServeCommand::run to ResultEnvelope: two routes found, the strongest drawn as boxes down the pane with the call and its file and line on each hop">
+<img loading="lazy" src="../website/.vitepress/theme/images/route.webp" :data-full="route" alt="A route from ServeCommand::run to ResultEnvelope: the route found, drawn as boxes down the pane with the call and its file and line on each hop">
 <p>How one component reaches another, every hop with the file and line it is written at.</p>
 <a class="kn-more" href="./claude-code/pane/details#a-route-between-two-components">Routes between components</a>
 </div>
 <div class="kn-tile">
 <h3 class="kn-tile-title"><span aria-hidden="true" class="glyph">✎</span>Notes</h3>
-<img loading="lazy" src="../website/.vitepress/theme/images/notes.webp" :data-full="notes" alt="The Notes tab: 109 notes as a tree of the boundaries they live in, each in its colour with its count, the one holding the newest note open on its folders and notes, each with its author, first line and date">
+<img loading="lazy" src="../website/.vitepress/theme/images/notes.webp" :data-full="notes" alt="The Notes tab: 109 notes, the two whose component is gone listed first, then a tree of the boundaries they live in, each in its colour with its count, and the marked note in full below">
 <p>Facts you and the model keep about components, filed by where they live, with the ones that need you first.</p>
 <a class="kn-more" href="./claude-code/pane/notes">Notes on components</a>
 </div>

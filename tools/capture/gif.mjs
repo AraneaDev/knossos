@@ -4,9 +4,10 @@
  * comes out larger than the README can carry.
  */
 import { execFile } from "node:child_process";
-import { stat } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
+import { FRAME_MS } from "./shots.mjs";
 
 const run = promisify(execFile);
 
@@ -71,4 +72,17 @@ export async function buildGif(
     const mp4 = out.replace(/\.gif$/, ".mp4");
     await runFfmpeg(mp4Args(frames, fps, mp4));
     return { gif: out, bytes, mp4 };
+}
+
+/** The GIF's length from the frames it was built from, refused past the shot's `maxMs`. */
+export async function checkLength(dir, shot) {
+    const count = (await readdir(dir)).filter((f) =>
+        /^\d{5}\.png$/.test(f),
+    ).length;
+    const ms = count * FRAME_MS;
+    if (shot.maxMs !== undefined && ms > shot.maxMs)
+        throw new Error(
+            `the GIF plays ${(ms / 1000).toFixed(1)} s, past ${(shot.maxMs / 1000).toFixed(0)} s: shorten the holds in shots.mjs`,
+        );
+    return ms;
 }

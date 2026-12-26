@@ -22,13 +22,8 @@ import {
     socketPath,
     stopSession,
 } from "./session.mjs";
-import {
-    checkLength,
-    insertBefore,
-    playShot,
-    promptReady,
-    submit,
-} from "./shoot.mjs";
+import { checkLength } from "./gif.mjs";
+import { insertBefore, playShot, promptReady, submit } from "./shoot.mjs";
 import { defaultBranch, throwawayWorktree } from "./worktree.mjs";
 import { COMMAND_LIST, PROMPT } from "./shots.mjs";
 

@@ -16,18 +16,21 @@ import {
     STEP_HANDLERS,
 } from "./shoot.mjs";
 import {
-    marked,
-    markedRow,
+    CARD_FILLED,
+    CARD_PROMPT,
     COMMAND_LIST,
     COMMAND_LISTED,
-    NEVER_SHOWN,
     FILE_LOADED,
+    FIXTURE,
+    NEVER_SHOWN,
+    PLANT,
     RINGS_LOADED,
     SHOTS,
     STEP_KINDS,
     THIS_SESSION,
     WAIT_BUDGET_MS,
-    FIXTURE,
+    marked,
+    markedRow,
 } from "./shots.mjs";
 import { chromePath, outFor } from "./options.mjs";
 import { REPO } from "./worktree.mjs";
@@ -50,7 +53,9 @@ describe("SHOTS", () => {
     it("shoots the Issues tab by its key, on the over-budget rule the repository's budgets set", () => {
         const issues = TABS.find((t) => t.id === "issues");
         const shot = SHOTS.issues;
-        expect(shot.steps).toContainEqual({ do: "press", key: issues.hotkey });
+        expect(shot.steps).toContainEqual(
+            expect.objectContaining({ do: "press", key: issues.hotkey }),
+        );
         const wait = shot.steps.find(
             (s) => s.do === "wait" && s.fixture === "overBudget",
         );
@@ -66,6 +71,21 @@ describe("SHOTS", () => {
         );
         expect(shot.steps.at(-1)).toEqual({ do: "still", name: "issues" });
     });
+    it("starts the session card from files of its own, and names only those its turn may edit", () => {
+        const files = Object.keys(PLANT);
+        for (const file of files) expect(path.isAbsolute(file)).toBe(false);
+        const named = CARD_PROMPT.match(/\S+\.php/g);
+        expect(named).toHaveLength(2);
+        for (const file of named) expect(files).toContain(file);
+        expect(CARD_PROMPT).not.toMatch(new RegExp(CARD_FILLED, "m"));
+        expect("THIS SESSION\nworse  a\nbetter  b").toMatch(
+            new RegExp(CARD_FILLED, "m"),
+        );
+        expect("THIS SESSION\nworse  a").not.toMatch(
+            new RegExp(CARD_FILLED, "m"),
+        );
+    });
+
     it("gives every shot a terminal size and a theme Claude Code has", () => {
         for (const [, shot] of entries) {
             expect(shot.size).toHaveLength(2);

@@ -21,7 +21,7 @@ or repository configuration. See the
 [HTTP threat model](../operate/http-threat-model.md#git-subprocesses) for
 the exact hardening.
 
-![The Branch tab: a detached checkout four commits ahead of main, 14 things to look at, most of them new dependencies across boundaries, and what it changed by boundary with its lines and its reach](../images/claude-code/branch.png)
+![The Branch tab: a detached checkout nine commits ahead of main, 63 things to look at, new dependencies across boundaries first and then the hubs that grew, and what it changed by boundary with its lines and its dependents](../images/claude-code/branch.png)
 
 In Claude Code, the pane's Branch tab gives this review for the branch you are
 on, against main, at a glance.

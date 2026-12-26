@@ -17,7 +17,6 @@ import {
     copyFile,
     mkdir,
     mkdtemp,
-    readdir,
     readFile,
     rm,
     writeFile,
@@ -31,7 +30,7 @@ import { borderColumn, focusPane } from "./focus.mjs";
 import { framePage } from "./frame.mjs";
 import { outFor, parseArgs } from "./options.mjs";
 import { shootPage } from "./page.mjs";
-import { buildGif } from "./gif.mjs";
+import { buildGif, checkLength } from "./gif.mjs";
 import { renderPng } from "./render.mjs";
 import {
     createSession,
@@ -40,7 +39,8 @@ import {
     runCleanups,
 } from "./session.mjs";
 import { FIXTURE, FRAME_MS, NEVER_SHOWN, SHOTS, WAIT_MS } from "./shots.mjs";
-import { REPO, resetTree, stageGraph, throwawayWorktree } from "./worktree.mjs";
+import { withPlanted } from "./plant.mjs";
+import { REPO, stageGraph, throwawayWorktree } from "./worktree.mjs";
 
 export { parseArgs };
 
@@ -418,19 +418,6 @@ export async function submit(session, step, runStep, { attempts = 3 } = {}) {
     throw error;
 }
 
-/** The GIF's length from the frames it was built from, refused past the shot's `maxMs`. */
-export async function checkLength(dir, shot) {
-    const count = (await readdir(dir)).filter((f) =>
-        /^\d{5}\.png$/.test(f),
-    ).length;
-    const ms = count * FRAME_MS;
-    if (shot.maxMs !== undefined && ms > shot.maxMs)
-        throw new Error(
-            `the GIF plays ${(ms / 1000).toFixed(1)} s, past ${(shot.maxMs / 1000).toFixed(0)} s: shorten the holds in shots.mjs`,
-        );
-    return ms;
-}
-
 /** The frames a GIF may show: none with what NEVER_SHOWN matches. */
 export const shown = (frames) =>
     frames.filter((f) => !new RegExp(NEVER_SHOWN).test(plain(f)));
@@ -517,7 +504,6 @@ async function shootOne(name, shot, options) {
     const { worktree, stage, out, run: runDir, home, plugin } = options;
     const [cols, rows] = shot.size;
     const view = { cols, rows, theme: shot.theme };
-    await resetTree(worktree);
     if (shot.kind === "browser") return shootPage(name, shot, options);
     const session = await createSession({
         project: worktree,
@@ -582,14 +568,18 @@ export async function main(argv = process.argv.slice(2), shots = SHOTS) {
         for (const name of only) {
             // A failed shot does not cost the others the scan they share.
             try {
-                await shootOne(name, shots[name], {
+                const options = {
                     worktree,
                     stage,
                     out,
                     run: runDir,
                     home,
                     plugin,
-                });
+                };
+                const shot = shots[name];
+                await withPlanted(options, shot.plant, () =>
+                    shootOne(name, shot, options),
+                );
                 process.stdout.write(`${name} done\n`);
             } catch (error) {
                 failed += 1;

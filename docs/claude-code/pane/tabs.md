@@ -55,6 +55,8 @@ the graph as the session found it:
 - `wider`: components at least five more files, and a quarter more, came to
   depend on. That is reach, neither good nor bad.
 
+![The session card after a turn: one method nothing uses under worse, a removed unused method under better, and the changed functions no test reaches](../../images/claude-code/session-card.png)
+
 Each part shows a few lines and how many more there are. A finding whose code
 left the graph while a like one came (the same short name, the same file or the
 same length) counts as renamed or moved and is not listed. One you marked as
@@ -216,7 +218,7 @@ name and `q` asks Claude what its dependencies are for.
 
 ## Cycles
 
-![The Cycles tab: a 4-member cycle in the Python worker drawn as a loop of boxes, an arrow from each member to the next and a return edge, and below it the two cycles between types and the largest of those within one type](../../images/claude-code/cycles.png)
+![The Cycles tab: a 10-member cycle inside Calls in the Rust worker drawn as a loop of boxes, an arrow from each member to the next and a return edge, and below it the list of cycles, none between types and the largest within one type first](../../images/claude-code/cycles.png)
 
 **Cycle 1** draws the marked dependency cycle as a serpentine of boxes, one box
 per member: the first row left to right, the next right to left, an arrow from
@@ -248,7 +250,7 @@ cycle.
 
 ## Issues
 
-![The Issues tab on this repository: no policy violations or diagnostics, one test finding, the dead code candidates with their files, the complexity hotspots ranked by lines times dependents, and the line budget with no function over 127 lines](../../images/claude-code/issues.png)
+![The Issues tab on this repository: no policy violations, diagnostics, test findings or dead code, the complexity hotspots ranked by lines times dependents, the god classes, the long functions, and the line budget with no function over 127 lines](../../images/claude-code/issues.png)
 
 The Issues tab on this repository: a card per kind of finding, each headed by its count, and the complexity hotspots below them.
 
@@ -398,7 +400,7 @@ process the earlier ones read `outside`.
 
 ## Branch
 
-![The Branch tab: a detached checkout twelve commits ahead of main, two things to look at (a new dependency across boundaries and a hub that grew), and what it changed by boundary with its lines and its dependents](../../images/claude-code/branch.png)
+![The Branch tab: a detached checkout nine commits ahead of main, 63 things to look at, new dependencies across boundaries first and then the hubs that grew, and what it changed by boundary with its lines and its dependents](../../images/claude-code/branch.png)
 
 Branch answers two things at a glance: what this branch changed against its
 default branch, and whether it broke anything.

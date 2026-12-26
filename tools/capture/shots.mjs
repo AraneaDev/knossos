@@ -49,7 +49,7 @@ export const FIXTURE = {
     // A top hub: the class in src/Result/ResultEnvelope.php, at this place on the Hubs
     // tab (so one `j` fewer marks it). Its blast radius has three rings.
     hub: "ResultEnvelope",
-    hubRank: 8,
+    hubRank: 7,
     // Letters of the hub's name the finder is given; ResultEnvelope must be the first match.
     hubLetters: "ResultEnv",
     // A command that reaches the hub in a few hops: ServeCommand::run in src/Cli/Command/ServeCommand.php.
@@ -57,8 +57,8 @@ export const FIXTURE = {
     // The boundary pair the Boundaries tab marks first: the tests boundary of knossos.json and the
     // namespace boundary it depends on most.
     boundaryPair: "tests → Query",
-    // The first cycle's diagram title, drawn once the cycles have loaded: the largest cycle between types.
-    cycleDrawn: "CYCLE 1",
+    // A member of the largest cycle, drawn once the cycles have loaded: the Rust worker's, within one type.
+    cycleDrawn: "Calls::picked_element",
     // The Issues tab's Over budget rule: max_php_function_lines in maintainability-budgets.json.
     overBudget: "functions over 127 lines",
     // The small file the hero's turn edits, and the line the edit goes above.
@@ -232,6 +232,91 @@ export const THIS_SESSION = String.raw`scans\b.*\b[1-9]\d* this session`;
 /** The hero's one prompt. */
 export const PROMPT = `Add a one-line comment above the normalise function in ${FIXTURE.edited} saying what it does. Edit only that file and run nothing.`;
 
+/**
+ * What the session card's shot starts from: two classes, one with a
+ * method nothing uses, a script that uses the rest and a test. The unused
+ * method is not in the class that gets a new one: there it would read as renamed. Written into the worktree and scanned
+ * before the session begins, so the session finds them there.
+ */
+export const PLANT = {
+    "src/Invoice/Invoice.php": `<?php
+
+declare(strict_types=1);
+
+namespace Knossos\\Invoice;
+
+final class Invoice
+{
+    public function __construct(
+        private readonly string $number,
+        private readonly \\DateTimeImmutable $issuedAt,
+    ) {}
+
+    public function dueAt(): \\DateTimeImmutable
+    {
+        return $this->issuedAt->modify("+30 days");
+    }
+
+    public function title(): string
+    {
+        return "Invoice " . $this->number;
+    }
+}
+`,
+    "src/Invoice/InvoiceNumber.php": `<?php
+
+declare(strict_types=1);
+
+namespace Knossos\\Invoice;
+
+final class InvoiceNumber
+{
+    public static function next(string $last): string
+    {
+        return substr($last, 0, 5) . sprintf("%03d", (int) substr($last, 5) + 1);
+    }
+
+    public static function fromOldSystem(string $number): string
+    {
+        return "2025-" . str_pad($number, 3, "0", STR_PAD_LEFT);
+    }
+}
+`,
+    "tools/invoice-due.php": `<?php
+
+declare(strict_types=1);
+
+require __DIR__ . "/../vendor/autoload.php";
+
+$number = Knossos\\Invoice\\InvoiceNumber::next($argv[1]);
+$invoice = new Knossos\\Invoice\\Invoice($number, new DateTimeImmutable($argv[2]));
+echo $invoice->title(), " ", $invoice->dueAt()->format("Y-m-d"), "\\n";
+`,
+    "tests/phpunit/Invoice/InvoiceTest.php": `<?php
+
+declare(strict_types=1);
+
+namespace Knossos\\Tests\\Phpunit\\Invoice;
+
+use Knossos\\Invoice\\Invoice;
+use PHPUnit\\Framework\\TestCase;
+
+final class InvoiceTest extends TestCase
+{
+    public function testAnInvoiceIsDueAfterThirtyDays(): void
+    {
+        $invoice = new Invoice("2026-001", new \\DateTimeImmutable("2026-12-01"));
+
+        self::assertSame("2026-12-31", $invoice->dueAt()->format("Y-m-d"));
+    }
+}
+`,
+};
+
+/** The session card's one prompt: it takes the unused method out and leaves a new one nothing uses or tests yet. */
+export const CARD_PROMPT =
+    "Nothing uses the fromOldSystem method in src/Invoice/InvoiceNumber.php any more, I checked: remove it, and add a reminderText method to src/Invoice/Invoice.php that returns a one-line payment reminder. Edit only those two files and run nothing.";
+
 /** Both on screen, in either order: the Hubs list marked on `name`, and the detail beside it, drawn at its own height. */
 const hubBeside = (name) =>
     String.raw`^(?=[\s\S]*${marked(name)})(?=[\s\S]*DEPENDENCIES +used by)`;
@@ -249,6 +334,9 @@ const hubDetail = (theme) =>
         ],
         { size: SIZES.wide, theme },
     );
+
+/** The session card with something on both sides. */
+export const CARD_FILLED = String.raw`^(?=[\s\S]*THIS SESSION)(?=[\s\S]*\bworse\b)(?=[\s\S]*\bbetter\b)`;
 
 export const SHOTS = {
     hero: {
@@ -341,6 +429,32 @@ export const SHOTS = {
     overview: pane("overview", [
         wait("overview", String.raw`CROSS-BOUNDARY FLOWS`),
     ]),
+    // The Overview's session card after a turn that made one thing better and one worse.
+    "session-card": {
+        size: SIZES.doc,
+        theme: "dark",
+        plant: PLANT,
+        claude: ["--tools", "Read,Edit", "--permission-mode", "acceptEdits"],
+        steps: [
+            ...ready,
+            ...openPane(PANE[SIZES.doc[0]], false),
+            // The findings the session began with are kept as the first dashboard lands.
+            wait("overview", String.raw`CROSS-BOUNDARY FLOWS`),
+            hold(15000),
+            { do: "focus", prompt: true },
+            {
+                do: "submit",
+                expect: CARD_PROMPT,
+                steps: [{ do: "type", text: CARD_PROMPT }],
+            },
+            wait("card filled", CARD_FILLED, { timeoutMs: 300000 }),
+            wait("turn over", String.raw`esc to interrupt`, {
+                absent: true,
+                timeoutMs: 180000,
+            }),
+            still("session-card"),
+        ],
+    },
     "overview-light": pane(
         "overview-light",
         [wait("overview", String.raw`CROSS-BOUNDARY FLOWS`)],
@@ -349,11 +463,11 @@ export const SHOTS = {
     "hubs-detail": hubDetail("dark"),
     "hubs-detail-light": hubDetail("light"),
     cycles: pane("cycles", [
-        press("4"),
+        press("4", String.raw`ALL CYCLES|CYCLES +largest`),
         wait("cycle drawn", lit(FIXTURE.cycleDrawn), { fixture: "cycleDrawn" }),
     ]),
     boundaries: pane("boundaries", [
-        press("3"),
+        press("3", String.raw`BOUNDARY +COMPS`),
         wait("boundaries", lit(FIXTURE.boundaryPair), {
             fixture: "boundaryPair",
         }),
@@ -361,7 +475,7 @@ export const SHOTS = {
     branch: pane(
         "branch",
         [
-            press("7"),
+            press("7", String.raw`⎇ `),
             // Not the head card's title: it is drawn while the comparison still loads. The verdict is drawn with it.
             wait("branch", String.raw`✓ no new cycles|\d+ things? to look at`, {
                 timeoutMs: 60000,
@@ -370,15 +484,15 @@ export const SHOTS = {
         { size: SIZES.wide, base: true },
     ),
     issues: pane("issues", [
-        press("5"),
+        press("5", String.raw`POLICY VIOLATIONS`),
         wait("over budget", lit(FIXTURE.overBudget), { fixture: "overBudget" }),
     ]),
     churn: pane("churn", [
-        press("8"),
+        press("8", String.raw`CHURN`),
         wait("churn", String.raw`CHURN HOTSPOTS`),
     ]),
     notes: pane("notes", [
-        press("9"),
+        press("9", String.raw`NOTES`),
         wait("notes", String.raw`[1-9][\d,]* notes?\b`),
     ]),
     finder: pane("finder", find(FIXTURE.hubLetters, "hub")),
