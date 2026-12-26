@@ -61,6 +61,7 @@ final readonly class DeadCodeAnalysis extends AbstractArchitectureQueryService
         // is no candidate, so its degrees were not read with the chunk, and
         // each was read alone: read them all at once instead.
         $facts->degrees(array_values(array_unique(array_filter(array_column($inheritance, 'declaring_type')))));
+        $generated = GeneratedFiles::of($this->pdo, $projectId);
         $excluded = [
             'inherited' => 0,
             'contracts' => 0,
@@ -71,6 +72,7 @@ final readonly class DeadCodeAnalysis extends AbstractArchitectureQueryService
             'annotated_false_positives' => 0,
             'annotated_intentional' => 0,
             'test_support' => 0,
+            'generated' => 0,
         ];
         $suppressions = $facts->deadCodeSuppressions();
         $annotationsByName = $facts->componentAnnotations();
@@ -117,6 +119,11 @@ final readonly class DeadCodeAnalysis extends AbstractArchitectureQueryService
             // tooling for the tests, not product code they alone still call.
             if ($reachability === 'test_only' && $facts->outsideSourceRoots((string) ($candidate['row']['relative_path'] ?? ''))) {
                 ++$excluded['test_support'];
+                continue;
+            }
+            // Asked last: it opens the file, and few candidates are left here.
+            if ($exclusion === null && $generated->has($candidate['row']['relative_path'] ?? null)) {
+                ++$excluded['generated'];
                 continue;
             }
             [$confidence, $reason, $code] = DeadCodeConfidence::confidenceAndReason($candidate, $reachability, $context, $facts);
