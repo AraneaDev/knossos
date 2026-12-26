@@ -15,7 +15,7 @@ export type { AllowRoot, Claim, BoundaryRef, ComponentDetail, Dashboard, FanIn, 
 // `parse` answer null, and the pane drops the envelope.
 // `no-binary` is the wrapper's own answer when there is nothing to run; every envelope may be it.
 const BRIEF = new Set(['ok', 'not-allowed', 'missing', 'unscanned', 'scan-failed', 'error', 'no-binary'])
-const DASH = new Set(['ok', 'unscanned', 'error', 'no-binary'])
+export const DASH = new Set(['ok', 'unscanned', 'error', 'no-binary'])
 
 const BRIEF_ARRAYS = ['changed_files', 'added_files', 'deleted_files', 'tests']
 const BRIEF_OBJECTS = ['policy']
@@ -38,7 +38,8 @@ const ACTIVE = new Set(['ok', 'none', 'error', 'no-binary'])
 
 const isObject = (v: unknown): boolean => typeof v === 'object' && v !== null && !Array.isArray(v)
 
-function parse(
+/** The wrapper's stdout as an answer with one of `statuses`, its `arrays` and `objects` present when `ok`; null for anything else. */
+export function parse(
   stdout: string,
   statuses: Set<string>,
   arrays: string[],

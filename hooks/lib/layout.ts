@@ -241,7 +241,7 @@ function overviewArrangement(input: PaneInput, selected: number, tier: Tier): Ar
   const data = input.overview
   const session = input.changes.files.length > 0 ? 1 : 0
   const tiles = input.stats.length > 0 ? [tilesBlock(input.stats, tier)] : []
-  const sessionCard = sessionBlock(input.changes, input.lookAt, selected, input.host)
+  const sessionCard = sessionBlock(input.changes, input.lookAt, selected, input.host, input.verdict ?? null)
   const composition = compositionBlock(data)
   const concentration = concentrationBlock(data, selected, session)
   const health = healthBlock(data)

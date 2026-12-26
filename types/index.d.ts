@@ -783,6 +783,44 @@ export type SessionChanges = Partial<PaneFacts> & {
 }
 
 /**
+ * One thing a session changed about the graph's findings: its `type`, what
+ * became of it (`change`), and where. A cycle names its `members`; a
+ * component more files came to depend on, and a cycle, the `files` involved.
+ * `removed` when the code went rather than what was wrong with it.
+ */
+export type VerdictLine = {
+  type: 'cycle' | 'boundary' | 'god' | 'long' | 'dead' | 'dependents'
+  change: 'new' | 'grew' | 'gone' | 'shrank'
+  name: string
+  path: string | null
+  line: number | null
+  from?: number
+  to?: number
+  members?: string[]
+  files?: string[]
+  removed?: boolean
+}
+
+/**
+ * The `session-verdict` subcommand's answer: what got worse and better since
+ * the session's start (`since`), whose findings were kept at `began`
+ * (seconds). `untested` is null when git could not say what changed;
+ * `partial` names the lists that were cut short and so not compared.
+ */
+export type SessionVerdict = Partial<PaneFacts> & {
+  status: 'ok' | 'unscanned' | 'error' | 'no-binary'
+  since: string
+  snapshot_id: string | null
+  began: number | null
+  worse: VerdictLine[]
+  better: VerdictLine[]
+  reach: VerdictLine[]
+  untested: { name: string; path: string; line: number }[] | null
+  totals: { worse: number; better: number; reach: number; untested: number }
+  partial: string[]
+}
+
+/**
  * The `session-changes` subcommand's answer: every file a recorded scan
  * changed since the session's first snapshot, as the graph holds it now, with
  * its dependents and boundaries, and the tests that reach them. `complete`
@@ -1035,6 +1073,8 @@ declare module 'claude-code' {
       live: LiveState
       /** What the scan ledger says changed since the session began, as last read; null before the first read. */
       sessionLedger: SessionLedger | null
+      /** What the session made worse and better, as of the last turn that changed code; null until read. */
+      sessionVerdict: SessionVerdict | null
       /** The snapshot the graph was at when the session began: what `session-changes` reads since. */
       sessionStart: string | null
       /** When the session began (milliseconds), as its stored baseline says; null until read. */

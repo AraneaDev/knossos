@@ -87,7 +87,7 @@ final class OperationKindsTest extends KnossosTestCase
         ['pane', 'PaneCommands', 'hooks/lib/envelopes.ts', 'Query/PaneCommands', 'projection',
             'turn-brief pane-page dashboard dashboard-stored component-detail file-detail file-context churn blast-radius path-between notes'],
         ['pane', 'PaneCommands', 'hooks/lib/envelopes.ts', 'Cli/BriefCommand', 'projection', 'session-changes boundary-couplings graph-search branch-diff'],
-        ['pane', 'PaneCommands', 'hooks/lib/envelopes.ts', 'Query/Verdict/SessionVerdictService', 'projection', 'session-verdict'],
+        ['pane', 'PaneCommands', 'hooks/lib/verdict.ts', 'Query/Verdict/SessionVerdictService', 'projection', 'session-verdict'],
         ['pane', 'PaneCommands', 'hooks/lib/envelopes.ts', 'Cli/BriefCommand', 'lifecycle', 'rescan'],
         ['pane', 'PaneCommands', 'hooks/lib/envelopes.ts', 'Query/PaneCommands', 'administration', 'annotate note-adopt note-move note-check note-confirm'],
         ['pane', 'PaneCommands', 'hooks/lib/envelopes.ts', 'Query/PaneNotesTransfer', 'administration', 'notes-export notes-import'],

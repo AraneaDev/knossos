@@ -55,6 +55,7 @@ function fakePort(cells: Record<string, unknown> = {}, answer: (argv: string[]) 
         sessionRoot: null,
         live: LIVE_OFF,
         sessionLedger: null,
+        sessionVerdict: null,
         sessionStart: null,
         sessionBegan: null,
         sessionEdits: [],

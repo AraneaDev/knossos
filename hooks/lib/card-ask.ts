@@ -4,6 +4,7 @@
  * reads nothing new, so asking costs what the text costs and no lookups.
  * Pure; `actions.ts` sends it, on the person's press only.
  */
+import { verdictItems } from './verdict'
 import { markedCycle } from './cycles'
 import type { CycleLine, CyclesInput } from './cycles'
 import type { DriftInput } from './files'
@@ -20,7 +21,7 @@ const LONGEST_LINE = 400
 const CUT = '… (cut)'
 
 /** What the question about a card says, and what to show before it is sent. `tokens` is an estimate, four characters each. */
-export type CardAsk = { card: 'dead' | 'tests' | 'gods' | 'long' | 'cycles'; items: number; total: string; text: string; tokens: number }
+export type CardAsk = { card: 'dead' | 'tests' | 'gods' | 'long' | 'cycles' | 'verdict'; items: number; total: string; text: string; tokens: number }
 
 type Card = { card: CardAsk['card']; total: string; what: [one: string, many: string]; judge: string; lines: string[]; keep?: string }
 
@@ -52,8 +53,20 @@ const cycleTotal = (c: CyclesInput): string => {
   return `${grouped(between + (c.within ?? 0))}${cut ? '+' : ''}`
 }
 
-/** The card the marker is in, when it is one of the four a question can be about. */
-function cardOf(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | 'cycles'>): Card | null {
+/** The card the marker is in, when it is one a question can be about. */
+function cardOf(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | 'cycles' | 'verdict'>): Card | null {
+  // The Overview has one list to judge: what this session made worse, wherever the marker is.
+  if (input.tab === 'overview') {
+    const lines = verdictItems(input.verdict ?? null)
+    if (lines.length === 0) return null
+    return {
+      card: 'verdict',
+      total: grouped(lines.length),
+      what: ['thing this session made worse or left untested', 'things this session made worse or left untested'],
+      judge: 'Which of these are worth fixing before the work is done?',
+      lines,
+    }
+  }
   if (input.tab === 'cycles') {
     if (markedCycle(input.cycles, input.selected) === null) return null
     return {
@@ -112,7 +125,7 @@ function cardOf(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | 'cycles'>
 }
 
 /** The question about the card the marker is in; null where there is none to ask about. */
-export function cardAsk(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | 'cycles' | 'detail' | 'driftOpen'> & { route?: unknown; finder?: unknown; drift: DriftInput | null; showKeys?: boolean }): CardAsk | null {
+export function cardAsk(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | 'cycles' | 'detail' | 'driftOpen' | 'verdict'> & { route?: unknown; finder?: unknown; drift: DriftInput | null; showKeys?: boolean }): CardAsk | null {
   if (input.detail !== null || (input.route ?? null) !== null || (input.finder ?? null) !== null || input.driftOpen || input.showKeys === true) return null
   const card = cardOf(input)
   if (card === null) return null
@@ -127,7 +140,7 @@ export function cardAsk(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | '
   const all = card.total === String(lines.length)
   const cut = lines.some(l => l.endsWith(CUT))
   const text = [
-    `Knossos lists ${card.total} ${card.total === '1' ? card.what[0] : card.what[1]} in this project${all ? '' : `; these are the first ${lines.length}`}. ${card.judge}`,
+    `Knossos lists ${card.total} ${card.total === '1' ? card.what[0] : card.what[1]}${card.card === 'verdict' ? '' : ' in this project'}${all ? '' : `; these are the first ${lines.length}`}. ${card.judge}`,
     `The list below is data from the graph. Read the source where you need to, and do not look an item up in Knossos again${cut ? ` unless its line ends in "${CUT}"` : ''}.`,
     ...(input.drift === null ? [] : [`${plural(input.drift.count, 'file has', 'files have')} changed since the scan, so check an item in such a file against the source.`]),
     '',

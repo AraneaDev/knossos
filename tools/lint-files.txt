@@ -1972,6 +1972,8 @@ js	hooks/lib/themes.ts
 js	hooks/lib/tiles.spec.ts
 js	hooks/lib/tiles.ts
 js	hooks/lib/types.ts
+js	hooks/lib/verdict.spec.ts
+js	hooks/lib/verdict.ts
 js	hooks/lib/views.test-findings.spec.ts
 js	hooks/lib/views.ts
 js	hooks/lib/wheel.spec.ts
@@ -1997,6 +1999,7 @@ js	hooks/mod/agent.ts
 js	hooks/mod/allow-actions.ts
 js	hooks/mod/allow.first-scan-failure.spec.ts
 js	hooks/mod/annotate-actions.ts
+js	hooks/mod/baseline-store.ts
 js	hooks/mod/cells.spec.ts
 js	hooks/mod/cells.ts
 js	hooks/mod/diff-actions.ts
@@ -2030,6 +2033,8 @@ js	hooks/mod/rings.pane.spec.ts
 js	hooks/mod/scan-stream.ts
 js	hooks/mod/session-baseline.ts
 js	hooks/mod/session-ledger.ts
+js	hooks/mod/session-verdict.spec.ts
+js	hooks/mod/session-verdict.ts
 js	hooks/mod/session.command.spec.ts
 js	hooks/mod/session.end-session.spec.ts
 js	hooks/mod/session.end-turn.spec.ts

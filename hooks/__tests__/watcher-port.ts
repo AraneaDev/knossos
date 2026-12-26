@@ -56,6 +56,7 @@ export function fakePort(initial: Record<string, unknown> = {}, answers: Record<
         dashboard: dashboard(),
         live: LIVE_OFF,
         sessionLedger: null,
+        sessionVerdict: null,
         sessionStart: null,
         sessionScans: [],
         untestedOnly: false,

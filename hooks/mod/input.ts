@@ -4,6 +4,8 @@
  * rows the selection walks. Plain TypeScript, so a host without the engine's
  * bundler can load it.
  */
+import { verdictInput } from '../lib/verdict'
+import { verdictStart } from './session-verdict'
 import type { RenderSurface } from 'claude-code'
 
 import { diffView } from '../lib/diff'
@@ -68,10 +70,11 @@ export async function currentInput(io: Port, terminal: boolean): Promise<PaneInp
   const side = peeked === null ? null : peeked.shown.file === true ? fileDetailInput(peeked.shown, peeked.detail, d.project_root, huesOf(d)) : detailInput(peeked.shown, peeked.detail, d.project_root)
   if (side !== null && peeked !== null) side.diff = diffView(peeked.shown, await io.state.fileDiff.read(), await io.state.sessionRev.read(), null, host)
   const session = await shownChanges(io, d.project_root)
+  const verdict = verdictInput(await io.state.sessionVerdict.read(), session, (await verdictStart(io))?.start ?? null, await io.state.sessionBegan.read())
   const pythons = await presentPythons(io, d.project_root, Object.keys(session.tests))
   const refresh = await io.state.refresh.read()
   const now = await io.clock.now()
-  const input = paneInput({ dashboard: d, brief: await io.state.brief.read(), refresh, rescan: await io.state.rescan.read(), view: v, now, terminal, detail: shown, allow: await io.state.allow.read(), session, sessionRoot: await io.state.sessionRoot.read(), pythons, live: await io.state.live.read(), extras, peek: side })
+  const input = paneInput({ dashboard: d, brief: await io.state.brief.read(), refresh, rescan: await io.state.rescan.read(), view: v, now, terminal, detail: shown, allow: await io.state.allow.read(), session, sessionRoot: await io.state.sessionRoot.read(), pythons, live: await io.state.live.read(), extras: { ...extras, verdict }, peek: side })
   if (refresh.upgrade || input.showKeys) return input
 
   // Select the same subject as the visible card. A different cached read cannot offer a working retry.

@@ -10,7 +10,8 @@ import { noGraphOf } from '../lib/empty-state'
 import { paneStatus } from '../lib/pane-status'
 import { SingleFlight } from '../lib/scheduler'
 import { declaredOf, huesOf } from '../lib/palette'
-import { currentSession, peekKey, refreshDashboard, request, showComponent, showStored } from './loaders'
+import { currentSession } from './baseline-store'
+import { peekKey, refreshDashboard, request, showComponent, showStored } from './loaders'
 import { readGitHead, settleBaseline } from './session-baseline'
 import { startDeliberately } from './start'
 import { parseAutostart, parseAutostartError } from '../lib/envelopes'
@@ -302,6 +303,7 @@ export async function endSession(io: Port, reason: string, sessionId: string): P
   mod.session.headAsked = false
   io.clock.after(0, () => void settleBaseline(io).catch(() => undefined))
   await io.state.sessionLedger.update(() => null)
+  await io.state.sessionVerdict.update(() => null)
   await io.state.changes.update(() => NO_CHANGES)
 }
 

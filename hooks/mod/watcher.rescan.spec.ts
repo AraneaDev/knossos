@@ -330,6 +330,7 @@ describe('requestRescan', () => {
                 port.values.set('brief', null)
                 port.values.set('allow', { phase: 'idle', root: null })
                 port.values.set('sessionStart', 's1')
+                port.values.set('sessionVerdict', null)
                 port.values.set('view', { tab: 'hubs', inspect: null })
                 mod.session.snapshot = 's1'
                 if (wait === 'initial') port.values.set('live', { phase: 'scanning' })
@@ -346,7 +347,7 @@ describe('requestRescan', () => {
                 expect(await refreshDashboard(port.io)).toBe(true)
                 await port.advance(1_000)
                 expect(port.values.get('rescan')).toEqual({ phase: 'idle', reason: null })
-                expect(port.runs).toEqual(wait === 'initial' ? ['dashboard'] : ['scan', 'dashboard'])
+                expect(port.runs).toEqual(wait === 'initial' ? ['dashboard', 'session-verdict'] : ['scan', 'dashboard', 'session-verdict'])
             })
 
             it('a press starts no scan of its own, and ends idle once that scan lands', async () => {

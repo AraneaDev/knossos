@@ -177,6 +177,9 @@ export function initialLoads() {
     dashboardMisses: 0,
     /** Reads of the changes since the session began, one at a time, a request during one coalescing into one more. */
     ledgerFlight: null as SingleFlight | null,
+    verdictFlight: null as SingleFlight | null,
+    /** What the verdict was last asked for: its start, and on the web the graph with it. */
+    verdictAsked: null as string | null,
     /**
      * Component lookups in flight, by snapshot and name: a press while one runs
      * starts no second. Checked and set with no await between, so two presses

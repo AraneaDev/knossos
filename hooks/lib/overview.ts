@@ -44,6 +44,8 @@ import { NOTE, PLACE, REACH, mark } from './marks'
 import { apart, bodyLine, bodyRow, bodyText, GUTTER, PART_GAP, toBody, blankRow } from './spacing'
 import { countsLine } from './notes-view'
 import { baselineWords } from './baseline'
+import { hasLines, verdictRows } from './verdict'
+import type { VerdictInput } from './verdict'
 
 /** One part of a whole: its label, how many, and how its share of the bar is drawn (a glyph in a colour). */
 export type Part = { label: string; value: number; glyph: string; colour: string }
@@ -519,15 +521,17 @@ export function flowsBlock(data: OverviewData, hues: Hues, selected: number, off
 /**
  * This session, in brief: its scans as a timeline, what it touched (files,
  * their dependents, the tests that reach them, or a warning that none do),
+ * what it made worse and better (see `verdict.ts`),
  * and the way to Changes, which the marker walks first; `t` copies the test
  * command. Before anything changed, one line.
  */
-export function sessionBlock(changes: ChangesInput, look: LookAt | null, selected: number, host?: 'web'): Block {
+export function sessionBlock(changes: ChangesInput, look: LookAt | null, selected: number, host?: 'web', verdict: VerdictInput | null = null): Block {
   return {
     key: 'session',
     make: (columns): Section => {
       const section = (body: Row[]): Section => ({ key: 'session', title: baselineWords(host).card, body, ...(body.length === 0 ? { empty: 'nothing changed yet' } : {}) })
-      if (changes.files.length === 0) return section([])
+      // Findings can move without a file the pane knows of, such as before the ledger is read: those are said, a quiet verdict is not.
+      if (changes.files.length === 0) return section(hasLines(verdict) ? verdictRows(verdict, columns) : [])
       const body: Row[] = []
       const timeline = timelineRow(changes, columns)
       if (timeline !== null) body.push(timeline)
@@ -544,7 +548,7 @@ export function sessionBlock(changes: ChangesInput, look: LookAt | null, selecte
         // Of them, the files no test reaches at all: what a change leaves unchecked.
         ...(tests > 0 && changes.untested > 0 ? [[{ text: '· ', dim: true }, warned(`${REACH.untested.glyph} ${untestedText(changes.untested)}`)]] : []),
       ]
-      body.push(...wrapGroups('session-said', said, columns, 1, GUTTER))
+      body.push(...wrapGroups('session-said', said, columns, 1, GUTTER), ...verdictRows(verdict, columns))
       const open: Segment[] = [button('row:0', 'Changes'), apart(), { text: 'every file, its dependents and its tests', dim: true }]
       const copy: Segment[] = look?.command ? [button('tests', 'copy test command', 't')] : []
       const room = columns - GUTTER - open.reduce((n, s) => n + cells(s.text), 0) - copy.reduce((n, s) => n + cells(s.text), 0)

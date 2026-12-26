@@ -53,6 +53,7 @@ function fakePort(initial: Record<string, unknown>, opts: { open?: boolean; clos
         sessionRoot: null,
         live: LIVE_OFF,
         sessionLedger: null,
+        sessionVerdict: null,
         sessionStart: null,
         sessionBegan: null,
         sessionEdits: [],
