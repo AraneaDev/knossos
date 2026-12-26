@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Tests\Phpunit\Query;
 
 use Knossos\Query\ArchitectureQueryService;
+use Knossos\Store\StableId;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PDO;
 use PDOStatement;
@@ -32,13 +33,19 @@ final class HubRankingPlanTest extends KnossosTestCase
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
         $project = $ids['project'];
+        // A second edge, so that a limit of one cuts the walk.
+        [$source, $target] = $pdo->query("SELECT source_id, target_id FROM edges WHERE kind = 'calls'")->fetch(PDO::FETCH_NUM);
+        $repository->saveEdge(StableId::edge($project, 'references', $source, $target, 'second'), $project, 'references', $source, $target, $ids['file'], 1, 1, 'ast', 'certain', [], 'php:file:src/Checkout.php', $ids['scan']);
         $repository->completeScan($project, $ids['scan']);
 
         $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [RecordingStatement::class]);
         RecordingStatement::drain();
         try {
             $queries = ArchitectureQueryService::forDatabase($pdo)->services()->healthQueries;
+            // Read in one pass, ranked in SQL, and a pass cut by its edges, which takes the degrees from SQL after it.
             $queries->architectureHealth($project, limit: 10);
+            $queries->architectureHealth($project, limit: 10, maxNodes: 1);
+            $queries->architectureHealth($project, limit: 10, maxEdges: 1);
             $queries->hubRanking($project);
         } finally {
             $pdo->setAttribute(PDO::ATTR_STATEMENT_CLASS, [PDOStatement::class]);
@@ -47,7 +54,7 @@ final class HubRankingPlanTest extends KnossosTestCase
         $planned = 0;
         $rowReads = [];
         foreach (RecordingStatement::drain() as [$sql, $params]) {
-            $degrees = str_contains($sql, 'COUNT(*) AS degree FROM');
+            $degrees = str_contains($sql, 'COUNT(*) AS degree FROM') || preg_match('/^SELECT (source|target)_id, COUNT\(\*\) FROM edges/', $sql) === 1;
             $memberships = str_contains($sql, 'SELECT bm.node_id, b.id FROM boundary_memberships bm');
             if (!$degrees && !$memberships) {
                 continue;
@@ -62,9 +69,9 @@ final class HubRankingPlanTest extends KnossosTestCase
             }
         }
 
-        // The slice's degrees, its memberships, and the brief's ranking.
+        // Three reads of the memberships, the slice's degrees, the cut pass's two counts, and the brief's ranking.
         assertNotSame(0, $planned, 'No hub ranking statement ran, so this test checked nothing.');
-        assertSame(3, $planned);
+        assertSame(7, $planned);
         assertSame([], $rowReads);
     }
 }

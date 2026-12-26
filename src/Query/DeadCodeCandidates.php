@@ -45,9 +45,10 @@ final readonly class DeadCodeCandidates extends AbstractArchitectureQueryService
      * exhausted PHP's default memory on a project of 50,000 of them.
      *
      * @param list<string> $edgeKinds
+     * @param array<string, 'unreferenced'|'test_only'>|null $reachability what {@see self::reachability()} would find, from a caller that read every edge already; null searches for it
      * @return array{candidates: list<array<string, mixed>>, total: int, test_only: int, probable: int, untyped_receiver: int, excluded: array<string, int>, convention_excluded: int, truncated: bool}
      */
-    public function find(string $projectId, array $edgeKinds, int $minConfidenceRank, bool $includeTests, int $deadline, string $confidence, int $offset, int $limit, ?string $pathPrefix = null, bool $includeAnnotated = false, bool $includeExamples = false, bool $includeUntypedReceiver = false): array
+    public function find(string $projectId, array $edgeKinds, int $minConfidenceRank, bool $includeTests, int $deadline, string $confidence, int $offset, int $limit, ?string $pathPrefix = null, bool $includeAnnotated = false, bool $includeExamples = false, bool $includeUntypedReceiver = false, ?array $reachability = null): array
     {
         $found = [
             'kept' => ['unreferenced' => [], 'test_only' => [], 'untyped_unreferenced' => [], 'untyped_test_only' => []],
@@ -57,7 +58,7 @@ final readonly class DeadCodeCandidates extends AbstractArchitectureQueryService
             'include_examples' => $includeExamples, 'example_excluded' => 0,
             'include_untyped_receiver' => $includeUntypedReceiver,
         ];
-        $this->search($projectId, $edgeKinds, $minConfidenceRank, $includeTests, $deadline, $found);
+        $this->search($projectId, $edgeKinds, $minConfidenceRank, $includeTests, $deadline, $found, $reachability);
         $page = [];
         foreach ($found['kept'] as $kept) {
             $page = [...$page, ...self::ordered($kept)];
@@ -73,32 +74,20 @@ final readonly class DeadCodeCandidates extends AbstractArchitectureQueryService
     }
 
     /**
-     * Both searches and the classification of what they found, into `$found`,
-     * until the deadline passes.
+     * The classification of what the searches found, or were given, into
+     * `$found`, until the deadline passes.
      *
      * @param list<string> $edgeKinds
      * @param array<string, mixed> $found
+     * @param array<string, 'unreferenced'|'test_only'>|null $reachability
      */
-    private function search(string $projectId, array $edgeKinds, int $minConfidenceRank, bool $includeTests, int $deadline, array &$found): void
+    private function search(string $projectId, array $edgeKinds, int $minConfidenceRank, bool $includeTests, int $deadline, array &$found, ?array $reachability): void
     {
-        if ($this->now() > $deadline) {
+        $reachability = $this->now() > $deadline ? null : $reachability ?? $this->reachability($projectId, $edgeKinds, $minConfidenceRank, $includeTests, $deadline);
+        if ($reachability === null) {
             $found['truncated'] = true;
 
             return;
-        }
-        $reachability = [];
-        foreach ($this->unreferencedIds($projectId, $edgeKinds, $minConfidenceRank) as $id) {
-            $reachability[$id] = 'unreferenced';
-        }
-        if (!$includeTests) {
-            if ($this->now() > $deadline) {
-                $found['truncated'] = true;
-
-                return;
-            }
-            foreach ($this->testOnlyIds($projectId, $edgeKinds, $minConfidenceRank) as $id) {
-                $reachability[$id] = 'test_only';
-            }
         }
         $facts = new CandidateGraphFacts($this->pdo, $projectId, $edgeKinds, $minConfidenceRank);
         $analysis = new DeadCodeAnalysis($this->pdo, $this->clock);
@@ -232,6 +221,24 @@ final readonly class DeadCodeCandidates extends AbstractArchitectureQueryService
         foreach ($classified['excluded'] as $reason => $count) {
             $found['excluded'][$reason] = ($found['excluded'][$reason] ?? 0) + $count;
         }
+    }
+
+    /**
+     * The nodes to classify, in canonical-name order within each class: those
+     * nothing refers to, then, unless tests count as use, those only tests and
+     * examples do. Null when the deadline passes between the two searches.
+     *
+     * @param list<string> $edgeKinds
+     * @return array<string, 'unreferenced'|'test_only'>|null
+     */
+    public function reachability(string $projectId, array $edgeKinds, int $minConfidenceRank, bool $includeTests, int $deadline): ?array
+    {
+        $unreferenced = array_fill_keys($this->unreferencedIds($projectId, $edgeKinds, $minConfidenceRank), 'unreferenced');
+        if ($includeTests) {
+            return $unreferenced;
+        }
+
+        return $this->now() > $deadline ? null : $unreferenced + array_fill_keys($this->testOnlyIds($projectId, $edgeKinds, $minConfidenceRank), 'test_only');
     }
 
     /**

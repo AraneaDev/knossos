@@ -10,12 +10,9 @@ use Knossos\Query\GodClasses\GodClassReport;
 use Knossos\Result\Answer;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Result\ResultFactory;
-use Knossos\Scanner\Protocol\ConfidenceRank;
-use Knossos\Store\EdgeQueries;
 use Knossos\Store\EnrichedFacts;
 use Knossos\Store\SnapshotFacts;
 use PDO;
-use PDOStatement;
 
 /**
  * Where to look first: hubs, static hotspots, and unreferenced-code candidates.
@@ -42,6 +39,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
 
     private DependencyCycleQuery $cycles;
     private DeadCodeCandidates $candidates;
+    private HealthSlice $slices;
 
     private GodClassReport $godClasses;
 
@@ -57,6 +55,7 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         parent::__construct($pdo, $clock, $budget);
         $this->cycles = $cycles ?? new DependencyCycleQuery($pdo, $clock);
         $this->candidates = $candidates ?? new DeadCodeCandidates($pdo, $clock);
+        $this->slices = new HealthSlice($pdo, $clock, $budget);
         $this->godClasses = $godClasses ?? new GodClassReport($pdo);
     }
 
@@ -98,28 +97,33 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         // roles and boundaries are loaded for the reported page alone. A full
         // row per node, with its roles and boundaries, needed more than 128 MB
         // well before the 50,000-node default.
-        $slice = $this->healthSlice($projectId, $edgeKinds, $minimumRank, ['nodes' => $maxNodes, 'page' => $limit, 'external' => $includeExternal, 'tests' => $includeTests], $deadline);
-        $truncation->add(...$slice['truncation_reasons']);
+        // One read transaction up to the dead-code search, which starts from
+        // what the walk found: a scan that publishes meanwhile changes neither.
         $own = !$this->pdo->inTransaction() && $this->pdo->beginTransaction();
         try {
-            $builder = $this->cycles->graphBuilder($projectId, $edgeKinds, $minimumRank, $maxNodes, $maxEdges);
-            $walk = $this->walkDegrees(CycleGraphBuilder::read($this->pdo, $projectId, $edgeKinds, $minimumRank, $maxEdges), $slice, $maxEdges, $deadline, $builder);
-            $truncation->add(...$walk['truncation_reasons']);
+            ['slice' => $slice, 'walk' => $walk, 'graph' => $graph, 'reachability' => $reachability] = $this->slices->read(
+                $projectId,
+                $edgeKinds,
+                $minimumRank,
+                ['nodes' => $maxNodes, 'page' => $limit, 'external' => $includeExternal, 'tests' => $includeTests, 'edges' => $maxEdges],
+                $deadline,
+                $this->cycles->graphBuilder($projectId, $edgeKinds, $minimumRank, $maxNodes, $maxEdges),
+            );
+            $truncation->add(...$slice['truncation_reasons'], ...$walk['truncation_reasons']);
             $rankingReasons = $truncation->reasons();
-            [$cycleMembers, $cycleScanTruncated, $graph] = $this->cycleMembers($projectId, $builder->graph($walk['truncation_reasons']), $edgeKinds, $minConfidence, $deadline, $truncation);
+            [$cycleMembers, $cycleScanTruncated, $graph] = $this->cycleMembers($projectId, $graph, $edgeKinds, $minConfidence, $deadline, $truncation);
             $cycleListing?->answer($this->cycles->listing($projectId, $cycleListing, $graph, $timeoutMs));
+            $ranked = $this->rankNodes($slice, $walk['metrics'], $cycleMembers, $includeExternal, $includeTests, $limit, $ranks);
+            // Before the dead-code search, which on a large graph uses all that is left of a shared window; this takes a fraction of it.
+            $godClassDeadline = $this->deadline($candidateTimeoutMs);
+            $godClasses = $this->godClasses->page($project, $limit, $godClassOffset, fn(): bool => $this->now() > $godClassDeadline);
+            $candidateDeadline = $this->deadline($candidateTimeoutMs);
+            $found = $this->candidates->find($projectId, $edgeKinds, $minimumRank, $includeTests, $candidateDeadline, $candidateConfidence, $candidateOffset, $candidateLimit, $pathPrefix, $includeAnnotated, $includeExamples, $includeUntypedReceiver, $reachability);
         } finally {
             if ($own) {
                 $this->pdo->commit();
             }
         }
-
-        $ranked = $this->rankNodes($slice, $walk['metrics'], $cycleMembers, $includeExternal, $includeTests, $limit, $ranks);
-        // Before the dead-code search, which on a large graph uses all that is left of a shared window; this takes a fraction of it.
-        $godClassDeadline = $this->deadline($candidateTimeoutMs);
-        $godClasses = $this->godClasses->page($project, $limit, $godClassOffset, fn(): bool => $this->now() > $godClassDeadline);
-        $candidateDeadline = $this->deadline($candidateTimeoutMs);
-        $found = $this->candidates->find($projectId, $edgeKinds, $minimumRank, $includeTests, $candidateDeadline, $candidateConfidence, $candidateOffset, $candidateLimit, $pathPrefix, $includeAnnotated, $includeExamples, $includeUntypedReceiver);
         foreach (['hub_total', 'hotspot_total'] as $total) {
             if ($ranked[$total] > $limit) {
                 $truncation->add('result_limit');
@@ -550,199 +554,6 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         }
 
         return [$hubs, $hotspots, $evidence, $deadCandidates];
-    }
-
-    /**
-     * The nodes architecture_health ranks, as the facts the ranking reads.
-     *
-     * Each node in the slice is numbered in rank order and keeps its in and
-     * out degree, whether it is external, whether it is test code, and which
-     * boundaries it belongs to; nothing else about it is held. Rank order puts
-     * the components the ranking keeps first (external and test ones last,
-     * unless the caller includes them), then the highest degree, then name.
-     * Degree is counted in SQL over every selected edge of the project, so a
-     * node's callers count whether or not they are in the slice, and
-     * `max_nodes` drops the lowest-ranked nodes, which cannot be hubs while
-     * the window holds a rankable one. The slice used to be the first
-     * `max_nodes` by name, which dropped a hub named late together with every
-     * edge from outside the window. The boundaries are kept as one of a few
-     * distinct sets (most nodes share their set with many others), with the
-     * repository-wide boundaries left out because they partition nothing.
-     *
-     * Degree is two grouped counts, one per end, so each reads a covering
-     * index (`edges_project_target_idx`, `edges_project_source_idx`, which
-     * hold the origin enriched edges are left out by) when no confidence
-     * filter is asked for. Memberships are read in node order from
-     * `boundary_memberships_project_node_idx` alone, which holds the boundary
-     * too; ordering by `bm.boundary_id` rather than its equal `b.id` keeps that
-     * order the index's own, with no sort. The counts finish before the first row
-     * arrives, so the first `page` rows (the hubs a caller asked for) are kept
-     * even when the deadline has passed by then; the deadline is honoured from
-     * the next row on, and still reported.
-     *
-     * @param list<string> $edgeKinds
-     * @param array{nodes: int, page: int, external: bool, tests: bool} $bounds max_nodes, the page size, and whether externals and tests are ranked
-     * @return array{ids: list<string>, index: array<string, int>, in: list<int>, out: list<int>, external: list<bool>, test: array<int, true>, boundary_set: array<int, int>, boundary_sets: list<list<string>>, truncation_reasons: list<string>}
-     */
-    private function healthSlice(string $projectId, array $edgeKinds, int $minimumRank, array $bounds, int $deadline): array
-    {
-        $slice = ['ids' => [], 'index' => [], 'in' => [], 'out' => [], 'external' => [], 'test' => [], 'boundary_set' => [], 'boundary_sets' => [], 'truncation_reasons' => []];
-        $filter = sprintf('project_id = ? AND %s AND %s', EnrichedFacts::excludeSql('edges'), EdgeQueries::kindIn('kind', $edgeKinds));
-        $filterValues = [$projectId, ...$edgeKinds];
-        if ($minimumRank > 1) {
-            $filter .= ' AND ' . ConfidenceRank::atLeast('confidence');
-            $filterValues[] = $minimumRank;
-        }
-        $statement = $this->pdo->prepare(
-            'SELECT n.id, n.kind, n.origin, COALESCE(i.degree, 0) AS in_degree, COALESCE(o.degree, 0) AS out_degree FROM nodes n ' .
-            sprintf('LEFT JOIN (SELECT target_id AS node_id, COUNT(*) AS degree FROM edges WHERE %s GROUP BY target_id) i ON i.node_id = n.id ', $filter) .
-            sprintf('LEFT JOIN (SELECT source_id AS node_id, COUNT(*) AS degree FROM edges WHERE %s GROUP BY source_id) o ON o.node_id = n.id ', $filter) .
-            'WHERE n.project_id = ? AND ' . SnapshotFacts::nativeSql('nodes', 'n') . ' ORDER BY CASE WHEN (? = 1 AND (substr(n.kind, 1, 9) = \'external_\' OR n.origin IN (\'external\', \'unresolved\'))) ' .
-            'OR (? = 1 AND n.id IN (SELECT node_id FROM classifications WHERE project_id = ? AND role = ?)) THEN 1 ELSE 0 END, ' .
-            'COALESCE(i.degree, 0) + COALESCE(o.degree, 0) DESC, n.canonical_name, n.id LIMIT ?',
-        );
-        $values = [...$filterValues, ...$filterValues, $projectId, $bounds['external'] ? 0 : 1, $bounds['tests'] ? 0 : 1, $projectId, ReportableComponent::TEST_ROLE];
-        foreach ($values as $position => $value) {
-            $statement->bindValue($position + 1, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
-        }
-        $statement->bindValue(count($values) + 1, $bounds['nodes'] + 1, PDO::PARAM_INT);
-        $statement->execute();
-        // Streamed: max_nodes reaches 50,000 rows, and fetchAll() read every
-        // one of them before the deadline was ever consulted.
-        $seen = 0;
-        try {
-            while (($row = $statement->fetch()) !== false) {
-                if (++$seen > $bounds['nodes']) {
-                    $slice['truncation_reasons'] = ['node_limit'];
-                    break;
-                }
-                if ($seen > $bounds['page'] && ($seen - $bounds['page']) % 64 === 1 && $this->now() > $deadline) {
-                    $slice['truncation_reasons'] = ['time_limit'];
-                    break;
-                }
-                $slice['index'][$row['id']] = count($slice['ids']);
-                $slice['ids'][] = (string) $row['id'];
-                $slice['in'][] = (int) $row['in_degree'];
-                $slice['out'][] = (int) $row['out_degree'];
-                $slice['external'][] = ReportableComponent::isExternal((string) $row['kind'], $row['origin']);
-            }
-        } finally {
-            $statement->closeCursor();
-        }
-
-        $tests = $this->pdo->prepare('SELECT DISTINCT node_id FROM classifications WHERE project_id = ? AND role = ?');
-        $tests->execute([$projectId, ReportableComponent::TEST_ROLE]);
-        while (($nodeId = $tests->fetchColumn()) !== false) {
-            if (isset($slice['index'][$nodeId])) {
-                $slice['test'][$slice['index'][$nodeId]] = true;
-            }
-        }
-
-        $repositoryWide = $this->repositoryWideBoundaryIds($projectId);
-        $memberships = $this->pdo->prepare(
-            'SELECT bm.node_id, b.id FROM boundary_memberships bm JOIN boundaries b ON b.id = bm.boundary_id ' .
-            'WHERE bm.project_id = ? ORDER BY bm.node_id, bm.boundary_id',
-        );
-        $memberships->execute([$projectId]);
-        // Rows arrive grouped by node: each group becomes that node's set.
-        $setIndex = [];
-        $current = null;
-        $members = [];
-        while (($row = $memberships->fetch()) !== false) {
-            $nodeId = (string) $row['node_id'];
-            if ($nodeId !== $current) {
-                if ($current !== null) {
-                    self::assignBoundarySet($slice, $setIndex, $current, $members);
-                }
-                $current = $nodeId;
-                $members = [];
-            }
-            if (!isset($repositoryWide[(string) $row['id']])) {
-                $members[] = (string) $row['id'];
-            }
-        }
-        if ($current !== null) {
-            self::assignBoundarySet($slice, $setIndex, $current, $members);
-        }
-
-        return $slice;
-    }
-
-    /**
-     * Gives a node of the slice its boundary set, adding the set when it is the first node to hold it.
-     *
-     * A node outside the slice, or one whose boundaries are all repository-wide, gets none.
-     *
-     * @param array{index: array<string, int>, boundary_set: array<int, int>, boundary_sets: list<list<string>>} $slice
-     * @param array<string, int> $setIndex the sets so far, keyed by their members
-     * @param list<string> $members the node's boundary ids, sorted
-     */
-    private static function assignBoundarySet(array &$slice, array &$setIndex, string $nodeId, array $members): void
-    {
-        if ($members === [] || !isset($slice['index'][$nodeId])) {
-            return;
-        }
-        $key = implode("\0", $members);
-        if (!isset($setIndex[$key])) {
-            $setIndex[$key] = count($slice['boundary_sets']);
-            $slice['boundary_sets'][] = $members;
-        }
-        $slice['boundary_set'][$slice['index'][$nodeId]] = $setIndex[$key];
-    }
-
-    /**
-     * One streamed pass over the edge slice, producing the cross-boundary
-     * degree hotspots rank on. In and out degree come from the slice, counted
-     * in SQL over every selected edge; they are passed through unchanged.
-     * Cross-boundary degree still needs both ends of an edge in the node slice
-     * (an edge to a node outside it has no boundary set to compare) and is
-     * read from the edge stream `max_edges` bounds.
-     *
-     * Extracted from architectureHealth because that method is up against the
-     * repository's own function-length budget, and this is the seam that pays:
-     * everything here is the edge walk and the counters it fills, and nothing
-     * here decides what any of it means. Dead-code candidates are decided over
-     * the whole graph by DeadCodeCandidates, not from this slice. Every row is
-     * also handed to `$graph`, so the cycle signal reads no edge again.
-     *
-     * @param array{index: array<string, int>, in: list<int>, out: list<int>, boundary_set: array<int, int>, boundary_sets: list<list<string>>} $slice
-     * @return array{
-     *     metrics: array{in: list<int>, out: list<int>, cross: list<int>},
-     *     edges_examined: int,
-     *     truncation_reasons: list<string>,
-     * }
-     */
-    private function walkDegrees(PDOStatement $edges, array $slice, int $maxEdges, int $deadline, CycleGraphBuilder $graph): array
-    {
-        $count = count($slice['index']);
-        $metrics = ['in' => $slice['in'], 'out' => $slice['out'], 'cross' => array_fill(0, $count, 0)];
-        $edgesExamined = 0;
-        // Two nodes cross a boundary when both belong to some boundary and
-        // they share none; decided once per pair of distinct sets.
-        $disjoint = [];
-        $reasons = $this->streamBounded($edges, $maxEdges, $deadline, static function (array $edge) use (&$edgesExamined, &$metrics, &$disjoint, $slice, $graph): bool {
-            ++$edgesExamined;
-            $graph->add($edge);
-            $source = $slice['index'][$edge['source_id']] ?? null;
-            $target = $slice['index'][$edge['target_id']] ?? null;
-            if ($source === null || $target === null) {
-                return true;
-            }
-            $a = $slice['boundary_set'][$source] ?? null;
-            $b = $slice['boundary_set'][$target] ?? null;
-            if ($a !== null && $b !== null && $a !== $b) {
-                $pair = $a < $b ? $a . ':' . $b : $b . ':' . $a;
-                $disjoint[$pair] ??= array_intersect($slice['boundary_sets'][$a], $slice['boundary_sets'][$b]) === [];
-                if ($disjoint[$pair]) {
-                    ++$metrics['cross'][$source];
-                    ++$metrics['cross'][$target];
-                }
-            }
-
-            return true;
-        });
-
-        return ['metrics' => $metrics, 'edges_examined' => $edgesExamined, 'truncation_reasons' => $reasons];
     }
 
     /**

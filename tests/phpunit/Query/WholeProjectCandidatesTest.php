@@ -225,8 +225,8 @@ final class WholeProjectCandidatesTest extends KnossosTestCase
         $pdo->commit();
         $repository->completeScan($project, $ids['scan']);
         $time = 0;
-        // 2 ms per reading of the clock against a 7 ms budget: the checks
-        // before the two queries and before the first chunk pass, and the one
+        // 2 ms per reading of the clock against a 5 ms budget: the checks
+        // before the search and before the first chunk pass, and the one
         // before the second chunk of 500 fails.
         $queries = ArchitectureQueryService::forDatabase($pdo, function () use (&$time): int {
             $time += 2_000_000;
@@ -234,7 +234,7 @@ final class WholeProjectCandidatesTest extends KnossosTestCase
             return $time;
         });
 
-        $data = $queries->services()->healthQueries->architectureHealth($project, limit: 100, candidateTimeoutMs: 7)->data;
+        $data = $queries->services()->healthQueries->architectureHealth($project, limit: 100, candidateTimeoutMs: 5)->data;
 
         self::assertTrue($data['bounds']['candidates_truncated']);
         self::assertGreaterThanOrEqual(400, $data['bounds']['candidates_total']);
