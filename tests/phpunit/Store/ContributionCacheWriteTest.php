@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Tests\Phpunit\Store;
 
 use Knossos\Scanner\Protocol\ScanContribution;
+use Knossos\Store\CachedPayload;
 use Knossos\Store\ContributionCacheEntry;
 use Knossos\Store\GraphRepository;
 use Knossos\Tests\Phpunit\KnossosTestCase;
@@ -31,6 +32,20 @@ final class ContributionCacheWriteTest extends KnossosTestCase
             [['a.ts', 'b.ts', self::hash('b')], ['a.ts', 'missing.ts', null]],
             array_map('array_values', $pdo->query('SELECT owner_key, read_path, read_hash FROM contribution_reads ORDER BY owner_key, read_path')->fetchAll(PDO::FETCH_ASSOC)),
         );
+    }
+
+    #[Group('store')]
+    public function testAPayloadIsStoredCompressedAndReadBackTheSame(): void
+    {
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $repository->replaceContributionCache($ids['project'], [self::entry('a.ts', [])]);
+        [$type, $stored] = $pdo->query('SELECT typeof(payload_json), payload_json FROM contribution_cache')->fetch(PDO::FETCH_NUM);
+
+        assertSame('blob', $type);
+        assertSame('a.ts', json_decode(CachedPayload::decode($stored), true)['owner_key']);
+        // What an earlier version wrote.
+        assertSame('{"owner_key":"a.ts"}', CachedPayload::decode('{"owner_key":"a.ts"}'));
+        self::assertThrowsWith(static fn() => CachedPayload::decode('neither'), \RuntimeException::class);
     }
 
     #[Group('store')]

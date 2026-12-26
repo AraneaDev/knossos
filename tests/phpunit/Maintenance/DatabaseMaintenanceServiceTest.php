@@ -836,7 +836,7 @@ final class DatabaseMaintenanceServiceTest extends \Knossos\Tests\Phpunit\Knosso
         $data = $this->makeService()->maintain('vacuum', true)->data;
 
         assertSame(
-            ['action' => 'vacuum', 'executed' => true, 'reclaimed_pages' => $free, 'page_size' => $pageSize, 'freed_bytes' => $free * $pageSize, 'log_truncated' => true],
+            ['action' => 'vacuum', 'executed' => true, 'compressed_payloads' => 0, 'reclaimed_pages' => $free, 'page_size' => $pageSize, 'freed_bytes' => $free * $pageSize, 'log_truncated' => true],
             $data,
         );
     }

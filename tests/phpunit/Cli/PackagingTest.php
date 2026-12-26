@@ -30,7 +30,7 @@ final class PackagingTest extends KnossosTestCase
         assertSame('ok', $byName['worker.typescript']['status']);
         assertSame('ok', $byName['worker.python']['status']);
         assertContains('knossos.python@0.8.1 protocol 1.0', $byName['worker.python']['detail']);
-        assertSame('35 applied', $byName['sqlite.migrations']['detail']);
+        assertSame('36 applied', $byName['sqlite.migrations']['detail']);
         // The Node requirement is a floor with no ceiling: every release from 24
         // upwards passes, so a newer runtime than the one this release was built
         // against does not turn a working installation into a failed report.

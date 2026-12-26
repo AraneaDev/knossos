@@ -63,6 +63,12 @@ final readonly class SnapshotPayload
         return self::PREFIX . base64_encode(gzencode($json, self::LEVEL));
     }
 
+    /** Compress an encoded payload to the binary form, which has to be bound as a BLOB. */
+    public static function binary(string $json): string
+    {
+        return self::BINARY_PREFIX . gzencode($json, self::LEVEL);
+    }
+
     /**
      * A writer that compresses a payload as it is produced.
      *
