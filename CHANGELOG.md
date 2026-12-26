@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.2.0](https://github.com/AraneaDev/knossos/compare/v2.1.1...v2.2.0) (2026-12-26)
+
+
+### Features
+
+* answer architecture_health and refresh the pane from the last read ([#642](https://github.com/AraneaDev/knossos/issues/642)) ([e93fa2b](https://github.com/AraneaDev/knossos/commit/e93fa2b2c3021ec25f9c336eff102742d444a5ec))
+* ask Claude about a whole list with one key ([#643](https://github.com/AraneaDev/knossos/issues/643)) ([72e7c44](https://github.com/AraneaDev/knossos/commit/72e7c440146419567e993b1119b2f10fdf5ce55c))
+* list the functions too long to follow ([#645](https://github.com/AraneaDev/knossos/issues/645)) ([6d67280](https://github.com/AraneaDev/knossos/commit/6d672803e50072762d16e1714a7bdb8777c383cb))
+* record a verdict on a whole list ([#644](https://github.com/AraneaDev/knossos/issues/644)) ([b49f413](https://github.com/AraneaDev/knossos/commit/b49f413e04ed40eab90b8cf9f1edfd2cef9eb9f3))
+
+
+### Fixes
+
+* fewer false alarms among dead code ([#646](https://github.com/AraneaDev/knossos/issues/646)) ([b0697e2](https://github.com/AraneaDev/knossos/commit/b0697e29b8425cd92cb2d0c8ab6983c4e8af1ddf))
+
 ## [2.1.1](https://github.com/AraneaDev/knossos/compare/v2.1.0...v2.1.1) (2026-12-25)
 
 
