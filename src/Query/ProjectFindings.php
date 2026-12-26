@@ -6,6 +6,7 @@ namespace Knossos\Query;
 
 use Closure;
 use InvalidArgumentException;
+use Knossos\Configuration\ProjectConfigurationLoader;
 use Knossos\Result\PaneStatus;
 use Knossos\Store\SharedNodeKinds;
 use Knossos\Store\SnapshotFacts;
@@ -41,9 +42,6 @@ final readonly class ProjectFindings
 
     /** The policy section before any policy was evaluated: nothing found, nothing cut. */
     private const NO_POLICY = ['status' => PaneStatus::POLICY_NOT_EVALUATED, 'total' => 0, 'truncated' => false, 'truncation_reasons' => [], 'items' => [], 'rules' => [], 'boundaries' => [], 'files' => [], 'files_truncated' => false];
-
-    /** Where a project declares its maintainability budgets, at its root. */
-    public const BUDGETS_FILE = 'maintainability-budgets.json';
 
     /** Policy violations listed; the total counts them all. */
     private const VIOLATIONS = 20;
@@ -231,7 +229,7 @@ final readonly class ProjectFindings
         $statement->execute();
 
         return [
-            'source' => self::BUDGETS_FILE,
+            'source' => ProjectConfigurationLoader::BUDGETS_FILE,
             'max_function_lines' => $max,
             'total' => (int) $count->fetchColumn(),
             'files' => array_map(static fn(array $row): array => [
@@ -246,7 +244,7 @@ final readonly class ProjectFindings
     /** The project's `max_php_function_lines` budget, or null when its budgets file declares none (or cannot be read). */
     private static function functionLineBudget(string $root): ?int
     {
-        $file = rtrim($root, '/') . '/' . self::BUDGETS_FILE;
+        $file = rtrim($root, '/') . '/' . ProjectConfigurationLoader::BUDGETS_FILE;
         if (!is_file($file)) {
             return null;
         }

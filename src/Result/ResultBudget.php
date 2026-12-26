@@ -67,6 +67,9 @@ final readonly class ResultBudget
                 return $this->expired($enriched, $data, $evidence, $dropped, $maxBytes);
             }
             $victim = self::findVictim($data, $evidence);
+            if ($victim !== null && self::isOnlyRow($data, $victim) && self::spareOnlyRows($data, $enriched->bounds)) {
+                continue;
+            }
             // Discard redundant argument echoes before spending evidence rows.
             // Keep a replayable retry intact whenever the remaining lists can pay.
             if ((!$checkedActions || $victim === null) && $enriched->nextSteps !== []) {
@@ -348,7 +351,9 @@ final readonly class ResultBudget
      *
      * Keep the leading citation until last. Spend extra citations and
      * annotations before detailed paths, then ranked rows. Preserve the
-     * requested page ahead of other lists.
+     * requested page ahead of other lists, and the first row of every section
+     * with a verdict of its own ahead of that page's further rows: a section
+     * that found something shows what.
      *
      * Within a tier the largest collection is chosen (alphabetical dotted path
      * on ties). The evidence list is folded into the walk under a reserved key
@@ -366,7 +371,7 @@ final readonly class ResultBudget
         $root = $data;
         $root[self::EVIDENCE_KEY] = $evidence;
         $paged = self::pagedList($data);
-        foreach (['supporting', 'notes', 'paths', 'payload', 'paged', 'decisive'] as $tier) {
+        foreach (['supporting', 'notes', 'paths', 'payload', 'paged', 'only', 'decisive'] as $tier) {
             $victim = self::largestIn($root, $tier, $paged);
             if ($victim !== null) {
                 return $victim;
@@ -396,14 +401,14 @@ final readonly class ResultBudget
      * own, trimmed after every other list.
      *
      * @param array<string, mixed> $root
-     * @param 'supporting'|'notes'|'paths'|'payload'|'paged'|'decisive' $tier
+     * @param 'supporting'|'notes'|'paths'|'payload'|'paged'|'only'|'decisive' $tier
      * @return list<string>|null
      */
     private static function largestIn(array $root, string $tier, ?string $paged = null): ?array
     {
         $victim = null;
         $victimCount = 0;
-        $walk = function (array $container, array $path, string $inTier) use (&$walk, &$victim, &$victimCount, $tier, $paged): void {
+        $walk = function (array $container, array $path, string $inTier) use (&$walk, &$victim, &$victimCount, $root, $tier, $paged): void {
             foreach ($container as $key => $value) {
                 // A sequence is read as complete (a flow path's nodes and hops):
                 // cut, it says less than it claims, so neither
@@ -417,6 +422,7 @@ final readonly class ResultBudget
                 $valueTier = match (true) {
                     $key === self::EVIDENCE_KEY && count($value) === 1 => 'decisive',
                     $inTier !== 'payload' => $inTier,
+                    $path === [] && self::isOnlyRow($root, [(string) $key]) => 'only',
                     $key === 'paths' => 'paths',
                     $path === [] && $paged === (string) $key => 'paged',
                     $key === 'notes' => 'notes',
@@ -432,13 +438,47 @@ final readonly class ResultBudget
                     }
                 }
                 if ($keyPath !== ['rows']) {
-                    $walk($value, $keyPath, $valueTier);
+                    // What a kept row holds is still spent before the row.
+                    $walk($value, $keyPath, $valueTier === 'only' ? 'payload' : $valueTier);
                 }
             }
         };
         $walk($root, [], 'payload');
 
         return $victim;
+    }
+
+    /**
+     * Whether `$path` is the one row left of a section with a verdict of its own.
+     *
+     * @param array<string, mixed> $data
+     * @param list<string> $path
+     */
+    private static function isOnlyRow(array $data, array $path): bool
+    {
+        return count($path) === 1 && isset($data['sections'][$path[0]]) && is_array($data[$path[0]] ?? null) && count($data[$path[0]]) === 1;
+    }
+
+    /**
+     * Spend what says less than a section's only row, one kind at a time: the
+     * bounds the envelope repeats, then which boundaries each named component
+     * is in, whose ids and legend take more than the row. False when both are
+     * spent.
+     *
+     * @param array<string, mixed> $data
+     * @param array<string, mixed> $repeated
+     */
+    private static function spareOnlyRows(array &$data, array $repeated): bool
+    {
+        $before = $data;
+        if (is_array($data['bounds'] ?? null)) {
+            $data['bounds'] = array_filter($data['bounds'], static fn(mixed $value, string $name): bool => !array_key_exists($name, $repeated) || $repeated[$name] !== $value, ARRAY_FILTER_USE_BOTH);
+        }
+        if ($data === $before && is_array($data['component_legend'] ?? null)) {
+            $data['component_legend'] = array_map(static fn(array $entry): array => array_diff_key($entry, ['boundaries' => true]), $data['component_legend']);
+        }
+
+        return $data !== $before;
     }
 
     /**

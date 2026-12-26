@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Knossos\Query;
 
-use Closure;
 use Knossos\Result\PageScope;
 use Knossos\Result\Presentation;
 use Knossos\Result\ResultEnvelope;
@@ -20,8 +19,6 @@ final class PanePages
     /** Historical rows per detail page. */
     public const LEADS = 5;
 
-    /** @var Closure(string, string): array<string, mixed> */
-    private Closure $row;
     private readonly ContinuationService $pages;
 
     /** Use the pane's live root configuration for both issuance and redemption. */
@@ -32,30 +29,12 @@ final class PanePages
     }
 
     /**
-     * Reuse the walk's compact indexed vectors and project one omitted rank at a time.
-     * @param array<string, int> $index
-     * @param array{in: list<int>, out: list<int>, cross: list<int>} $metrics
-     * @param array<int, int> $scores
-     */
-    public function capture(array $index, array $metrics, array $scores): void
-    {
-        $this->row = static function (string $id, string $section) use ($index, $metrics, $scores): array {
-            $i = $index[$id];
-            $row = ['component_id' => $id, 'in_degree' => $metrics['in'][$i], 'out_degree' => $metrics['out'][$i], 'cross_boundary_degree' => $metrics['cross'][$i]];
-            if ($section === 'hotspots') {
-                $row['score'] = $scores[$i];
-            }
-            return $row;
-        };
-    }
-
-    /**
      * Attach disposable handles only after writing the durable dashboard picture.
      * @param array<string, mixed> $dashboard
      * @param array<string, int> $options
      * @return array<string, mixed>
      */
-    public function attach(array $dashboard, ResultEnvelope $health, array $options): array
+    public function attach(array $dashboard, ResultEnvelope $health, array $options, RankedRows $ranks): array
     {
         foreach (['hubs' => 'hubs', 'hotspots' => 'static_hotspots'] as $name => $ranking) {
             $count = $dashboard['presentation'][$name];
@@ -69,7 +48,7 @@ final class PanePages
                     continue;
                 }
                 $scope = new PageScope($project['root_realpath'], $health->projectId, $health->snapshotId, PageScope::digest('dashboard', $options + $health->bounds), $name, PageScope::verdict($dashboard['answer']), $health->historyGeneration, 'dashboard', PageScope::verdict($dashboard['sections'][$name]), $project['generation']);
-                $dashboard['pages'][$name] = RuntimeFactory::pageStore($this->pdo)->put($scope, $health->ranked[$ranking], $count['shown'], projectRow: $this->row);
+                $dashboard['pages'][$name] = RuntimeFactory::pageStore($this->pdo)->put($scope, $health->ranked[$ranking], $count['shown'], projectRow: $ranks->row(...));
             } catch (\PDOException) {
                 // Storage is optional. The pane offers a bounded rerun for a null handle.
             }

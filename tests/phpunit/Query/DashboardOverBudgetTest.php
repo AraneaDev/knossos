@@ -54,6 +54,8 @@ final class DashboardOverBudgetTest extends KnossosTestCase
             assertSame(['src/Edge/Long.php', 'src/Testing/Long.php', 'src/Edge/Mid.php'], array_column($over['files'], 'path'));
             assertSame(['functions' => 2, 'longest' => 23, 'line' => 9], array_diff_key($over['files'][0], ['path' => true]));
             assertSame(1, $over['files'][2]['functions']);
+            // Only a scan changes the graph; this test does it by hand, so it drops the kept read too.
+            $pdo->exec('DELETE FROM stored_answers');
             // A function with no classification row is not test code: it still counts. The long
             // test method, its test role gone, counts too, so the role is what left it out.
             $pdo->exec("DELETE FROM classifications WHERE node_id IN (SELECT n.id FROM nodes n JOIN files f ON f.id = n.file_id WHERE f.relative_path IN ('src/Edge/Mid.php', 'tests/LongTest.php'))");

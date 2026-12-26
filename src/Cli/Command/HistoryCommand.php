@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Cli\Command;
 
+use Closure;
 use InvalidArgumentException;
 use Knossos\Cli\CliCommand;
 use Knossos\Cli\CliCommandContext;
@@ -12,11 +13,15 @@ use Knossos\Query\RequestBudget;
 use Knossos\Roots\AllowedRoots;
 use Knossos\Runtime\RuntimeFactory;
 use Knossos\Scan\HistorySpawner;
+use Knossos\Scan\MetricsWarmSpawner;
 use Knossos\Store\ProjectRepository;
 
 /** Schedule local history independently of scanning, or run a finite batch in this process. */
-final class HistoryCommand implements CliCommand
+final readonly class HistoryCommand implements CliCommand
 {
+    /** @param (Closure(list<string>): bool)|null $start runs the warmer's command line; a test's stand-in */
+    public function __construct(private ?Closure $start = null) {}
+
     /** {@inheritDoc} */
     public function supports(string $command): bool
     {
@@ -86,6 +91,12 @@ final class HistoryCommand implements CliCommand
         do {
             $result = $index->refresh($id, $root, $budget);
         } while ($result->state === 'building' && --$remaining > 0 && !$budget->spent());
+        // The prepared health answer ranks with this history: prepare it again when it would now rank otherwise.
+        // A watcher comes here every few seconds, mostly with nothing new.
+        if ($result->state === 'current' && !MetricsWarmSpawner::disabled(ProjectConfigurationLoader::load($root, $roots))
+            && !$context->queries('warm-metrics', $root)->services()->storedHealth->settled($id)) {
+            (new MetricsWarmSpawner($context->installationRoot(), $context->databasePath(), $this->start))->spawn($id);
+        }
 
         return $report + ['status' => $result->state, 'generation' => $result->id, 'reasons' => $result->reasons, 'offset' => $result->offset];
     }

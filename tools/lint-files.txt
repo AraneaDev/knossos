@@ -296,6 +296,7 @@ php	src/Query/AgentBriefService.php
 php	src/Query/AnnotationNotes.php
 php	src/Query/AnnotationService.php
 php	src/Query/AnonymousVendorOverrides.php
+php	src/Query/AnswerInputs.php
 php	src/Query/ArchitectureContextService.php
 php	src/Query/ArchitectureHealthQuery.php
 php	src/Query/ArchitecturePolicyQueryService.php
@@ -418,6 +419,7 @@ php	src/Query/QualityGateQueryService.php
 php	src/Query/QueryBounds.php
 php	src/Query/QueryCoverage.php
 php	src/Query/QueryServices.php
+php	src/Query/RankedRows.php
 php	src/Query/ReExportFacades.php
 php	src/Query/ReadProgress.php
 php	src/Query/RefreshDecision.php
@@ -452,6 +454,9 @@ php	src/Query/SourceExcerptReader.php
 php	src/Query/StalenessProbe.php
 php	src/Query/StalenessSnapshot.php
 php	src/Query/StandInExpansion.php
+php	src/Query/StoredAnswers.php
+php	src/Query/StoredDashboard.php
+php	src/Query/StoredHealth.php
 php	src/Query/SupertypeMethods.php
 php	src/Query/TestFidelity/DoublesOfSymbol.php
 php	src/Query/TestFidelity/FixtureCheckService.php
@@ -1234,11 +1239,14 @@ php	tests/phpunit/Query/SnapshotDiffTest.php
 php	tests/phpunit/Query/SnapshotGraphReaderBlobStreamTest.php
 php	tests/phpunit/Query/SnapshotGraphReaderMalformedPayloadTest.php
 php	tests/phpunit/Query/SnapshotGraphReaderTest.php
+php	tests/phpunit/Query/SnapshotListingPlanTest.php
 php	tests/phpunit/Query/SnapshotMetricsCacheTest.php
 php	tests/phpunit/Query/SnapshotMetricsWarmerTest.php
 php	tests/phpunit/Query/SourceExcerptTest.php
 php	tests/phpunit/Query/StalenessProbeBoundaryTest.php
 php	tests/phpunit/Query/StalenessProbeRootsTest.php
+php	tests/phpunit/Query/StoredAnswersTest.php
+php	tests/phpunit/Query/StoredHealthTest.php
 php	tests/phpunit/Query/StronglyConnectedComponentsTest.php
 php	tests/phpunit/Query/SuggestionArgumentsTest.php
 php	tests/phpunit/Query/SuggestionTest.php
@@ -1307,6 +1315,7 @@ php	tests/phpunit/Result/PageStoreTest.php
 php	tests/phpunit/Result/PaneStatusContractTest.php
 php	tests/phpunit/Result/ResultEnvelopeTest.php
 php	tests/phpunit/Result/ResultFactoryTest.php
+php	tests/phpunit/Result/SectionRowsTest.php
 php	tests/phpunit/Result/SurfaceParityTest.php
 php	tests/phpunit/Result/WorkflowParityTest.php
 php	tests/phpunit/Roots/AllowedRootsTest.php

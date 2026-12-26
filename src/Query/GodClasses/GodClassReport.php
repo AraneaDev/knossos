@@ -39,7 +39,7 @@ final readonly class GodClassReport
     public function page(array $project, int $limit, int $offset, ?Closure $expired = null): array
     {
         $settings = GodClassSettings::fromProjectRoot((string) $project['root_realpath']);
-        $churn = HistoryCoverage::read($this->history, (string) $project['id'], (string) $project['root_realpath'], ChurnService::DAYS, ChurnService::COMMITS, RequestBudget::start(self::HISTORY_MS, static fn(): int => hrtime(true)));
+        $churn = $this->churn((string) $project['id'], (string) $project['root_realpath']);
         $known = $churn->metadata['available'] === true;
         $stopped = [];
         try {
@@ -66,5 +66,28 @@ final readonly class GodClassReport
             ]),
             'answer' => QueryCoverage::search($reasons, $total > 0),
         ];
+    }
+
+    /**
+     * What the history adds to a page, by name: the changes per file, which
+     * is all a page takes from it. Null when there is none to count in.
+     */
+    public function historyUsed(string $projectId, string $root): ?string
+    {
+        $churn = $this->churn($projectId, $root);
+
+        if ($churn->metadata['available'] !== true) {
+            return null;
+        }
+        $counts = $churn->counts;
+        ksort($counts);
+
+        return hash('sha256', serialize($counts));
+    }
+
+    /** The changes per file over the churn window, within the time a page may spend on them. */
+    private function churn(string $projectId, string $root): HistoryCoverage
+    {
+        return HistoryCoverage::read($this->history, $projectId, $root, ChurnService::DAYS, ChurnService::COMMITS, RequestBudget::start(self::HISTORY_MS, static fn(): int => hrtime(true)));
     }
 }

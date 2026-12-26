@@ -173,9 +173,11 @@ before time_limit`), so raise this on a graph that large. A call that passes
 
 `warm_metrics` controls the warmer that every scan which publishes a new
 snapshot starts in the background. The warmer computes what the pane's next
-dashboard and the next `review_diff` would otherwise compute while you wait:
+dashboard, `architecture_health` and the next `review_diff` would otherwise
+compute while you wait:
 
 - the trend point of the new graph;
+- the answer to `architecture_health` with its default options;
 - the quality-gate figures of the snapshot before it, the default baseline;
 - the trend figures of retained snapshots that have none yet, newest first.
 

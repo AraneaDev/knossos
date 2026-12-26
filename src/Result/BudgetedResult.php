@@ -32,6 +32,8 @@ final class BudgetedResult
     /**
      * Reserve page actions before choosing final offsets. A tighter cap can
      * fit a primary result cursor even when auxiliary citations cannot fit.
+     * Past the first, no cursor may cost a section with its own verdict its
+     * last row.
      * @param Closure(ResultEnvelope): ResultEnvelope $fit
      */
     public static function reserve(ResultEnvelope $original, ResultEnvelope $preview, ResultEnvelope $first, Closure $fit, int $bytes, ?Deadline $budget = null, ?string $target = null): ?ResultEnvelope
@@ -70,7 +72,7 @@ final class BudgetedResult
             }
             do {
                 $next = self::reachable($preview, $reserved, $fit, $budget);
-                if ($next->answer?->reasons !== ['response_budget'] && (count($reserved) === 1 || $first->evidence === [] || $next->evidence !== [])) {
+                if ($next->answer?->reasons !== ['response_budget'] && (count($reserved) === 1 || (($first->evidence === [] || $next->evidence !== []) && self::keepsRows($first, $next)))) {
                     $candidate = $next;
                     break;
                 }
@@ -81,6 +83,18 @@ final class BudgetedResult
                 $reserved = array_slice($reserved, 0, $maximum, true);
             } while (true);
         } while (true);
+    }
+
+    /** Whether each section `$first` shows a row of still shows one in `$next`. */
+    private static function keepsRows(ResultEnvelope $first, ResultEnvelope $next): bool
+    {
+        foreach (array_keys(is_array($first->data['sections'] ?? null) ? $first->data['sections'] : []) as $section) {
+            if (!empty($first->data[$section]) && empty($next->data[$section])) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
