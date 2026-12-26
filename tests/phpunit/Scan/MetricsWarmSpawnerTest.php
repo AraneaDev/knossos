@@ -53,6 +53,20 @@ final class MetricsWarmSpawnerTest extends KnossosTestCase
     }
 
     #[Group('scan')]
+    public function testAnUpgradeOpensTheDatabaseDetachedAndOnlyWhenThereIsOne(): void
+    {
+        $started = [];
+        $database = self::scratchPath('upgrade') . '.sqlite';
+        self::assertFalse(self::recording($database, $started)->upgrade());
+        touch($database);
+        self::assertTrue(self::recording($database, $started)->upgrade());
+
+        self::assertCount(1, $started);
+        self::assertSame(['list-projects', '--limit=1', '--db=' . $database], array_slice($started[0], -3));
+        self::assertContains('-f', $started[0]);
+    }
+
+    #[Group('scan')]
     public function testWarmingIsOffByTheEnvironmentOrTheProjectsLimit(): void
     {
         putenv(MetricsWarmSpawner::DISABLE_ENV . '=1');

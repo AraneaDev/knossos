@@ -8,6 +8,7 @@ use Closure;
 use InvalidArgumentException;
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\StalenessProbe;
+use Knossos\Store\StableId;
 
 /**
  * MCP resources: per-project orientation documents a client can pin into a
@@ -22,7 +23,7 @@ final readonly class ResourceService
     /** Prefix of the decoded cursor; what follows is the JSON pair [created_at, id] of the last listed project. */
     private const CURSOR_PREFIX = 'after:';
 
-    private const URI_PATTERN = '#^knossos://(project_[a-f0-9]{64})/(summary|boundaries|brief)$#';
+    private const URI_PATTERN = '#^knossos://(project_[a-f0-9]{24}(?:[a-f0-9]{40})?)/(summary|boundaries|brief)$#';
 
     /** @param (Closure(string): bool)|null $admit Live root check. Standalone resources read only the graph. */
     public function __construct(private ArchitectureQueryService $queries, private ?ResultEnricher $enricher = null, private ?Closure $admit = null) {}
@@ -123,6 +124,7 @@ final readonly class ResourceService
             return null;
         }
         [, $projectId, $section] = $matches;
+        $projectId = StableId::short($projectId);
         try {
             [$mimeType, $text] = match ($section) {
                 'summary' => ['application/json', $this->json('architecture_summary', $projectId)],

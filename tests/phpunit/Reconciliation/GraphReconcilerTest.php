@@ -239,7 +239,7 @@ final class GraphReconcilerTest extends TestCase
         $reconciler->reconcile($request);
 
         $this->assertCount(1, $this->repo->files);
-        $expectedFileId = StableId::file($this->repo->scans[0][1], 'src/Foo.php');
+        $expectedFileId = StableId::file(StableId::seed('proj-id'), 'src/Foo.php');
         $fileArgs = $this->repo->files[0];
         assertSame($expectedFileId, $fileArgs[0]);
         assertSame('src/Foo.php', $fileArgs[2]);
@@ -276,7 +276,7 @@ final class GraphReconcilerTest extends TestCase
 
         $this->assertCount(1, $this->repo->nodes);
         $nodeArgs = $this->repo->nodes[0];
-        $expectedId = StableId::symbol($this->repo->scans[0][1], 'php', 'class', 'App\\Foo');
+        $expectedId = StableId::symbol(StableId::seed('proj-id'), 'php', 'class', 'App\\Foo');
         assertSame($expectedId, $nodeArgs[0]);
         assertSame('class', $nodeArgs[3]);
         assertSame('App\\Foo', $nodeArgs[4]);
@@ -634,7 +634,7 @@ final class GraphReconcilerTest extends TestCase
 
         $this->assertCount(1, $this->repo->boundaries);
         $bArgs = $this->repo->boundaries[0];
-        assertSame(StableId::boundary(StableId::project('proj-id'), 'composer:vendor/app', 'inferred'), $bArgs[0]);
+        assertSame(StableId::boundary(StableId::seed('proj-id'), 'composer:vendor/app', 'inferred'), $bArgs[0]);
         assertSame('composer:vendor/app (+node:web-app)', $bArgs[2]);
     }
 

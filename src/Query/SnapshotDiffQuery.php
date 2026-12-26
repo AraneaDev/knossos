@@ -351,10 +351,10 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
                 $row['attributes_json'] = SqliteValues::json(self::decode($row['attributes_json']));
             }
             $key = $row['kind'] . "\0" . $row['source_id'] . "\0" . $row['target_id'] . self::GROUP_END
-                . ($row['file_id'] ?? '') . "\0" . sprintf('%011d', (int) ($row['start_line'] ?? 0)) . "\0" . $row['id'];
+                . ($row['file_id'] ?? '') . "\0" . sprintf('%011d', (int) ($row['start_line'] ?? 0)) . "\0" . md5(serialize(array_diff_key($row, ['id' => true]))) . $row['id'];
             $flat[$key] = [
                 (string) $row['id'], $row['file_id'] ?? null, $row['start_line'] ?? null, $row['confidence'] ?? null,
-                md5(serialize($row), true), md5(serialize(array_diff_key($row, self::EDGE_WHERE)), true),
+                md5(serialize(array_diff_key($row, ['id' => true])), true), md5(serialize(array_diff_key($row, self::EDGE_WHERE)), true),
             ];
         });
         ksort($flat, SORT_STRING);
@@ -388,9 +388,9 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
      * Compare two edge sets by relationship rather than by id. An edge's id names
      * where it is written, so a line inserted above a call gave the call a new id
      * and it read as removed and added. Edges are paired by kind, source and
-     * target: the same id first, then the rest in order of position. A pair
-     * that differs only in where it is written is `moved`; one that differs in
-     * anything else is `changed`; what is left over is added or removed.
+     * target: the same id first, then the rest in order of position. A pair that
+     * differs only in where it is written is `moved`, in anything else `changed`,
+     * and in its id alone (ids were longer once) neither. The rest is added or removed.
      *
      * Every change is counted, the first `$limit` of each kind kept, and the
      * confidence of a changed relationship tallied into `$confidence`.
@@ -404,6 +404,9 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
     {
         $diff = ['added' => [], 'removed' => [], 'changed' => [], 'moved' => [], 'counts' => ['added' => 0, 'removed' => 0, 'changed' => 0, 'moved' => 0]];
         $pair = static function (string $id, array $old, array $new) use (&$diff, &$confidence, $limit): void {
+            if ($old['hash'] === $new['hash']) {
+                return;
+            }
             $kind = $old['what'] === $new['what'] ? 'moved' : 'changed';
             self::keep($diff, $kind, ['id' => $id, 'before' => $old, 'after' => $new], $limit);
             if ($kind === 'changed') {
@@ -423,9 +426,7 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
             $old = $nextBefore === $relationship ? self::group($beforeKeys, $before, $b, (string) $relationship) : [];
             $new = $nextAfter === $relationship ? self::group($afterKeys, $after, $a, (string) $relationship) : [];
             foreach (array_intersect_key($old, $new) as $id => $row) {
-                if ($row['hash'] !== $new[$id]['hash']) {
-                    $pair((string) $id, $row, $new[$id]);
-                }
+                $pair((string) $id, $row, $new[$id]);
             }
             $unpairedOld = array_values(array_diff_key($old, $new));
             $unpairedNew = array_values(array_diff_key($new, $old));

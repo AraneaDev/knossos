@@ -68,8 +68,8 @@ final class InfectionExclusionsTest extends KnossosTestCase
                 'src/Query/ComponentQueryService.php:204',
                 'src/Query/GraphSummaryQuery.php:86',
                 'src/Query/ProjectCatalogQueryService.php:166',
-                'src/Store/ProjectRepository.php:254',
-                'src/Store/ProjectRepository.php:278',
+                'src/Store/ProjectRepository.php:260',
+                'src/Store/ProjectRepository.php:284',
             ],
             '.*implode\\(\',\', array_fill\\(0, count\\(.*' => [
                 'src/Query/AnnotationNotes.php:85',

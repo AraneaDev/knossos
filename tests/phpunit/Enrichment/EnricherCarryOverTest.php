@@ -16,6 +16,7 @@ use Knossos\Scanner\Protocol\Evidence;
 use Knossos\Scanner\Protocol\NodeFact;
 use Knossos\Scanner\Protocol\Origin;
 use Knossos\Scanner\Protocol\ScanContribution;
+use Knossos\Store\StableId;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PDO;
 
@@ -130,7 +131,7 @@ final class EnricherCarryOverTest extends KnossosTestCase
             }
         }
 
-        return NativeNodeIndex::build($this->projectId, [new ScanContribution('native', $facts)]);
+        return NativeNodeIndex::build(StableId::seed('root:' . realpath($this->root)), [new ScanContribution('native', $facts)]);
     }
 
     /** @return array{string, string} */

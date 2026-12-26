@@ -150,14 +150,14 @@ final class ResourcesPromptsTest extends KnossosTestCase
             $first = $this->listPage($server, null);
             $firstListed = explode('/', $first['resources'][0]['uri'])[2];
             $pdo->prepare('DELETE FROM projects WHERE id = ?')->execute([$firstListed]);
-            $pdo->exec("INSERT INTO projects (id, name, root_realpath, created_at, updated_at) VALUES ('project_" . str_repeat('f', 64) . "', 'late', '/nonexistent/late', '2999-01-01T00:00:00Z', '2999-01-01T00:00:00Z')");
+            $pdo->exec("INSERT INTO projects (id, name, root_realpath, created_at, updated_at) VALUES ('project_" . str_repeat('f', 24) . "', 'late', '/nonexistent/late', '2999-01-01T00:00:00Z', '2999-01-01T00:00:00Z')");
             $second = $this->listPage($server, $first['nextCursor']);
 
             $firstUris = array_column($first['resources'], 'uri');
             $secondUris = array_column($second['resources'], 'uri');
             assertSame([], array_values(array_intersect($firstUris, $secondUris)), 'Nothing on page one comes back on page two.');
             assertSame(6, count($secondUris), 'Page two holds the project that was already there and the one added.');
-            assertSame(true, in_array('knossos://project_' . str_repeat('f', 64) . '/summary', $secondUris, true));
+            assertSame(true, in_array('knossos://project_' . str_repeat('f', 24) . '/summary', $secondUris, true));
         });
     }
 
@@ -334,7 +334,7 @@ final class ResourcesPromptsTest extends KnossosTestCase
                 "INSERT INTO projects (id, name, root_realpath, created_at, updated_at) VALUES (:id, :name, :root, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
             );
             foreach (range(1, 100) as $n) {
-                $insert->execute(['id' => 'project_' . hash('sha256', (string) $n), 'name' => 'extra-' . $n, 'root' => '/nonexistent/extra-' . $n]);
+                $insert->execute(['id' => 'project_' . substr(hash('sha256', (string) $n), 0, 24), 'name' => 'extra-' . $n, 'root' => '/nonexistent/extra-' . $n]);
             }
             $pdo->exec("UPDATE projects SET created_at = '2026-01-01T00:00:00Z' WHERE name NOT LIKE 'extra-%'");
             $test($this->initializedResourceServer($tools, $pdo), $pdo);

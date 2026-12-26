@@ -17,7 +17,7 @@ final class StableIdTest extends TestCase
         $id = StableId::project('my-app');
 
         $payload = $this->payload(['my-app']);
-        assertSame('project_' . hash('sha256', $payload), $id);
+        assertSame('project_' . substr(hash('sha256', $payload), 0, 24), $id);
     }
 
     public function testFileReturnsPrefixAndHash(): void
@@ -25,7 +25,7 @@ final class StableIdTest extends TestCase
         $id = StableId::file('proj-1', 'src/Foo.php');
 
         $payload = $this->payload(['proj-1', 'src/Foo.php']);
-        assertSame('file_' . hash('sha256', $payload), $id);
+        assertSame('file_' . substr(hash('sha256', $payload), 0, 24), $id);
     }
 
     public function testScanReturnsPrefixAndHash(): void
@@ -33,7 +33,7 @@ final class StableIdTest extends TestCase
         $id = StableId::scan('proj-1', 'nonce-abc');
 
         $payload = $this->payload(['proj-1', 'nonce-abc']);
-        assertSame('scan_' . hash('sha256', $payload), $id);
+        assertSame('scan_' . substr(hash('sha256', $payload), 0, 24), $id);
     }
 
     public function testSymbolReturnsFourPartHash(): void
@@ -41,7 +41,7 @@ final class StableIdTest extends TestCase
         $id = StableId::symbol('proj-1', 'php', 'class', 'App\\Foo');
 
         $payload = $this->payload(['proj-1', 'php', 'class', 'App\\Foo']);
-        assertSame('symbol_' . hash('sha256', $payload), $id);
+        assertSame('symbol_' . substr(hash('sha256', $payload), 0, 24), $id);
     }
 
     public function testStableIdSymbolTakesNoSignature(): void
@@ -57,7 +57,7 @@ final class StableIdTest extends TestCase
         $id = StableId::edge('proj-1', 'calls', 'symbol-a', 'symbol-b', 'evidence-x');
 
         $payload = $this->payload(['proj-1', 'calls', 'symbol-a', 'symbol-b', 'evidence-x']);
-        assertSame('edge_' . hash('sha256', $payload), $id);
+        assertSame('edge_' . substr(hash('sha256', $payload), 0, 24), $id);
     }
 
     public function testClassificationReturnsPrefixAndHash(): void
@@ -65,7 +65,7 @@ final class StableIdTest extends TestCase
         $id = StableId::classification('proj-1', 'symbol-a', 'laravel.controller', 'laravel.explicit.types.v1');
 
         $payload = $this->payload(['proj-1', 'symbol-a', 'laravel.controller', 'laravel.explicit.types.v1']);
-        assertSame('classification_' . hash('sha256', $payload), $id);
+        assertSame('classification_' . substr(hash('sha256', $payload), 0, 24), $id);
     }
 
     public function testBoundaryReturnsPrefixAndHash(): void
@@ -73,7 +73,7 @@ final class StableIdTest extends TestCase
         $id = StableId::boundary('proj-1', 'payments', 'explicit');
 
         $payload = $this->payload(['proj-1', 'payments', 'explicit']);
-        assertSame('boundary_' . hash('sha256', $payload), $id);
+        assertSame('boundary_' . substr(hash('sha256', $payload), 0, 24), $id);
     }
 
     public function testIdenticalInputsProduceIdenticalHashesAcrossCalls(): void
@@ -95,7 +95,7 @@ final class StableIdTest extends TestCase
         assertNotSame($a, $b);
     }
 
-    public function testHashIsAlwaysSha256LengthAndHexFormat(): void
+    public function testAnIdKeepsTwentyFourHexCharactersOfItsHash(): void
     {
         // SHA-256 hex digest is 64 lowercase hex characters; prefix is variable length.
         $ids = [
@@ -110,9 +110,30 @@ final class StableIdTest extends TestCase
 
         foreach ($ids as $id) {
             $hashPart = substr($id, strpos($id, '_') + 1);
-            assertSame(64, strlen($hashPart));
-            $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $hashPart);
+            assertSame(24, strlen($hashPart));
+            $this->assertMatchesRegularExpression('/^[a-f0-9]{24}$/', $hashPart);
         }
+    }
+
+    public function testAnIdIsTheStartOfTheOneAnEarlierVersionMade(): void
+    {
+        $seed = StableId::seed('root:/a');
+        assertSame('project_' . hash('sha256', '["root:/a"]'), $seed);
+        assertSame(StableId::project('root:/a'), StableId::short($seed));
+        // An earlier version hashed the project's id, which was the seed.
+        self::assertStringStartsWith(StableId::file($seed, 'src/A.php'), 'file_' . hash('sha256', json_encode([$seed, 'src/A.php'], JSON_UNESCAPED_SLASHES)));
+    }
+
+    public function testOnlyAnIdWithTheWholeHashIsCut(): void
+    {
+        $hash = hash('sha256', 'x');
+        foreach (['bundle-' . $hash, $hash, 'symbol_' . substr($hash, 0, 24), 'symbol_' . $hash . '0', 'see symbol_' . $hash, "symbol_{$hash}\n", ''] as $kept) {
+            assertSame($kept, StableId::short($kept));
+        }
+        assertSame(
+            ['id' => 'test_finding_' . substr($hash, 0, 24), 'content_hash' => $hash, 'line' => 3, 'file_id' => null],
+            StableId::shortRow(['id' => 'test_finding_' . $hash, 'content_hash' => $hash, 'line' => 3, 'file_id' => null]),
+        );
     }
 
     public function testEmptyProjectIdentityThrows(): void

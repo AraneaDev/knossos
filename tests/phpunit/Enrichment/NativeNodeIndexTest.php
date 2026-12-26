@@ -11,6 +11,7 @@ use Knossos\Scanner\Protocol\Evidence;
 use Knossos\Scanner\Protocol\NodeFact;
 use Knossos\Scanner\Protocol\Origin;
 use Knossos\Scanner\Protocol\ScanContribution;
+use Knossos\Store\ProjectRepository;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use Knossos\Tests\Phpunit\Support\Fixtures;
 use PDO;
@@ -47,7 +48,7 @@ final class NativeNodeIndexTest extends KnossosTestCase
         }
         assertGreaterThan(5, count($expected));
 
-        $index = NativeNodeIndex::build($projectId, [new ScanContribution('python:a.py', $facts)]);
+        $index = NativeNodeIndex::build((new ProjectRepository($pdo))->seedOf($projectId), [new ScanContribution('python:a.py', $facts)]);
 
         foreach ($expected as $stableId => $local) {
             assertSame($local, $index->localIdFor($stableId), 'stable id ' . $stableId);

@@ -40,18 +40,19 @@ final readonly class GraphAssembler
     public function assemble(FullScanRequest $request): PreparedGraph
     {
         $projectId = StableId::project($request->projectIdentity);
+        $seed = StableId::seed($request->projectIdentity);
         $scannerSetHash = ScannerSetHash::of($request->scanners, $request->enrichers, $request->testFidelityRules);
         $scanId = $request->scanId ?? StableId::scan($projectId, bin2hex(random_bytes(16)));
 
         $fileIds = [];
         foreach ($request->discovery->files as $file) {
-            $fileIds[$file->relativePath] = StableId::file($projectId, $file->relativePath);
+            $fileIds[$file->relativePath] = StableId::file($seed, $file->relativePath);
         }
 
-        [$nodeMap, $nodes, $nodeWarnings] = $this->collectNodes($projectId, $request->contributions);
+        [$nodeMap, $nodes, $nodeWarnings] = $this->collectNodes($seed, $request->contributions);
         $evidencePaths = array_map(static fn(array $node): string => $node['evidence_path'], $nodes);
         $this->attachNodeFiles($nodes, $fileIds);
-        [$externalNodes, $edges, $edgeWarnings, $unconfirmedCalls] = $this->resolveEdges($projectId, $request->contributions, $nodeMap, $fileIds, $request->launchHelpers);
+        [$externalNodes, $edges, $edgeWarnings, $unconfirmedCalls] = $this->resolveEdges($projectId, $seed, $request->contributions, $nodeMap, $fileIds, $request->launchHelpers);
         self::recordUnconfirmedCalls($nodes, $unconfirmedCalls);
         foreach ($externalNodes as $id => $node) {
             $nodes[$id] = $node;
@@ -72,7 +73,7 @@ final readonly class GraphAssembler
             $nodes,
             $edges,
             $this->resolveClassifications($projectId, $request->classifications, $nodeMap, $fileIds, $nodes),
-            $this->resolveBoundaries($projectId, $request->boundaries, $nodeMap),
+            $this->resolveBoundaries($seed, $request->boundaries, $nodeMap),
             [...$nodeWarnings, ...$edgeWarnings, ...$binding->warnings, ...$findingWarnings],
             count($externalNodes),
             $testFindings,
@@ -182,7 +183,7 @@ final readonly class GraphAssembler
      *
      * @param list<\Knossos\Boundary\BoundaryFact> $facts @param array<string, string> $nodeMap @return list<array<string, mixed>>
      */
-    private function resolveBoundaries(string $projectId, array $facts, array $nodeMap): array
+    private function resolveBoundaries(string $seed, array $facts, array $nodeMap): array
     {
         $resolved = [];
         foreach ($facts as $fact) {
@@ -197,7 +198,7 @@ final readonly class GraphAssembler
                 // Use identityName (the pre-suffix primary rule name) when present so a
                 // merged inferred boundary's stable id is independent of its display-only
                 // merged-from suffix; see BoundaryFact::$identityName.
-                'id' => StableId::boundary($projectId, $fact->identityName ?? $fact->name, $fact->source),
+                'id' => StableId::boundary($seed, $fact->identityName ?? $fact->name, $fact->source),
                 'name' => $fact->name,
                 // The former names ride along in the stored matcher; see BoundaryAliases.
                 'matcher' => $fact->storedMatcher(),
@@ -214,7 +215,7 @@ final readonly class GraphAssembler
      * @param list<ScanContribution> $contributions
      * @return array{0: array<string, string>, 1: array<string, array<string, mixed>>, 2: list<array<string, string|int>>}
      */
-    private function collectNodes(string $projectId, array $contributions): array
+    private function collectNodes(string $seed, array $contributions): array
     {
         $references = [];
         $nodes = [];
@@ -224,7 +225,7 @@ final readonly class GraphAssembler
             $this->tick?->__invoke();
             $scanner = $this->scannerFromOwner($contribution->ownerKey);
             foreach ($contribution->nodes as $node) {
-                [$language, $id] = NodeIdentity::of($projectId, $node);
+                [$language, $id] = NodeIdentity::of($seed, $node);
                 if (isset($references[$node->localId]) && $references[$node->localId] !== $id) {
                     throw new ReconciliationException(sprintf('Conflicting scanner reference: %s', $node->localId));
                 }
@@ -292,7 +293,7 @@ final readonly class GraphAssembler
      * @param ?LaunchHelpers $shared the scan's, when it holds what these contributions would give; else built here
      * @return array{0: array<string, array<string, mixed>>, 1: array<string, array<string, mixed>>, 2: list<array<string, string|int>>, 3: array<string, array<string, true>>}
      */
-    private function resolveEdges(string $projectId, array $contributions, array $nodeMap, array $fileIds, ?LaunchHelpers $shared): array
+    private function resolveEdges(string $projectId, string $seed, array $contributions, array $nodeMap, array $fileIds, ?LaunchHelpers $shared): array
     {
         $external = [];
         $collapse = new EdgeCollapse($projectId, $fileIds);
@@ -365,7 +366,7 @@ final readonly class GraphAssembler
                 }
                 if ($targetId === null) {
                     [$targetId, $externalNode] = $this->externalNode(
-                        $projectId,
+                        $seed,
                         $targets->spelling((string) $reference),
                         $edge->evidence,
                         $contribution->ownerKey,
@@ -479,7 +480,7 @@ final readonly class GraphAssembler
     /** Synthesise a node for a referenced symbol outside the scanned tree, so the edge still has a target. */
 
     private function externalNode(
-        string $projectId,
+        string $seed,
         string $reference,
         Evidence $evidence,
         string $owner,
@@ -491,7 +492,7 @@ final readonly class GraphAssembler
         }
         [$language, $kind, $canonical] = $parts;
         $externalKind = str_starts_with($kind, 'external_') ? $kind : 'external_' . $kind;
-        $id = StableId::symbol($projectId, $language, $externalKind, $canonical);
+        $id = StableId::symbol($seed, $language, $externalKind, $canonical);
 
         return [$id, [
             'id' => $id,

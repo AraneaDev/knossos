@@ -11,6 +11,7 @@ use Knossos\Configuration\EnrichersFile;
 use Knossos\Configuration\ProjectConfiguration;
 use Knossos\Scanner\Protocol\Diagnostic;
 use Knossos\Scanner\Protocol\ScanContribution;
+use Knossos\Store\StableId;
 use PDO;
 use Throwable;
 
@@ -106,7 +107,7 @@ final class EnrichmentPhase
             return [];
         }
         try {
-            $index = NativeNodeIndex::build($projectId, $native);
+            $index = NativeNodeIndex::build(StableId::seed('root:' . $root), $native);
         } catch (Throwable $error) {
             $index = $error;
         }

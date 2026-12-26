@@ -277,7 +277,7 @@ final readonly class NextStepPlanner
     {
         $node = $row['node'] ?? $row['component'] ?? $row;
         $id = $node['id'] ?? null;
-        if (is_string($id) && preg_match('/^(symbol|route)_[a-f0-9]{64}$/D', $id)) {
+        if (is_string($id) && preg_match('/^(symbol|route)_[a-f0-9]{24}$/D', $id)) {
             return $id;
         }
 

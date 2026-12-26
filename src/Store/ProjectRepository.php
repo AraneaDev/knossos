@@ -107,6 +107,12 @@ final readonly class ProjectRepository
         return $this->nonEmpty($id, 'root_realpath');
     }
 
+    /** What the ids of the project's files, symbols and boundaries are made from. */
+    public function seedOf(string $id): string
+    {
+        return StableId::seed('root:' . $this->rootOf($id));
+    }
+
     /** The project's active snapshot id, or null when it has none. */
     public function activeScanOf(string $id): ?string
     {

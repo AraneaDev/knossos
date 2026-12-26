@@ -67,6 +67,26 @@ database the first time it opens it, and `--rollback` does not undo them: an
 older release on a newer database opens it, and `knossos doctor` reports the
 difference as a warning on the migrations check.
 
+When the release came with a plugin, the update starts the migrations in the
+background. The release after 2.2.0 shortens every id in the graph, which
+rewrites most of the file: seconds for a small graph, several minutes for one of
+a few gigabytes. It needs free disk space of about the size of the database.
+Until it is done, other Knossos commands say that the database is being updated;
+reconnect an MCP server that stopped for that reason. Ids you kept from before
+still work.
+
+On macOS, and in an install without a plugin, nothing runs in the background and
+the first command does the work. With a large graph, run `knossos list-projects`
+in a terminal before you start a session.
+
+Run `knossos maintain-database vacuum --execute`
+afterwards to make the file smaller.
+
+After that migration, 2.2.0 and older can read the graph and cannot scan into it.
+A session or watcher that still runs an older version fails to scan until you
+restart it, over MCP with a general database error.
+Copy the database first if you may want to go back.
+
 Restart Claude Code after an update. The MCP server and a running watcher keep
 the code they started with, and so does a running session.
 

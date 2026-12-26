@@ -123,7 +123,7 @@ final class EnrichmentValidatorTest extends KnossosTestCase
     public function testTwoEnrichersSameLocalIdDoNotCollide(): void
     {
         [$pdo, $reconciler, $request] = $this->reconciliationFixture();
-        $index = NativeNodeIndex::build(StableId::project($request->projectIdentity), $request->contributions);
+        $index = NativeNodeIndex::build(StableId::seed($request->projectIdentity), $request->contributions);
         $validator = new EnrichmentValidator($index, ['src/CheckoutService.php' => true]);
         $node = static fn(string $canonical): NodeFact => new NodeFact('same', 'ext:call', $canonical, $canonical, Origin::Ast, Confidence::Probable, new Evidence('src/CheckoutService.php', 7, 9));
         $a = $validator->validate('a', self::SCAN, self::AT, new ScanContribution('a', [$node('GET /a')]));
@@ -146,7 +146,7 @@ final class EnrichmentValidatorTest extends KnossosTestCase
     public function testTwoEnrichersSameKindAndCanonicalNameDoNotCollide(): void
     {
         [$pdo, $reconciler, $request] = $this->reconciliationFixture();
-        $index = NativeNodeIndex::build(StableId::project($request->projectIdentity), $request->contributions);
+        $index = NativeNodeIndex::build(StableId::seed($request->projectIdentity), $request->contributions);
         $validator = new EnrichmentValidator($index, ['src/CheckoutService.php' => true]);
         $node = static fn(): NodeFact => new NodeFact('x', 'ext:call', 'GET /same', 'same', Origin::Ast, Confidence::Probable, new Evidence('src/CheckoutService.php', 7, 9));
         $a = $validator->validate('a', self::SCAN, self::AT, new ScanContribution('a', [$node()]));
