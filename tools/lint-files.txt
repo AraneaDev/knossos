@@ -1824,6 +1824,7 @@ js	eslint.config.js
 js	hooks/__tests__/coverage.ts
 js	hooks/__tests__/recovery.ts
 js	hooks/__tests__/streamed.ts
+js	hooks/__tests__/verdict.ts
 js	hooks/__tests__/watcher-port.ts
 js	hooks/__tests__/world.ts
 js	hooks/engine.d.ts
@@ -2061,6 +2062,7 @@ js	hooks/register.freshness.test.ts
 js	hooks/register.test-findings.test.ts
 js	hooks/register.test.ts
 js	hooks/register.tsx
+js	hooks/register.verdict.test.ts
 js	scripts/check-doc-kit.mjs
 js	scripts/check-ui-kit.mjs
 js	tools/capture/driver.mjs

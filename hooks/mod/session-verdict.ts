@@ -49,12 +49,14 @@ export async function openVerdict(io: Port): Promise<void> {
   requestVerdict(io)
 }
 
+/** What the wrapper is asked with. */
+export const verdictArgs = (from: { start: string; rev: string | null }): string[] => [`--since=${from.start}`, ...(from.rev === null ? [] : [`--rev=${from.rev}`])]
+
 /** One read of the verdict; silence or an error keeps the last one. */
 export async function loadVerdict(io: Port): Promise<void> {
   const from = await verdictStart(io)
   if (from === null || mod.session.disabled || mod.loads.verdictFailed >= TRIES) return
-  const args = [`--since=${from.start}`, ...(from.rev === null ? [] : [`--rev=${from.rev}`])]
-  const parsed = parseSessionVerdict(await wrapper(io, 'session-verdict', args, VERDICT_TIMEOUT_MS))
+  const parsed = parseSessionVerdict(await wrapper(io, 'session-verdict', verdictArgs(from), VERDICT_TIMEOUT_MS))
   if (parsed?.status !== 'ok') {
     // Asked again as the next dashboard lands: the findings kept should be those the session began with, not a turn later's.
     mod.loads.verdictFailed += 1

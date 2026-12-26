@@ -9,6 +9,7 @@
  * KNOSSOS_PLUGIN_ROOT names another copy of the scripts to run (one with an
  * allowlist tightened, to see this fail).
  */
+import { verdictArgs } from './session-verdict'
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -124,6 +125,8 @@ const CALLS: { name: string; ask: (io: Port) => Promise<Ask> | Ask; binary: stri
   { name: 'autostart off', ask: () => asked('autostart', ['--set=off']), binary: 'autostart @ --set=off --json' },
   { name: 'session-head', ask: () => asked('session-head', []), binary: 'session-head @ --json' },
   { name: 'session-changes since a snapshot', ask: () => asked('session-changes', ledgerArgs('scan_ab12')), binary: 'session-changes @ --since=scan_ab12 --json' },
+  { name: 'session-verdict since a snapshot', ask: () => asked('session-verdict', verdictArgs({ start: 'scan_ab12', rev: null })), binary: 'session-verdict @ --since=scan_ab12 --json' },
+  { name: 'session-verdict since a commit, as on the web', ask: () => asked('session-verdict', verdictArgs({ start: 'head.abcdef1', rev: 'abcdef1' })), binary: 'session-verdict @ --since=head.abcdef1 --rev=abcdef1 --json' },
   { name: 'session-changes of the working tree', ask: () => asked('session-changes', ledgerArgs(null)), binary: 'session-changes @ --working-tree --json' },
   { name: 'watch', ask: () => asked('watch', watchArgs(1500)), binary: 'watch @ --shared --poll-ms=1500' },
   { name: 'graph-search', ask: () => asked('graph-search', searchArgs('dash svc')), binary: 'graph-search @ --query=dash svc --json' },
