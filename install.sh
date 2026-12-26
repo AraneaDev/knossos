@@ -674,6 +674,9 @@ knossos.sqlite.migrate.lock file
 scan-failures.jsonl file
 scan-failures.jsonl.lock file
 scan-failures.jsonl.*.tmp file
+scan-restarts.jsonl file
+scan-restarts.jsonl.lock file
+scan-restarts.jsonl.*.tmp file
 watch files
 backups files
 mcp-serve.log file

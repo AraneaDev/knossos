@@ -150,22 +150,29 @@ final class ProjectScanService implements ProjectScanner
             // pruning deletes whose SQL varies with the batch, so a held one would
             // keep them all for the life of the process.
             $repository = new SqliteGraphRepository($this->pdo, $options->progress === null ? null : $options->progress->tick(...));
+            $attemptStartedAt = $startedAt;
             for ($restarts = 0;; ++$restarts) {
                 try {
-                    return $this->attempt($preparation, $options, $cancellation, $projectId, $lease, $repository, $startedAt, $restarts, $effectiveMode, $published);
+                    if ($restarts > 0) {
+                        // Nothing of the last attempt was published, and what it
+                        // read is not what is on disk now. By the path the lock
+                        // was taken for: a link may lead elsewhere by now.
+                        $cancellation->throwIfCancelled();
+                        $attemptStartedAt = hrtime(true);
+                        $lease->renew();
+                        $options->progress?->stage('discover');
+                        $preparation = $this->prepare($preparation->discovery->rootRealpath, $options);
+                    }
+
+                    return $this->attempt($preparation, $options, $cancellation, $projectId, $lease, $repository, $startedAt, $attemptStartedAt, $restarts, $effectiveMode, $published);
                 } catch (\Throwable $error) {
-                    if (!$error instanceof ScanSnapshotChangedException || $restarts >= $this->maxRestarts) {
+                    if (!$error instanceof ScanSnapshotChangedException || $restarts >= $this->maxRestarts
+                        || Milliseconds::since($startedAt) + Milliseconds::since($attemptStartedAt) > $options->restartWithinMs) {
                         ScanGraphWriter::recordFailedScan($repository, $projectId, $effectiveMode, $error);
                         throw $error;
                     }
                     $this->failures?->recordRestart($root, $options->startedBy, $error, $restarts + 1, $startedAt);
                 }
-                // Nothing of the attempt was published. What it read is not
-                // what is on disk now, so the files are discovered again.
-                $cancellation->throwIfCancelled();
-                $lease->renew();
-                $options->progress?->stage('discover');
-                $preparation = $this->prepare($root, $options);
             }
         });
 
@@ -210,6 +217,7 @@ final class ProjectScanService implements ProjectScanner
         ProjectWriterLease $lease,
         SqliteGraphRepository $repository,
         int $startedAt,
+        int $attemptStartedAt,
         int $restarts,
         string &$effectiveMode,
         bool &$published,
@@ -244,12 +252,13 @@ final class ProjectScanService implements ProjectScanner
         // must surface ScanCancelledException, not a worker degradation.
         $cancellation->throwIfCancelled();
         (new DegradedRescanGuard($this->pdo))->check($plan, $language, $projectId);
-        $this->recordKilledWorkers($language, $preparation->discovery->rootRealpath, $options, $startedAt);
         // The workers read every file themselves, so their facts descend
         // from bytes this process never hashed. Discovery's own files are
         // checked before analysis; undiscovered worker inputs are checked at
         // the final write boundary below, after reconciliation preparation.
         $clock->time('snapshot_validation', fn() => $this->snapshotValidator->validateDiscovery($preparation->discovery));
+        // Only now: an attempt that ends above starts over, and may well end with every language.
+        $this->recordKilledWorkers($language, $preparation->discovery->rootRealpath, $options, $startedAt);
         $analysis = $clock->time('analysis', fn(): ScanAnalysis => $this->analysisPipeline->analyze($plan, $language->contributions));
         $cancellation->throwIfCancelled();
 
@@ -284,11 +293,12 @@ final class ProjectScanService implements ProjectScanner
         // because this is the only place that knows it: reconciliation
         // completes the scan row but sees neither discovery nor analysis.
         // RefreshPolicy reads it to decide whether repeating the work fits
-        // inside a query the caller is already waiting on.
+        // inside a query the caller is already waiting on, so an attempt a
+        // changed file ended is no part of it.
         $repository->recordScanDuration(
             $result->projectId,
             $result->scanId,
-            (int) round(Milliseconds::since($startedAt)),
+            (int) round(Milliseconds::since($attemptStartedAt)),
         );
         $published = true;
 

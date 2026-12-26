@@ -277,8 +277,10 @@ while (($line = fgets(STDIN)) !== false) {
                     $inputs['generated/transient.d.ts'] = hash('sha256', (string) file_get_contents($transient));
                     unlink($transient);
                 } elseif ($mode === 'inputs_undiscovered_appeared') {
-                    // Absent when the worker looked, created before commit.
-                    $inputs['generated/late.d.ts'] = null;
+                    // Absent when the worker looked, created before commit; a
+                    // second attempt finds it there.
+                    $late = $root . '/generated/late.d.ts';
+                    $inputs['generated/late.d.ts'] = is_file($late) ? hash_file('sha256', $late) : null;
                     @mkdir($root . '/generated', 0o777, true);
                     file_put_contents($root . '/generated/late.d.ts', "export declare const late: 1;\n");
                 } elseif ($mode === 'inputs_undiscovered_then_missing') {

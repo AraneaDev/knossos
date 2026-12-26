@@ -13,6 +13,9 @@ use Knossos\Cancellation\CancellationToken;
  */
 final readonly class ScanOptions
 {
+    /** Under the five minutes a watcher gives a scan before it ends it. */
+    public const RESTART_WITHIN_MS = 240_000;
+
     /**
      * @param string|null $name the project's display name; null keeps the stored one or the root's basename
      * @param int|null $maxFiles the discovery file cap; null for the configured one
@@ -31,6 +34,7 @@ final readonly class ScanOptions
      * @param ScanProgress|null $progress where the scan says how far it got (`--progress`); null says nothing
      * @param int|null $languageConcurrency how many languages' workers run at once; null for the configured count
      * @param bool $releaseWorkers stop language workers before reconciliation when the caller will not reuse them
+     * @param int $restartWithinMs how long the whole scan may take with one more attempt, for it to start over when a file changed under it
      */
     public function __construct(
         public ?string $name = null,
@@ -48,6 +52,7 @@ final readonly class ScanOptions
         public ?ScanProgress $progress = null,
         public ?int $languageConcurrency = null,
         public bool $releaseWorkers = false,
+        public int $restartWithinMs = self::RESTART_WITHIN_MS,
     ) {}
 
     /** The same options, scanning under `$lease`. */
@@ -69,6 +74,7 @@ final readonly class ScanOptions
             $this->progress,
             $this->languageConcurrency,
             $this->releaseWorkers,
+            $this->restartWithinMs,
         );
     }
 }

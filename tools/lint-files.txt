@@ -900,7 +900,6 @@ php	tests/phpunit/Discovery/DiscoveryGuardsTest.php
 php	tests/phpunit/Discovery/DiscoveryLeafTest.php
 php	tests/phpunit/Discovery/DiscoveryResultTest.php
 php	tests/phpunit/Discovery/DiscoveryTest.php
-php	tests/phpunit/Discovery/EmptyAgentConfigTest.php
 php	tests/phpunit/Discovery/EntryPointResolverTest.php
 php	tests/phpunit/Discovery/FileFingerprintTest.php
 php	tests/phpunit/Discovery/GitIgnoreRulesTest.php

@@ -32,6 +32,9 @@ use Throwable;
  */
 final readonly class TurnBriefService
 {
+    /** The turn's hook ends this command after a minute, and the brief itself needs some of it. */
+    private const RESTART_WITHIN_MS = 45_000;
+
     /** Dependents listed per changed file. */
     private const TOP_DEPENDENTS = 5;
 
@@ -127,7 +130,7 @@ final readonly class TurnBriefService
             $before = self::rewound($current, $absorbed['before'] ?? []);
             $started = $this->now();
             try {
-                $scan = $lease === null ? null : (new ScannerFactory($this->pdo, $this->installationRoot, $this->databasePath))->underOwnLease($allowed)->scan($root, new ScanOptions(mode: 'incremental', lease: $lease, startedBy: 'turn'));
+                $scan = $lease === null ? null : (new ScannerFactory($this->pdo, $this->installationRoot, $this->databasePath))->underOwnLease($allowed)->scan($root, new ScanOptions(mode: 'incremental', lease: $lease, startedBy: 'turn', restartWithinMs: self::RESTART_WITHIN_MS));
                 // Read the moment the scan returns: the ledger work and the test
                 // search that follow are not the scan, and the search alone can
                 // take seconds.

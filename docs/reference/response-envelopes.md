@@ -35,11 +35,15 @@ unexplored paths.
 
 ### `scan_project` data: `restarts`
 
-A file that changes, appears or disappears during a scan no longer matches what
-the scan read, so the scan starts over with the files as they are then.
-`data.restarts` says how often that happened, at most twice. The key is absent
-when nothing changed. A file that changes on every attempt ends the scan with
-`KNOSSOS_SCAN_SNAPSHOT_CHANGED`, and the previous graph stays in place.
+When a file the scan has read changes or disappears before the scan is done, the
+scan starts over with the files as they are then. `data.restarts` says how often
+that happened, at most twice. The key is absent when it did not.
+
+A file that changes on every attempt ends the scan with
+`KNOSSOS_SCAN_SNAPSHOT_CHANGED`, and the previous graph stays in place. So does a
+change when another attempt would take the scan past four minutes, or past 45
+seconds for the scan at the end of a turn. A new file that no scanned file
+refers to does not start the scan over: the next freshness check reports it.
 
 ### `scan_project` data: `worker_signals`
 

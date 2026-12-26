@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Knossos\Tests\Phpunit\Scan;
 
+use Knossos\Discovery\DiscoveryException;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Scan\ScanFailureLog;
 use Knossos\Scan\ScanOptions;
@@ -91,6 +92,107 @@ final class ChangedFileRestartTest extends KnossosTestCase
             $restart = json_decode($lines[0], true, flags: JSON_THROW_ON_ERROR);
             assertSame([$root, 'turn', 1], [$restart['root'], $restart['started_by'], $restart['restart']]);
             assertContains('src/CheckoutService.php', $restart['message']);
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /** Another go that would run into the caller's time limit is worse than a clear answer now. */
+    #[Group('scan')]
+    public function testAScanWithNoTimeLeftStopsAtTheFirstChange(): void
+    {
+        $this->inFixture(function (string $root, PDO $pdo): void {
+            $writes = 0;
+            $progress = self::afterTheWorkers(static function () use ($root, &$writes): void {
+                file_put_contents($root . self::FILE, "\n// write " . ++$writes . "\n", FILE_APPEND);
+            }, PHP_INT_MAX);
+            captureThrows(
+                fn() => (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root, new ScanOptions(progress: $progress, restartWithinMs: 1)),
+                ScanSnapshotChangedException::class,
+            );
+            assertSame(1, $writes);
+        });
+    }
+
+    /** The recorded duration prices the next rebuild, which will not have an abandoned attempt in it. */
+    #[Group('scan')]
+    public function testTheRecordedDurationLeavesTheAbandonedAttemptOut(): void
+    {
+        $this->inFixture(function (string $root, PDO $pdo): void {
+            $service = new ProjectScanService($pdo, self::repositoryRoot(), [$root]);
+            $started = hrtime(true);
+            $service->scan($root, new ScanOptions(progress: self::afterTheWorkers(static function () use ($root): void {
+                usleep(1_500_000);
+                unlink($root . self::FILE);
+            }, 1)));
+            $total = (hrtime(true) - $started) / 1e6;
+            $recorded = (int) $pdo->query("SELECT duration_ms FROM scans WHERE status = 'complete'")->fetchColumn();
+            $this->assertGreaterThan(0, $recorded);
+            $this->assertLessThan($total - 1_500, $recorded);
+        });
+    }
+
+    /** A configuration caught half-written by the second look is a failed scan like any other. */
+    #[Group('scan')]
+    public function testAFailureWhileStartingOverIsRecorded(): void
+    {
+        $this->inFixture(function (string $root, PDO $pdo): void {
+            $service = new ProjectScanService($pdo, self::repositoryRoot(), [$root]);
+            $service->scan($root);
+            captureThrows(
+                fn() => $service->scan($root, new ScanOptions(progress: self::afterTheWorkers(static function () use ($root): void {
+                    file_put_contents($root . '/knossos.json', '{"version": ');
+                    unlink($root . self::FILE);
+                }, 1))),
+                DiscoveryException::class,
+            );
+            assertSame(1, (int) $pdo->query("SELECT COUNT(*) FROM scans WHERE status = 'failed'")->fetchColumn());
+        });
+    }
+
+    /** The lock is held for the project the scan began with, so a link switched meanwhile must not lead to another. */
+    #[Group('scan')]
+    public function testARootLinkSwitchedMeanwhileStaysWithTheFirstProject(): void
+    {
+        $this->inFixture(function (string $root, PDO $pdo): void {
+            $other = $this->fixtureCopy();
+            $link = self::scratchPath('knossos-link');
+            symlink($root, $link);
+            try {
+                $service = new ProjectScanService($pdo, self::repositoryRoot(), [$root, $other, $link]);
+                $service->scan($link, new ScanOptions(progress: self::afterTheWorkers(static function () use ($root, $other, $link): void {
+                    unlink($link);
+                    symlink($other, $link);
+                    unlink($root . self::FILE);
+                }, 1)));
+                assertSame([$root], $pdo->query('SELECT root_realpath FROM projects')->fetchAll(PDO::FETCH_COLUMN));
+            } finally {
+                unlink($link);
+                $this->removeTempTree($other);
+            }
+        });
+    }
+
+    /** One-shot workers, as the command uses them, start again for the second attempt. */
+    #[Group('scan')]
+    public function testWorkersReleasedAfterAnAttemptStartAgain(): void
+    {
+        $this->inFixture(function (string $root, PDO $pdo): void {
+            $result = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root, new ScanOptions(releaseWorkers: true, progress: self::afterTheWorkers(static function () use ($root): void {
+                file_put_contents($root . self::FILE, "\nfinal class SecondLook {}\n", FILE_APPEND);
+            }, 1)));
+            assertSame(1, $result->data['restarts']);
+            assertSame([], $result->data['degraded_languages']);
+            assertSame(1, (int) $pdo->query("SELECT COUNT(*) FROM nodes WHERE display_name = 'SecondLook'")->fetchColumn());
+        });
+    }
+
+    /** @param \Closure(string, PDO): void $test given a copy of the fixture and an empty database */
+    private function inFixture(\Closure $test): void
+    {
+        $root = $this->fixtureCopy();
+        try {
+            $test($root, $this->freshTestDatabase());
         } finally {
             $this->removeTempTree($root);
         }

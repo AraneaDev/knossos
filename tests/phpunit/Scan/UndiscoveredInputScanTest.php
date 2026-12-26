@@ -128,6 +128,17 @@ final class UndiscoveredInputScanTest extends KnossosTestCase
         assertSame(ScanSnapshotChangedException::inputChangedAfterRead('generated/late.d.ts')->getMessage(), $error->getMessage());
     }
 
+    /** Found only while the graph is being written: that write is undone, and the second attempt's stands. */
+    public function testAChangeFoundWhileWritingStartsTheScanOver(): void
+    {
+        $pdo = $this->freshTestDatabase();
+
+        $result = $this->service('inputs_undiscovered_appeared', $pdo, 2)->scan($this->root);
+
+        assertSame(1, $result->data['restarts']);
+        assertSame(['complete'], $pdo->query('SELECT status FROM scans')->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
     /**
      * A reused file sends no request, so nothing this scan's workers report
      * names what it read. Its stored reads are checked at commit all the same.
@@ -167,7 +178,7 @@ final class UndiscoveredInputScanTest extends KnossosTestCase
      * whole service runs: discovery, workers, validation and reconciliation.
      * The tree holds PHP only, so no other language starts a worker.
      */
-    private function service(string $mode, \PDO $pdo): ProjectScanService
+    private function service(string $mode, \PDO $pdo, int $maxRestarts = 0): ProjectScanService
     {
         unlink($this->root . '/src/Checkout.ts');
         unlink($this->root . '/src/Other.ts');
@@ -180,7 +191,7 @@ final class UndiscoveredInputScanTest extends KnossosTestCase
             var_export(self::repositoryRoot() . '/tests/Fixtures/workers/fake-worker.php', true),
         ));
 
-        return new ProjectScanService($pdo, $this->installation, [$this->root], maxRestarts: 0);
+        return new ProjectScanService($pdo, $this->installation, [$this->root], maxRestarts: $maxRestarts);
     }
 
     private function runScan(string $mode, int $batchFiles = 100, bool $otherLanguage = false): LanguageScanResult
