@@ -6,7 +6,7 @@
  */
 import type { Port } from './port-type'
 
-import type { Feedback, SessionChanges } from '../../types'
+import type { Feedback, JobState, SessionChanges, TurnBrief } from '../../types'
 import { ledgerChanges, ownTimeline } from '../lib/session-changes'
 import { wrapperRefusal } from '../lib/envelopes'
 import { FLASH_MS } from '../lib/flash'
@@ -168,3 +168,15 @@ export async function endWatcher(io: Port): Promise<void> {
 
 /** Resolves after `ms` on the mod's clock. */
 export const sleep = (io: Port, ms: number): Promise<void> => new Promise(resolve => void io.clock.after(ms, () => resolve()))
+
+/**
+ * The turn's brief and its job as the band says them. One that failed while
+ * another scan is still at work is not lost: it is asked for again once that
+ * scan lands (see `clearSuperseded`), so until then the band says scanning.
+ */
+export async function shownTurn(io: Port): Promise<{ brief: TurnBrief | null; job: JobState }> {
+  const brief = await io.state.brief.read()
+  const job = await io.state.job.read()
+  if (job.phase !== 'failed' || mod.turn.edited.size === 0 || (await io.state.live.read()).phase !== 'scanning') return { brief, job }
+  return { brief: brief?.status === 'scan-failed' ? null : brief, job: { ...job, phase: 'scanning' } }
+}

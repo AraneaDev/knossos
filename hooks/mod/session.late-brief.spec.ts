@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { paneFacts } from '../__tests__/coverage'
 import { dashboard, fakePort } from '../__tests__/watcher-port'
 import { refreshDashboard } from './loaders'
+import { shownTurn } from './port'
 import { endTurn } from './session'
 import { mod, reset } from './state'
 
@@ -50,6 +51,14 @@ describe('a brief that ran out of time while another scan took its edits in', ()
         expect(port.values.get('brief')).toMatchObject({ status: 'ok', changed_files: ['a.ts'] })
         expect(port.values.get('job')).toMatchObject({ phase: 'idle' })
         expect(mod.turn.edited.size).toBe(0)
+    })
+
+    it('reads as scanning while that scan is at work, and as failed when none is', async () => {
+        const port = await missedBrief()
+        port.values.set('brief', { status: 'scan-failed', reason: 'A scan is already running' })
+        expect((await shownTurn(port.io)).job.phase).toBe('failed')
+        port.values.set('live', { phase: 'scanning' })
+        expect(await shownTurn(port.io)).toMatchObject({ brief: null, job: { phase: 'scanning' } })
     })
 
     it('is not asked for again while the graph has not moved', async () => {
