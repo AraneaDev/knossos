@@ -378,7 +378,9 @@ final class SqliteGraphWriter
                 continue;
             }
             $owner = $entry->contribution->ownerKey;
-            $upsert->execute([
+            // Compressed bytes are kept as they are only when bound as a BLOB.
+            $upsert->bindValue('payload', self::cachePayload($entry->contribution), PDO::PARAM_LOB);
+            foreach ([
                 'project' => $projectId,
                 'owner' => $owner,
                 'path' => $entry->filePath,
@@ -386,7 +388,6 @@ final class SqliteGraphWriter
                 'scanner' => $entry->scannerId,
                 'version' => $entry->scannerVersion,
                 'config' => $entry->configurationHash,
-                'payload' => self::cachePayload($entry->contribution),
                 'updated' => SqliteValues::now(),
                 // 2: attributed, with reads that cannot cover the file
                 // (ContributionCacheEntry::$readsIncomplete).
@@ -394,7 +395,10 @@ final class SqliteGraphWriter
                 'group' => $entry->readGroup,
                 // A file whose reads are incomplete cannot say what it passes on.
                 'surface' => $entry->readAttribution && !$entry->readsIncomplete ? $entry->contribution->surface : null,
-            ]);
+            ] as $name => $value) {
+                $upsert->bindValue($name, $value, is_int($value) ? PDO::PARAM_INT : ($value === null ? PDO::PARAM_NULL : PDO::PARAM_STR));
+            }
+            $upsert->execute();
             $deleteReads->execute(['project' => $projectId, 'owner' => $owner]);
             foreach ($entry->reads as $path => $hash) {
                 $insertRead->execute(['project' => $projectId, 'owner' => $owner, 'path' => (string) $path, 'hash' => $hash]);
@@ -404,7 +408,7 @@ final class SqliteGraphWriter
     }
 
     /**
-     * The stored form of a cached contribution: its wire shape without the
+     * The stored form of a cached contribution: its wire shape, compressed, without the
      * reads, which contribution_reads already holds and which a reused entry
      * takes from there, and the surface, which has a column of its own.
      */
@@ -413,7 +417,7 @@ final class SqliteGraphWriter
         $payload = $contribution->jsonSerialize();
         unset($payload['reads'], $payload['surface']);
 
-        return json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        return CachedPayload::encode(json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
     }
 
     /**

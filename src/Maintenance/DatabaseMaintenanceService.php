@@ -13,6 +13,7 @@ use Knossos\Scan\{ProjectScanService, ProjectScanner, ScanOptions};
 use Knossos\Scan\ProjectWriterLease;
 use Knossos\Scan\ProjectWriterLock;
 use Knossos\Store\ProjectRepository;
+use Knossos\Store\StoredPayloadCompactor;
 use PDO;
 use RuntimeException;
 use Throwable;
@@ -272,10 +273,14 @@ final readonly class DatabaseMaintenanceService
      * Snapshots are the largest rows this schema holds, so without a rebuild the
      * file keeps the high-water mark of every graph ever archived into it.
      *
-     * @return array{reclaimed_pages: int, page_size: int, freed_bytes: int, log_truncated: bool}
+     * Payloads an earlier version stored as text are compressed first, so the
+     * rebuild gives back what that saves too.
+     *
+     * @return array{compressed_payloads: int, reclaimed_pages: int, page_size: int, freed_bytes: int, log_truncated: bool}
      */
     private function vacuum(): array
     {
+        $compressed = (new StoredPayloadCompactor($this->pdo))->compact();
         $before = (int) $this->pdo->query('PRAGMA freelist_count')->fetchColumn();
         $pageSize = (int) $this->pdo->query('PRAGMA page_size')->fetchColumn();
         // VACUUM cannot run inside a transaction, and acquireAllProjectLeases
@@ -295,6 +300,7 @@ final readonly class DatabaseMaintenanceService
         $reclaimed = $before;
 
         return [
+            'compressed_payloads' => $compressed,
             'reclaimed_pages' => $reclaimed,
             'page_size' => $pageSize,
             'freed_bytes' => $reclaimed * $pageSize,

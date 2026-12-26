@@ -9,6 +9,7 @@ use Knossos\Cancellation\CancellationToken;
 use Knossos\Discovery\FileFingerprint;
 use Knossos\Scanner\Protocol\{Diagnostic, Evidence, Protocol, ScanContribution, ScannerManifest};
 use Knossos\Scanner\Worker\{ContributionDecoder, WorkerErrorCode, WorkerException, WorkerLimits};
+use Knossos\Store\CachedPayload;
 use Knossos\Store\ChunkedInQuery;
 use Knossos\Store\ContributionCacheEntry;
 use PDO;
@@ -154,10 +155,10 @@ final readonly class ContributionCacheService
     }
 
     /** One stored payload as a contribution, or null when it does not decode. */
-    private static function decodePayload(string $json): ?ScanContribution
+    private static function decodePayload(string $stored): ?ScanContribution
     {
         try {
-            $payload = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+            $payload = json_decode(CachedPayload::decode($stored), true, 512, JSON_THROW_ON_ERROR);
             if (!is_array($payload)) {
                 throw new InvalidArgumentException('Cached contribution payload is invalid.');
             }
