@@ -244,7 +244,7 @@ describe('settling the baseline', () => {
   it('settles even when the view cannot be read, as after a teardown under it', async () => {
     reset({})
     const rev = { status: 'ok', rev: '0123456789abcdef0123456789abcdef01234567' }
-    const values = new Map<string, unknown>([['sessionRev', null]])
+    const values = new Map<string, unknown>([['sessionRev', null], ['sessionEdits', []]])
     const cell = (key: string) => ({
       read: async () => {
         if (key === 'view') throw new Error('torn down')
