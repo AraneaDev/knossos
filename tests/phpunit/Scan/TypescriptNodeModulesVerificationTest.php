@@ -198,7 +198,7 @@ final class TypescriptNodeModulesVerificationTest extends KnossosTestCase
      */
     private function service(\PDO $pdo): ProjectScanService
     {
-        $real = new ProjectScanService($pdo, self::repositoryRoot(), [$this->root]);
+        $real = new ProjectScanService($pdo, self::repositoryRoot(), [$this->root], maxRestarts: 0);
         $class = new ReflectionClass(ProjectScanService::class);
         $service = $class->newInstanceWithoutConstructor();
         foreach ($class->getProperties() as $property) {

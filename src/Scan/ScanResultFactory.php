@@ -33,6 +33,7 @@ final readonly class ScanResultFactory
         array $stageMilliseconds,
         ?string $fastPath = null,
         array $analysisWarnings = [],
+        int $restarts = 0,
     ): ResultEnvelope {
         $warnings = array_map(
             static fn($diagnostic): string => sprintf('%s: %s', $diagnostic->code, $diagnostic->message),
@@ -99,6 +100,10 @@ final readonly class ScanResultFactory
         ];
         if ($fastPath !== null) {
             $data['fast_path'] = $fastPath;
+        }
+        // Only when a file changed under the scan and it started over.
+        if ($restarts > 0) {
+            $data['restarts'] = $restarts;
         }
         // Only when one happened: a worker an outside signal ended, by owner, so a caller can say why a language is missing.
         $signals = array_column(array_filter($language->workerDiagnostics, static fn(array $diagnostic): bool => isset($diagnostic['terminating_signal'])), 'terminating_signal', 'owner');

@@ -31,6 +31,9 @@ use PDO;
  */
 final class ProjectScanService implements ProjectScanner
 {
+    /** How often one scan starts over because a file changed under it, before it gives up and says so. */
+    private const MAX_RESTARTS = 2;
+
     private readonly ScanPlanner $planner;
     private readonly \Knossos\Roots\AllowedRoots $roots;
     private readonly LanguageWorkerPool $workerPool;
@@ -58,6 +61,8 @@ final class ProjectScanService implements ProjectScanner
      * @param ?MetricsWarmSpawner $warmer what starts the metrics warmer after a scan
      *        that publishes a snapshot; null starts none, as for a database that is
      *        no file or a test.
+     * @param int $maxRestarts how often a scan starts over because a file changed
+     *        under it; 0 stops at the first change.
      */
     public function __construct(
         private PDO $pdo,
@@ -71,6 +76,7 @@ final class ProjectScanService implements ProjectScanner
         ?TestFidelityAnalysis $testFidelity = null,
         private ?MetricsWarmSpawner $warmer = null,
         private ?HistorySpawner $history = null,
+        private readonly int $maxRestarts = self::MAX_RESTARTS,
     ) {
         $this->roots = \Knossos\Roots\AllowedRoots::of($allowedRoots);
         $this->planner = new ScanPlanner($pdo, $allowedRoots, $gitHead, $dirtyPaths);
@@ -131,27 +137,12 @@ final class ProjectScanService implements ProjectScanner
         $cancellation = $options->cancellation ?? new CancellationToken();
         $cancellation->throwIfCancelled();
         $options->progress?->stage('discover');
-        $preparation = $this->planner->prepare(
-            $root,
-            $options->maxFiles,
-            $options->maxFileBytes,
-            $options->explicitBoundaries,
-            $options->mode,
-            $options->snapshotRetention,
-            $options->workerTimeoutMs,
-            $options->workerMemoryMb,
-            $options->languageConcurrency,
-        );
-        $clock = new StageClock();
-        $clock->record('configuration', $preparation->configurationMilliseconds);
-        $clock->record('discovery', $preparation->discoveryMilliseconds);
-        $options->progress?->stage('discover', done: count($preparation->discovery->files));
-        $planningStarted = hrtime(true);
+        $preparation = $this->prepare($root, $options);
         $cancellation->throwIfCancelled();
         $projectId = self::projectIdOf($preparation->discovery->rootRealpath);
         $existed = $this->projectExists($projectId);
         $published = false;
-        $envelope = $this->withWriterLease($projectId, $options->lease, function (ProjectWriterLease $lease) use ($preparation, $options, $cancellation, $clock, $projectId, $planningStarted, $startedAt, &$published): ResultEnvelope {
+        $envelope = $this->withWriterLease($projectId, $options->lease, function (ProjectWriterLease $lease) use (&$preparation, $root, $options, $cancellation, $projectId, $startedAt, &$published): ResultEnvelope {
             $effectiveMode = 'full';
             // One repository for the whole scan, built per scan rather than held by
             // the service: a service lives across scans (a watcher, the MCP server),
@@ -159,84 +150,29 @@ final class ProjectScanService implements ProjectScanner
             // pruning deletes whose SQL varies with the batch, so a held one would
             // keep them all for the life of the process.
             $repository = new SqliteGraphRepository($this->pdo, $options->progress === null ? null : $options->progress->tick(...));
-            try {
-                $options->progress?->stage('plan');
-                $plan = $this->planner->finalize($preparation);
-                $effectiveMode = $plan->effectiveMode;
-                $this->workerPool->prepare($preparation->executionPolicy);
-                $clock->record('planning', $preparation->planningMilliseconds + Milliseconds::since($planningStarted));
-
-                // The stage's wall time: the languages' own timings overlap when they run at once.
-                $language = $clock->time('languages', function () use ($plan, $cancellation, $options): LanguageScanResult {
-                    if ($options->releaseWorkers) {
-                        $this->workerPool->beginOneShot($cancellation);
+            $attemptStartedAt = $startedAt;
+            for ($restarts = 0;; ++$restarts) {
+                try {
+                    if ($restarts > 0) {
+                        // Nothing of the last attempt was published, and what it
+                        // read is not what is on disk now. By the path the lock
+                        // was taken for: a link may lead elsewhere by now.
+                        $cancellation->throwIfCancelled();
+                        $attemptStartedAt = hrtime(true);
+                        $lease->renew();
+                        $options->progress?->stage('discover');
+                        $preparation = $this->prepare($preparation->discovery->rootRealpath, $options);
                     }
-                    try {
-                        return $this->languageRunner->run($plan, $cancellation, $options->progress);
-                    } finally {
-                        if ($options->releaseWorkers) {
-                            $this->workerPool->shutdown();
-                        }
+
+                    return $this->attempt($preparation, $options, $cancellation, $projectId, $lease, $repository, $startedAt, $attemptStartedAt, $restarts, $effectiveMode, $published);
+                } catch (\Throwable $error) {
+                    if (!$error instanceof ScanSnapshotChangedException || $restarts >= $this->maxRestarts
+                        || Milliseconds::since($startedAt) + Milliseconds::since($attemptStartedAt) > $options->restartWithinMs) {
+                        ScanGraphWriter::recordFailedScan($repository, $projectId, $effectiveMode, $error);
+                        throw $error;
                     }
-                });
-                $options->progress?->stage('reconcile');
-                $clock->recordAll($language->stageMilliseconds);
-                // Cancellation wins over fidelity reporting: an abandoned scan
-                // must surface ScanCancelledException, not a worker degradation.
-                $cancellation->throwIfCancelled();
-                (new DegradedRescanGuard($this->pdo))->check($plan, $language, $projectId);
-                $this->recordKilledWorkers($language, $preparation->discovery->rootRealpath, $options, $startedAt);
-                // The workers read every file themselves, so their facts descend
-                // from bytes this process never hashed. Discovery's own files are
-                // checked before analysis; undiscovered worker inputs are checked at
-                // the final write boundary below, after reconciliation preparation.
-                $clock->time('snapshot_validation', fn() => $this->snapshotValidator->validateDiscovery($preparation->discovery));
-                $analysis = $clock->time('analysis', fn(): ScanAnalysis => $this->analysisPipeline->analyze($plan, $language->contributions));
-                $cancellation->throwIfCancelled();
-
-                $reconciliationStarted = hrtime(true);
-                $projectConfig = $this->projectConfig($preparation);
-                $namedFiles = new NamedFiles($this->pdo);
-                // One for the file components and the graph assembly: its method index is built once.
-                $launchHelpers = new LaunchHelpers($language->contributions);
-                $named = $namedFiles->contribution($projectId, $preparation->discovery, $preparation->configuration->ignores, $language->contributions, $launchHelpers);
-                // Enough to hash the scanner set; the enrichers themselves wait until the fast path is ruled out.
-                $this->enrichment->prepare($preparation->configuration);
-                // A note added or removed changes the file components with nothing changed on disk.
-                $sameNamedFiles = array_map(static fn($node): string => $node->canonicalName, $named->nodes) === $namedFiles->current($projectId);
-                $fastPath = $sameNamedFiles && !($options->runEnrichers && $preparation->configuration->enrichers !== [])
-                    ? $this->graphWriter->tryNoChangeFastPath($plan, $language, $preparation, $projectConfig, $options->name, $options->explicitBoundaries, $repository, $lease)
-                    : null;
-                $companionHead = $preparation->configuration->historyEnabled ? $preparation->gitHead : null;
-                if ($fastPath !== null) {
-                    $clock->record('reconciliation', Milliseconds::since($reconciliationStarted));
-                    // Nothing changed on disk, but the facts may never have been built and the commit may have moved.
-                    $this->folderFacts->refreshUnchanged($projectId, $preparation->discovery->rootRealpath, $companionHead, $clock);
-
-                    return $this->resultFactory->create($plan, $language, $fastPath, $startedAt, $clock->stages(), 'no_change', $analysis->warnings);
+                    $this->failures?->recordRestart($root, $options->startedBy, $error, $restarts + 1, $startedAt);
                 }
-                $result = $this->graphWriter->reconcileFull($preparation, $plan, $language, $this->analysisPipeline->withNamedFiles($analysis, $plan, $named), $projectConfig, $named, $launchHelpers, $options, $cancellation, $lease, $repository, $clock);
-                $clock->record('reconciliation', Milliseconds::since($reconciliationStarted));
-                // Between two stretches nothing polls in: the commit statement and the folder facts' git run.
-                $options->progress?->tick();
-                $this->folderFacts->refresh($projectId, $preparation->discovery->rootRealpath, $companionHead, $clock);
-                $clock->time('planner_stats', fn() => $this->refreshPlannerStatistics());
-                // What rebuilding this graph cost, end to end, recorded here
-                // because this is the only place that knows it: reconciliation
-                // completes the scan row but sees neither discovery nor analysis.
-                // RefreshPolicy reads it to decide whether repeating the work fits
-                // inside a query the caller is already waiting on.
-                $repository->recordScanDuration(
-                    $result->projectId,
-                    $result->scanId,
-                    (int) round(Milliseconds::since($startedAt)),
-                );
-                $published = true;
-
-                return $this->resultFactory->create($plan, $language, $result, $startedAt, $clock->stages(), analysisWarnings: $analysis->warnings);
-            } catch (\Throwable $error) {
-                ScanGraphWriter::recordFailedScan($repository, $projectId, $effectiveMode, $error);
-                throw $error;
             }
         });
 
@@ -250,6 +186,123 @@ final class ProjectScanService implements ProjectScanner
         $options->progress?->stage('done');
 
         return $existed ? $envelope : $this->orphanHint($envelope, $preparation->discovery->rootRealpath);
+    }
+
+    /** Discover the files and decide how to scan them. */
+    private function prepare(string $root, ScanOptions $options): ScanPreparation
+    {
+        return $this->planner->prepare(
+            $root,
+            $options->maxFiles,
+            $options->maxFileBytes,
+            $options->explicitBoundaries,
+            $options->mode,
+            $options->snapshotRetention,
+            $options->workerTimeoutMs,
+            $options->workerMemoryMb,
+            $options->languageConcurrency,
+        );
+    }
+
+    /**
+     * One go at the scan, from planning to publishing. A changed file ends it
+     * with nothing published, and {@see self::run()} decides whether there is
+     * another. `$effectiveMode` and `$published` tell the caller how far it came.
+     */
+    private function attempt(
+        ScanPreparation $preparation,
+        ScanOptions $options,
+        CancellationToken $cancellation,
+        string $projectId,
+        ProjectWriterLease $lease,
+        SqliteGraphRepository $repository,
+        int $startedAt,
+        int $attemptStartedAt,
+        int $restarts,
+        string &$effectiveMode,
+        bool &$published,
+    ): ResultEnvelope {
+        $clock = new StageClock();
+        $clock->record('configuration', $preparation->configurationMilliseconds);
+        $clock->record('discovery', $preparation->discoveryMilliseconds);
+        $options->progress?->stage('discover', done: count($preparation->discovery->files));
+        $planningStarted = hrtime(true);
+        $options->progress?->stage('plan');
+        $plan = $this->planner->finalize($preparation);
+        $effectiveMode = $plan->effectiveMode;
+        $this->workerPool->prepare($preparation->executionPolicy);
+        $clock->record('planning', $preparation->planningMilliseconds + Milliseconds::since($planningStarted));
+
+        // The stage's wall time: the languages' own timings overlap when they run at once.
+        $language = $clock->time('languages', function () use ($plan, $cancellation, $options): LanguageScanResult {
+            if ($options->releaseWorkers) {
+                $this->workerPool->beginOneShot($cancellation);
+            }
+            try {
+                return $this->languageRunner->run($plan, $cancellation, $options->progress);
+            } finally {
+                if ($options->releaseWorkers) {
+                    $this->workerPool->shutdown();
+                }
+            }
+        });
+        $options->progress?->stage('reconcile');
+        $clock->recordAll($language->stageMilliseconds);
+        // Cancellation wins over fidelity reporting: an abandoned scan
+        // must surface ScanCancelledException, not a worker degradation.
+        $cancellation->throwIfCancelled();
+        (new DegradedRescanGuard($this->pdo))->check($plan, $language, $projectId);
+        // The workers read every file themselves, so their facts descend
+        // from bytes this process never hashed. Discovery's own files are
+        // checked before analysis; undiscovered worker inputs are checked at
+        // the final write boundary below, after reconciliation preparation.
+        $clock->time('snapshot_validation', fn() => $this->snapshotValidator->validateDiscovery($preparation->discovery));
+        // Only now: an attempt that ends above starts over, and may well end with every language.
+        $this->recordKilledWorkers($language, $preparation->discovery->rootRealpath, $options, $startedAt);
+        $analysis = $clock->time('analysis', fn(): ScanAnalysis => $this->analysisPipeline->analyze($plan, $language->contributions));
+        $cancellation->throwIfCancelled();
+
+        $reconciliationStarted = hrtime(true);
+        $projectConfig = $this->projectConfig($preparation);
+        $namedFiles = new NamedFiles($this->pdo);
+        // One for the file components and the graph assembly: its method index is built once.
+        $launchHelpers = new LaunchHelpers($language->contributions);
+        $named = $namedFiles->contribution($projectId, $preparation->discovery, $preparation->configuration->ignores, $language->contributions, $launchHelpers);
+        // Enough to hash the scanner set; the enrichers themselves wait until the fast path is ruled out.
+        $this->enrichment->prepare($preparation->configuration);
+        // A note added or removed changes the file components with nothing changed on disk.
+        $sameNamedFiles = array_map(static fn($node): string => $node->canonicalName, $named->nodes) === $namedFiles->current($projectId);
+        $fastPath = $sameNamedFiles && !($options->runEnrichers && $preparation->configuration->enrichers !== [])
+            ? $this->graphWriter->tryNoChangeFastPath($plan, $language, $preparation, $projectConfig, $options->name, $options->explicitBoundaries, $repository, $lease)
+            : null;
+        $companionHead = $preparation->configuration->historyEnabled ? $preparation->gitHead : null;
+        if ($fastPath !== null) {
+            $clock->record('reconciliation', Milliseconds::since($reconciliationStarted));
+            // Nothing changed on disk, but the facts may never have been built and the commit may have moved.
+            $this->folderFacts->refreshUnchanged($projectId, $preparation->discovery->rootRealpath, $companionHead, $clock);
+
+            return $this->resultFactory->create($plan, $language, $fastPath, $startedAt, $clock->stages(), 'no_change', $analysis->warnings, $restarts);
+        }
+        $result = $this->graphWriter->reconcileFull($preparation, $plan, $language, $this->analysisPipeline->withNamedFiles($analysis, $plan, $named), $projectConfig, $named, $launchHelpers, $options, $cancellation, $lease, $repository, $clock);
+        $clock->record('reconciliation', Milliseconds::since($reconciliationStarted));
+        // Between two stretches nothing polls in: the commit statement and the folder facts' git run.
+        $options->progress?->tick();
+        $this->folderFacts->refresh($projectId, $preparation->discovery->rootRealpath, $companionHead, $clock);
+        $clock->time('planner_stats', fn() => $this->refreshPlannerStatistics());
+        // What rebuilding this graph cost, end to end, recorded here
+        // because this is the only place that knows it: reconciliation
+        // completes the scan row but sees neither discovery nor analysis.
+        // RefreshPolicy reads it to decide whether repeating the work fits
+        // inside a query the caller is already waiting on, so an attempt a
+        // changed file ended is no part of it.
+        $repository->recordScanDuration(
+            $result->projectId,
+            $result->scanId,
+            (int) round(Milliseconds::since($attemptStartedAt)),
+        );
+        $published = true;
+
+        return $this->resultFactory->create($plan, $language, $result, $startedAt, $clock->stages(), analysisWarnings: $analysis->warnings, restarts: $restarts);
     }
 
     /**

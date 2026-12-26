@@ -473,8 +473,8 @@ shape Knossos makes it:
 
 - `knossos.sqlite`, with `-wal`, `-shm`, `-journal` and `.migrate.lock` beside
   it, each a plain file
-- `scan-failures.jsonl`, with its `.lock` and temporary copies, and
-  `mcp-serve.log`: plain files
+- `scan-failures.jsonl` and `scan-restarts.jsonl`, each with its `.lock` and
+  temporary copies, and `mcp-serve.log`: plain files
 - `watch/` and `backups/`: directories that hold plain files only
 - `.knossos-files.*`, the launcher's scratch directories, which hold plain
   files only

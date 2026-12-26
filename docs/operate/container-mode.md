@@ -221,7 +221,7 @@ container. Messages begin with `knossos:`.
 - **A data directory that holds other things.** Every container can write the
   graph directory, so a new one must be empty, not exist yet, or hold only
   what Knossos puts in one, in the shape Knossos makes it (the database and its
-  files, `scan-failures.jsonl` and `mcp-serve.log` as plain files, and
+  files, `scan-failures.jsonl`, `scan-restarts.jsonl` and `mcp-serve.log` as plain files, and
   `watch/`, `backups/` and `.knossos-files.*` holding plain files only; see
   [installation](../get-started/installation.md#a-data-directory-that-holds-other-things)).
   `KNOSSOS_DATA_DIR (<path>) holds <entry>, which is not something Knossos puts in a graph directory, and every container would be able to write all of it; choose an empty directory with KNOSSOS_DATA_DIR (or --data-dir when you install).`
