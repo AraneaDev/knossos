@@ -1634,8 +1634,9 @@ mount_problem() {
 # itself puts directly in one, in the shape Knossos makes it. These are those
 # entries, as shell patterns with their shape, from the code that writes them:
 #   GRAPH_ENTRIES   the graph database and its SQLite journal files and
-#                   migration lock (RuntimeFactory); scan-failures.jsonl with
-#                   its lock and temporary copy (ScanFailureLog); watch/ (the
+#                   migration lock (RuntimeFactory); scan-failures.jsonl and
+#                   scan-restarts.jsonl, each with its lock and temporary
+#                   copy (ScanFailureLog); watch/ (the
 #                   watch locks, SharedWatch); backups/ (maintain-database);
 #                   mcp-serve.log (tools/mcp-serve, which a native install
 #                   writes there); and the launcher's own scratch directories,
@@ -1671,6 +1672,9 @@ knossos.sqlite.migrate.lock file
 scan-failures.jsonl file
 scan-failures.jsonl.lock file
 scan-failures.jsonl.*.tmp file
+scan-restarts.jsonl file
+scan-restarts.jsonl.lock file
+scan-restarts.jsonl.*.tmp file
 watch files
 backups files
 mcp-serve.log file

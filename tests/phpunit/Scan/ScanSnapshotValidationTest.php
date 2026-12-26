@@ -50,7 +50,7 @@ final class ScanSnapshotValidationTest extends KnossosTestCase
             $original = (string) file_get_contents($file);
 
             $error = captureThrows(
-                fn() => (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))
+                fn() => (new ProjectScanService($pdo, self::repositoryRoot(), [$root], maxRestarts: 0))
                     ->scan($root, new ScanOptions(cancellation: $this->rewritingToken($file, $original . "\n// rewritten mid-scan\n"))),
                 ScanSnapshotChangedException::class,
             );
@@ -111,7 +111,7 @@ final class ScanSnapshotValidationTest extends KnossosTestCase
             });
 
             $error = captureThrows(
-                fn() => (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root, new ScanOptions(cancellation: $token)),
+                fn() => (new ProjectScanService($pdo, self::repositoryRoot(), [$root], maxRestarts: 0))->scan($root, new ScanOptions(cancellation: $token)),
                 ScanSnapshotChangedException::class,
             );
 
@@ -136,7 +136,7 @@ final class ScanSnapshotValidationTest extends KnossosTestCase
     {
         [$pdo, , $root] = $this->scanTempFixture('mixed');
         try {
-            $service = new ProjectScanService($pdo, self::repositoryRoot(), [$root]);
+            $service = new ProjectScanService($pdo, self::repositoryRoot(), [$root], maxRestarts: 0);
             // Establishes that this fixture really does take the fast path, so
             // the failure below is the guard firing on that path rather than on
             // an ordinary incremental rebuild.

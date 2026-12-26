@@ -767,7 +767,7 @@ rm -rf "${CODE:?}/versions" "${CODE:?}/install.json"
 # The data directory a native install's graph left behind: only what Knossos put there.
 KNOWN="$WORK/known data"
 mkdir -p "$KNOWN/backups" "$KNOWN/watch"
-for entry in knossos.sqlite knossos.sqlite-wal knossos.sqlite-shm scan-failures.jsonl mcp-serve.log; do : > "$KNOWN/$entry"; done
+for entry in knossos.sqlite knossos.sqlite-wal knossos.sqlite-shm scan-failures.jsonl scan-restarts.jsonl mcp-serve.log; do : > "$KNOWN/$entry"; done
 reset_docker
 out=$(cid "$WORK/elsewhere" "$KNOWN" "$WORK/known bin" --no-plugin --no-roots); status=$?
 if [ "$status" -eq 0 ] && [ -f "$WORK/known bin.install/install.json" ]; then pass 'a --data-dir holding only what Knossos puts there is taken'; else fail "known entries: $status, $out"; fi

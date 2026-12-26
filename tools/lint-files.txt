@@ -1349,6 +1349,7 @@ php	tests/phpunit/Runtime/RuntimeFactoryTest.php
 php	tests/phpunit/Runtime/RuntimeVersionRequirementTest.php
 php	tests/phpunit/Runtime/WorkerSourceHashTest.php
 php	tests/phpunit/Scan/AnchoredBuildOutputScanTest.php
+php	tests/phpunit/Scan/ChangedFileRestartTest.php
 php	tests/phpunit/Scan/ConcurrentLanguageScanTest.php
 php	tests/phpunit/Scan/ConfigurationCacheKeyTest.php
 php	tests/phpunit/Scan/ContributionCacheDiagnosticsTest.php

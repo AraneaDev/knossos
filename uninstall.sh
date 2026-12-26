@@ -118,6 +118,9 @@ knossos.sqlite.migrate.lock
 scan-failures.jsonl
 scan-failures.jsonl.lock
 scan-failures.jsonl.*.tmp
+scan-restarts.jsonl
+scan-restarts.jsonl.lock
+scan-restarts.jsonl.*.tmp
 watch
 backups
 mcp-serve.log
