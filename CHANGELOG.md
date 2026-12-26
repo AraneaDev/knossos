@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.3.0](https://github.com/AraneaDev/knossos/compare/v2.2.0...v2.3.0) (2026-12-26)
+
+
+### Performance
+
+* shorten every id in the graph ([#650](https://github.com/AraneaDev/knossos/issues/650)) ([a3c3894](https://github.com/AraneaDev/knossos/commit/a3c3894de9229691ae70b965cb1930a0da55139e))
+* store the scan cache compressed and its reads once ([#648](https://github.com/AraneaDev/knossos/issues/648)) ([81677d0](https://github.com/AraneaDev/knossos/commit/81677d0a7078d8407c7f63d4ef0a06c3b048d33d))
+
 ## [2.2.0](https://github.com/AraneaDev/knossos/compare/v2.1.1...v2.2.0) (2026-12-26)
 
 
