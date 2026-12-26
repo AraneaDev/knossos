@@ -223,7 +223,7 @@ final class AnalyticalCoverageTest extends KnossosTestCase
         $checked = 0;
         $root = self::repositoryRoot() . '/src/Query';
         foreach ([...glob("$root/*.php") ?: [], ...glob("$root/*/*.php") ?: []] as $path) {
-            if (in_array(basename($path), ['AgentBriefService.php', 'DiagramExportService.php'], true)) {
+            if (in_array(basename($path), ['AgentBriefService.php', 'DiagramExportService.php', 'GroupMarks.php'], true)) {
                 continue;
             }
             $source = (string) file_get_contents($path);

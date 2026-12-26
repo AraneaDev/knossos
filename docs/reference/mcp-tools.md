@@ -697,7 +697,7 @@ Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`
 
 ## `annotate_component`
 
-Record, extend, confirm, move or remove your own (model) annotation on a component; it survives rescans and never changes a user note. false_positive and intentional remove the component from dead-code candidates. Preview by default; pass execute to apply.
+Record, extend, confirm, move or remove your own (model) annotation on a component; it survives rescans and never changes a user note. false_positive and intentional remove the component from dead-code candidates; `also` marks a group at once. Preview by default; pass execute to apply.
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
@@ -706,6 +706,7 @@ Record, extend, confirm, move or remove your own (model) annotation on a compone
 | `kind` | string | yes | enum=intended_boundary, confirmed_dead, false_positive, intentional, note | none |
 | `value` | string | no | maxLength=2000; default="" | none |
 | `evidence_paths` | array | no | maxItems=5 | Files your note rests on besides the component's own, scanned or not (a CI script counts); it is marked stale when one changes. |
+| `also` | array | no | maxItems=49 | More components for the same false_positive or intentional mark and value, all or none. Only with the person's agreement. |
 | `remove` | boolean | no | default=false | none |
 | `replace` | boolean | no | default=false | Replace a different model note stored here; without it such a write is refused and the stored note returned, so you can extend it instead. |
 | `confirm` | boolean | no | default=false | You checked a stale note and it still holds: rest it on its files as they are now, keeping its text and cited files. Takes no value, evidence_paths, remove or replace. |
