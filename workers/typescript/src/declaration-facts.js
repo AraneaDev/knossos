@@ -17,6 +17,7 @@ import {
     memberDeclaration,
     objectLiteralContract,
 } from "./declaration-kinds.js";
+import { isHandedToAbsentPackage } from "./handed-literals.js";
 import { declaredContract, inlineContract } from "./literal-contracts.js";
 import {
     builderOf,
@@ -69,11 +70,13 @@ export class DeclarationFacts {
             // A contextual type inferred from the literal itself
             // (`define<T>(options: T)`) holds this very method: that names
             // no contract, so only a member declared elsewhere counts.
-            return parts.some((part) =>
-                (
-                    part.getProperty(ts.unescapeLeadingUnderscores(name))
-                        ?.declarations ?? []
-                ).some((declaration) => declaration !== node),
+            return (
+                parts.some((part) =>
+                    (
+                        part.getProperty(ts.unescapeLeadingUnderscores(name))
+                            ?.declarations ?? []
+                    ).some((declaration) => declaration !== node),
+                ) || isHandedToAbsentPackage(this.context.checker, node.parent)
             );
         }
         if (

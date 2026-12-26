@@ -2328,6 +2328,7 @@ js	workers/typescript/src/fact-accumulator.js
 js	workers/typescript/src/fallback-groups.js
 js	workers/typescript/src/fields.js
 js	workers/typescript/src/file-facts.js
+js	workers/typescript/src/handed-literals.js
 js	workers/typescript/src/injection-sites.js
 js	workers/typescript/src/input-hashes-parts.js
 js	workers/typescript/src/input-reads.js

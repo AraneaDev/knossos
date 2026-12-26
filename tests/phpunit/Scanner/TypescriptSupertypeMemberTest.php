@@ -90,6 +90,47 @@ final class TypescriptSupertypeMemberTest extends KnossosTestCase
     }
 
     /**
+     * A library that is not installed gives no type to read a member from,
+     * but the import says the literal goes to it, so its functions are the
+     * library's to call.
+     */
+    public function testALiteralHandedToAPackageThatIsNotInstalledIsThePackagesToCall(): void
+    {
+        $client = $this->typescriptWorkerClient();
+        try {
+            $contributions = iterator_to_array($client->scan(['limits' => ScanLimits::DEFAULT,
+                'root' => self::repositoryRoot() . '/tests/Fixtures/typescript-supertypes',
+                'files' => ['src/handed.ts'],
+                'config_files' => ['tsconfig.json'],
+            ]), false);
+        } finally {
+            $client->shutdown();
+        }
+
+        $overrides = [];
+        foreach ($contributions[0]->nodes as $node) {
+            if ($node->kind === 'method') {
+                $overrides[$node->attributes['member'] ?? substr((string) strrchr($node->canonicalName, ':'), 1)] = $node->attributes['overrides'] ?? false;
+            }
+        }
+        ksort($overrides);
+
+        self::assertSame([
+            'addCommands' => true,
+            // A binding may be used by the project itself.
+            'alone' => false,
+            // An alias of the project that does not resolve is no package.
+            'kept' => false,
+            'render' => true,
+            // What a handed function returns, and what is nested in the literal, goes along.
+            'setCallout' => true,
+            'setup' => true,
+            // A parameter of the same name is not the import.
+            'stray' => false,
+        ], $overrides);
+    }
+
+    /**
      * A union names a member only when every part has it, so the contract of
      * an optional parameter (`Options | undefined`) or of a loader-or-options
      * one (`Loader | AsyncOptions`) went unseen and the library's callbacks
