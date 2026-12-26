@@ -56,6 +56,17 @@ setHeaders })`). The library calls it, so nothing in the project does. Each
   part of a union counts on its own, so an optional parameter (`Options |
 undefined`) and a loader-or-options one (`defineAsyncComponent`) are read
   too.
+- An object literal passed to a package that is not installed (`Node.create({
+addCommands() {} })`, with `Node` from `@tiptap/core`) gives no type to read,
+  but the import says where it goes. Its functions count as the package's to
+  call, so they are no dead-code candidates. This includes nested literals and
+  what such a function returns. The package has to be a dependency in a
+  `package.json` at or above the file, and no package of the project's own
+  workspaces. Vue, Pinia and Vuex are left out, since the project's own
+  templates and components call those functions. A literal held by a binding
+  first is not covered.
+- A function handed on through a cast (`handler as never`, `handler satisfies
+Fn`, `handler!`) counts as used, as it does without one.
 - An object literal returned from a function that declares its return type, or
   passed at a parameter that declares its type, is a value of that type. When
   the type is a project interface or type alias, or a type from outside the

@@ -76,7 +76,7 @@ export class DeclarationFacts {
                         part.getProperty(ts.unescapeLeadingUnderscores(name))
                             ?.declarations ?? []
                     ).some((declaration) => declaration !== node),
-                ) || isHandedToAbsentPackage(this.context.checker, node.parent)
+                ) || isHandedToAbsentPackage(this.context, node.parent)
             );
         }
         if (
