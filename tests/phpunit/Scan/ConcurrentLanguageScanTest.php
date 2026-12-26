@@ -22,6 +22,7 @@ use Knossos\Scan\ScanPlanner;
 use Knossos\Scan\ScanPreparation;
 use Knossos\Scanner\Worker\ProcessScannerClient;
 use Knossos\Scanner\Worker\WorkerExecutionPolicy;
+use Knossos\Store\CachedPayload;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use Knossos\Tests\Phpunit\Support\FakeWorker;
 use PDO;
@@ -266,6 +267,9 @@ final class ConcurrentLanguageScanTest extends KnossosTestCase
     {
         $rows = [];
         foreach ($pdo->query('SELECT * FROM ' . $table)->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            if ($table === 'contribution_cache') {
+                $row['payload_json'] = CachedPayload::decode((string) $row['payload_json']);
+            }
             $rows[] = json_encode(array_filter(
                 $row,
                 // A diagnostic's id is derived from the scan's.
