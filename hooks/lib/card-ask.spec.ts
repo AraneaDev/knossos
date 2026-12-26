@@ -8,6 +8,8 @@ type Asked = Parameters<typeof cardAsk>[0]
 
 const dead = (n: number, name = `App\\Old${n}`) => ({ name: `Old${n}`, canonical_name: name, kind: 'class', boundary: null, reachability: n === 2 ? 'test_only' : 'unreferenced', confidence: 'probable', path: 'src/Old.php', line: n })
 
+const LONG = { total: 31, items: [{ component: 'src/run.ts#runAll', path: 'src/run.ts', line: 9, lines: 1440, limit: 150 }] }
+
 const dash = (over: object = {}): Dashboard =>
   ({
     project_root: '/work/p', dead_code_candidates: 2, dead_code_truncated: false, dead_code: [dead(1), dead(2)],
@@ -18,7 +20,7 @@ const dash = (over: object = {}): Dashboard =>
     ...over,
   }) as unknown as Dashboard
 
-const at = (d: Dashboard, part: 'dead' | 'tests' | 'gods' | 'diagnostics', over: Partial<Asked> = {}): Asked => {
+const at = (d: Dashboard, part: 'dead' | 'tests' | 'gods' | 'long' | 'diagnostics', over: Partial<Asked> = {}): Asked => {
   const issues = issuesInput(d)
   return { tab: 'issues', selected: issuesWalk(issues)[part].offset, issues, cycles: cyclesInput(d), detail: null, driftOpen: false, drift: null, ...over }
 }
@@ -38,6 +40,7 @@ describe('the question about a whole card', () => {
     expect(cardAsk(at(dash(), 'dead'))!.text).toMatch(/Only if I agree: call annotate_component .*`also`/)
     expect(cardAsk(at(dash(), 'tests'))!.text).toMatch(/Only if I agree: add them to test_finding_suppressions/)
     expect(cardAsk(at(dash(), 'gods'))!.text).toMatch(/Only if I agree: add them to god_class_suppressions/)
+    expect(cardAsk(at(dash({ long_functions: LONG }), 'long'))!.text).toMatch(/Only if I agree: call annotate_component .*`also`/)
     // Nothing accepts a cycle, so there is nothing to offer.
     expect(cardAsk(at(dash(), 'dead', { tab: 'cycles', selected: 0 }))!.text).not.toContain('Only if I agree')
   })
@@ -46,6 +49,9 @@ describe('the question about a whole card', () => {
     expect(cardAsk(at(dash(), 'tests'))!.text).toContain('1. definite: mocks send(), which is gone tests/ATest.php:4')
     expect(cardAsk(at(dash(), 'gods'))!.text).toContain('1. App\\Everything: 1,200 lines, 40 methods, uses 22 classes /work/p/src/Everything.php:3')
     expect(cardAsk(at(dash(), 'dead', { tab: 'cycles', selected: 0 }))!.text).toContain('1. 2 members: App\\A -> App\\B -> App\\A')
+    const long = cardAsk(at(dash({ long_functions: LONG }), 'long'))!
+    expect(long).toMatchObject({ card: 'long', items: 1, total: '31' })
+    expect(long.text).toContain('1. src/run.ts#runAll src/run.ts:9: 1,440 lines of its own, the limit is 150')
   })
 
   it('has nothing to ask on another card, another tab, an empty list, or with something open over the tab', () => {

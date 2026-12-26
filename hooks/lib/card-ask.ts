@@ -20,7 +20,7 @@ const LONGEST_LINE = 400
 const CUT = '… (cut)'
 
 /** What the question about a card says, and what to show before it is sent. `tokens` is an estimate, four characters each. */
-export type CardAsk = { card: 'dead' | 'tests' | 'gods' | 'cycles'; items: number; total: string; text: string; tokens: number }
+export type CardAsk = { card: 'dead' | 'tests' | 'gods' | 'long' | 'cycles'; items: number; total: string; text: string; tokens: number }
 
 type Card = { card: CardAsk['card']; total: string; what: [one: string, many: string]; judge: string; lines: string[]; keep?: string }
 
@@ -65,9 +65,9 @@ function cardOf(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | 'cycles'>
     }
   }
   if (input.tab !== 'issues') return null
-  const { deadCode, testFindings, gods } = input.issues
+  const { deadCode, testFindings, gods, long } = input.issues
   const walk = issuesWalk(input.issues)
-  const holds = (part: 'dead' | 'tests' | 'gods') => input.selected >= walk[part].offset && input.selected < walk[part].offset + walk[part].length
+  const holds = (part: 'dead' | 'tests' | 'gods' | 'long') => input.selected >= walk[part].offset && input.selected < walk[part].offset + walk[part].length
   if (holds('dead')) {
     return {
       card: 'dead',
@@ -96,6 +96,16 @@ function cardOf(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | 'cycles'>
       judge: 'Which of these carry more than one job? For a real one, name the part to split off first.',
       lines: gods.items.map(g => `${g.canonical}: ${grouped(g.lines)} lines, ${plural(g.methods, 'method', 'methods')}, uses ${plural(g.uses, 'class', 'classes')}${g.loc === null ? '' : ` ${g.loc.path}:${g.loc.line ?? 1}`}`),
       keep: keep('add them to god_class_suppressions in knossos.json, each with its component and reason.'),
+    }
+  }
+  if (holds('long') && long !== undefined) {
+    return {
+      card: 'long',
+      total: grouped(long.total),
+      what: ['long function', 'long functions'],
+      judge: 'Which of these are hard to follow or change because of their length? For a real one, name the first step to take out.',
+      lines: long.items.map(f => `${f.canonical} ${f.place}: ${grouped(f.lines)} lines of its own, the limit is ${f.limit}`),
+      keep: keep('call annotate_component once per kind and reason, with the rest of the group in `also` and execute.'),
     }
   }
   return null

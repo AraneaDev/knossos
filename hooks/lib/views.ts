@@ -22,8 +22,8 @@ import type { Neighbour } from './diagram'
 import type { Hues } from './palette'
 import { placeText } from './paths'
 import { button, dimRow, inList, moreListedRow, segmentsWidth, tintedRow } from './rows'
-import type { GodClasses, Hotspot } from './size-cards'
-import { ISSUES_MIN, godBlock, godClassesInput, hotBlock, localTo } from './size-cards'
+import type { GodClasses, Hotspot, LongFunctions } from './size-cards'
+import { ISSUES_MIN, godBlock, godClassesInput, hotBlock, localTo, longBlock, longFunctionsInput } from './size-cards'
 import { MARK, numberWidth, tableHead, tableRow, tableSpec } from './table'
 import { chip, SWATCH } from './chips'
 import { cells, displayName, fit, grouped, placeLeast, placeSegments, shortName, spaces, wrapWords } from './text'
@@ -90,6 +90,8 @@ export type IssuesInput = {
   hotspots: Hotspot[]
   /** The classes that carry too much; undefined when the knossos that answered does not say. */
   gods: GodClasses | undefined
+  /** The functions too long to follow; undefined when the knossos that answered does not say. */
+  long?: LongFunctions | undefined
   /** The files over the project's function-length budget; null without a budget, undefined when the knossos that answered does not say. */
   budget: { source: string; max: number; total: number; files: { path: string; functions: number; longest: number; loc: Loc | null }[] } | null | undefined
 }
@@ -217,6 +219,7 @@ export function issuesInput(d: Dashboard): IssuesInput {
     },
     hotspots: (d.complexity_hotspots ?? []).map(f => ({ path: f.path, lines: f.lines, dependents: f.dependent_files, score: f.score, loc: locIn(root, f.path) })),
     gods: godClassesInput(d),
+    long: longFunctionsInput(d),
     budget:
       d.over_budget === undefined || d.over_budget === null
         ? d.over_budget
@@ -262,6 +265,7 @@ export function issuesList(issues: IssuesInput): Openable[] {
     ...(issues.deadCode.marked?.items ?? []),
     ...issues.hotspots.map(f => file(f.path, f.loc)),
     ...(issues.gods?.items ?? []),
+    ...(issues.long?.items ?? []),
     ...(issues.budget?.files ?? []).map(f => file(f.path, f.loc)),
   ]
 }
@@ -407,14 +411,14 @@ const none = (key: string): Row => bodyRow(key, [{ text: 'none', dim: true }])
 /** The fewest rows each list on the Issues tab shows, however short the pane. */
 
 /** The Issues tab's lists in the order the marker walks them. */
-export const ISSUES_WALK = ['violations', 'diagnostics', 'tests', 'dead', 'marked', 'hotspots', 'gods', 'budget'] as const
+export const ISSUES_WALK = ['violations', 'diagnostics', 'tests', 'dead', 'marked', 'hotspots', 'gods', 'long', 'budget'] as const
 
 /** Where each of the Issues tab's lists stands in the marker's walk: its first row's place (`offset`) and how many it lists. */
 export type IssuesWalk = Record<(typeof ISSUES_WALK)[number], { offset: number; length: number }>
 
-/** The Issues tab's walk: the violations, the diagnostics, the test findings, the dead code, the hotspots, the god classes, the files over budget, one after another. */
+/** The Issues tab's walk: the violations, the diagnostics, the test findings, the dead code, the hotspots, the god classes, the long functions, the files over budget, one after another. */
 export function issuesWalk(issues: IssuesInput): IssuesWalk {
-  const lengths = { violations: issues.policy?.items.length ?? 0, diagnostics: issues.diagnostics?.items.length ?? 0, tests: issues.testFindings?.items.length ?? 0, dead: issues.deadCode.items.length, marked: issues.deadCode.marked?.items.length ?? 0, hotspots: issues.hotspots.length, gods: issues.gods?.items.length ?? 0, budget: issues.budget?.files.length ?? 0 }
+  const lengths = { violations: issues.policy?.items.length ?? 0, diagnostics: issues.diagnostics?.items.length ?? 0, tests: issues.testFindings?.items.length ?? 0, dead: issues.deadCode.items.length, marked: issues.deadCode.marked?.items.length ?? 0, hotspots: issues.hotspots.length, gods: issues.gods?.items.length ?? 0, long: issues.long?.items.length ?? 0, budget: issues.budget?.files.length ?? 0 }
   let offset = 0
   const walk = {} as IssuesWalk
   for (const part of ISSUES_WALK) {
@@ -590,8 +594,9 @@ export function issuesArrangement(issues: IssuesInput, selected: number, tier: T
   const marked = hasMarks(m) ? [markedBlock(m, markedEntries(m.items, walk.marked.offset, selected), (e, at) => listedEntries('marked', e, hues, { ...at, local: localTo(walk.marked, selected), walk: walk.marked.offset }), ISSUES_MIN)] : []
   const hot = hotBlock(issues.hotspots, selected, walk.hotspots, tier, hues)
   const gods = godBlock(issues.gods, selected, walk.gods, tier, hues)
+  const long = issues.long === undefined ? [] : [longBlock(issues.long, selected, walk.long, tier, hues)]
   const budget = budgetBlock(issues.budget, selected, walk.budget, tier, hues)
-  return { left: [policy, diag, budget], right: [tests, dead, ...marked, hot, gods], order: [policy, diag, tests, dead, ...marked, hot, gods, budget], rows: issueGrid([policy, diag, tests, dead, ...marked, hot, gods, budget]) }
+  return { left: [policy, diag, budget], right: [tests, dead, ...marked, hot, gods, ...long], order: [policy, diag, tests, dead, ...marked, hot, gods, ...long, budget], rows: issueGrid([policy, diag, tests, dead, ...marked, hot, gods, ...long, budget]) }
 }
 
 /**
