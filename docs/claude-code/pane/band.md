@@ -1,6 +1,6 @@
 # The band above the prompt
 
-![After a turn that edited hooks/lib/paths.ts, with the pane closed: the band above the prompt reads knossos, 1 file, 19 dependents, 20 tests, as of 26s ago, reaching mod and tests, with details and hide](../../images/claude-code/band.png)
+![After a turn that edited hooks/lib/paths.ts, with the pane closed: the band above the prompt reads knossos, 1 file, 20 dependents, 20 tests, as of 27s ago, reaching mod, showing 20 of at least 171 tests, with details and hide](../../images/claude-code/band.png)
 
 After a turn that edited files, one line above the prompt sums up the turn:
 
