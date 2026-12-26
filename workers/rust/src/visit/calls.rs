@@ -178,6 +178,12 @@ impl Calls<'_, '_> {
     /// so an unconfirmed one counts only when this file declares a function
     /// by that name, the same deferral an unqualified call gets.
     pub(super) fn value_reference(&mut self, path: &syn::Path, span: proc_macro2::Span) {
+        if path
+            .get_ident()
+            .is_some_and(|name| self.locals.contains(&ident_name(name)))
+        {
+            return;
+        }
         for (target, unconfirmed) in self.walk.resolve_paths(&self.container, path) {
             self.value_target(path, &target, unconfirmed, span);
         }
