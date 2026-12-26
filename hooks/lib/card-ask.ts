@@ -22,9 +22,12 @@ const CUT = '… (cut)'
 /** What the question about a card says, and what to show before it is sent. `tokens` is an estimate, four characters each. */
 export type CardAsk = { card: 'dead' | 'tests' | 'gods' | 'cycles'; items: number; total: string; text: string; tokens: number }
 
-type Card = { card: CardAsk['card']; total: string; what: [one: string, many: string]; judge: string; lines: string[] }
+type Card = { card: CardAsk['card']; total: string; what: [one: string, many: string]; judge: string; lines: string[]; keep?: string }
 
 const VERDICT = 'Answer with one line per item: its number, then real, false alarm or intentional, then the reason in a few words. Change nothing yet.'
+
+/** How a verdict is kept, once the person agreed: each list by the way it already leaves accepted items out. */
+const keep = (how: string): string => `Then offer to record the false alarms and the intentional ones, so the next scan of this list leaves them out. Only if I agree: ${how}`
 
 /** A scanned project's own text on one line and without control or direction marks, so nothing in a name or a message can read as part of the question. */
 const oneLine = (text: string): string => {
@@ -72,6 +75,7 @@ function cardOf(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | 'cycles'>
       what: ['dead-code candidate', 'dead-code candidates'],
       judge: 'Nothing in the graph refers to these, except where a test does. Which can go? A call by string, a framework hook or a public entry point makes one a false alarm.',
       lines: deadCode.items.map(d => `${d.canonical} (${d.kind}, ${d.certainty}${d.testOnly ? ', only tests use it' : ''}) ${d.place}`),
+      keep: keep('call annotate_component once per kind and reason, with the rest of the group in `also` and execute.'),
     }
   }
   if (holds('tests') && testFindings !== null) {
@@ -81,6 +85,7 @@ function cardOf(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | 'cycles'>
       what: ['test finding', 'test findings'],
       judge: 'Which of these hide a real gap in the tests?',
       lines: testFindings.items.map(t => `${t.confidence}: ${t.text} ${t.place}`),
+      keep: keep('add them to test_finding_suppressions in knossos.json, each with its rule, path and reason; audit_tests names the rule. An entry covers every finding of its rule in that path, so skip one that would hide a real finding.'),
     }
   }
   if (holds('gods') && gods !== undefined) {
@@ -90,6 +95,7 @@ function cardOf(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | 'cycles'>
       what: ['god class', 'god classes'],
       judge: 'Which of these carry more than one job? For a real one, name the part to split off first.',
       lines: gods.items.map(g => `${g.canonical}: ${grouped(g.lines)} lines, ${plural(g.methods, 'method', 'methods')}, uses ${plural(g.uses, 'class', 'classes')}${g.loc === null ? '' : ` ${g.loc.path}:${g.loc.line ?? 1}`}`),
+      keep: keep('add them to god_class_suppressions in knossos.json, each with its component and reason.'),
     }
   }
   return null
@@ -118,6 +124,7 @@ export function cardAsk(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | '
     ...lines,
     '',
     VERDICT,
+    ...(card.keep === undefined ? [] : [card.keep]),
   ].join('\n')
   return { card: card.card, items: lines.length, total: card.total, text, tokens: Math.ceil(text.length / 4) }
 }

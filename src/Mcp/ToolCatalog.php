@@ -635,23 +635,7 @@ final readonly class ToolCatalog
     private static function maintenanceDefinitions(): array
     {
         return [
-            [
-                'name' => 'annotate_component', 'title' => 'Annotate component',
-                'description' => 'Record, extend, confirm, move or remove your own (model) annotation on a component; it survives rescans and never changes a user note. false_positive and intentional remove the component from dead-code candidates. Preview by default; pass execute to apply.',
-                'inputSchema' => ['type' => 'object', 'properties' => [
-                    'project_id' => ['type' => 'string', 'minLength' => 1],
-                    'component' => ['type' => 'string', 'minLength' => 1],
-                    'kind' => ['type' => 'string', 'enum' => ['intended_boundary', 'confirmed_dead', 'false_positive', 'intentional', 'note']],
-                    'value' => ['type' => 'string', 'maxLength' => 2000, 'default' => ''],
-                    'evidence_paths' => ['type' => 'array', 'maxItems' => 5, 'items' => ['type' => 'string', 'minLength' => 1], 'description' => 'Files your note rests on besides the component\'s own, scanned or not (a CI script counts); it is marked stale when one changes.'],
-                    'remove' => ['type' => 'boolean', 'default' => false],
-                    'replace' => ['type' => 'boolean', 'default' => false, 'description' => 'Replace a different model note stored here; without it such a write is refused and the stored note returned, so you can extend it instead.'],
-                    'confirm' => ['type' => 'boolean', 'default' => false, 'description' => 'You checked a stale note and it still holds: rest it on its files as they are now, keeping its text and cited files. Takes no value, evidence_paths, remove or replace.'],
-                    'move_to' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 1000, 'description' => 'Move your note from component, a name the graph lost (list_annotations says missing, often with a suggested_component), to this component, keeping its text and the basis it was written against, so it reads stale when its component\'s code changed; check it and confirm it. Takes no value, evidence_paths, remove, replace or confirm.'],
-                    'execute' => ['type' => 'boolean', 'default' => false],
-                ], 'required' => ['project_id', 'component', 'kind'], 'additionalProperties' => false],
-                'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => true, 'openWorldHint' => false],
-            ],
+            AnnotateToolDefinition::definition(),
             [
                 'name' => 'remove_project', 'title' => 'Remove project',
                 'description' => 'Delete a project and its stored graph. Preview by default; pass execute to actually remove. Use to clean up projects you no longer query.',

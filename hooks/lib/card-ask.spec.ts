@@ -34,6 +34,14 @@ describe('the question about a whole card', () => {
     expect(cardAskLabel(ask)).toMatch(/^ask about all 2 \(~\d00 tokens\)$/)
   })
 
+  it('asks to record the verdict only once the person agrees, the way each list leaves items out', () => {
+    expect(cardAsk(at(dash(), 'dead'))!.text).toMatch(/Only if I agree: call annotate_component .*`also`/)
+    expect(cardAsk(at(dash(), 'tests'))!.text).toMatch(/Only if I agree: add them to test_finding_suppressions/)
+    expect(cardAsk(at(dash(), 'gods'))!.text).toMatch(/Only if I agree: add them to god_class_suppressions/)
+    // Nothing accepts a cycle, so there is nothing to offer.
+    expect(cardAsk(at(dash(), 'dead', { tab: 'cycles', selected: 0 }))!.text).not.toContain('Only if I agree')
+  })
+
   it('knows the card by the marked row: test findings, god classes and cycles have their own', () => {
     expect(cardAsk(at(dash(), 'tests'))!.text).toContain('1. definite: mocks send(), which is gone tests/ATest.php:4')
     expect(cardAsk(at(dash(), 'gods'))!.text).toContain('1. App\\Everything: 1,200 lines, 40 methods, uses 22 classes /work/p/src/Everything.php:3')

@@ -480,6 +480,12 @@ whole-file rule still applies to a file over 2 MB, a component no longer in the
 graph, a disk file that differs from the scan, a note written before spans were
 recorded, and every file cited in `evidence_paths`.
 
+To keep one verdict on several components, pass the others in `also` (CLI
+`--also=NAME`, repeated) with `kind` `false_positive` or `intentional` and one
+reason as `value`. Up to 50 components are marked together or not at all: a name
+the graph does not hold, or a mark that is there with another reason, refuses the
+group. Do this only when the person agreed with the verdict.
+
 A note whose component is gone from the graph is `missing`. When exactly one
 component of the same kind and short name was added since a retained snapshot
 last held the note's component, `list_annotations` gives that row a
