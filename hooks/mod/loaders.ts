@@ -113,13 +113,18 @@ async function loadDashboard(io: Port, current?: Current): Promise<void> {
  * A scan that failed (the pane's rescan, the turn's brief job, the brief it
  * stored) is no longer the news once the graph moved on to a newer snapshot:
  * some scan succeeded since. Left as they were, the pane and the band said
- * "scan failed" over figures hours newer than the failure.
+ * "scan failed" over figures hours newer than the failure. A turn's brief
+ * that failed is asked for again: cleared alone, its turn never got one.
  */
 async function clearSuperseded(io: Port): Promise<void> {
   // A refused root is not: someone else's scan does not allow it, and the pane keeps offering to.
   await io.state.rescan.update((r): RescanState => (r.phase === 'failed' && (r.refusedRoot ?? null) === null ? { phase: 'idle', reason: null } : r))
+  const missed = (await io.state.job.read())?.phase === 'failed'
   await io.state.job.update((j): JobState => (j?.phase === 'failed' ? { ...j, phase: 'idle' } : j))
   await io.state.brief.update(b => (b?.status === 'scan-failed' ? null : b))
+  // The turn's brief that failed still holds its edits: asked again now, it finds them scanned.
+  // Not while a turn has edits of its own: that turn's end asks for both.
+  if (missed && !mod.turn.dirty && mod.turn.edited.size > 0) io.clock.after(0, () => void mod.scans.flight?.request())
 }
 
 /** The read itself and what it stores; a failed one counts towards how soon the pane with no figures asks again. */
