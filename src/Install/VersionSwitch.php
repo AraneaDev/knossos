@@ -50,6 +50,22 @@ final class VersionSwitch
         return is_string($target) && preg_match('#^(?:\./)?versions/([^/]+)/?$#', $target, $match) === 1 ? $match[1] : null;
     }
 
+    /**
+     * Whether the installation `$root` belongs to now runs another version: an
+     * update or a rollback moved `current` while a process of `$root` went on.
+     * Never for a checkout or an image, which hold no versions.
+     */
+    public static function replaced(string $root): bool
+    {
+        $versions = dirname($root);
+        if (basename($versions) !== 'versions') {
+            return false;
+        }
+        $current = (new self(dirname($versions)))->current();
+
+        return $current !== null && $current !== basename($root);
+    }
+
     /** The version kept for rollback, when it is still there and complete. */
     public function previous(): ?string
     {

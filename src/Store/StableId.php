@@ -24,6 +24,12 @@ final class StableId
     /** An id as versions before 2.3 made it, with the whole hash. */
     private const FULL = '/\A(?:project|file|scan|symbol|edge|boundary|classification|test_finding)_[0-9a-f]{64}\z/';
 
+    /** The tool arguments and command options that hold text, never an id. */
+    private const TEXT_FIELDS = [
+        'name', 'query', 'value', 'text', 'path', 'file', 'files', 'path_prefix', 'path_contains', 'namespace_prefix',
+        'feature_description', 'task_description', 'task', 'backup_name', 'evidence', 'evidence_paths', 'paths',
+    ];
+
     private function __construct() {}
 
     /**
@@ -43,6 +49,38 @@ final class StableId
     public static function short(string $id): string
     {
         return strlen($id) > 64 && preg_match(self::FULL, $id) === 1 ? substr($id, 0, self::HASH_LENGTH - 64) : $id;
+    }
+
+    /**
+     * What someone typed for `$field`, with an id in it as it is stored now.
+     *
+     * A field that holds a name, a path or a text keeps what was typed: a
+     * function called `file_` and 64 hex digits is searched by that name.
+     */
+    public static function typed(string $value, string $field): string
+    {
+        return in_array(str_replace('-', '_', $field), self::TEXT_FIELDS, true) ? $value : self::short($value);
+    }
+
+    /**
+     * The arguments of a tool call, each read by {@see self::typed()}: an entry
+     * of a list by the list's field, one of an object by its own.
+     *
+     * @param array<array-key, mixed> $arguments
+     * @return array<array-key, mixed>
+     */
+    public static function typedAll(array $arguments, string $list = ''): array
+    {
+        foreach ($arguments as $key => $value) {
+            $field = is_int($key) ? $list : $key;
+            $arguments[$key] = match (true) {
+                is_string($value) => self::typed($value, $field),
+                is_array($value) => self::typedAll($value, $field),
+                default => $value,
+            };
+        }
+
+        return $arguments;
     }
 
     /**

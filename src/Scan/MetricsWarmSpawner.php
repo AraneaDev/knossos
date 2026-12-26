@@ -16,8 +16,8 @@ use Knossos\Configuration\ProjectConfiguration;
  * lower priority (`nice`), with stdin, stdout and stderr on /dev/null and
  * the low descriptors closed, so no pipe a caller reads to its end and no
  * lock a caller holds stays open in it. A caller never waits for it: the scan
- * has already returned its answer by the time it computes anything. Where
- * there is no `setsid` it is not started at all.
+ * has already returned its answer by the time it computes anything. Where there
+ * is no `setsid`, as on macOS, PHP makes that session ({@see self::detached()}).
  *
  * It is off with `KNOSSOS_NO_WARM=1` in the environment (the test suites set
  * it, so no test leaves a process behind) and for a project whose
@@ -36,6 +36,12 @@ final readonly class MetricsWarmSpawner
      * past 9; SQLite opens its files close-on-exec.
      */
     private const CLOSE_AND_RUN = 'for fd in 3 4 5 6 7 8 9; do eval "exec $fd>&-"; done; exec "$@"';
+
+    /** The same, for a system without `setsid`: left running in the background. */
+    private const CLOSE_AND_LEAVE = 'for fd in 3 4 5 6 7 8 9; do eval "exec $fd>&-"; done; "$@" &';
+
+    /** What `setsid` does, in PHP: a session of its own, and the command in it. */
+    private const OWN_SESSION = 'function_exists("posix_setsid") && posix_setsid(); proc_close(proc_open(array_slice($argv, 1), [], $pipes));';
 
     /**
      * @param string $installationRoot where `bin/knossos` lives
@@ -61,7 +67,7 @@ final readonly class MetricsWarmSpawner
 
     /**
      * Starts a warmer for `$projectId`, and says whether it did. Not for a
-     * database that is no file, nor where `setsid` or a shell is missing.
+     * database that is no file, nor where there is no shell.
      */
     public function spawn(string $projectId): bool
     {
@@ -74,11 +80,12 @@ final readonly class MetricsWarmSpawner
      * Opening the database is what upgrades it. An upgrade that rewrites a
      * large one takes minutes; left to the first command after an update it
      * would run inside a session's hook, be stopped at the hook's time limit
-     * and start over in the next.
+     * and start over in the next. Off with `KNOSSOS_NO_WARM`, as all other
+     * background work is; the first command then upgrades it.
      */
     public function upgrade(): bool
     {
-        return $this->launchCommand(['list-projects', '--limit=1']);
+        return !self::disabled() && $this->launchCommand(['list-projects', '--limit=1']);
     }
 
     /** Run either post-scan job with the same descriptor and session isolation. */
@@ -94,19 +101,40 @@ final readonly class MetricsWarmSpawner
      */
     private function launchCommand(array $arguments): bool
     {
-        $setsid = self::firstExecutable(['/usr/bin/setsid', '/bin/setsid']);
         $shell = self::firstExecutable(['/bin/sh', '/usr/bin/sh']);
-        if ($setsid === null || $shell === null || !is_file($this->databasePath)) {
+        if ($shell === null || !is_file($this->databasePath)) {
             return false;
         }
-        $nice = self::firstExecutable(['/usr/bin/nice', '/bin/nice']);
-        $command = [
-            $shell, '-c', self::CLOSE_AND_RUN, 'knossos-warm',
-            $setsid, '-f', ...($nice === null ? [] : [$nice, '-n', '10']),
-            PHP_BINARY, $this->installationRoot . '/bin/knossos', ...$arguments, '--db=' . $this->databasePath,
-        ];
+        $command = self::detached(
+            [PHP_BINARY, $this->installationRoot . '/bin/knossos', ...$arguments, '--db=' . $this->databasePath],
+            $shell,
+            self::firstExecutable(['/usr/bin/setsid', '/bin/setsid']),
+            self::firstExecutable(['/usr/bin/nice', '/bin/nice']),
+        );
 
         return ($this->start ?? self::detach(...))($command);
+    }
+
+    /**
+     * `$command` as one that returns at once and leaves it running, out of
+     * reach of whatever stops the caller's process group.
+     *
+     * It runs in a session of its own, so neither a hook's time limit nor a
+     * closed terminal, which signal the caller's process group, reaches it.
+     * macOS has no `setsid` command; there a PHP process makes the session and
+     * waits in it. The shell's job control would not do: without a terminal
+     * not every shell has it.
+     *
+     * @param list<string> $command
+     * @return list<string>
+     */
+    public static function detached(array $command, string $shell, ?string $setsid, ?string $nice): array
+    {
+        $command = [...($nice === null ? [] : [$nice, '-n', '10']), ...$command];
+
+        return $setsid === null
+            ? [$shell, '-c', self::CLOSE_AND_LEAVE, 'knossos-warm', PHP_BINARY, '-r', self::OWN_SESSION, '--', ...$command]
+            : [$shell, '-c', self::CLOSE_AND_RUN, 'knossos-warm', $setsid, '-f', ...$command];
     }
 
     /**

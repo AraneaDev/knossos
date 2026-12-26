@@ -19,21 +19,29 @@ final class CliOptionParser
     /** The allowlist of a command that validates its own options and reports a failure its own way. */
     public const ANY = '*';
 
+    /** From which positional argument on, counted from 0, a command takes names, files or text and no id. */
+    private const TEXT_FROM = [
+        'find-component' => 1, 'search-architecture' => 1, 'suggest-location' => 1, 'annotate-component' => 3,
+        'creation-brief' => 1, 'check-fixtures' => 1, 'file-history' => 1, 'changed-files-impact' => 1, 'test-impact' => 1,
+        'review-diff' => 1, 'architecture-context' => 1, 'file-context' => 0,
+    ];
+
     /**
      * Split argv into positionals and options, rejecting anything outside the allow-list.
      *
-     * @param list<string> $arguments @return array{0: list<string>, 1: array<string, list<string>>}
+     * @param list<string> $arguments
+     * @param string $command the command they belong to, which decides what of them is text
+     * @return array{0: list<string>, 1: array<string, list<string>>}
      */
-    public function parse(array $arguments): array
+    public function parse(array $arguments, string $command = ''): array
     {
         $positionals = [];
         $options = [];
         $endOfOptions = false;
         foreach ($arguments as $argument) {
-            // An id copied from an earlier session can have the whole hash.
-            $argument = StableId::short($argument);
             if ($endOfOptions || !str_starts_with($argument, '--')) {
-                $positionals[] = $argument;
+                // An id copied from an earlier session can have the whole hash.
+                $positionals[] = count($positionals) >= (self::TEXT_FROM[$command] ?? PHP_INT_MAX) ? $argument : StableId::short($argument);
                 continue;
             }
             if ($argument === '--') {
@@ -49,7 +57,7 @@ final class CliOptionParser
             }
             // A bare `--name` is stored as '': a switch reads it as on, and a
             // value option refuses it rather than taking a made-up value.
-            $options[$name][] = StableId::short($parts[1] ?? '');
+            $options[$name][] = StableId::typed($parts[1] ?? '', $name);
         }
         return [$positionals, $options];
     }

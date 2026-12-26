@@ -231,16 +231,16 @@ It does the following, in order, and is safe to re-run:
 
 These environment variables apply to the installer and to the server it registers:
 
-| Variable               | Default                 | Meaning                                   |
-| ---------------------- | ----------------------- | ----------------------------------------- |
-| `KNOSSOS_DATA_DIR`     | `~/.knossos`            | Holds the database and the roots file.    |
-| `KNOSSOS_ROOTS_FILE`   | `<data dir>/roots.json` | The allow-list file itself.               |
-| `KNOSSOS_ALLOW_ROOT`   | the current directory   | The project that seeds the roots file.    |
-| `KNOSSOS_MCP_NAME`     | `knossos`               | The name of the registered server.        |
-| `KNOSSOS_MCP_SCOPE`    | `user`                  | `claude mcp` scope: local, user, project. |
-| `KNOSSOS_SEED_SCAN`    | `1`                     | `0` skips the initial scan.               |
-| `KNOSSOS_MEMORY_LIMIT` | `1G`                    | The PHP memory limit of the core.         |
-| `KNOSSOS_NO_WARM`      | unset                   | `1` keeps scans from starting the warmer. |
+| Variable               | Default                 | Meaning                                                    |
+| ---------------------- | ----------------------- | ---------------------------------------------------------- |
+| `KNOSSOS_DATA_DIR`     | `~/.knossos`            | Holds the database and the roots file.                     |
+| `KNOSSOS_ROOTS_FILE`   | `<data dir>/roots.json` | The allow-list file itself.                                |
+| `KNOSSOS_ALLOW_ROOT`   | the current directory   | The project that seeds the roots file.                     |
+| `KNOSSOS_MCP_NAME`     | `knossos`               | The name of the registered server.                         |
+| `KNOSSOS_MCP_SCOPE`    | `user`                  | `claude mcp` scope: local, user, project.                  |
+| `KNOSSOS_SEED_SCAN`    | `1`                     | `0` skips the initial scan.                                |
+| `KNOSSOS_MEMORY_LIMIT` | `1G`                    | The PHP memory limit of the core.                          |
+| `KNOSSOS_NO_WARM`      | unset                   | `1` keeps scans and updates from starting background work. |
 
 `KNOSSOS_MEMORY_LIMIT` is not read by the installer. The CLI, the MCP server and
 the HTTP server all read it when they start. The core sets its own memory limit,

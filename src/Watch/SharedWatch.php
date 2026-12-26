@@ -7,6 +7,7 @@ namespace Knossos\Watch;
 use Closure;
 use Knossos\Cancellation\CancellationToken;
 use Knossos\Configuration\ProjectConfigurationLoader;
+use Knossos\Install\VersionSwitch;
 use Knossos\Result\ResultEnvelope;
 use Knossos\Roots\AllowedRoots;
 use Knossos\Scan\HistorySpawner;
@@ -66,8 +67,8 @@ final readonly class SharedWatch
     ) {}
 
     /**
-     * Watches `$path`'s project until cancelled, orphaned (`$alive` false) or
-     * `$maxPolls` polls have run.
+     * Watches `$path`'s project until cancelled, orphaned (`$alive` false),
+     * replaced by another installed version or `$maxPolls` polls have run.
      *
      * @param callable(array<string, mixed>): void $emit
      * @param (Closure(): bool)|null $alive
@@ -79,7 +80,19 @@ final readonly class SharedWatch
     {
         // Who is watching: the session that started this process signals it by this id when it ends.
         $pid = $reportedPid ?? SessionLink::ownProcess();
-        $emit = static fn(array $event) => $emit(in_array($event['event'] ?? null, ['ready', 'leading', 'following'], true) ? $event + ['pid' => $pid] : $event);
+        // A watcher runs the code it started with for as long as it lives, and a newer one would follow it. So one
+        // whose version was replaced stops as an orphan does, and whoever reads it starts the version installed now.
+        // One started from another version than the installed one was asked for by its path, and is left alone.
+        $pinned = VersionSwitch::replaced($this->installationRoot);
+        $replaced = fn(): bool => !$pinned && VersionSwitch::replaced($this->installationRoot);
+        $wanted = $alive;
+        $alive = static fn(): bool => ($wanted === null || $wanted()) && !$replaced();
+        $emit = static function (array $event) use ($emit, $pid, $wanted, $replaced): void {
+            if (($event['reason'] ?? null) === 'orphaned' && ($wanted === null || $wanted()) && $replaced()) {
+                $event['reason'] = 'updated';
+            }
+            $emit(in_array($event['event'] ?? null, ['ready', 'leading', 'following'], true) ? $event + ['pid' => $pid] : $event);
+        };
         [$allowed, $project, $refusal] = (new ScanTarget($this->pdo, $this->databasePath))->resolve(realpath($path) ?: $path);
         if ($project === null) {
             $emit(['event' => 'refused'] + ($refusal ?? ['status' => 'unscanned']));
@@ -94,7 +107,7 @@ final readonly class SharedWatch
         if ($lock === null) {
             $lock = (new WatchFollower($ledger, $dir, $projectId, $scanHolder))->follow($pollMs, $cancellation, $emit, $alive, $maxPolls);
             if ($lock === null) {
-                $orphaned = $alive !== null && !$cancellation->isCancelled() && !$alive();
+                $orphaned = !$cancellation->isCancelled() && !$alive();
                 $emit(['event' => 'stopped', 'reason' => $cancellation->isCancelled() ? 'cancelled' : ($orphaned ? 'orphaned' : 'poll_limit')]);
                 return;
             }

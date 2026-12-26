@@ -13,6 +13,7 @@ use Knossos\Tests\Phpunit\KnossosTestCase;
 
 use function PHPUnit\Framework\assertCount;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use RuntimeException;
 
@@ -56,6 +57,7 @@ final class MetricsWarmSpawnerTest extends KnossosTestCase
     public function testAnUpgradeOpensTheDatabaseDetachedAndOnlyWhenThereIsOne(): void
     {
         $started = [];
+        putenv(MetricsWarmSpawner::DISABLE_ENV . '=0');
         $database = self::scratchPath('upgrade') . '.sqlite';
         self::assertFalse(self::recording($database, $started)->upgrade());
         touch($database);
@@ -176,5 +178,70 @@ final class MetricsWarmSpawnerTest extends KnossosTestCase
             $this->removeTempTree($root);
             unlink($database);
         }
+    }
+
+    /** The switch turns off all background work, the upgrade after an update too. */
+    #[Group('scan')]
+    public function testAnUpgradeIsOffByTheEnvironment(): void
+    {
+        $started = [];
+        $database = self::scratchPath('upgrade') . '.sqlite';
+        touch($database);
+        putenv(MetricsWarmSpawner::DISABLE_ENV . '=1');
+
+        assertSame(false, self::recording($database, $started)->upgrade());
+        assertSame([], $started);
+    }
+
+    /** @return iterable<string, array{string|null}> */
+    public static function detachers(): iterable
+    {
+        yield 'with setsid' => ['/usr/bin/setsid'];
+        yield 'as on macOS, without it' => [null];
+    }
+
+    /**
+     * What a hook's time limit does: the caller's whole process group is
+     * killed while the job still has work to do, and the job finishes.
+     */
+    #[Group('scan')]
+    #[DataProvider('detachers')]
+    public function testADetachedJobOutlivesItsCallersProcessGroup(?string $setsid): void
+    {
+        if ($setsid !== null && !is_executable($setsid)) {
+            self::markTestSkipped('This system has no setsid.');
+        }
+        $marker = self::scratchPath('knossos-detached');
+        $job = ['/bin/sh', '-c', 'echo started > "$1"; sleep 1; echo finished > "$1"', 'job', $marker];
+        $command = MetricsWarmSpawner::detached($job, '/bin/sh', $setsid, null);
+        // The caller leads a group of its own, so that the signal below cannot reach the test run.
+        $caller = [PHP_BINARY, '-r', 'posix_setpgid(0, 0); echo getmypid(), "\n"; passthru($argv[1]); echo "returned\n"; sleep(30);', '--', implode(' ', array_map(escapeshellarg(...), $command)) . ' >/dev/null'];
+        $process = proc_open($caller, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+        self::assertIsResource($process);
+
+        try {
+            $group = (int) fgets($pipes[1]);
+            assertSame("returned\n", fgets($pipes[1]), 'The caller goes on while the job runs.');
+            self::waitFor($marker, "started\n");
+            self::assertSame($group, posix_getpgid($group));
+            self::assertNotSame(posix_getpgrp(), $group);
+            posix_kill(-$group, SIGTERM);
+
+            self::waitFor($marker, "finished\n");
+        } finally {
+            fclose($pipes[1]);
+            proc_terminate($process, SIGKILL);
+            proc_close($process);
+            @unlink($marker);
+        }
+    }
+
+    /** Waits up to five seconds for `$file` to hold `$text`. */
+    private static function waitFor(string $file, string $text): void
+    {
+        for ($try = 0; $try < 250 && @file_get_contents($file) !== $text; ++$try) {
+            usleep(20_000);
+        }
+        assertSame($text, @file_get_contents($file));
     }
 }
