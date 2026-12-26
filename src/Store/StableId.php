@@ -22,7 +22,7 @@ final class StableId
     private const HASH_LENGTH = 24;
 
     /** An id as versions before 2.3 made it, with the whole hash. */
-    private const FULL = '/\A[a-z_]+_[0-9a-f]{64}\z/';
+    private const FULL = '/\A(?:project|file|scan|symbol|edge|boundary|classification|test_finding)_[0-9a-f]{64}\z/';
 
     private function __construct() {}
 
@@ -46,17 +46,23 @@ final class StableId
     }
 
     /**
-     * A stored row with every id in it as {@see self::short()} gives it.
+     * A stored row with every id in it as {@see self::short()} gives it. A
+     * classification's own hashes the others, so it is made again from them.
      *
      * @param array<string, mixed> $row
      * @return array<string, mixed>
      */
     public static function shortRow(array $row): array
     {
+        $id = $row['id'] ?? null;
         foreach ($row as $column => $value) {
             if (is_string($value) && strlen($value) > 64) {
                 $row[$column] = self::short($value);
             }
+        }
+
+        if (is_string($id) && str_starts_with($id, 'classification_') && $row['id'] !== $id) {
+            $row['id'] = self::classification((string) $row['project_id'], (string) $row['node_id'], (string) $row['role'], (string) $row['rule_id']);
         }
 
         return $row;

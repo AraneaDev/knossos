@@ -114,7 +114,7 @@ final class InfectionExclusionsTest extends KnossosTestCase
                 'src/Store/EdgeQueries.php:101',
                 'src/Store/SqliteGraphPruner.php:113',
                 'src/Store/SqliteGraphPruner.php:132',
-                'src/Store/SqliteGraphWriter.php:242',
+                'src/Store/SqliteGraphWriter.php:240',
                 'src/Store/Upsert.php:28',
             ],
             '.*array_chunk\\(\\$\\w+, \\d+\\).*' => [
@@ -122,8 +122,8 @@ final class InfectionExclusionsTest extends KnossosTestCase
                 'src/Scan/ScanLedger.php:320',
                 'src/Store/SqliteGraphPruner.php:90',
                 'src/Store/SqliteGraphPruner.php:131',
-                'src/Store/SqliteGraphWriter.php:228',
-                'src/Store/SqliteGraphWriter.php:241',
+                'src/Store/SqliteGraphWriter.php:226',
+                'src/Store/SqliteGraphWriter.php:239',
             ],
         ],
         'DecrementInteger' => [
@@ -173,7 +173,7 @@ final class InfectionExclusionsTest extends KnossosTestCase
                 'src/Store/EdgeQueries.php:101',
                 'src/Store/SqliteGraphPruner.php:113',
                 'src/Store/SqliteGraphPruner.php:132',
-                'src/Store/SqliteGraphWriter.php:242',
+                'src/Store/SqliteGraphWriter.php:240',
                 'src/Store/Upsert.php:28',
             ],
             '.*array_chunk\\(\\$\\w+, \\d+\\).*' => [
@@ -181,8 +181,8 @@ final class InfectionExclusionsTest extends KnossosTestCase
                 'src/Scan/ScanLedger.php:320',
                 'src/Store/SqliteGraphPruner.php:90',
                 'src/Store/SqliteGraphPruner.php:131',
-                'src/Store/SqliteGraphWriter.php:228',
-                'src/Store/SqliteGraphWriter.php:241',
+                'src/Store/SqliteGraphWriter.php:226',
+                'src/Store/SqliteGraphWriter.php:239',
             ],
         ],
         'FunctionCallRemoval' => [

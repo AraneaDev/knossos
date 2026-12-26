@@ -351,7 +351,7 @@ final readonly class SnapshotDiffQuery extends AbstractArchitectureQueryService
                 $row['attributes_json'] = SqliteValues::json(self::decode($row['attributes_json']));
             }
             $key = $row['kind'] . "\0" . $row['source_id'] . "\0" . $row['target_id'] . self::GROUP_END
-                . ($row['file_id'] ?? '') . "\0" . sprintf('%011d', (int) ($row['start_line'] ?? 0)) . "\0" . $row['id'];
+                . ($row['file_id'] ?? '') . "\0" . sprintf('%011d', (int) ($row['start_line'] ?? 0)) . "\0" . md5(serialize(array_diff_key($row, ['id' => true]))) . $row['id'];
             $flat[$key] = [
                 (string) $row['id'], $row['file_id'] ?? null, $row['start_line'] ?? null, $row['confidence'] ?? null,
                 md5(serialize(array_diff_key($row, ['id' => true])), true), md5(serialize(array_diff_key($row, self::EDGE_WHERE)), true),

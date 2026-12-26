@@ -184,9 +184,7 @@ final class SqliteGraphWriter
      */
     public function saveClassifications(array $classifications, string $projectId, string $scanId): void
     {
-        // By what a row says, not by its id: the id hashes the component's, which
-        // was longer before migration 036, so a row written then has another one.
-        $this->upsert('classifications', self::CLASSIFICATION_COLUMNS, ['project_id', 'node_id', 'role', 'rule_id'], array_map(static fn(array $classification): array => [
+        $this->upsert('classifications', self::CLASSIFICATION_COLUMNS, ['id'], array_map(static fn(array $classification): array => [
             $classification['id'], $projectId, $classification['node_id'], $classification['role'], $classification['origin'],
             $classification['confidence'], $classification['rule_id'], $classification['file_id'], $classification['start_line'],
             $classification['end_line'], SqliteValues::json($classification['attributes']), $scanId,

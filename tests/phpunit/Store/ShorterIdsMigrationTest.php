@@ -6,6 +6,7 @@ namespace Knossos\Tests\Phpunit\Store;
 
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Scan\ProjectScanService;
+use Knossos\Scan\ScanOptions;
 use Knossos\Store\CachedPayload;
 use Knossos\Store\MigrationRunner;
 use Knossos\Store\SnapshotPayload;
@@ -14,6 +15,7 @@ use Knossos\Store\StableId;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PDO;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /** A database written with whole hashes in its ids goes on as if they had always been short. */
 #[Group('store')]
@@ -22,7 +24,9 @@ final class ShorterIdsMigrationTest extends KnossosTestCase
     /** Every column that holds an id of this kind, and the kind's rows with it. */
     private const IDS = "SELECT m.name AS tbl, c.name AS col FROM sqlite_master m JOIN pragma_table_info(m.name) c WHERE m.type = 'table' AND c.type = 'TEXT' AND m.name NOT LIKE 'sqlite%'";
 
-    public function testAScanOnAnUpgradedDatabaseFindsTheSameGraph(): void
+    #[TestWith(['incremental'])]
+    #[TestWith(['full'])]
+    public function testAScanOnAnUpgradedDatabaseFindsTheSameGraph(string $mode): void
     {
         $root = $this->scratchDirectory();
         mkdir($root . '/src');
@@ -49,7 +53,11 @@ final class ShorterIdsMigrationTest extends KnossosTestCase
         }
 
         file_put_contents($root . '/src/C.php', "<?php\nnamespace App;\nfinal class C {}\n");
-        $second = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root);
+        $roles = 'SELECT id, node_id || role || rule_id FROM classifications ORDER BY 1';
+        $rolesBefore = $pdo->query($roles)->fetchAll(PDO::FETCH_KEY_PAIR);
+        $second = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root, new ScanOptions(mode: $mode));
+        self::assertNotSame([], $rolesBefore);
+        self::assertSame($rolesBefore, $pdo->query($roles)->fetchAll(PDO::FETCH_KEY_PAIR));
         self::assertSame($first->projectId, $second->projectId);
         self::assertSame(array_map(StableId::short(...), $before), array_intersect_key($pdo->query($nodes)->fetchAll(PDO::FETCH_KEY_PAIR), $before));
 
@@ -58,6 +66,7 @@ final class ShorterIdsMigrationTest extends KnossosTestCase
         $counts = array_map(static fn(array $section): array => $section['counts'], $diff->data['changes']);
         self::assertSame(0, $counts['components']['removed'] + $counts['components']['changed']);
         self::assertSame(0, $counts['relationships']['removed'] + $counts['relationships']['changed'] + $counts['relationships']['moved']);
+        self::assertSame(['added' => 0, 'removed' => 0, 'changed' => 0], $counts['roles']);
         self::assertGreaterThan(0, $counts['components']['added']);
     }
 
@@ -74,6 +83,27 @@ final class ShorterIdsMigrationTest extends KnossosTestCase
 
         self::assertSame([['a', 'x', 'h'], ['a', 'y', null]], $pdo->query('SELECT owner_key, read_path, read_hash FROM contribution_reads')->fetchAll(PDO::FETCH_NUM));
         self::assertSame(['blob', '{}'], [$pdo->query('SELECT typeof(payload_json) FROM contribution_cache')->fetchColumn(), CachedPayload::decode($pdo->query('SELECT payload_json FROM contribution_cache')->fetchColumn())]);
+    }
+
+    public function testTheConnectionKeepsItsOwnSettings(): void
+    {
+        $read = static fn(PDO $pdo): array => array_map(static fn(string $name): mixed => $pdo->query('PRAGMA ' . $name)->fetchColumn(), ['cache_size', 'secure_delete', 'temp_store', 'analysis_limit', 'foreign_keys']);
+        $pdo = $this->earlierSchema();
+        $before = $read($pdo);
+        (new MigrationRunner($pdo, self::repositoryRoot() . '/migrations'))->migrate();
+
+        self::assertSame($before, $read($pdo));
+    }
+
+    public function testAnotherProcessUpdatingTheDatabaseIsNamedInsteadOfWaitedFor(): void
+    {
+        $lock = $this->scratchDirectory() . '/migrate.lock';
+        $held = fopen($lock, 'c');
+        self::assertIsResource($held);
+        self::assertTrue(flock($held, LOCK_EX));
+        $this->expectExceptionMessage('is being updated');
+
+        (new MigrationRunner(SqliteConnection::open(':memory:'), self::repositoryRoot() . '/migrations', $lock, 0))->migrate();
     }
 
     public function testASessionOfAnEarlierVersionCannotAddAProject(): void

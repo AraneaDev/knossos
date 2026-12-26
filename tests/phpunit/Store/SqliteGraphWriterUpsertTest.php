@@ -171,11 +171,10 @@ final class SqliteGraphWriterUpsertTest extends KnossosTestCase
             ],
             'saveClassifications' => [
                 'table' => 'classifications',
-                // What the id hashes: a row is found by these, whatever id it was first stored under.
-                'key' => ['node_id' => $ids['checkout'], 'role' => 'application.controller', 'rule_id' => 'rule-1'],
-                'first' => ['origin' => 'ast', 'confidence' => 'certain', 'file_id' => $ids['file'], 'start_line' => 1, 'end_line' => 4, 'attributes_json' => '{"a":1}', 'last_scan_id' => $ids['scan']],
-                'second' => ['origin' => 'heuristic', 'confidence' => 'possible', 'file_id' => $otherFile, 'start_line' => 2, 'end_line' => 5, 'attributes_json' => '{"b":2}', 'last_scan_id' => 'scan-2'],
-                'save' => static fn(array $c) => $write->saveClassifications([['id' => 'classification-under-test', 'node_id' => $ids['checkout'], 'role' => 'application.controller', 'rule_id' => 'rule-1', 'attributes' => json_decode($c['attributes_json'], true)] + $c], $project, $c['last_scan_id']),
+                'key' => ['id' => 'classification-under-test'],
+                'first' => ['node_id' => $ids['checkout'], 'role' => 'application.controller', 'origin' => 'ast', 'confidence' => 'certain', 'rule_id' => 'rule-1', 'file_id' => $ids['file'], 'start_line' => 1, 'end_line' => 4, 'attributes_json' => '{"a":1}', 'last_scan_id' => $ids['scan']],
+                'second' => ['node_id' => $ids['invoice'], 'role' => 'application.service', 'origin' => 'heuristic', 'confidence' => 'possible', 'rule_id' => 'rule-2', 'file_id' => $otherFile, 'start_line' => 2, 'end_line' => 5, 'attributes_json' => '{"b":2}', 'last_scan_id' => 'scan-2'],
+                'save' => static fn(array $c) => $write->saveClassifications([['id' => 'classification-under-test', 'attributes' => json_decode($c['attributes_json'], true)] + $c], $project, $c['last_scan_id']),
             ],
             'saveBoundary' => [
                 'table' => 'boundaries',
