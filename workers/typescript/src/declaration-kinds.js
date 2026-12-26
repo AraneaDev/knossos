@@ -407,6 +407,16 @@ function isChoiceOperand(parent, node) {
     );
 }
 
+/** Whether `parent` is a cast of `node`: `as`, `satisfies` or `!` behind it. */
+function isCastOf(parent, node) {
+    return (
+        (ts.isAsExpression(parent) ||
+            ts.isSatisfiesExpression(parent) ||
+            ts.isNonNullExpression(parent)) &&
+        parent.expression === node
+    );
+}
+
 /**
  * True when an identifier stands in one of the value positions where a callable
  * or type is handed around rather than invoked.
@@ -434,13 +444,7 @@ export function valueReferencePosition(node) {
 
     // `handler as never`, `handler satisfies Fn` and `handler!`: the same
     // value, standing where the cast stands.
-    if (
-        (ts.isAsExpression(parent) ||
-            ts.isSatisfiesExpression(parent) ||
-            ts.isNonNullExpression(parent)) &&
-        parent.expression === node
-    )
-        return valueReferencePosition(parent);
+    if (isCastOf(parent, node)) return valueReferencePosition(parent);
     // `[a, b]` — registry / dispatch-table arrays.
     if (ts.isArrayLiteralExpression(parent)) return true;
     // `{ key: handler }` and the `{ handler }` shorthand.
