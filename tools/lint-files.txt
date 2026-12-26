@@ -390,6 +390,7 @@ php	src/Query/JsTestRunner.php
 php	src/Query/LedgeredScanner.php
 php	src/Query/LocationSuggestionService.php
 php	src/Query/LocationTokenMatcher.php
+php	src/Query/LongFunctions.php
 php	src/Query/MagicMethods.php
 php	src/Query/MetricsLimit.php
 php	src/Query/MissingGraph.php
@@ -1173,6 +1174,7 @@ php	tests/phpunit/Query/LiveTrendPointTest.php
 php	tests/phpunit/Query/LocationMemberPlanTest.php
 php	tests/phpunit/Query/LocationScoringTest.php
 php	tests/phpunit/Query/LocationTokenMatchingTest.php
+php	tests/phpunit/Query/LongFunctionsTest.php
 php	tests/phpunit/Query/MacroItemsDeadCodeTest.php
 php	tests/phpunit/Query/ManifestLibraryApiTest.php
 php	tests/phpunit/Query/MemberDeclaredInTest.php

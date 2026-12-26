@@ -245,7 +245,7 @@ fi
 # Whether "$1" is a kind of note the pane may name. Not `check`: the person's
 # request has its own command, note-check.
 is_kind() {
-    case "$1" in note | intended_boundary | confirmed_dead | false_positive | intentional) return 0 ;; esac
+    case "$1" in note | intended_boundary | confirmed_dead | false_positive | intentional | intended_length) return 0 ;; esac
     return 1
 }
 # Whether the options from the "$1"th on are, each at most once and in this

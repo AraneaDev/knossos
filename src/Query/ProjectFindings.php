@@ -328,6 +328,7 @@ final readonly class ProjectFindings
             'diagnostics' => ['total' => 0, 'errors' => 0, 'warnings' => 0, 'infos' => 0, 'items' => []],
             'complexity_hotspots' => [],
             'god_classes' => [],
+            'long_functions' => ['total' => 0, 'items' => []],
             'over_budget' => null,
             'policy' => self::NO_POLICY,
         ];

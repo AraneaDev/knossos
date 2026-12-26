@@ -256,6 +256,13 @@ Issues gathers what needs fixing, one card each, in the order a pane this wide s
 - **God classes**: the classes that reach two of the limits for lines, methods
   and classes used, with a bar of their lines beside the three figures. `o` opens the class. The card says `unchecked` when the search stopped
   early. See [god classes](../../guides/structure-analysis.md#god-classes).
+- **Long functions**: the functions and methods of more than 150 lines in any
+  language, or 300 for a UI component, with a bar of how far each is over its
+  limit. Lines of a function inside another count for the inner one only. Tests
+  and code run by hand are left out: folders named `scripts`, `seeders`,
+  `seeds`, `migrations`, `tools` or `bin`, and files whose name starts with the word `seed`. Under a `src` folder only
+  `seeders`, `seeds` and `migrations` are. A function
+  marked `intended_length` leaves the list at the next refresh.
 
 A card with nothing to list is one line (`── ! Policy violations ──── ✓ 0 ──`).
 The tab's badge counts violations, errors, warnings and definite test findings. `o` on a hotspot or a
