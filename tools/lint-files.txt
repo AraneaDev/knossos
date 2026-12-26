@@ -381,6 +381,7 @@ php	src/Query/GraphSearchService.php
 php	src/Query/GraphSizedBudget.php
 php	src/Query/GraphSummaryQuery.php
 php	src/Query/GroupMarks.php
+php	src/Query/HealthSlice.php
 php	src/Query/HealthSummary.php
 php	src/Query/HistoryCoverage.php
 php	src/Query/ImpactAnalysisQuery.php
@@ -1165,6 +1166,7 @@ php	tests/phpunit/Query/GraphSizedBudgetPlanTest.php
 php	tests/phpunit/Query/GroupMarksTest.php
 php	tests/phpunit/Query/HealthCycleReadTest.php
 php	tests/phpunit/Query/HealthFiltersTest.php
+php	tests/phpunit/Query/HealthSliceTest.php
 php	tests/phpunit/Query/HealthTest.php
 php	tests/phpunit/Query/HistoryCoverageTest.php
 php	tests/phpunit/Query/HubRankingPlanTest.php
