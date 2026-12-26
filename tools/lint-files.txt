@@ -2041,6 +2041,7 @@ js	hooks/mod/session-verdict.ts
 js	hooks/mod/session.command.spec.ts
 js	hooks/mod/session.end-session.spec.ts
 js	hooks/mod/session.end-turn.spec.ts
+js	hooks/mod/session.late-brief.spec.ts
 js	hooks/mod/session.register.spec.ts
 js	hooks/mod/session.retry.spec.ts
 js	hooks/mod/session.spec.ts
