@@ -61,7 +61,7 @@ function cardOf(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | 'cycles' 
     if (lines.length === 0) return null
     return {
       card: 'verdict',
-      total: grouped(lines.length),
+      total: `${grouped(lines.length)}${input.verdict?.cut.has('worse') || input.verdict?.cut.has('untested') ? '+' : ''}`,
       what: ['thing this session made worse or left untested', 'things this session made worse or left untested'],
       judge: 'Which of these are worth fixing before the work is done?',
       lines,

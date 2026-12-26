@@ -25,57 +25,73 @@ export function parseSessionVerdict(stdout: string): SessionVerdict | null {
 /** A changed function no test reaches. */
 type Untested = { name: string; path: string; line: number }
 
-/** The verdict as the card draws it: this session's own lines, and how many came from changes made outside it. */
+/** The verdict as the card draws it: this session's own lines, and how many are about files it did not change. */
 export type VerdictInput = {
   worse: VerdictLine[]
   better: VerdictLine[]
   reach: VerdictLine[]
   /** Null when git could not say what changed. */
   untested: Untested[] | null
-  /** Lines whose every changed file was changed outside this session. */
-  outside: number
-  /** From when it counts, when that is later than the session's start. */
+  /** Lines about files this session did not change. */
+  aside: number
+  /** The parts the answer itself cut short: their counts are at least that. */
+  cut: ReadonlySet<Part>
+  /** From when it counts, when the findings kept are not those of the session's very start. */
   from: string | null
-  /** The lists that were cut short, so nothing is said about them. */
+  /** The lists nothing can be said about. */
   partial: string[]
+  /** A resumed session no longer knows its earlier edits, so nothing is told apart. */
+  mixed: boolean
 }
+
+type Part = 'worse' | 'better' | 'reach' | 'untested'
 
 /** The most lines of each part the card shows. */
 const SHOWN = { worse: 5, better: 3, untested: 3, reach: 3 } as const
 
-/** Kept this long after the session began, the findings are not quite its start: the card says from when it counts. */
-const LATE_MS = 120_000
-
-const LISTS: Record<string, string> = { dead: 'unused code', cycles: 'cycles', violations: 'boundaries' }
+const LISTS: Record<string, string> = { dead: 'unused code', cycles: 'cycles', violations: 'boundaries', gods: 'god classes' }
 
 /**
- * The verdict split by whose change it was. A line belongs outside only when
- * a file it is about was changed there and none was by this session; a line
- * about files nobody changed (a function whose last caller went) is this
- * session's, which is better seen once too often than not at all.
+ * The verdict split by whose change it was. With the scan ledger a line is
+ * set aside when a file it is about was changed outside and none by this
+ * session: one about files nobody changed (a function whose last caller
+ * went) is kept. Without it only the files the turns reported are known, so
+ * a line must be about one of those. On the web (`whole`) everything since
+ * the commit counts.
+ *
+ * An untested function must be in a file known to have changed since the
+ * start: git also names what was already uncommitted then. Users gained are
+ * this session's when it changed at least as many of them, or nobody else did.
  */
-export function verdictInput(verdict: SessionVerdict | null, changes: SessionChanges, start: string | null, began: number | null): VerdictInput | null {
+export function verdictInput(verdict: SessionVerdict | null, changes: SessionChanges, start: string | null, how: { whole?: boolean; mixed?: boolean } = {}): VerdictInput | null {
   if (verdict === null || verdict.status !== 'ok' || verdict.began === null || verdict.since !== start) return null
-  const origins = changes.origins ?? {}
-  const outside = (paths: readonly (string | null)[]): boolean => {
-    const known = paths.map(p => (p === null ? undefined : origins[p]))
-    return known.includes('outside') && !known.includes('session')
+  const { whole = false, mixed = false } = how
+  const origins = changes.origins
+  const count = (paths: readonly (string | null)[], who: 'session' | 'outside'): number => paths.filter(p => p !== null && origins?.[p] === who).length
+  const own = (l: VerdictLine): boolean => {
+    if (whole || mixed) return true
+    const paths = [l.path, ...(l.files ?? [])]
+    if (origins === undefined) return paths.some(p => p !== null && changes.files[p] !== undefined)
+    if (l.type === 'dependents') return count(l.files ?? [], 'outside') === 0 || count(l.files ?? [], 'session') >= (l.to ?? 0) - (l.from ?? 0)
+    return count(paths, 'outside') === 0 || count(paths, 'session') > 0
   }
-  let left = 0
-  const own = <T extends { path: string | null; files?: string[] }>(lines: readonly T[]): T[] => lines.filter(l => {
-    const theirs = outside([l.path, ...(l.files ?? [])])
-    if (theirs) left += 1
-    return !theirs
-  })
-  const at = verdict.began * 1000
+  let aside = 0
+  const kept = (lines: readonly VerdictLine[]): VerdictLine[] => {
+    const mine = lines.filter(own)
+    aside += lines.length - mine.length
+    return mine
+  }
+  const listed = { worse: verdict.worse, better: verdict.better, reach: verdict.reach, untested: verdict.untested ?? [] }
   return {
-    worse: own(verdict.worse),
-    better: own(verdict.better),
-    reach: own(verdict.reach),
-    untested: verdict.untested === null ? null : own(verdict.untested),
-    outside: left,
-    from: began === null || at - began > LATE_MS ? stamp(at) : null,
+    worse: kept(verdict.worse),
+    better: kept(verdict.better),
+    reach: kept(verdict.reach),
+    untested: verdict.untested?.filter(u => whole || (changes.files[u.path] !== undefined && (mixed || origins?.[u.path] !== 'outside'))) ?? null,
+    aside,
+    cut: new Set((Object.keys(listed) as Part[]).filter(k => verdict.totals[k] > listed[k].length)),
+    from: verdict.exact ? null : stamp(verdict.began * 1000),
     partial: verdict.partial.map(p => LISTS[p] ?? p),
+    mixed,
   }
 }
 
@@ -100,13 +116,18 @@ export function verdictWords(l: VerdictLine): { what: string; subject: string } 
   }
   if (l.type === 'boundary') {
     const [rule = '', source = '', target = ''] = l.name.split('|')
-    return { what: l.change === 'new' ? 'breaks a boundary' : 'boundary kept again', subject: `${shortName(source)} → ${shortName(target)} (${rule})` }
+    return { what: l.change === 'new' ? 'breaks a boundary' : 'boundary break gone', subject: `${shortName(source)} → ${shortName(target)} (${rule})` }
   }
-  const noun = { god: 'god class', long: 'long function', dead: 'unused' }[l.type]
+  const noun = l.type === 'god' ? 'god class' : 'long function'
   const subject = shortName(l.name)
   if (l.change === 'grew' || l.change === 'shrank') return { what: `${noun} ${sizes(l)} lines`, subject }
-  if (l.change === 'new') return { what: l.type === 'dead' ? 'now unused' : `new ${noun}${l.to === undefined ? '' : `, ${grouped(l.to)} lines`}`, subject }
-  return { what: l.type === 'dead' ? (l.removed ? 'unused code removed' : 'used again') : `${noun} ${l.removed ? 'removed' : 'split up'}`, subject }
+  if (l.type === 'dead') {
+    if (l.change === 'new') return { what: l.tests === true ? 'now used only by tests' : 'now unused', subject }
+    return { what: l.removed ? 'unused code removed' : 'used again', subject }
+  }
+  // Said of where it stands, not of what was done to it: a line or two may have taken it over the limit.
+  if (l.change === 'new') return { what: `now a ${noun}${l.to === undefined ? '' : `, ${grouped(l.to)} lines`}`, subject }
+  return { what: l.removed ? `${noun} removed` : `no longer a ${noun}`, subject }
 }
 
 /** Where to look, dim after the words. */
@@ -122,13 +143,13 @@ const LABEL = 'untested'.length + 2
 export function verdictRows(v: VerdictInput | null, columns: number): Row[] {
   if (v === null) return []
   const rows: Row[] = []
-  const part = (key: string, label: string, colour: string | undefined, lines: { what: string; subject: string; place: string }[], most: number): void => {
+  const part = (key: Part, label: string, colour: string | undefined, lines: { what: string; subject: string; place: string }[], most: number): void => {
     lines.slice(0, most).forEach((l, i) => {
       const head: Segment = { text: padEnd(i === 0 ? label : '', LABEL), ...(colour === undefined ? { dim: true } : { color: colour }) }
       const said: Segment[] = [...(l.what === '' ? [] : [{ text: `${l.what}: ` }]), { text: l.subject, color: HEADING }, { text: l.place, dim: true }]
       rows.push(bodyRow(`verdict-${key}-${i}`, clip([head, ...said], columns - GUTTER)))
     })
-    if (lines.length > most) rows.push(bodyLine(`verdict-${key}-more`, `${padEnd('', LABEL)}and ${grouped(lines.length - most)} more`, columns))
+    if (lines.length > most) rows.push(bodyLine(`verdict-${key}-more`, `${padEnd('', LABEL)}and ${grouped(lines.length - most)}${v.cut.has(key) ? '+' : ''} more`, columns))
   }
   const said = (lines: VerdictLine[]): { what: string; subject: string; place: string }[] => lines.map(l => ({ ...verdictWords(l), place: place(l) }))
   part('worse', 'worse', STATUS_COLOURS.warn, said(v.worse), SHOWN.worse)
@@ -137,7 +158,8 @@ export function verdictRows(v: VerdictInput | null, columns: number): Row[] {
   part('reach', 'wider', undefined, said(v.reach), SHOWN.reach)
   if (rows.length === 0) rows.push(bodyLine('verdict-quiet', v.untested === null ? 'nothing got worse' : 'nothing got worse, no changed function without a test', columns))
   const notes = [
-    v.outside > 0 ? `${plural(v.outside, 'more line comes', 'more lines come')} from changes made outside this session` : '',
+    v.aside > 0 ? `${plural(v.aside, 'more line is', 'more lines are')} about files this session did not change` : '',
+    v.mixed ? 'this session was resumed, so changes made outside it count too' : '',
     v.from === null ? '' : `compared with the graph of ${v.from}`,
     v.partial.length === 0 ? '' : `not compared: ${v.partial.join(', ')}`,
   ].filter(n => n !== '')

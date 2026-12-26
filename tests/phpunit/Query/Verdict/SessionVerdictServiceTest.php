@@ -99,7 +99,7 @@ final class SessionVerdictServiceTest extends KnossosTestCase
     {
         [$pdo, , $ids] = $this->storeFixture();
         $kept = new SessionFindings($pdo);
-        $none = ['dead' => [], 'cycles' => [], 'violations' => [], 'gods' => [], 'long' => [], 'dependents' => [], 'partial' => []];
+        $none = ['dead' => [], 'cycles' => [], 'violations' => [], 'gods' => [], 'long' => [], 'dependents' => [], 'partial' => [], 'maybe' => [], 'settings' => []];
         for ($i = 0; $i <= SessionFindings::KEPT; ++$i) {
             $kept->keep($ids['project'], 'start-' . $i, 'scan', $none, 1000 + $i);
         }
@@ -109,6 +109,11 @@ final class SessionVerdictServiceTest extends KnossosTestCase
         // Another version may judge the same code otherwise.
         $pdo->exec("UPDATE session_findings SET version = '0.0.1' WHERE start = 'start-2'");
         self::assertNull($kept->of($ids['project'], 'start-2'));
+        $kept->keep($ids['project'], 'start-2', 'later', $none, 5000);
+        self::assertSame('later', $kept->of($ids['project'], 'start-2')['scan_id'] ?? null);
+        // Two processes keeping one start: the first is nearest to it.
+        $kept->keep($ids['project'], 'start-3', 'later', $none, 5000);
+        self::assertSame('scan', $kept->of($ids['project'], 'start-3')['scan_id'] ?? null);
     }
 
     /** @return array<string, mixed> */

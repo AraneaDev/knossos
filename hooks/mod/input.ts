@@ -70,7 +70,7 @@ export async function currentInput(io: Port, terminal: boolean): Promise<PaneInp
   const side = peeked === null ? null : peeked.shown.file === true ? fileDetailInput(peeked.shown, peeked.detail, d.project_root, huesOf(d)) : detailInput(peeked.shown, peeked.detail, d.project_root)
   if (side !== null && peeked !== null) side.diff = diffView(peeked.shown, await io.state.fileDiff.read(), await io.state.sessionRev.read(), null, host)
   const session = await shownChanges(io, d.project_root)
-  const verdict = verdictInput(await io.state.sessionVerdict.read(), session, (await verdictStart(io))?.start ?? null, await io.state.sessionBegan.read())
+  const verdict = verdictInput(await io.state.sessionVerdict.read(), session, (await verdictStart(io))?.start ?? null, { whole: host === 'web', mixed: mod.session.resumed })
   const pythons = await presentPythons(io, d.project_root, Object.keys(session.tests))
   const refresh = await io.state.refresh.read()
   const now = await io.clock.now()

@@ -110,8 +110,9 @@ final readonly class UntestedChanges
             } elseif ($path !== null && preg_match('/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/', $line, $at) === 1) {
                 $lines = ($at[3] ?? '') === '' ? 1 : (int) $at[3];
                 $left = $lines + (($at[1] === '') ? 1 : (int) $at[1]);
-                // Lines only taken out sit between two lines: both sides of the cut are where the change is.
-                $changed[$path][] = [(int) $at[2], (int) $at[2] + max(1, $lines) - 1];
+                $first = (int) $at[2];
+                // Lines only taken out leave a cut after the line named: [n + 1, n] meets only what holds both sides of it.
+                $changed[$path][] = $lines === 0 ? [$first + 1, $first] : [$first, $first + $lines - 1];
             }
         }
 

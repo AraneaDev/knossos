@@ -24,8 +24,10 @@ final class UntestedChangesTest extends KnossosTestCase
         // Lines 10 to 19 are `lonely`, and so on; the hunk's own lines look like headers and are none.
         $diff = "diff --git src/a.ts src/a.ts\n--- src/a.ts\n+++ src/a.ts\n@@ -12 +12,2 @@\n-old\n++++ src/other.ts\n+@@ -1 +50 @@\n"
             . "@@ -20,2 +22,0 @@\n-gone\n-gone\n@@ -30 +32 @@\n-x\n+y\n@@ -40 +42 @@\n-x\n+y\n"
+            . "@@ -75,8 +69,0 @@\n-g\n-g\n-g\n-g\n-g\n-g\n-g\n-g\n"
             . "--- scripts/run.ts\n+++ scripts/run.ts\n@@ -10 +10 @@\n-x\n+y\n";
 
+        // The last hunk took out what followed `untouched`, from its closing line on.
         self::assertSame([
             ['name' => 'src/a.ts#lonely', 'path' => 'src/a.ts', 'line' => 10],
             // Lines only taken out of it are a change of it too.

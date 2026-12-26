@@ -26,7 +26,7 @@ use PDO;
  */
 final readonly class FindingCollector
 {
-    private const TIMEOUT_MS = 10_000;
+    private const TIMEOUT_MS = 6_000;
 
     /** Unused code is read a page at a time, up to this many pages. */
     private const DEAD_PAGE = 1_000;
@@ -52,50 +52,60 @@ final readonly class FindingCollector
     public function collect(string $projectId, string $root): array
     {
         $partial = [];
-        $found = [
-            'dead' => $this->dead($projectId, $partial),
+        $settings = GodClassSettings::fromProjectRoot($root);
+        $found = $this->dead($projectId, $partial) + [
             'cycles' => $this->cycles($projectId, $partial),
             'violations' => $this->violations($projectId, $root, $partial),
             'gods' => [],
             'long' => [],
             'dependents' => $this->dependents($projectId),
+            'settings' => [
+                'gods' => hash('xxh128', serialize($settings)),
+                'violations' => hash('xxh128', serialize(FileViolationQuery::policies($root, null)['policies'])),
+            ],
         ];
-        foreach ((new GodClassQuery($this->pdo))->find($projectId, GodClassSettings::fromProjectRoot($root))['items'] as $class) {
+        foreach ((new GodClassQuery($this->pdo))->find($projectId, $settings)['items'] as $class) {
             $found['gods'][(string) $class['component']] = [(string) $class['path'], (int) $class['line'], (int) $class['lines']];
         }
         foreach ((new LongFunctions($this->pdo))->all($projectId) as $function) {
             $found['long'][$function['component']] = [$function['path'], $function['line'], $function['lines']];
         }
 
-        return $found + ['partial' => $partial];
+        return $found + ['partial' => array_values(array_unique($partial))];
     }
 
     /**
-     * The code nothing, or only a test, uses.
+     * The unused code, each one's fourth value saying that tests do use it, and the names of what may be used after all.
      *
      * @param list<string> $partial
-     * @return array<string, array{0: string, 1: int, 2: int}>
+     * @return array{dead: array<string, array{0: string, 1: int, 2: int, 3: bool}>, maybe: list<string>}
      */
     private function dead(string $projectId, array &$partial): array
     {
-        $dead = [];
+        $dead = ['dead' => [], 'maybe' => []];
         for ($page = 0; $page < self::DEAD_PAGES; ++$page) {
             $data = $this->services->healthQueries->architectureHealth(
                 $projectId,
                 candidatesOnly: true,
                 candidateLimit: self::DEAD_PAGE,
                 candidateOffset: $page * self::DEAD_PAGE,
-                candidateConfidence: 'probable',
+                candidateConfidence: 'possible',
                 candidateTimeoutMs: self::TIMEOUT_MS,
             )->data;
             foreach ($data['dead_code_candidates'] as $candidate) {
-                $dead[(string) $candidate['component']] = [(string) $candidate['path'], (int) $candidate['line'], 0];
+                if ($candidate['confidence'] !== 'probable') {
+                    // Another file calls something by this name without saying whose: a move in or out of here is no change of use.
+                    $dead['maybe'][] = (string) $candidate['component'];
+                    continue;
+                }
+                $dead['dead'][(string) $candidate['component']] = [(string) $candidate['path'], (int) $candidate['line'], 0, ($candidate['test_only'] ?? false) === true];
             }
-            if ($data['bounds']['candidates_truncated'] === true) {
-                break;
-            }
+            // A page that is not full is the last one, unless the search itself stopped early.
             if (count($data['dead_code_candidates']) < self::DEAD_PAGE) {
-                return $dead;
+                if ($data['bounds']['candidates_truncated'] !== true) {
+                    return $dead;
+                }
+                break;
             }
         }
         $partial[] = 'dead';

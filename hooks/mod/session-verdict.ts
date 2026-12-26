@@ -13,6 +13,9 @@ import { SingleFlight } from '../lib/scheduler'
 /** The wrapper bounds session-verdict at 60 s, plus room for it to exit on its own. */
 const VERDICT_TIMEOUT_MS = 65_000
 
+/** After this many failures in a row, such as a graph too large to finish in time, nothing asks again for the same start. */
+const TRIES = 3
+
 /** Asks for the verdict in the background; a request while one runs runs once more after it. */
 export function requestVerdict(io: Port): void {
   if (mod.session.disabled) return
@@ -41,16 +44,24 @@ export async function openVerdict(io: Port): Promise<void> {
   const asked = mod.session.host === 'web' ? `${from.start}@${mod.session.snapshot}` : from.start
   if (mod.loads.verdictAsked === asked) return
   mod.loads.verdictAsked = asked
+  if (mod.loads.verdictStart !== from.start) mod.loads.verdictFailed = 0
+  mod.loads.verdictStart = from.start
   requestVerdict(io)
 }
 
 /** One read of the verdict; silence or an error keeps the last one. */
 export async function loadVerdict(io: Port): Promise<void> {
   const from = await verdictStart(io)
-  if (from === null || mod.session.disabled) return
+  if (from === null || mod.session.disabled || mod.loads.verdictFailed >= TRIES) return
   const args = [`--since=${from.start}`, ...(from.rev === null ? [] : [`--rev=${from.rev}`])]
   const parsed = parseSessionVerdict(await wrapper(io, 'session-verdict', args, VERDICT_TIMEOUT_MS))
-  if (parsed?.status !== 'ok') return
+  if (parsed?.status !== 'ok') {
+    // Asked again as the next dashboard lands: the findings kept should be those the session began with, not a turn later's.
+    mod.loads.verdictFailed += 1
+    mod.loads.verdictAsked = null
+    return
+  }
+  mod.loads.verdictFailed = 0
   // A session that began again (a /clear) while this read ran has a start of its own.
   if ((await verdictStart(io))?.start !== from.start) return
   await io.state.sessionVerdict.update(() => parsed)

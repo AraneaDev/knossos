@@ -49,26 +49,29 @@ the graph as the session found it:
   one that was there and grew by a tenth or more, and code nothing uses any
   more;
 - `better`: the same findings gone or smaller;
-- `untested`: changed functions the graph is sure no test reaches. A function
-  called by a name it could not resolve, or handed over as a value, is left out;
+- `untested`: changed functions no test reaches. One whose name a test calls
+  without the graph knowing whose it is, or that is handed over as a value, is
+  left out;
 - `wider`: components at least five more files, and a quarter more, came to
   depend on. That is reach, neither good nor bad.
 
-Each part shows a few lines and how many more there are. A component that was
-renamed or moved counts as the same one, and a finding you marked as intentional
-or as a false alarm is left out. What only changes made outside the session caused is one
-count at the bottom. With nothing to report it is one line, `nothing got worse`.
+Each part shows a few lines and how many more there are. A finding whose code
+left the graph while a like one came (the same short name, the same file or the
+same length) counts as renamed or moved and is not listed. One you marked as
+intentional, as a false alarm or as confirmed dead is left out. Lines about files
+only others changed are one count at the bottom. A resumed session no longer
+knows its earlier edits, so there everything counts, and the card says so. With nothing to report it is one line, `nothing got worse`.
 
 `l` asks Claude which of the `worse` and `untested` lines are worth fixing.
 Nothing is sent until you press it.
 
 The findings are kept as the session begins and compared after each turn that
 changed code, in the background, so drawing the pane does no extra work. A
-session that was already running when they were first kept counts from that
-moment, and the card says so. In the web and terminal panes, which have no
+session whose very start was missed counts from the first moment they were kept,
+and the card says so. In the web and terminal panes, which have no
 session, the card compares with the graph as it was when the pane first saw the
-current commit. A line reads `not compared: ...` when a list was too long to
-hold in full.
+current commit. A line reads `not compared: ...` when a list was too long or too
+slow to read in full, or when its settings in `knossos.json` changed since.
 
 **Composition**: what the project is made of, as a 100 percent stacked bar per
 dimension. Components by boundary, each in its colour, the five largest named

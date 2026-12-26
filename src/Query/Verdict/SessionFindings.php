@@ -52,7 +52,10 @@ final readonly class SessionFindings
      */
     public function keep(string $projectId, string $start, string $scanId, array $findings, int $at): void
     {
-        $insert = $this->pdo->prepare('INSERT OR REPLACE INTO session_findings (project_id, start, scan_id, version, findings, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+        $insert = $this->pdo->prepare('INSERT INTO session_findings (project_id, start, scan_id, version, findings, created_at) VALUES (?, ?, ?, ?, ?, ?) '
+            // The first to write a start is the one nearest to it; only findings another version kept give way.
+            . 'ON CONFLICT (project_id, start) DO UPDATE SET scan_id = excluded.scan_id, version = excluded.version, findings = excluded.findings, created_at = excluded.created_at '
+            . 'WHERE version <> excluded.version');
         foreach ([$projectId, $start, $scanId, Version::CURRENT] as $n => $value) {
             $insert->bindValue($n + 1, $value);
         }

@@ -301,6 +301,7 @@ export async function endSession(io: Port, reason: string, sessionId: string): P
   mod.session.ended = sessionId
   mod.session.baselineOf = null
   mod.session.headAsked = false
+  mod.session.resumed = false
   io.clock.after(0, () => void settleBaseline(io).catch(() => undefined))
   await io.state.sessionLedger.update(() => null)
   await io.state.sessionVerdict.update(() => null)

@@ -47,6 +47,21 @@ describe('reading the verdict', () => {
     expect(p.runs).toHaveLength(1)
   })
 
+  it('asks again after a failure as the next dashboard lands, three times at most', async () => {
+    const p = port({ sessionStart: 's1' }, () => ({ status: 'error', reason: 'busy' }))
+    mod.session.snapshot = 's1'
+    for (let i = 0; i < 5; i += 1) {
+      await openVerdict(p.io)
+      await new Promise(done => setTimeout(done, 5))
+    }
+    expect(p.runs).toHaveLength(3)
+    // Another session starts its own count.
+    p.values['sessionStart'] = 's9'
+    await openVerdict(p.io)
+    await new Promise(done => setTimeout(done, 5))
+    expect(p.runs).toHaveLength(4)
+  })
+
   it('counts from the last commit on the web, once per graph', async () => {
     mod.session.host = 'web'
     const p = port({ sessionRev: { status: 'ok', rev: 'abcdef1' } }, () => answer('head.abcdef1'))

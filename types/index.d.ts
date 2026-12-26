@@ -799,19 +799,23 @@ export type VerdictLine = {
   members?: string[]
   files?: string[]
   removed?: boolean
+  /** Of code now unused: its tests still use it. */
+  tests?: boolean
 }
 
 /**
  * The `session-verdict` subcommand's answer: what got worse and better since
  * the session's start (`since`), whose findings were kept at `began`
- * (seconds). `untested` is null when git could not say what changed;
- * `partial` names the lists that were cut short and so not compared.
+ * (seconds); `exact` when they are those of that very snapshot. `untested` is null when git could not say what changed;
+ * `partial` names the lists cut short, or read with other settings, and so
+ * not compared.
  */
 export type SessionVerdict = Partial<PaneFacts> & {
   status: 'ok' | 'unscanned' | 'error' | 'no-binary'
   since: string
   snapshot_id: string | null
   began: number | null
+  exact: boolean
   worse: VerdictLine[]
   better: VerdictLine[]
   reach: VerdictLine[]

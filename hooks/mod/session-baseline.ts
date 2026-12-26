@@ -30,6 +30,7 @@ export async function settleBaseline(io: Port): Promise<void> {
     if (kept.rev !== null) await io.state.sessionRev.update(() => kept.rev)
     if (kept.snapshot !== null) await io.state.sessionStart.update(() => kept.snapshot)
     await io.state.sessionBegan.update(() => kept.startedAt)
+    mod.session.resumed = (await io.state.sessionEdits.read()).length === 0
     mod.session.baselineOf = id
     await openVerdict(io)
     return rereadDiff(io)

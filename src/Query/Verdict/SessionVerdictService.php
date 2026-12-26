@@ -8,7 +8,9 @@ use InvalidArgumentException;
 use Knossos\Git\GitProcessRunnerInterface;
 use Knossos\Query\PaneProject;
 use Knossos\Query\QueryServices;
+use Knossos\Query\ReportableComponent;
 use Knossos\Query\UntestedQueryService;
+use Knossos\Store\ChunkedInQuery;
 use PDO;
 use PDOException;
 
@@ -28,7 +30,11 @@ final readonly class SessionVerdictService
     /** The most lines of each kind an answer lists; the totals count them all. */
     public const LISTED = 200;
 
-    private const MARKS = ['intentional', 'false_positive', 'intended_length', 'confirmed_dead'];
+    private const MARKS = ['intentional', 'false_positive', 'confirmed_dead'];
+
+    /** How many components more files came to depend on are listed, each with every file that uses it. */
+    private const REACHED = 20;
+    private const USERS = 2_000;
 
     /** @param PDO $pdo a migrated graph database */
     public function __construct(private PDO $pdo, private ?QueryServices $services = null, private ?GitProcessRunnerInterface $runner = null) {}
@@ -68,11 +74,11 @@ final readonly class SessionVerdictService
             $scan = (string) $this->pdo->query('SELECT active_scan_id FROM projects WHERE id = ' . $this->pdo->quote($id))->fetchColumn();
             $base = ['status' => 'ok', 'project_root' => $root, 'project_id' => $id, 'snapshot_id' => $scan];
             if ($before !== null && $before['scan_id'] === $scan) {
-                return $base + ['began' => $before['at']];
+                return $base + ['began' => $before['at'], 'exact' => $before['scan_id'] === $start];
             }
             $now = (new FindingCollector($this->pdo, $services))->collect($id, $root);
             if ($before !== null) {
-                return $base + ['began' => $before['at']] + $this->compared($id, $root, $before['findings'], $now, $rev);
+                return $base + ['began' => $before['at'], 'exact' => $before['scan_id'] === $start] + $this->compared($id, $root, $before['findings'], $now, $rev);
             }
         } finally {
             if ($own) {
@@ -86,7 +92,10 @@ final readonly class SessionVerdictService
             return ['status' => 'error', 'reason' => $busy->getMessage()] + $base;
         }
 
-        return $base + ['began' => $at];
+        // Another process may have kept this start first: its findings are the ones that count.
+        $first = $kept->of($id, $start);
+
+        return $base + ['began' => $first['at'] ?? $at, 'exact' => ($first['scan_id'] ?? $scan) === $start];
     }
 
     /**
@@ -98,15 +107,28 @@ final readonly class SessionVerdictService
      */
     private function compared(string $id, string $root, array $before, array $now, ?string $rev): array
     {
-        $said = VerdictComparison::of($before, $now, $this->there($id), $this->marked($id));
+        $marked = $this->marked($id, self::MARKS);
+        $said = VerdictComparison::of($before, $now, $this->there($id), $marked, $this->marked($id, ['intended_length']));
+        $untested = $rev === null ? null : (new UntestedChanges($this->pdo, new UntestedQueryService($this->pdo), $this->runner))->since($id, $root, $rev);
+        $said['untested'] = $untested === null ? null : array_values(array_filter($untested, static fn(array $line): bool => !isset($marked[$line['name']])));
+        $totals = array_map(static fn(?array $lines): int => count($lines ?? []), $said);
+
+        foreach ($said as $part => $lines) {
+            $said[$part] = $lines === null ? null : array_slice($lines, 0, $part === 'reach' ? self::REACHED : self::LISTED);
+        }
+        // The files a line is about, so the pane can tell whose change it was.
         foreach ($said['reach'] as $i => $line) {
             $said['reach'][$i]['files'] = $this->dependentsOf($id, $line['name']);
         }
-        $said['untested'] = $rev === null ? null : (new UntestedChanges($this->pdo, new UntestedQueryService($this->pdo), $this->runner))->since($id, $root, $rev);
-        $totals = array_map(static fn(?array $lines): int => count($lines ?? []), $said);
+        foreach (['worse', 'better'] as $part) {
+            foreach ($said[$part] as $i => $line) {
+                if (isset($line['members'])) {
+                    $said[$part][$i]['files'] = $this->filesOf($id, $line['members']);
+                }
+            }
+        }
 
-        return array_map(static fn(?array $lines): ?array => $lines === null ? null : array_slice($lines, 0, self::LISTED), $said)
-            + ['totals' => $totals, 'partial' => array_values(array_unique([...$before['partial'], ...$now['partial']]))];
+        return $said + ['totals' => $totals, 'partial' => VerdictComparison::uncompared($before, $now)];
     }
 
     /**
@@ -129,28 +151,43 @@ final readonly class SessionVerdictService
     /**
      * The components a person or a model marked as meant or as no finding.
      *
+     * @param non-empty-list<string> $kinds
      * @return array<string, true>
      */
-    private function marked(string $id): array
+    private function marked(string $id, array $kinds): array
     {
-        $statement = $this->pdo->prepare('SELECT DISTINCT canonical_name FROM annotations WHERE project_id = ? AND kind IN (' . implode(', ', array_fill(0, count(self::MARKS), '?')) . ')');
-        $statement->execute([$id, ...self::MARKS]);
+        $statement = $this->pdo->prepare('SELECT DISTINCT canonical_name FROM annotations WHERE project_id = ? AND kind IN (' . implode(', ', array_fill(0, count($kinds), '?')) . ')');
+        $statement->execute([$id, ...$kinds]);
 
         return array_fill_keys(array_map(strval(...), $statement->fetchAll(PDO::FETCH_COLUMN)), true);
     }
 
     /**
-     * The files that use a component, so the pane can tell whose change it was.
+     * The files that use a component, tests left out as its count leaves them out.
      *
      * @return list<string>
      */
     private function dependentsOf(string $id, string $name): array
     {
         $statement = $this->pdo->prepare('SELECT DISTINCT f.relative_path FROM nodes n JOIN edges e ON e.project_id = n.project_id AND e.target_id = n.id '
-            . 'JOIN files f ON f.id = e.file_id WHERE n.project_id = ? AND n.canonical_name = ? AND e.file_id <> n.file_id ORDER BY f.relative_path LIMIT ' . self::LISTED);
-        $statement->execute([$id, $name]);
+            . 'JOIN files f ON f.id = e.file_id WHERE n.project_id = ? AND n.canonical_name = ? AND e.file_id <> n.file_id '
+            . 'AND NOT EXISTS (SELECT 1 FROM classifications c WHERE c.node_id = e.source_id AND c.role = ?) ORDER BY f.relative_path LIMIT ' . self::USERS);
+        $statement->execute([$id, $name, ReportableComponent::TEST_ROLE]);
 
         return array_map(strval(...), $statement->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /**
+     * The files of a cycle's members that are still there.
+     *
+     * @param list<string> $names
+     * @return list<string>
+     */
+    private function filesOf(string $id, array $names): array
+    {
+        $rows = ChunkedInQuery::rows($this->pdo, 'SELECT DISTINCT f.relative_path FROM nodes n JOIN files f ON f.id = n.file_id WHERE n.project_id = ? AND n.canonical_name IN (%s)', $names, [$id]);
+
+        return array_values(array_unique(array_map(static fn(array $row): string => (string) $row['relative_path'], [...$rows])));
     }
 
     /**
@@ -160,7 +197,7 @@ final readonly class SessionVerdictService
      */
     private static function envelope(string $start): array
     {
-        return ['project_root' => null, 'project_id' => null, 'snapshot_id' => null, 'since' => $start, 'began' => null,
+        return ['project_root' => null, 'project_id' => null, 'snapshot_id' => null, 'since' => $start, 'began' => null, 'exact' => false,
             'worse' => [], 'better' => [], 'reach' => [], 'untested' => null,
             'totals' => ['worse' => 0, 'better' => 0, 'reach' => 0, 'untested' => 0], 'partial' => []];
     }
