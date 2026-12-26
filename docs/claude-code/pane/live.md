@@ -49,6 +49,11 @@ watcher's first scan says where it is in the same place (`scanning · python
 812/2042 · stale 4h`), and so does every later one. After a scan, whoever ran
 it, the stored dashboard is renewed in the background.
 
+While nothing changed since the last full read, a refresh reuses that read and
+only checks the age, the drift and the notes again. A new scan, a note or mark, an edit to
+`knossos.json` or `maintainability-budgets.json`, and an update of Knossos each
+make the next refresh a full read.
+
 ## No graph yet
 
 A project whose dashboard was never read has nothing stored to open on. With no

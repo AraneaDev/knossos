@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace Knossos\Tests\Phpunit\Query;
 
 use Closure;
+use Knossos\Query\AnswerInputs;
 use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\DashboardPictures;
 use Knossos\Query\SnapshotMetricsWarmer;
+use Knossos\Query\StoredAnswers;
+use Knossos\Query\StoredHealth;
 use Knossos\Store\MigrationRunner;
 use Knossos\Store\SqliteConnection;
 use Knossos\Store\SqliteGraphRepository;
@@ -80,7 +83,7 @@ final class SnapshotMetricsWarmerTest extends KnossosTestCase
 
         $report = self::warmer($pdo)->warm($project);
 
-        assertSame(['live:' . $active, 'baseline:' . $newest, 'archive:' . $newest, 'archive:' . $middle, 'archive:' . $oldest], $report['warmed']);
+        assertSame(['live:' . $active, 'health:' . $active, 'baseline:' . $newest, 'archive:' . $newest, 'archive:' . $middle, 'archive:' . $oldest], $report['warmed']);
         assertSame(null, $report['stopped']);
         assertSame($active, $report['scan_id']);
         $archives = [$oldest, $middle, $newest];
@@ -123,18 +126,40 @@ final class SnapshotMetricsWarmerTest extends KnossosTestCase
     }
 
     /**
+     * The history of a scan may be indexed after the health answer was ranked
+     * without it: the warm ends with the answer that knows it.
+     */
+    #[Group('query')]
+    public function testHistoryThatLandsDuringTheWarmIsInTheAnswerItLeaves(): void
+    {
+        [$pdo, $project] = $this->threeArchives();
+        $services = ArchitectureQueryService::forDatabase($pdo)->services();
+        $asked = 0;
+        $history = static function () use (&$asked): ?string {
+            // Known from the fifth look on: after the answer was computed and kept.
+            return ++$asked > 4 ? 'generation' : null;
+        };
+        $health = new StoredHealth($services->healthQueries, new AnswerInputs($pdo, $history), new StoredAnswers($pdo));
+
+        (new SnapshotMetricsWarmer($pdo, $services->gateQueries, $services->catalogQueries, health: $health))->warm($project);
+
+        assertSame(true, $asked > 4);
+        assertSame(true, $health->settled($project));
+    }
+
+    /**
      * Each item is started only when, taking as long as the longest so far,
      * it would end within the budget: here every item takes a second and the
-     * budget holds three.
+     * budget holds four.
      */
     #[Group('query')]
     public function testItStopsAtItsBudgetKeepingWhatItStored(): void
     {
         [$pdo, $project, [, , $newest], $active] = $this->threeArchives();
 
-        $report = self::warmer($pdo, self::ticking(), 7500)->warm($project);
+        $report = self::warmer($pdo, self::ticking(), 9500)->warm($project);
 
-        assertSame(['live:' . $active, 'baseline:' . $newest, 'archive:' . $newest], $report['warmed']);
+        assertSame(['live:' . $active, 'health:' . $active, 'baseline:' . $newest, 'archive:' . $newest], $report['warmed']);
         assertSame('time_limit', $report['stopped']);
         assertSame([$newest], self::rows($pdo, 'snapshot_metrics'));
 
@@ -186,7 +211,7 @@ final class SnapshotMetricsWarmerTest extends KnossosTestCase
 
         $report = self::warmer($pdo, $clock)->warm($project);
 
-        assertSame(['live:' . $first, 'live:' . $next, 'baseline:' . $newest, 'archive:' . $newest, 'archive:' . $middle, 'archive:' . $oldest], $report['warmed']);
+        assertSame(['live:' . $first, 'live:' . $next, 'health:' . $next, 'baseline:' . $newest, 'archive:' . $newest, 'archive:' . $middle, 'archive:' . $oldest], $report['warmed']);
         assertSame([$first], $report['superseded']);
         assertSame($next, $report['scan_id']);
         assertSame(null, $report['stopped']);
@@ -208,7 +233,7 @@ final class SnapshotMetricsWarmerTest extends KnossosTestCase
             $pdo->exec('DELETE FROM ' . $table);
         }
 
-        assertSame(5, count(self::warmer($pdo)->warm($project)['warmed']));
+        assertSame(6, count(self::warmer($pdo)->warm($project)['warmed']));
 
         foreach ($coldRows as $table => $rows) {
             assertSame($rows, $pdo->query('SELECT scan_id, payload_json FROM ' . $table . ' ORDER BY scan_id')->fetchAll(), $table);
@@ -224,14 +249,14 @@ final class SnapshotMetricsWarmerTest extends KnossosTestCase
     #[Group('query')]
     public function testAFailingItemStopsTheWarmAndLeavesTheCacheAsItWas(): void
     {
-        [$pdo, $project, [$oldest, $middle, $newest]] = $this->threeArchives();
+        [$pdo, $project, [$oldest, $middle, $newest], $active] = $this->threeArchives();
         ArchitectureQueryService::forDatabase($pdo)->services()->gateQueries->architectureTrends($project, 20);
         $kept = $pdo->query('SELECT scan_id, payload_json FROM snapshot_metrics ORDER BY scan_id')->fetchAll();
         $pdo->exec("UPDATE scan_snapshots SET payload_json = 'unreadable' WHERE scan_id = '" . $newest . "'");
 
         $report = self::warmer($pdo)->warm($project);
 
-        assertSame([], $report['warmed']);
+        assertSame(['health:' . $active], $report['warmed']);
         assertSame('failed', $report['stopped']);
         assertSame($kept, $pdo->query('SELECT scan_id, payload_json FROM snapshot_metrics ORDER BY scan_id')->fetchAll());
         assertSame([], self::rows($pdo, 'snapshot_gate_figures'));
@@ -283,7 +308,7 @@ final class SnapshotMetricsWarmerTest extends KnossosTestCase
 
             $report = self::warmer($pdo)->warm($project);
 
-            assertSame(5, count($report['warmed']));
+            assertSame(6, count($report['warmed']));
             assertSame(true, $seen['probes'] > 10, 'The warmer prepared too few statements for the probe to mean anything.');
             assertSame(0, $seen['blocked']);
             unset($pdo, $writer);

@@ -143,7 +143,7 @@ final readonly class DashboardService
     {
         return PaneProject::answer($this->pdo, $path, self::unscanned(), function (array $project) use ($fanInThreshold, $boundaryAxes): array {
             $picture = (new DashboardPictures($this->pdo))->of($project['id']);
-            if ($picture === null || $picture['options'] !== self::options($fanInThreshold, $boundaryAxes)) {
+            if ($picture === null || $picture['options'] !== StoredDashboard::options($fanInThreshold, $boundaryAxes)) {
                 return ['status' => 'none', 'project_root' => $project['root']];
             }
             $dashboard = $picture['dashboard'];
@@ -162,16 +162,6 @@ final readonly class DashboardService
     }
 
     /**
-     * What a picture was read for, as it is kept beside it.
-     *
-     * @return array{fan_in_threshold: int, boundary_axes: int}
-     */
-    private static function options(int $fanInThreshold, int $boundaryAxes): array
-    {
-        return ['fan_in_threshold' => $fanInThreshold, 'boundary_axes' => $boundaryAxes];
-    }
-
-    /**
      * The dashboard for the scanned `$project` at `$absolute`.
      *
      * @param array{id: string, root: string, snapshot_id: string} $project
@@ -186,13 +176,17 @@ final readonly class DashboardService
         $started = hrtime(true);
         $id = $project['id'];
         $root = $project['root'];
+        $store = new StoredDashboard($this->pdo, $project, StoredDashboard::options($fanInThreshold, $boundaryAxes), ['cycles' => $this->cycleLimit, 'fan_in_cap' => $this->fanInCap]);
+        if (($again = $store->again($absolute, $pages)) !== null) {
+            return $again;
+        }
         $queries = QueryServices::wire($this->pdo, $this->clock);
         $this->progress?->begin('health');
         $labels = BoundaryLabels::load($this->pdo, $id);
         $freshness = DashboardFreshness::now($this->pdo, $id, static fn(array $paths): array => $labels->forFiles($id, $paths), $project['snapshot_id']);
         // The cycles are listed from the edges health reads and the cycle search it runs for its hotspots: one read and one search.
         $listing = new CycleListing(limit: $this->cycleLimit, withinType: true);
-        $healthResult = $queries->healthQueries->architectureHealth($id, limit: self::TOP, timeoutMs: $this->healthTimeoutMs, candidateTimeoutMs: max(5000, $this->healthTimeoutMs), cycleListing: $listing, pages: $pages);
+        $healthResult = $queries->healthQueries->architectureHealth($id, limit: self::TOP, timeoutMs: $this->healthTimeoutMs, candidateTimeoutMs: max(5000, $this->healthTimeoutMs), cycleListing: $listing, ranks: $store->ranks);
         $health = $healthResult->data;
         $hubLimits = array_values(array_diff($health['bounds']['truncation_reasons'], ['result_limit']));
         // Already ordered by the cycle search: the cycles between types largest first, then those inside one type.
@@ -282,9 +276,8 @@ final readonly class DashboardService
         $trend = $this->trendOf($queries, $id, $started);
         $dashboard = array_replace($dashboard, $trend);
         $dashboard += PaneCoverage::dashboard($dashboard, $healthResult, $cycleSearch, count($fanIn));
-        (new DashboardPictures($this->pdo))->put($id, $project['snapshot_id'], self::options($fanInThreshold, $boundaryAxes), $dashboard, time());
 
-        return $pages?->attach($dashboard, $healthResult, self::options($fanInThreshold, $boundaryAxes)) ?? $dashboard;
+        return $store->finish($dashboard, $healthResult, $pages);
     }
 
     /**

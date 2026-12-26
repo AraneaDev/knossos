@@ -8,7 +8,6 @@ use Closure;
 use InvalidArgumentException;
 use Knossos\Cli\CliCommand;
 use Knossos\Cli\CliCommandContext;
-use Knossos\Query\ArchitectureQueryService;
 use Knossos\Query\SnapshotMetricsWarmer;
 use Knossos\Scan\MetricsWarmSpawner;
 use Knossos\Store\ProjectRepository;
@@ -62,7 +61,7 @@ final class WarmMetricsCommand implements CliCommand
 
             return CliCommand::EXIT_OK;
         }
-        $services = ArchitectureQueryService::forDatabase($context->database())->services();
+        $services = $context->queries($command, (new ProjectRepository($context->database()))->rootOf($projectId))->services();
         $report = self::warmHeld(
             $lock,
             $context->databasePath(),

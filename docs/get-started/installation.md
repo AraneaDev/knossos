@@ -254,8 +254,8 @@ from: `default`, `KNOSSOS_MEMORY_LIMIT` or `php.ini`.
 
 `KNOSSOS_NO_WARM` is read by every scan. Unset, a scan that publishes a new
 snapshot starts `knossos warm-metrics` in the background, which computes the
-figures the pane's next dashboard and the next `review_diff` would otherwise
-compute while you wait. Set it to `1` where no process may outlive the command
+figures the pane's next dashboard, `architecture_health` and the next
+`review_diff` would otherwise compute while you wait. Set it to `1` where no process may outlive the command
 that started it, such as a CI job. A project can opt out on its own with
 [`limits.warm_metrics`](project-configuration.md#limits).
 

@@ -295,7 +295,8 @@ files under `watch/` beside the database.
 Two writes need your confirmation first: allowing a root writes the roots
 file, and a note writes one row of annotations. The dashboard keeps its
 computed figures for each retained snapshot in a cache table, as every caller
-of the trend query does, and each project's last dashboard in another. None of them ever creates a database.
+of the trend query does, and each project's last dashboard and last full read in
+two others. None of them ever creates a database.
 
 ## When it stays silent
 

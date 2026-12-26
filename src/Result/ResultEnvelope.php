@@ -95,12 +95,14 @@ final readonly class ResultEnvelope implements JsonSerializable
 
     /**
      * A copy carrying other data and, for projected rows, the same
-     * projection applied to their complete ranking.
+     * projection applied to their complete ranking; `$bounds` replaces the
+     * bounds the answer reports.
      *
      * @param array<string, mixed> $data
      * @param array<string, list<mixed>>|null $ranked
+     * @param array<string, mixed>|null $bounds
      */
-    public function withData(array $data, ?array $ranked = null): self
+    public function withData(array $data, ?array $ranked = null, ?array $bounds = null): self
     {
         return new self(
             $this->projectId,
@@ -115,7 +117,7 @@ final readonly class ResultEnvelope implements JsonSerializable
             $this->meta,
             $this->answer,
             $this->presentation,
-            $this->bounds,
+            $bounds ?? $this->bounds,
             $this->searchSummary,
             $ranked ?? $this->ranked,
             $this->historyGeneration,

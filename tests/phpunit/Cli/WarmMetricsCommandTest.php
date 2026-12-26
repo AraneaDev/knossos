@@ -102,7 +102,7 @@ final class WarmMetricsCommandTest extends KnossosTestCase
         assertSame(CliCommand::EXIT_OK, $exit);
         assertSame('warmed', $report['status']);
         assertSame(null, $report['stopped']);
-        assertSame(4, count($report['warmed']));
+        assertSame(5, count($report['warmed']));
         $warm = ArchitectureQueryService::forDatabase($pdo)->services()->gateQueries->architectureTrends($project, 20, timeoutMs: 0);
         assertSame([true, true, true], array_column($warm->data['series'], 'complete'));
         assertSame([], array_values(array_filter(array_column($warm->data['series'], 'reason'))));
