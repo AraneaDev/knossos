@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.0](https://github.com/AraneaDev/knossos/compare/v2.3.0...v2.4.0) (2026-12-26)
+
+
+### Features
+
+* start a scan over when a file changes under it ([#651](https://github.com/AraneaDev/knossos/issues/651)) ([69f77e3](https://github.com/AraneaDev/knossos/commit/69f77e3a7eef3516f8f72cf880c1e058d9d49a68))
+
 ## [2.3.0](https://github.com/AraneaDev/knossos/compare/v2.2.0...v2.3.0) (2026-12-26)
 
 
