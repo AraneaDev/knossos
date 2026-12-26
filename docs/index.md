@@ -35,7 +35,7 @@ import webClient from "./images/web-client/overview.png";
 </div>
 <div class="kn-caption">
 <span>/knossos opens the pane beside the session. This is the Overview of the Knossos repository.</span>
-<a :href="heroAnimation" data-viewer="Claude Code with the Knossos pane: /knossos opens it, the tabs pass by, the finder opens ResultEnvelope's blast radius, then the band sums up a turn">Watch it open (animated, 1.2 MB)</a>
+<a :href="heroAnimation" data-viewer="Claude Code with the Knossos pane: /knossos opens it, the tabs pass by, the finder opens ResultEnvelope's blast radius, then the band sums up a turn">Watch it open (animated, 1.3 MB)</a>
 </div>
 
 ## What will a change to ResultEnvelope affect?
