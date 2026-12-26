@@ -7,6 +7,7 @@ namespace Knossos\Tests\Phpunit\Scan;
 use Knossos\Discovery\UnitInputSet;
 use Knossos\Scan\ProjectScanService;
 use Knossos\Scan\ScanOptions;
+use Knossos\Store\CachedPayload;
 use Knossos\Store\MigrationRunner;
 use Knossos\Store\SqliteConnection;
 use Knossos\Store\SqliteGraphRepository;
@@ -66,7 +67,7 @@ final class IncrementalReadsScanTest extends KnossosTestCase
         $payloads = $pdo->query("SELECT payload_json FROM contribution_cache WHERE scanner_id = 'knossos.php'")->fetchAll(PDO::FETCH_COLUMN);
         self::assertCount(2, $payloads);
         foreach ($payloads as $payload) {
-            self::assertArrayNotHasKey('reads', json_decode((string) $payload, true, 512, JSON_THROW_ON_ERROR));
+            self::assertArrayNotHasKey('reads', json_decode(CachedPayload::decode((string) $payload), true, 512, JSON_THROW_ON_ERROR));
         }
     }
 
@@ -223,7 +224,8 @@ final class IncrementalReadsScanTest extends KnossosTestCase
         mkdir($migrations, 0o700);
         try {
             foreach (glob(self::repositoryRoot() . '/migrations/0*.sql') ?: [] as $migration) {
-                if (!str_starts_with(basename($migration), '021_')) {
+                // 036 rebuilds the table 021 makes, so it was not there yet either.
+                if (!in_array(substr(basename($migration), 0, 4), ['021_', '036_'], true)) {
                     copy($migration, $migrations . '/' . basename($migration));
                 }
             }

@@ -645,6 +645,7 @@ php	src/Scanner/Worker/WorkerLimits.php
 php	src/Scanner/Worker/WorkerProcessSupervisor.php
 php	src/Scanner/Worker/WorkerSignal.php
 php	src/Scanner/Worker/WorkerSourceHash.php
+php	src/Store/CachedPayload.php
 php	src/Store/ChunkedInQuery.php
 php	src/Store/ContributionCacheEntry.php
 php	src/Store/CountedSnapshotFigures.php
@@ -673,6 +674,7 @@ php	src/Store/SqliteStatementCache.php
 php	src/Store/SqliteTransactions.php
 php	src/Store/SqliteValues.php
 php	src/Store/StableId.php
+php	src/Store/StoredPayloadCompactor.php
 php	src/Store/Upsert.php
 php	src/Store/WalCheckpoint.php
 php	src/TestFidelity/ActiveTestFindings.php
@@ -1580,6 +1582,7 @@ php	tests/phpunit/Store/SqliteValuesTest.php
 php	tests/phpunit/Store/StableIdTest.php
 php	tests/phpunit/Store/StoreDefaultsAgreementTest.php
 php	tests/phpunit/Store/StoreTest.php
+php	tests/phpunit/Store/StoredPayloadCompactorTest.php
 php	tests/phpunit/Store/WalCheckpointTest.php
 php	tests/phpunit/SupplyChainReportTest.php
 php	tests/phpunit/Support/AmbientRoots.php

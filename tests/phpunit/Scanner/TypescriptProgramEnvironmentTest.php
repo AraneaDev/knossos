@@ -6,6 +6,7 @@ namespace Knossos\Tests\Phpunit\Scanner;
 
 use Knossos\Result\ResultEnvelope;
 use Knossos\Scan\ProjectScanService;
+use Knossos\Store\CachedPayload;
 use Knossos\Tests\Phpunit\KnossosTestCase;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -541,7 +542,7 @@ final class TypescriptProgramEnvironmentTest extends KnossosTestCase
     {
         $statement = $pdo->prepare('SELECT payload_json FROM contribution_cache WHERE owner_key = ?');
         $statement->execute(['knossos.typescript:file:' . $relative]);
-        $payload = json_decode((string) $statement->fetchColumn(), true, 512, JSON_THROW_ON_ERROR);
+        $payload = json_decode(CachedPayload::decode((string) $statement->fetchColumn()), true, 512, JSON_THROW_ON_ERROR);
 
         return (string) ($payload['program'] ?? '');
     }
