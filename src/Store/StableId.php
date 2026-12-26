@@ -27,7 +27,7 @@ final class StableId
     /** The tool arguments and command options that hold text, never an id. */
     private const TEXT_FIELDS = [
         'name', 'query', 'value', 'text', 'path', 'file', 'files', 'path_prefix', 'path_contains', 'namespace_prefix',
-        'feature_description', 'task_description', 'task', 'backup_name', 'backup-name',
+        'feature_description', 'task_description', 'task', 'backup_name', 'evidence', 'evidence_paths', 'paths',
     ];
 
     private function __construct() {}
@@ -59,7 +59,28 @@ final class StableId
      */
     public static function typed(string $value, string $field): string
     {
-        return in_array($field, self::TEXT_FIELDS, true) ? $value : self::short($value);
+        return in_array(str_replace('-', '_', $field), self::TEXT_FIELDS, true) ? $value : self::short($value);
+    }
+
+    /**
+     * The arguments of a tool call, each read by {@see self::typed()}: an entry
+     * of a list by the list's field, one of an object by its own.
+     *
+     * @param array<array-key, mixed> $arguments
+     * @return array<array-key, mixed>
+     */
+    public static function typedAll(array $arguments, string $list = ''): array
+    {
+        foreach ($arguments as $key => $value) {
+            $field = is_int($key) ? $list : $key;
+            $arguments[$key] = match (true) {
+                is_string($value) => self::typed($value, $field),
+                is_array($value) => self::typedAll($value, $field),
+                default => $value,
+            };
+        }
+
+        return $arguments;
     }
 
     /**

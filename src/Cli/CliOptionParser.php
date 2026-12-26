@@ -19,8 +19,12 @@ final class CliOptionParser
     /** The allowlist of a command that validates its own options and reports a failure its own way. */
     public const ANY = '*';
 
-    /** Which positional argument of a command is text to search for or to write down, counted from 0. */
-    private const TEXT_POSITION = ['find-component' => 1, 'search-architecture' => 1, 'suggest-location' => 1, 'annotate-component' => 3];
+    /** From which positional argument on, counted from 0, a command takes names, files or text and no id. */
+    private const TEXT_FROM = [
+        'find-component' => 1, 'search-architecture' => 1, 'suggest-location' => 1, 'annotate-component' => 3,
+        'creation-brief' => 1, 'check-fixtures' => 1, 'file-history' => 1, 'changed-files-impact' => 1, 'test-impact' => 1,
+        'review-diff' => 1, 'architecture-context' => 1, 'file-context' => 0,
+    ];
 
     /**
      * Split argv into positionals and options, rejecting anything outside the allow-list.
@@ -37,7 +41,7 @@ final class CliOptionParser
         foreach ($arguments as $argument) {
             if ($endOfOptions || !str_starts_with($argument, '--')) {
                 // An id copied from an earlier session can have the whole hash.
-                $positionals[] = count($positionals) === (self::TEXT_POSITION[$command] ?? null) ? $argument : StableId::short($argument);
+                $positionals[] = count($positionals) >= (self::TEXT_FROM[$command] ?? PHP_INT_MAX) ? $argument : StableId::short($argument);
                 continue;
             }
             if ($argument === '--') {

@@ -516,6 +516,13 @@ final class SharedWatchTest extends KnossosTestCase
         $lock = WatchLock::acquire($directory, $project);
         assertNotNull($lock);
         $lock->release();
+
+        // Started by its own path while another version is installed: that was asked for, so it goes on.
+        $events = [];
+        (new SharedWatch($pdo, $database, $install . '/versions/1.0.0'))->run($root, 1, 0, new CancellationToken(), static function (array $event) use (&$events): void {
+            $events[] = $event;
+        }, null, 5);
+        assertSame(['stopped', 'poll_limit'], [end($events)['event'], end($events)['reason']]);
     }
 
     private function pointAt(string $install, string $version): void

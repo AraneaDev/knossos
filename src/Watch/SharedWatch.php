@@ -82,7 +82,9 @@ final readonly class SharedWatch
         $pid = $reportedPid ?? SessionLink::ownProcess();
         // A watcher runs the code it started with for as long as it lives, and a newer one would follow it. So one
         // whose version was replaced stops as an orphan does, and whoever reads it starts the version installed now.
-        $replaced = fn(): bool => VersionSwitch::replaced($this->installationRoot);
+        // One started from another version than the installed one was asked for by its path, and is left alone.
+        $pinned = VersionSwitch::replaced($this->installationRoot);
+        $replaced = fn(): bool => !$pinned && VersionSwitch::replaced($this->installationRoot);
         $wanted = $alive;
         $alive = static fn(): bool => ($wanted === null || $wanted()) && !$replaced();
         $emit = static function (array $event) use ($emit, $pid, $wanted, $replaced): void {
