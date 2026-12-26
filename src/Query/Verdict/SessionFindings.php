@@ -52,8 +52,14 @@ final readonly class SessionFindings
      */
     public function keep(string $projectId, string $start, string $scanId, array $findings, int $at): void
     {
-        $this->pdo->prepare('INSERT OR REPLACE INTO session_findings (project_id, start, scan_id, version, findings, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-            ->execute([$projectId, $start, $scanId, Version::CURRENT, (string) gzcompress(json_encode($findings, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)), $at]);
+        $insert = $this->pdo->prepare('INSERT OR REPLACE INTO session_findings (project_id, start, scan_id, version, findings, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+        foreach ([$projectId, $start, $scanId, Version::CURRENT] as $n => $value) {
+            $insert->bindValue($n + 1, $value);
+        }
+        // Compressed bytes are no text: another reader of the file would refuse to decode them.
+        $insert->bindValue(5, (string) gzcompress(json_encode($findings, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)), PDO::PARAM_LOB);
+        $insert->bindValue(6, $at, PDO::PARAM_INT);
+        $insert->execute();
         $this->pdo->prepare('DELETE FROM session_findings WHERE project_id = :project AND start NOT IN '
             . '(SELECT start FROM session_findings WHERE project_id = :project ORDER BY created_at DESC, start LIMIT ' . self::KEPT . ')')
             ->execute(['project' => $projectId]);

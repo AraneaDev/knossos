@@ -42,6 +42,34 @@ with only those files listed, as `u` does. The marker starts on the way to the
 Changes tab. `t` copies the tests' command. Before anything changed it is one
 line, `nothing changed yet`.
 
+Under those figures the card says what the session did to the project, against
+the graph as the session found it:
+
+- `worse`: a new dependency cycle, broken boundary, god class or long function,
+  one that was there and grew by a tenth or more, and code nothing uses any
+  more;
+- `better`: the same findings gone or smaller;
+- `untested`: changed functions the graph is sure no test reaches. A function
+  called by a name it could not resolve, or handed over as a value, is left out;
+- `wider`: components at least five more files, and a quarter more, came to
+  depend on. That is reach, neither good nor bad.
+
+Each part shows a few lines and how many more there are. A component that was
+renamed or moved counts as the same one, and a finding you marked as intentional
+or as a false alarm is left out. What only changes made outside the session caused is one
+count at the bottom. With nothing to report it is one line, `nothing got worse`.
+
+`l` asks Claude which of the `worse` and `untested` lines are worth fixing.
+Nothing is sent until you press it.
+
+The findings are kept as the session begins and compared after each turn that
+changed code, in the background, so drawing the pane does no extra work. A
+session that was already running when they were first kept counts from that
+moment, and the card says so. In the web and terminal panes, which have no
+session, the card compares with the graph as it was when the pane first saw the
+current commit. A line reads `not compared: ...` when a list was too long to
+hold in full.
+
 **Composition**: what the project is made of, as a 100 percent stacked bar per
 dimension. Components by boundary, each in its colour, the five largest named
 and the rest as `other`. Files by language and components by kind, in one

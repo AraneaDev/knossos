@@ -548,7 +548,8 @@ export function sessionBlock(changes: ChangesInput, look: LookAt | null, selecte
         // Of them, the files no test reaches at all: what a change leaves unchecked.
         ...(tests > 0 && changes.untested > 0 ? [[{ text: '· ', dim: true }, warned(`${REACH.untested.glyph} ${untestedText(changes.untested)}`)]] : []),
       ]
-      body.push(...wrapGroups('session-said', said, columns, 1, GUTTER), ...verdictRows(verdict, columns))
+      body.push(...wrapGroups('session-said', said, columns, 1, GUTTER))
+      if (verdict !== null) body.push(blankRow('verdict-gap'), ...verdictRows(verdict, columns), blankRow('verdict-end'))
       const open: Segment[] = [button('row:0', 'Changes'), apart(), { text: 'every file, its dependents and its tests', dim: true }]
       const copy: Segment[] = look?.command ? [button('tests', 'copy test command', 't')] : []
       const room = columns - GUTTER - open.reduce((n, s) => n + cells(s.text), 0) - copy.reduce((n, s) => n + cells(s.text), 0)

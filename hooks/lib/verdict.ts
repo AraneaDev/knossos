@@ -9,7 +9,7 @@
 import type { SessionChanges, SessionVerdict, VerdictLine } from '../../types'
 import { DASH, parse } from './envelopes'
 import { stamp } from './session-changes'
-import { FAINT, HEADING, STATUS_COLOURS } from './palette'
+import { HEADING, STATUS_COLOURS } from './palette'
 import { clip } from './rows'
 import { bodyLine, bodyRow, GUTTER } from './spacing'
 import { grouped, padEnd, plural } from './text'
@@ -125,7 +125,7 @@ export function verdictRows(v: VerdictInput | null, columns: number): Row[] {
   const part = (key: string, label: string, colour: string | undefined, lines: { what: string; subject: string; place: string }[], most: number): void => {
     lines.slice(0, most).forEach((l, i) => {
       const head: Segment = { text: padEnd(i === 0 ? label : '', LABEL), ...(colour === undefined ? { dim: true } : { color: colour }) }
-      const said: Segment[] = [...(l.what === '' ? [] : [{ text: `${l.what}: ` }]), { text: l.subject, color: HEADING }, { text: l.place, color: FAINT }]
+      const said: Segment[] = [...(l.what === '' ? [] : [{ text: `${l.what}: ` }]), { text: l.subject, color: HEADING }, { text: l.place, dim: true }]
       rows.push(bodyRow(`verdict-${key}-${i}`, clip([head, ...said], columns - GUTTER)))
     })
     if (lines.length > most) rows.push(bodyLine(`verdict-${key}-more`, `${padEnd('', LABEL)}and ${grouped(lines.length - most)} more`, columns))

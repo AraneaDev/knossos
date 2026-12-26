@@ -72,6 +72,7 @@ final class SessionVerdictServiceTest extends KnossosTestCase
             $answer = $asked(['since' => 's1', 'rev' => 'abcdef1']);
             self::assertSame(['ok', 's1'], [$answer['status'], $answer['since']]);
             self::assertIsInt($answer['began']);
+            self::assertSame('blob', $pdo->query('SELECT typeof(findings) FROM session_findings')->fetchColumn());
         } finally {
             $this->removeTempTree($root);
         }

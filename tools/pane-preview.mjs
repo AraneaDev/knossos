@@ -417,10 +417,25 @@ function couplingsFor(input) {
   return { snapshot: dashboard.snapshot_id ?? null, from: pair.from, to: pair.to, phase: 'done', answer }
 }
 
+/** A made-up verdict over real files, one line of each kind the "This session" card has; the README's pane shows none. */
+const VERDICT = README ? null : (() => {
+  const [a, b, c] = (dashboard.fan_in ?? []).map(f => f.path)
+  const at = (path, over) => ({ name: `${path}#sample`, path, line: 12, ...over })
+  return {
+    worse: [at(b, { type: 'cycle', change: 'new', members: [`${a}#Reader`, `${b}#Writer`] }), at(a, { type: 'long', change: 'grew', from: 214, to: 268 }), at(c, { type: 'dead', change: 'new' })],
+    better: [at(c, { type: 'god', change: 'gone' })],
+    untested: [at(b, { name: `${b}#settle` })],
+    reach: [at(a, { type: 'dependents', change: 'grew', from: 8, to: 14 })],
+    outside: 2,
+    from: null,
+    partial: [],
+  }
+})()
+
 /** The pane for a state: the view over BASE_VIEW, and what else the state holds. */
 function pane(view, { turn = null, shown = null, changes = session, refresh = FETCHED, rescan = IDLE, allow = null, live = LIVE, feedback = null, hover = false, peek = null, flash = null, search = null, note = null } = {}) {
   const make = extras => layout.paneInput({ dashboard, brief: turn, refresh, rescan, view: { ...BASE_VIEW, ...view }, now: NOW, terminal: true, detail: shown, allow, session: changes, sessionRoot: null, live, extras, peek })
-  const base = { git: GIT, feedback, branch: BRANCH, flash, search, churn: CHURN, rings: RINGS, route: ROUTE, note }
+  const base = { git: GIT, feedback, branch: BRANCH, flash, search, churn: CHURN, rings: RINGS, route: ROUTE, note, verdict: VERDICT }
   const input = make({ ...base, couplings: couplingsFor(make(base)) })
   // Sized by the pane's height too: its lists grow with the rows it has. `hover` draws the marked row's card as a resting pointer shows it.
   // As the window shows it scrolled to the top: a pane taller than its height has its footer bar over the last rows.
