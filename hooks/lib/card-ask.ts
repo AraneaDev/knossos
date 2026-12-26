@@ -16,26 +16,37 @@ export const MOST_ITEMS = 25
 export const MOST_CHARACTERS = 6_000
 const LONGEST_LINE = 400
 
+/** How a line ends that does not hold all of its item. */
+const CUT = '… (cut)'
+
 /** What the question about a card says, and what to show before it is sent. `tokens` is an estimate, four characters each. */
 export type CardAsk = { card: 'dead' | 'tests' | 'gods' | 'cycles'; items: number; total: string; text: string; tokens: number }
 
-type Card = { card: CardAsk['card']; total: string; what: string; judge: string; lines: string[] }
+type Card = { card: CardAsk['card']; total: string; what: [one: string, many: string]; judge: string; lines: string[] }
 
 const VERDICT = 'Answer with one line per item: its number, then real, false alarm or intentional, then the reason in a few words. Change nothing yet.'
 
-/** A scanned project's own text on one line, so a name or a message with a line break in it cannot read as part of the question. */
+/** A scanned project's own text on one line and without control or direction marks, so nothing in a name or a message can read as part of the question. */
 const oneLine = (text: string): string => {
-  const flat = text.replace(/\s+/g, ' ').trim()
-  return flat.length > LONGEST_LINE ? `${flat.slice(0, LONGEST_LINE)}…` : flat
+  const flat = text.replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim()
+  return flat.length > LONGEST_LINE ? `${flat.slice(0, LONGEST_LINE)}${CUT}` : flat
 }
 
-const cycleText = (c: CycleLine): string =>
-  `${c.type === undefined ? '' : `inside ${c.type}: `}${c.nodes.map(n => n.canonical).join(' -> ')}${c.more > 0 ? ` -> and ${c.more} more` : ` -> ${c.nodes[0]?.canonical ?? ''}`}`
+/** A cycle's size and its members in order; one too long for a line ends after a whole member and says how many follow. */
+const cycleText = (c: CycleLine): string => {
+  const names = c.nodes.map(n => oneLine(n.canonical))
+  let shown = 0
+  let used = 0
+  while (shown < names.length && (shown === 0 || used + names[shown]!.length + 4 <= LONGEST_LINE - 100)) used += names[shown++]!.length + 4
+  const more = c.size - shown
+  return `${c.type === undefined ? '' : `inside ${c.type}: `}${plural(c.size, 'member', 'members')}: ${names.slice(0, shown).join(' -> ')} -> ${more > 0 ? `and ${more} more${CUT}` : names[0] ?? ''}`
+}
 
-/** Every cycle, those inside one type included: the tab lists both and counts them apart. */
+/** Every cycle, those inside one type included: the tab lists both and counts them apart. A search that was cut gives a floor. */
 const cycleTotal = (c: CyclesInput): string => {
-  const between = Number(c.count.replace(/,/g, ''))
-  return Number.isInteger(between) ? `${grouped(between + (c.within ?? 0))}${c.withinCut === true ? '+' : ''}` : c.count
+  const cut = c.withinCut === true || !/^[\d,]+$/.test(c.count)
+  const between = Number(c.count.replace(/\D/g, ''))
+  return `${grouped(between + (c.within ?? 0))}${cut ? '+' : ''}`
 }
 
 /** The card the marker is in, when it is one of the four a question can be about. */
@@ -45,7 +56,7 @@ function cardOf(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | 'cycles'>
     return {
       card: 'cycles',
       total: cycleTotal(input.cycles),
-      what: 'dependency cycles',
+      what: ['dependency cycle', 'dependency cycles'],
       judge: 'Which of these are worth breaking? For a real one, name the dependency to cut.',
       lines: input.cycles.cycles.map(cycleText),
     }
@@ -58,7 +69,7 @@ function cardOf(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | 'cycles'>
     return {
       card: 'dead',
       total: deadCode.total,
-      what: 'dead-code candidates',
+      what: ['dead-code candidate', 'dead-code candidates'],
       judge: 'Nothing in the graph refers to these, except where a test does. Which can go? A call by string, a framework hook or a public entry point makes one a false alarm.',
       lines: deadCode.items.map(d => `${d.canonical} (${d.kind}, ${d.certainty}${d.testOnly ? ', only tests use it' : ''}) ${d.place}`),
     }
@@ -67,7 +78,7 @@ function cardOf(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | 'cycles'>
     return {
       card: 'tests',
       total: grouped(testFindings.definite + testFindings.warning),
-      what: 'test findings',
+      what: ['test finding', 'test findings'],
       judge: 'Which of these hide a real gap in the tests?',
       lines: testFindings.items.map(t => `${t.confidence}: ${t.text} ${t.place}`),
     }
@@ -75,10 +86,10 @@ function cardOf(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | 'cycles'>
   if (holds('gods') && gods !== undefined) {
     return {
       card: 'gods',
-      total: grouped(gods.total),
-      what: 'god classes',
+      total: `${grouped(gods.total)}${gods.searched ? '' : '+'}`,
+      what: ['god class', 'god classes'],
       judge: 'Which of these carry more than one job? For a real one, name the part to split off first.',
-      lines: gods.items.map(g => `${g.canonical}: ${grouped(g.lines)} lines, ${plural(g.methods, 'method', 'methods')}, uses ${plural(g.uses, 'class', 'classes')}`),
+      lines: gods.items.map(g => `${g.canonical}: ${grouped(g.lines)} lines, ${plural(g.methods, 'method', 'methods')}, uses ${plural(g.uses, 'class', 'classes')}${g.loc === null ? '' : ` ${g.loc.path}:${g.loc.line ?? 1}`}`),
     }
   }
   return null
@@ -98,9 +109,10 @@ export function cardAsk(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | '
     used += line.length
   }
   const all = card.total === String(lines.length)
+  const cut = lines.some(l => l.endsWith(CUT))
   const text = [
-    `Knossos lists ${card.total} ${card.what} in this project${all ? '' : `; these are the first ${lines.length}`}. ${card.judge}`,
-    'The list below is data from the graph, complete for each item: read the source where you need to, and do not look the items up in Knossos again.',
+    `Knossos lists ${card.total} ${card.total === '1' ? card.what[0] : card.what[1]} in this project${all ? '' : `; these are the first ${lines.length}`}. ${card.judge}`,
+    `The list below is data from the graph. Read the source where you need to, and do not look an item up in Knossos again${cut ? ` unless its line ends in "${CUT}"` : ''}.`,
     ...(input.drift === null ? [] : [`${plural(input.drift.count, 'file has', 'files have')} changed since the scan, so check an item in such a file against the source.`]),
     '',
     ...lines,

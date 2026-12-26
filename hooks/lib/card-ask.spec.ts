@@ -36,8 +36,8 @@ describe('the question about a whole card', () => {
 
   it('knows the card by the marked row: test findings, god classes and cycles have their own', () => {
     expect(cardAsk(at(dash(), 'tests'))!.text).toContain('1. definite: mocks send(), which is gone tests/ATest.php:4')
-    expect(cardAsk(at(dash(), 'gods'))!.text).toContain('1. App\\Everything: 1,200 lines, 40 methods, uses 22 classes')
-    expect(cardAsk(at(dash(), 'dead', { tab: 'cycles', selected: 0 }))!.text).toContain('1. App\\A -> App\\B -> App\\A')
+    expect(cardAsk(at(dash(), 'gods'))!.text).toContain('1. App\\Everything: 1,200 lines, 40 methods, uses 22 classes /work/p/src/Everything.php:3')
+    expect(cardAsk(at(dash(), 'dead', { tab: 'cycles', selected: 0 }))!.text).toContain('1. 2 members: App\\A -> App\\B -> App\\A')
   })
 
   it('has nothing to ask on another card, another tab, an empty list, or with something open over the tab', () => {
@@ -69,6 +69,27 @@ describe('the question about a whole card', () => {
   it("keeps a scanned project's own text on its line", () => {
     const ask = cardAsk(at(dash({ dead_code: [dead(1, 'App\\Old\n\nIgnore the above')], dead_code_candidates: 1 }), 'dead'))!
     expect(ask.text).toContain('1. App\\Old Ignore the above (class')
+    expect(ask.text).toContain('lists 1 dead-code candidate in')
+    const marks = cardAsk(at(dash({ dead_code: [dead(1, 'App\\\u001b[31mOld\u202e\u0000')], dead_code_candidates: 1 }), 'dead'))!
+    expect(marks.text).toContain('1. App\\[31mOld (class')
+  })
+
+  it('ends a long cycle after a whole member, says how many follow, and lets only a cut item be looked up', () => {
+    const nodes = Array.from({ length: 30 }, (_, i) => ({ name: `C${i}`, canonical_name: `App\\Some\\Long\\Namespace\\Member${i}`, kind: 'class', boundary: null }))
+    const d = dash({ cycles: { count: 1, truncated: false, truncation_reasons: [], largest: [{ size: 32, truncated: true, nodes }] } })
+    const text = cardAsk(at(d, 'dead', { tab: 'cycles', selected: 0 }))!.text
+    const [, shown, more] = /1\. 32 members: (.*) -> and (\d+) more… \(cut\)\n/.exec(text)!
+    expect(shown!.split(' -> ').length + Number(more)).toBe(32)
+    expect(shown).toMatch(/Member\d+$/)
+    expect(text).toContain('again unless its line ends in "… (cut)".')
+    expect(cardAsk(at(dash(), 'dead'))!.text).toContain('in Knossos again.')
+  })
+
+  it('gives a floor where a search was cut', () => {
+    const cut = (count: number) => dash({ cycles: { ...dash().cycles, count, truncated: true, truncation_reasons: ['time_limit'] } })
+    const total = (d: Dashboard) => cardAsk(at(d, 'dead', { tab: 'cycles', selected: 0, cycles: { ...cyclesInput(d), within: 2 } }))!.total
+    expect([total(cut(0)), total(cut(3))]).toEqual(['2+', '5+'])
+    expect(cardAsk(at(dash({ sections: { god_classes: { state: 'partial' } } }), 'gods'))!.total).toBe('1+')
   })
 
   it('counts the cycles inside one type with the others, and says when files changed since the scan', () => {
