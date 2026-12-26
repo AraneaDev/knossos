@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.5.1](https://github.com/AraneaDev/knossos/compare/v2.5.0...v2.5.1) (2026-12-26)
+
+
+### Fixes
+
+* replace an outdated watcher and three smaller points after the shorter ids ([#658](https://github.com/AraneaDev/knossos/issues/658)) ([a0f3db6](https://github.com/AraneaDev/knossos/commit/a0f3db625f4b17060968ed5dc6939e720711c86f))
+
+
+### Performance
+
+* read the health check's graph in one pass ([#656](https://github.com/AraneaDev/knossos/issues/656)) ([0d27283](https://github.com/AraneaDev/knossos/commit/0d27283caf3b441a9613b0d78de9b956562e05f6))
+
 ## [2.5.0](https://github.com/AraneaDev/knossos/compare/v2.4.0...v2.5.0) (2026-12-26)
 
 
