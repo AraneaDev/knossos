@@ -1941,7 +1941,8 @@ done
 KNOWN="$WORK/known graph"
 mkdir -p "$KNOWN/watch" "$KNOWN/backups" "$KNOWN/.knossos-files.AbC123"
 for entry in knossos.sqlite knossos.sqlite-wal knossos.sqlite-shm knossos.sqlite-journal knossos.sqlite.migrate.lock \
-    scan-failures.jsonl scan-failures.jsonl.lock scan-failures.jsonl.42.tmp mcp-serve.log; do
+    scan-failures.jsonl scan-failures.jsonl.lock scan-failures.jsonl.42.tmp scan-restarts.jsonl scan-restarts.jsonl.lock \
+    scan-restarts.jsonl.42.tmp mcp-serve.log; do
     : > "$KNOWN/$entry"
 done
 reset_docker

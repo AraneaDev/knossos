@@ -158,6 +158,7 @@ final class ProjectScanService implements ProjectScanner
                         ScanGraphWriter::recordFailedScan($repository, $projectId, $effectiveMode, $error);
                         throw $error;
                     }
+                    $this->failures?->recordRestart($root, $options->startedBy, $error, $restarts + 1, $startedAt);
                 }
                 // Nothing of the attempt was published. What it read is not
                 // what is on disk now, so the files are discovered again.

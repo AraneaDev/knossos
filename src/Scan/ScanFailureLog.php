@@ -43,7 +43,7 @@ final readonly class ScanFailureLog
     /**
      * Append one failure, stamped now.
      *
-     * @param array{root: string, started_by: string, class: string, message: string, elapsed_ms: ?int, signal: ?int} $failure
+     * @param array{root: string, started_by: string, class?: string, restart?: int, message: string, elapsed_ms: ?int, signal?: ?int} $failure `class` and `signal` for a failure, `restart` for a restart
      */
     public function record(array $failure): void
     {
@@ -132,6 +132,22 @@ final readonly class ScanFailureLog
         if (@file_put_contents($temporary, $contents) !== strlen($contents) || !@rename($temporary, $this->path)) {
             @unlink($temporary);
         }
+    }
+
+    /**
+     * One more go at a scan because a file changed under it, `$restart` being
+     * which one. In a log of its own beside this one: most of these scans end
+     * well, and a line in this one would show as a failed scan.
+     */
+    public function recordRestart(string $root, string $startedBy, Throwable $reason, int $restart, int $startedAt): void
+    {
+        (new self(dirname($this->path) . '/scan-restarts.jsonl'))->record([
+            'root' => $root,
+            'started_by' => $startedBy,
+            'restart' => $restart,
+            'message' => $reason->getMessage(),
+            'elapsed_ms' => (int) round(Milliseconds::since($startedAt)),
+        ]);
     }
 
     /**

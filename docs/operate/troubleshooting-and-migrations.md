@@ -146,6 +146,10 @@ first:
 empty or missing. Read the file itself with `tail -n 5 scan-failures.jsonl`;
 a line that is not valid JSON is skipped by the doctor and safe to delete.
 
+A scan that started over because a file changed under it leaves a line in
+`scan-restarts.jsonl` beside it, with the file and which restart it was. Most of
+those scans then finish, so the doctor does not list them.
+
 ## Idle stdio connections
 
 Some MCP hosts close a stdio connection that produces no traffic for around a

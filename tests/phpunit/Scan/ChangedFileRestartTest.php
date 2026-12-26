@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Knossos\Tests\Phpunit\Scan;
 
 use Knossos\Scan\ProjectScanService;
+use Knossos\Scan\ScanFailureLog;
 use Knossos\Scan\ScanOptions;
 use Knossos\Scan\ScanProgress;
 use Knossos\Scan\ScanSnapshotChangedException;
@@ -64,6 +65,32 @@ final class ChangedFileRestartTest extends KnossosTestCase
             // One scan was asked for, so one failure is on record.
             assertSame(1, (int) $pdo->query("SELECT COUNT(*) FROM scans WHERE status = 'failed'")->fetchColumn());
             assertSame(0, (int) $pdo->query("SELECT COUNT(*) FROM scans WHERE status = 'running'")->fetchColumn());
+        } finally {
+            $this->removeTempTree($root);
+        }
+    }
+
+    /** A restart that ended well is no failure, but how often it happens has to be countable. */
+    #[Group('scan')]
+    public function testARestartIsKeptApartFromTheFailures(): void
+    {
+        $root = $this->fixtureCopy();
+        $data = self::scratchPath('knossos-restart-log');
+        mkdir($data);
+        try {
+            $service = new ProjectScanService($this->freshTestDatabase(), self::repositoryRoot(), [$root], failures: ScanFailureLog::forDatabase($data . '/knossos.sqlite'));
+            $progress = self::afterTheWorkers(static function () use ($root): void {
+                file_put_contents($root . self::FILE, "\n// once\n", FILE_APPEND);
+            }, 1);
+            $service->scan($root, new ScanOptions(startedBy: 'turn', progress: $progress));
+
+            $this->assertFileDoesNotExist($data . '/scan-failures.jsonl');
+            $lines = file($data . '/scan-restarts.jsonl', FILE_IGNORE_NEW_LINES);
+            $this->assertIsArray($lines);
+            $this->assertCount(1, $lines);
+            $restart = json_decode($lines[0], true, flags: JSON_THROW_ON_ERROR);
+            assertSame([$root, 'turn', 1], [$restart['root'], $restart['started_by'], $restart['restart']]);
+            assertContains('src/CheckoutService.php', $restart['message']);
         } finally {
             $this->removeTempTree($root);
         }
