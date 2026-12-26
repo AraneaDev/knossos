@@ -22,6 +22,7 @@ import type { InkSet } from '../lib/inks'
 import { ACCENT, CARD_BG, declaredOf, HEADING, huesOf, SELECTED_BG } from '../lib/palette'
 import { rasterOf, rasterTheme } from '../lib/raster'
 import { FILE_PRESS } from '../lib/editor'
+import { shownTurn } from './port'
 import type { Port } from './port'
 import { failedWhy, fieldRooms, noteSpinners, paneSource, spunRow } from './frame'
 import { cardPlace } from '../lib/place'
@@ -343,8 +344,7 @@ export async function drawBand(io: Port, resolve: () => Elements[RenderSurface],
     return null
   }
   const d = await io.state.dashboard.read()
-  const brief = await io.state.brief.read()
-  const job = await io.state.job.read()
+  const { brief, job } = await shownTurn(io)
   const now = await io.clock.now()
   const model = bandModel(brief, job, now, d?.status === 'ok' ? declaredOf(d) : undefined, d?.status === 'ok' ? huesOf(d) : undefined, await failedWhy(io), testFindingsOf(d))
   const { caption, answer, section } = paneCoverage(brief, 'changes')

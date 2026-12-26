@@ -163,10 +163,12 @@ export async function scanSafely(io: Port): Promise<void> {
 /**
  * Whether the scan that produced `snapshot`, begun at `started` and landed
  * at `ended`, took in changes made while the session's tools ran; keeps it
- * as the session's when it did. Remembered as the last scan either way.
+ * as the session's when it did. A scan that waited for another one began
+ * long after its changes were `noticed`: they count from there. Remembered as
+ * the last scan either way.
  */
-async function attributeScan(io: Port, snapshot: string, started: number, ended: number): Promise<void> {
-  const { from, to } = scanWindow(started, ended, lookbackMs(mod.watch.pollMs, WATCH_DEBOUNCE_MS), mod.scans.last)
+async function attributeScan(io: Port, snapshot: string, started: number, ended: number, noticed = started): Promise<void> {
+  const { from, to } = scanWindow(Math.min(started, noticed), ended, lookbackMs(mod.watch.pollMs, WATCH_DEBOUNCE_MS), mod.scans.last)
   mod.scans.last = { start: started, end: ended }
   if (activeBetween(mod.activity.calls, from, to)) await keepScan(io, snapshot)
   // A shell command's changes: the files this scan changed are the turn's, as an edit's are (see mod.activity.shell).
@@ -506,6 +508,7 @@ async function onWatchEvent(io: Port, event: WatchEvent): Promise<void> {
   // Noticed while a shell command ran, or a moment after: the command's.
   if (event.event === 'changes') {
     const now = await io.clock.now()
+    mod.scans.noticedAt ??= now
     const from = now - lookbackMs(mod.watch.pollMs, WATCH_DEBOUNCE_MS)
     if (activeBetween(mod.activity.shell, from, now) && !fenced(from, now)) shellChanged()
   }
@@ -519,6 +522,7 @@ async function onWatchEvent(io: Port, event: WatchEvent): Promise<void> {
   const snapshot = snapshotOf(event)
   const moved = snapshot !== null && snapshot !== mod.session.snapshot
   await attributeEvent(io, event, snapshot, moved)
+  if (event.event === 'absorbed' || event.event === 'stopped' || event.event === 'ready') mod.scans.noticedAt = null
   if (moved) {
     mod.session.snapshot = snapshot
     // Coalesced with any load in flight: the last to land is the newest.
@@ -543,9 +547,11 @@ async function attributeEvent(io: Port, event: WatchEvent, snapshot: string | nu
   }
   const landed = event.event === 'scan_completed' || (moved && (event.event === 'snapshot' || event.event === 'absorbed'))
   if (!landed || snapshot === null) return
-  const started = mod.scans.startedAt ?? (event.event === 'scan_completed' ? now : now - mod.watch.pollMs - FOLLOWED_SCAN_MS)
+  const began = mod.scans.startedAt ?? (event.event === 'scan_completed' ? now : now - mod.watch.pollMs - FOLLOWED_SCAN_MS)
   mod.scans.startedAt = null
-  await attributeScan(io, snapshot, started, now)
+  await attributeScan(io, snapshot, began, now, mod.scans.noticedAt ?? began)
+  // Noticed while this scan ran: the next one's.
+  if (event.event === 'scan_completed' && (mod.scans.noticedAt ?? began) <= began) mod.scans.noticedAt = null
 }
 
 /**
