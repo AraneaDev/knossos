@@ -6,6 +6,7 @@
  * `notes-actions.ts`, `allow-actions.ts` and `diff-actions.ts`.
  */
 import type { AllowState, KnossosView, PaneTab } from '../../types'
+import { cardAsk } from '../lib/card-ask'
 import { askPrompt, SORTS, subjectOf } from '../lib/pane-list'
 import { noGraphOf, refusedRoot, SCAN_PROMPT } from '../lib/empty-state'
 import { TABS } from '../lib/chrome'
@@ -49,15 +50,22 @@ async function copySubject(io: Port, surface?: RenderSurface): Promise<void> {
 
 /**
  * "Ask Claude" about the marked component (a cycle: how to break it; a
- * boundary: what its dependencies are for). One of the two prompts the mod
- * submits, both only from the person's press (the other is the no-data
- * pane's scan, {@link askScan}): the person asked for it, so it does not
+ * boundary: what its dependencies are for). One of the three prompts the mod
+ * submits, each only from the person's press (the others are the whole
+ * card's, {@link askCard}, and the no-data pane's scan, {@link askScan}): the person asked for it, so it does not
  * start a turn on the mod's own account. One press, one prompt.
  */
 async function askClaude(io: Port): Promise<void> {
   const input = await currentInput(io, true)
   const subject = input === null ? null : subjectOf(input)
   if (subject !== null) await io.prompt.submit({ text: subject.ask ?? askPrompt(subject.canonical) })
+}
+
+/** "Ask Claude" about the whole list the marker is in: one press, one prompt, as large as its key said. */
+async function askCard(io: Port): Promise<void> {
+  const input = await currentInput(io, true)
+  const ask = input === null || input.host === 'web' ? null : cardAsk(input)
+  if (ask !== null) await io.prompt.submit({ text: ask.text })
 }
 
 /**
@@ -181,6 +189,7 @@ export const PRESSES: ReadonlyMap<string, Press> = new Map<string, Press>([
   ['retry:', (io, rest, surface, id) => retries.get(rest)?.(io, rest, surface, id)],
   ['copy', (io, _, surface) => copySubject(io, surface)],
   ['ask', io => askClaude(io)],
+  ['ask-card', io => askCard(io)],
   // The no-data pane's one action: the person's press sends it, as "Ask Claude" does.
   ['scan-ask', io => askScan(io)],
   ['allow', io => offerAllow(io)],

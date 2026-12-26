@@ -1831,6 +1831,8 @@ js	hooks/lib/boundary-counts.spec.ts
 js	hooks/lib/branch-rows.ts
 js	hooks/lib/branch.spec.ts
 js	hooks/lib/branch.ts
+js	hooks/lib/card-ask.spec.ts
+js	hooks/lib/card-ask.ts
 js	hooks/lib/cards.spec.ts
 js	hooks/lib/cards.ts
 js	hooks/lib/changes-branch-notes-spacing.spec.ts
@@ -1953,6 +1955,7 @@ js	hooks/lib/views.ts
 js	hooks/lib/wheel.spec.ts
 js	hooks/lib/wheel.ts
 js	hooks/mod/actions.allow.spec.ts
+js	hooks/mod/actions.ask-card.spec.ts
 js	hooks/mod/actions.editor.spec.ts
 js	hooks/mod/actions.finder.spec.ts
 js	hooks/mod/actions.finder.wrapper.spec.ts
