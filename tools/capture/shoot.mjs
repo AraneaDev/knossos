@@ -40,7 +40,13 @@ import {
     runCleanups,
 } from "./session.mjs";
 import { FIXTURE, FRAME_MS, NEVER_SHOWN, SHOTS, WAIT_MS } from "./shots.mjs";
-import { REPO, resetTree, stageGraph, throwawayWorktree } from "./worktree.mjs";
+import {
+    REPO,
+    resetTree,
+    rescan,
+    stageGraph,
+    throwawayWorktree,
+} from "./worktree.mjs";
 
 export { parseArgs };
 
@@ -513,11 +519,24 @@ async function writeShot(name, shot, taken, { out, view }) {
     }
 }
 
+/** Writes a shot's own files (`plant`) into the worktree, by their path in it. */
+export async function plantFiles(worktree, plant) {
+    for (const [file, content] of Object.entries(plant)) {
+        const target = path.join(worktree, file);
+        await mkdir(path.dirname(target), { recursive: true });
+        await writeFile(target, content);
+    }
+}
+
 async function shootOne(name, shot, options) {
     const { worktree, stage, out, run: runDir, home, plugin } = options;
     const [cols, rows] = shot.size;
     const view = { cols, rows, theme: shot.theme };
     await resetTree(worktree);
+    if (shot.plant !== undefined) {
+        await plantFiles(worktree, shot.plant);
+        await rescan(worktree, stage);
+    }
     if (shot.kind === "browser") return shootPage(name, shot, options);
     const session = await createSession({
         project: worktree,
@@ -548,6 +567,11 @@ async function shootOne(name, shot, options) {
         await writeShot(name, shot, taken, { out: outFor(shot, out), view });
     } finally {
         await session.close();
+        // The shots after it start from the project as it is.
+        if (shot.plant !== undefined) {
+            await resetTree(worktree);
+            await rescan(worktree, stage);
+        }
     }
 }
 
