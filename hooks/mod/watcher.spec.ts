@@ -182,6 +182,27 @@ describe('the watcher stream', () => {
         expect(mod.scans.last).toEqual({ start: 100_000, end: 101_000 })
     })
 
+    it("keeps a scan that had to wait for another one as the session's, by when its changes were noticed", async () => {
+        const port = fakePort()
+        port.setNow(100_000)
+        const ch = await port.start()
+        mod.activity.calls.spans.push({ start: 100_200, end: 100_400 })
+        const at = async (now: number, event: Record<string, unknown>) => {
+            port.setNow(now)
+            ch.event(event)
+            await settle()
+        }
+        await at(101_000, { event: 'changes', changes: 1 })
+        await at(161_000, { event: 'scan_started' })
+        await at(200_000, { event: 'scan_completed', snapshot_id: 's1' })
+        expect(port.values.get('sessionScans')).toEqual(['s1'])
+        // The next scan's changes were noticed on their own: nothing of the session's ran by then.
+        await at(300_000, { event: 'changes', changes: 1 })
+        await at(301_000, { event: 'scan_started' })
+        await at(302_000, { event: 'scan_completed', snapshot_id: 's2' })
+        expect(port.values.get('sessionScans')).toEqual(['s1'])
+    })
+
     it('does not keep a scan nothing of the session ran during', async () => {
         const port = fakePort()
         port.setNow(100_000)

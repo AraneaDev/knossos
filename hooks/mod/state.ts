@@ -153,6 +153,8 @@ export function initialScans() {
     /** The tail of the scans queued so far: a turn's scan and a rescan never write one graph at once. */
     queue: Promise.resolve() as Promise<unknown>,
     /** When the scan on its way began (the watcher's `scan_started`, or the leader's while following); null when none is. */
+    /** When the changes the next scan takes in were first noticed; that scan may have to wait for another one first. */
+    noticedAt: null as number | null,
     startedAt: null as number | null,
     /** When the last scan the mod heard of began and landed: a change made while it ran is noticed only after it. */
     last: null as { start: number; end: number } | null,
