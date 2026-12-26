@@ -175,6 +175,11 @@ pub(super) struct Calls<'a, 'b> {
     /// annotated or constructed through a path. What a method call on one of
     /// them resolves through.
     pub(super) receivers: BTreeMap<String, String>,
+    /// Every name the body binds: parameters, `let`s, closure parameters and
+    /// match arms. Such a name used as a value is the variable, not the
+    /// function of its file that shares it. Per body and not per scope: a
+    /// body that uses one name for both is rarer than the lookup is worth.
+    pub(super) locals: BTreeSet<String>,
     /// The type arguments a signature writes for a receiver it types, with
     /// that receiver's type: what a field declared as a type parameter of
     /// the receiver's struct holds (see `FieldType::Param`). Read only while

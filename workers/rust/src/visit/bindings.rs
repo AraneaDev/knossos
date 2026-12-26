@@ -2,7 +2,7 @@
 //! walk of a block's statements that replays `cfg` alternatives of a
 //! binding.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use syn::visit::Visit;
 
@@ -273,4 +273,20 @@ pub(super) fn cfg_alternatives(statements: &[syn::Stmt]) -> usize {
         }
     }
     seen.len()
+}
+
+/// Every name `signature` and `block` bind, whatever the pattern it is in,
+/// those of a function inside the block included: the same walk reads it.
+pub(super) fn bound_names(signature: &syn::Signature, block: &syn::Block) -> BTreeSet<String> {
+    struct Bound(BTreeSet<String>);
+    impl<'ast> Visit<'ast> for Bound {
+        fn visit_pat_ident(&mut self, node: &'ast syn::PatIdent) {
+            self.0.insert(ident_name(&node.ident));
+            syn::visit::visit_pat_ident(self, node);
+        }
+    }
+    let mut bound = Bound(BTreeSet::new());
+    bound.visit_signature(signature);
+    bound.visit_block(block);
+    bound.0
 }
