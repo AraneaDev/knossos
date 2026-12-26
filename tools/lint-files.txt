@@ -370,6 +370,7 @@ php	src/Query/FileViolationQuery.php
 php	src/Query/FlowQuery.php
 php	src/Query/FlowState.php
 php	src/Query/FrameworkHookMethods.php
+php	src/Query/GeneratedFiles.php
 php	src/Query/GodClasses/GodClassQuery.php
 php	src/Query/GodClasses/GodClassReport.php
 php	src/Query/GodClasses/GodClassRule.php
@@ -1146,6 +1147,7 @@ php	tests/phpunit/Query/FrameworkHookTestReachTest.php
 php	tests/phpunit/Query/FunctionBindingCandidatesTest.php
 php	tests/phpunit/Query/GateCycleAgreementTest.php
 php	tests/phpunit/Query/GateScaleTest.php
+php	tests/phpunit/Query/GeneratedFilesTest.php
 php	tests/phpunit/Query/GodClasses/GodClassGateTest.php
 php	tests/phpunit/Query/GodClasses/GodClassHealthTest.php
 php	tests/phpunit/Query/GodClasses/GodClassRuleTest.php
