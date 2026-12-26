@@ -50,6 +50,7 @@ final class GeneratedFiles
         return $this->known[$path] ??= $this->says($this->root . '/' . $path);
     }
 
+    /** Whether a comment in the file's first lines says so. */
     private function says(string $file): bool
     {
         $top = is_file($file) && is_readable($file) ? file_get_contents($file, length: self::BYTES) : false;
