@@ -22,11 +22,13 @@ final readonly class MigrationRunner
      * @param string|null $lockPath a file whose exclusive flock serialises whole
      *                              migrate() runs across processes; null (an
      *                              in-memory database) takes no lock
+     * @param int $lockWaitSeconds how long to wait for another process that holds it
      */
     public function __construct(
         private PDO $pdo,
         private string $migrationDirectory,
         private ?string $lockPath = null,
+        private int $lockWaitSeconds = 10,
     ) {}
 
     /**
@@ -53,9 +55,7 @@ final readonly class MigrationRunner
             throw new RuntimeException(sprintf('Unable to open the migration lock: %s', $this->lockPath));
         }
         try {
-            if (!flock($handle, LOCK_EX)) {
-                throw new RuntimeException(sprintf('Unable to take the migration lock: %s', $this->lockPath));
-            }
+            $this->waitFor($handle);
 
             return $this->migrateUnlocked();
         } finally {
@@ -65,12 +65,54 @@ final readonly class MigrationRunner
     }
 
     /**
+     * Take the lock, or give up: an update of a large database holds it for
+     * minutes, and a hook or an MCP client waiting that long would only be
+     * stopped without saying why.
+     *
+     * @param resource $handle
+     */
+    private function waitFor($handle): void
+    {
+        $deadline = hrtime(true) + $this->lockWaitSeconds * 1_000_000_000;
+        while (!flock($handle, LOCK_EX | LOCK_NB)) {
+            if (hrtime(true) >= $deadline) {
+                throw new RuntimeException('The graph database is being updated for this version of Knossos. Try again in a few minutes.');
+            }
+            usleep(50_000);
+        }
+    }
+
+    /** The settings a migration may change for itself, as this connection has them now. */
+    private function settings(): string
+    {
+        $sql = '';
+        foreach (['cache_size', 'secure_delete', 'temp_store', 'analysis_limit'] as $setting) {
+            $sql .= sprintf('PRAGMA %s = %d;', $setting, (int) $this->pdo->query('PRAGMA ' . $setting)->fetchColumn());
+        }
+
+        return $sql;
+    }
+
+    /** The functions a migration can call where SQLite has none of its own. */
+    private function defineFunctions(): void
+    {
+        $define = [$this->pdo, 'createFunction'];
+        if (!is_callable($define)) {
+            // Before PHP 8.4, and on a plain PDO connection after it.
+            $define = [$this->pdo, 'sqliteCreateFunction'];
+        }
+        $define('knossos_cached', CachedPayload::encode(...), 1);
+        $define('knossos_classification', StableId::classification(...), 4);
+    }
+
+    /**
      * Apply the unrecorded migrations, with only the per-version write lock.
      *
      * @return list<string> versions applied by this invocation
      */
     private function migrateUnlocked(): array
     {
+        $this->defineFunctions();
 
         $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS schema_migrations (' .
@@ -102,8 +144,15 @@ final readonly class MigrationRunner
             }
             if ($ownTransaction) {
                 $this->applyInOwnTransaction($version, $checksum, $sql);
-            } elseif (!$this->applyWithoutTransaction($version, $checksum, $sql)) {
-                continue;
+            } else {
+                $settings = $this->settings();
+                try {
+                    if (!$this->applyWithoutTransaction($version, $checksum, $sql)) {
+                        continue;
+                    }
+                } finally {
+                    $this->pdo->exec($settings);
+                }
             }
             $applied[] = $version;
         }

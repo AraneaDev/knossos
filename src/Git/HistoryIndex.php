@@ -11,6 +11,7 @@ use Knossos\Configuration\ProjectConfiguration;
 use Knossos\Configuration\ProjectConfigurationLoader;
 use Knossos\Roots\AllowedRoots;
 use Knossos\Roots\RootGuard;
+use Knossos\Store\StableId;
 use PDO;
 use Pdo\Sqlite;
 use PDOException;
@@ -47,6 +48,26 @@ final readonly class HistoryIndex
             throw new RuntimeException('Missing history location.');
         }
         return $this->directory . '/' . hash('sha256', $projectId) . '.sqlite';
+    }
+
+    /**
+     * Take over the file of a project whose id was still the whole hash.
+     *
+     * The file is named after the project id, so shortening the id would
+     * leave it behind and read the whole history again.
+     */
+    private function adoptFormerFile(string $project, string $root): void
+    {
+        $former = StableId::seed('root:' . $root);
+        if (StableId::short($former) !== $project) {
+            return;
+        }
+        $from = $this->path($former);
+        $to = $this->path($project);
+        // With a log beside it a process of the earlier version may have it open.
+        if (is_file($from) && !file_exists($to) && !file_exists($from . '-wal')) {
+            @rename($from, $to);
+        }
     }
 
     /** Read one bounded batch. Continue only on building, never on a stalled cap. */
@@ -99,6 +120,7 @@ final readonly class HistoryIndex
             if (!$config->historyEnabled) {
                 return new HistoryGeneration('disabled', ['disabled']);
             }
+            $this->adoptFormerFile($project, $root);
             $path = $this->path($project);
             $preflight = min($parent?->waitMs() ?? PHP_INT_MAX, ProjectConfiguration::historyLimits(0)['chunk_ms']);
             $files = $this->files($project, $root, WorkBudget::start($preflight, static fn(): int => hrtime(true), $start));

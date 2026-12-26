@@ -102,8 +102,8 @@ final class NextStepPlannerTest extends KnossosTestCase
 
     public function testRouteIdentitySurvivesANameCollisionWithTheTarget(): void
     {
-        $route = 'route_' . str_repeat('a', 64);
-        $target = 'symbol_' . str_repeat('b', 64);
+        $route = 'route_' . str_repeat('a', 24);
+        $target = 'symbol_' . str_repeat('b', 24);
         $steps = $this->plan('impact_analysis', [
             'target' => ['id' => $target, 'canonical_name' => 'checkout'],
             'dependants' => [[

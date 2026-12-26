@@ -8,13 +8,13 @@
         "components": {
             "added": [
                 {
-                    "id": "symbol_979c5d8261ee7b42abe08a148fe8da436baa5eadd4d0caa4a5afdba8588dc53f",
+                    "id": "symbol_d52d58640d6ffc37947a3152",
                     "after": {
                         "canonical_name": "App\\Added",
                         "confidence": "certain",
                         "display_name": "Added",
                         "end_line": 65,
-                        "id": "symbol_979c5d8261ee7b42abe08a148fe8da436baa5eadd4d0caa4a5afdba8588dc53f",
+                        "id": "symbol_d52d58640d6ffc37947a3152",
                         "kind": "class",
                         "origin": "ast",
                         "start_line": 60,
@@ -24,13 +24,13 @@
             ],
             "removed": [
                 {
-                    "id": "symbol_ba05f9ea1d5b1b5f8d7bddad867f434dabb0241e1adaa2ea9ba79a99ac9b2a6f",
+                    "id": "symbol_962ff1d92c34fd07505d65fc",
                     "before": {
                         "canonical_name": "App\\Gone",
                         "confidence": "certain",
                         "display_name": "Gone",
                         "end_line": 45,
-                        "id": "symbol_ba05f9ea1d5b1b5f8d7bddad867f434dabb0241e1adaa2ea9ba79a99ac9b2a6f",
+                        "id": "symbol_962ff1d92c34fd07505d65fc",
                         "kind": "class",
                         "origin": "ast",
                         "start_line": 40,
@@ -40,13 +40,13 @@
             ],
             "changed": [
                 {
-                    "id": "symbol_e2487f7422ce43e75e2bb2c3abb2650ecdf4f2c7023ee4bff9446a37d39c0e77",
+                    "id": "symbol_2935336ab4ba24141b301ad8",
                     "before": {
                         "canonical_name": "App\\Stays",
                         "confidence": "certain",
                         "display_name": "Stays",
                         "end_line": 55,
-                        "id": "symbol_e2487f7422ce43e75e2bb2c3abb2650ecdf4f2c7023ee4bff9446a37d39c0e77",
+                        "id": "symbol_2935336ab4ba24141b301ad8",
                         "kind": "class",
                         "origin": "ast",
                         "start_line": 50,
@@ -57,7 +57,7 @@
                         "confidence": "probable",
                         "display_name": "Stays",
                         "end_line": 55,
-                        "id": "symbol_e2487f7422ce43e75e2bb2c3abb2650ecdf4f2c7023ee4bff9446a37d39c0e77",
+                        "id": "symbol_2935336ab4ba24141b301ad8",
                         "kind": "class",
                         "origin": "ast",
                         "start_line": 50,
@@ -77,13 +77,13 @@
             },
             "moved": [
                 {
-                    "id": "symbol_b73811ff6f1f7a2dddcf614633ee8188dbb47d9293f10777f59fac51deed5962",
+                    "id": "symbol_7926fcda984282781a2cec5f",
                     "before": {
                         "canonical_name": "App\\InvoiceService",
                         "confidence": "certain",
                         "display_name": "InvoiceService",
                         "end_line": 35,
-                        "id": "symbol_b73811ff6f1f7a2dddcf614633ee8188dbb47d9293f10777f59fac51deed5962",
+                        "id": "symbol_7926fcda984282781a2cec5f",
                         "kind": "class",
                         "origin": "ast",
                         "start_line": 21,
@@ -94,7 +94,7 @@
                         "confidence": "certain",
                         "display_name": "InvoiceService",
                         "end_line": 17,
-                        "id": "symbol_b73811ff6f1f7a2dddcf614633ee8188dbb47d9293f10777f59fac51deed5962",
+                        "id": "symbol_7926fcda984282781a2cec5f",
                         "kind": "class",
                         "origin": "ast",
                         "start_line": 3,
@@ -122,59 +122,59 @@
         "relationships": {
             "added": [
                 {
-                    "id": "edge_4fab4fb5050707de1d316382285b805ae325faf03cf9b28a9722dffc44e0d4b9",
+                    "id": "edge_49911f835ed9b7a13c4fd625",
                     "after": {
                         "confidence": "certain",
                         "end_line": 1,
-                        "id": "edge_4fab4fb5050707de1d316382285b805ae325faf03cf9b28a9722dffc44e0d4b9",
+                        "id": "edge_49911f835ed9b7a13c4fd625",
                         "kind": "calls",
                         "origin": "ast",
-                        "source_id": "symbol_e2487f7422ce43e75e2bb2c3abb2650ecdf4f2c7023ee4bff9446a37d39c0e77",
+                        "source_id": "symbol_2935336ab4ba24141b301ad8",
                         "start_line": 1,
-                        "target_id": "symbol_b73811ff6f1f7a2dddcf614633ee8188dbb47d9293f10777f59fac51deed5962",
+                        "target_id": "symbol_7926fcda984282781a2cec5f",
                         "path": "src/Checkout.php"
                     }
                 }
             ],
             "removed": [
                 {
-                    "id": "edge_4642a1ff693195da5b7360a9c83b6ab145cedee0ecf7697ff11efcbc317f3547",
+                    "id": "edge_295db996695427a2bf0d4a53",
                     "before": {
                         "confidence": "certain",
                         "end_line": 1,
-                        "id": "edge_4642a1ff693195da5b7360a9c83b6ab145cedee0ecf7697ff11efcbc317f3547",
+                        "id": "edge_295db996695427a2bf0d4a53",
                         "kind": "calls",
                         "origin": "ast",
-                        "source_id": "symbol_e2487f7422ce43e75e2bb2c3abb2650ecdf4f2c7023ee4bff9446a37d39c0e77",
+                        "source_id": "symbol_2935336ab4ba24141b301ad8",
                         "start_line": 1,
-                        "target_id": "symbol_ba05f9ea1d5b1b5f8d7bddad867f434dabb0241e1adaa2ea9ba79a99ac9b2a6f",
+                        "target_id": "symbol_962ff1d92c34fd07505d65fc",
                         "path": "src/Checkout.php"
                     }
                 }
             ],
             "changed": [
                 {
-                    "id": "edge_9b6990e1cc2319453249f5a7197ab5f2a5fe5720cd9c74679a9f388ced16ac8e",
+                    "id": "edge_0240deb0edd9e2b8f1790b5b",
                     "before": {
                         "confidence": "certain",
                         "end_line": 1,
-                        "id": "edge_9b6990e1cc2319453249f5a7197ab5f2a5fe5720cd9c74679a9f388ced16ac8e",
+                        "id": "edge_0240deb0edd9e2b8f1790b5b",
                         "kind": "calls",
                         "origin": "ast",
-                        "source_id": "symbol_e2487f7422ce43e75e2bb2c3abb2650ecdf4f2c7023ee4bff9446a37d39c0e77",
+                        "source_id": "symbol_2935336ab4ba24141b301ad8",
                         "start_line": 1,
-                        "target_id": "symbol_96f69eeab45dbc624bf4d5cbaab985d9ad065663cd195c6ad17d8c488c3464dc",
+                        "target_id": "symbol_392e7c32182831777976f5a4",
                         "path": "src/Checkout.php"
                     },
                     "after": {
                         "confidence": "possible",
                         "end_line": 1,
-                        "id": "edge_9b6990e1cc2319453249f5a7197ab5f2a5fe5720cd9c74679a9f388ced16ac8e",
+                        "id": "edge_0240deb0edd9e2b8f1790b5b",
                         "kind": "calls",
                         "origin": "ast",
-                        "source_id": "symbol_e2487f7422ce43e75e2bb2c3abb2650ecdf4f2c7023ee4bff9446a37d39c0e77",
+                        "source_id": "symbol_2935336ab4ba24141b301ad8",
                         "start_line": 1,
-                        "target_id": "symbol_96f69eeab45dbc624bf4d5cbaab985d9ad065663cd195c6ad17d8c488c3464dc",
+                        "target_id": "symbol_392e7c32182831777976f5a4",
                         "path": "src/Checkout.php"
                     },
                     "changed_fields": [

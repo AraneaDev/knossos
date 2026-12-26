@@ -23,7 +23,7 @@ final class NodeIdentity
      *
      * @return array{0: string, 1: string} [language, stable id]
      */
-    public static function of(string $projectId, NodeFact $node): array
+    public static function of(string $seed, NodeFact $node): array
     {
         $language = self::languageFromReference($node->localId);
         // An enricher's local id is `ext:<enricher>/<id>`. The language names the enricher too, so two enrichers
@@ -32,7 +32,7 @@ final class NodeIdentity
             $language = 'ext:' . $matches[1];
         }
 
-        return [$language, StableId::symbol($projectId, $language, $node->kind, $node->canonicalName)];
+        return [$language, StableId::symbol($seed, $language, $node->kind, $node->canonicalName)];
     }
 
     /** The language a local id names, the part before its first colon. */

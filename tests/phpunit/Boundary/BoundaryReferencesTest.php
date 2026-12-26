@@ -42,7 +42,7 @@ final class BoundaryReferencesTest extends TestCase
 
     private static function references(): BoundaryReferences
     {
-        return BoundaryReferences::fromRows(self::PROJECT, self::rows());
+        return BoundaryReferences::fromRows(static fn(): string => self::PROJECT, self::rows());
     }
 
     public function testAnIdAndAnExactNameResolve(): void
@@ -112,7 +112,7 @@ final class BoundaryReferencesTest extends TestCase
             'matcher_json' => (string) json_encode(['type' => 'path_prefix', 'value' => '', 'aliases' => ['Y']]),
         ]];
 
-        $references = BoundaryReferences::fromRows(self::PROJECT, $rows);
+        $references = BoundaryReferences::fromRows(static fn(): string => self::PROJECT, $rows);
 
         assertSame('b-x', $references->resolve('Y'));
         assertSame(null, $references->find(StableId::boundary(self::PROJECT, 'Y', 'inferred')));
@@ -125,7 +125,7 @@ final class BoundaryReferencesTest extends TestCase
             'id' => $id, 'name' => $name, 'source' => 'inferred',
             'matcher_json' => (string) json_encode(['type' => 'path_prefix', 'value' => '', 'aliases' => $aliases]),
         ];
-        $references = BoundaryReferences::fromRows(self::PROJECT, [$row('b-2', 'two', ['x', 'x', 'y']), $row('b-1', 'one', ['y'])]);
+        $references = BoundaryReferences::fromRows(static fn(): string => self::PROJECT, [$row('b-2', 'two', ['x', 'x', 'y']), $row('b-1', 'one', ['y'])]);
 
         assertSame('b-2', $references->resolve('x'));
         $error = captureThrows(static fn() => $references->resolve('y'), InvalidArgumentException::class);

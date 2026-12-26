@@ -52,7 +52,7 @@ final class PolicyBoundaryReferencesTest extends KnossosTestCase
         $projectId = $scans->scan($this->root)->projectId;
         $policy = static fn(string $from): array => [['id' => 'web-stays-assigned', 'from_boundary' => $from, 'deny_targets' => ['@unassigned']]];
         $check = static fn(string $from): string => (new ArchitecturePolicyQueryService($pdo))->checkArchitecture($projectId, $policy($from))->summary;
-        $oldId = StableId::boundary($projectId, 'node:web', 'inferred');
+        $oldId = StableId::boundary(StableId::seed('root:' . realpath($this->root)), 'node:web', 'inferred');
         $check('node:web');
         $check($oldId);
 
@@ -110,7 +110,7 @@ final class PolicyBoundaryReferencesTest extends KnossosTestCase
         file_put_contents($this->root . '/knossos.json', $config('core'));
         $pdo = $this->freshTestDatabase();
         $projectId = (new ProjectScanService($pdo, self::repositoryRoot(), [$this->root]))->scan($this->root)->projectId;
-        file_put_contents($this->root . '/knossos.json', $config(StableId::boundary($projectId, 'core', 'explicit')));
+        file_put_contents($this->root . '/knossos.json', $config(StableId::boundary(StableId::seed('root:' . realpath($this->root)), 'core', 'explicit')));
 
         $context = (new FileContextQueryService($pdo))->fileContext($projectId, 'src/a.ts');
 
@@ -154,7 +154,7 @@ final class PolicyBoundaryReferencesTest extends KnossosTestCase
         file_put_contents($this->root . '/knossos.json', $config('core'));
         $pdo = $this->freshTestDatabase();
         $projectId = (new ProjectScanService($pdo, self::repositoryRoot(), [$this->root]))->scan($this->root)->projectId;
-        file_put_contents($this->root . '/knossos.json', $config(StableId::boundary($projectId, 'core', 'explicit')));
+        file_put_contents($this->root . '/knossos.json', $config(StableId::boundary(StableId::seed('root:' . realpath($this->root)), 'core', 'explicit')));
 
         assertSame(['core -x-> @unassigned, gone, core', 'core --> only core'], (new SessionBriefService($pdo))->gather($this->root)->rules);
     }

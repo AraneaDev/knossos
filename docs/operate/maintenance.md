@@ -58,8 +58,9 @@ knossos maintain-database backup --backup-name=before-upgrade.sqlite --execute -
 
 `vacuum` rebuilds the file and returns the free pages that deleting a project or
 ageing out a retained snapshot left behind, then truncates the write-ahead log.
-It first compresses what an earlier version stored as plain text (cached scan
-results and older snapshots), so the first run after an upgrade frees the most.
+It first compresses the snapshots an earlier version stored as plain text. The
+first run after an update that rewrites the graph frees the most: the update
+itself leaves the file at its old size.
 It reports `compressed_payloads`, `reclaimed_pages`, `freed_bytes` and `log_truncated`; when a
 concurrent reader blocks the truncation, `log_truncated` is `false` and the file
 has not shrunk yet.

@@ -1562,6 +1562,7 @@ php	tests/phpunit/Store/ProjectRepositoryTest.php
 php	tests/phpunit/Store/ScanBusyExceptionTest.php
 php	tests/phpunit/Store/ScanDurationTest.php
 php	tests/phpunit/Store/ScanGitHeadTest.php
+php	tests/phpunit/Store/ShorterIdsMigrationTest.php
 php	tests/phpunit/Store/SnapshotArchiveFiguresTest.php
 php	tests/phpunit/Store/SnapshotArchiveMemoryTest.php
 php	tests/phpunit/Store/SnapshotCompressionTest.php

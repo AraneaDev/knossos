@@ -37,7 +37,8 @@ async function currentIndex(root, dir) {
         "project_" +
         createHash("sha256")
             .update(JSON.stringify(["root:" + project]))
-            .digest("hex");
+            .digest("hex")
+            .slice(0, 24);
     const { envelope: r } = await cli({ checkout, dataDir, timeoutMs: 2000 }, [
         "list-snapshots",
         project,

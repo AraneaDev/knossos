@@ -9,7 +9,7 @@ files changed since its scan:
 
 ```text
 STALE (2 files, 1m). Run scan_project path=/home/me/shop first.
-Knossos project_b003edea9a1368da547daaad922429bad1e5828ffb41edda0e3e1fb8e4131283 (shop)
+Knossos project_b003edea9a1368da547daaad (shop)
 Use native search by default for direct calls, imports and simple lookups. For two-hop callers on a fresh index, consider list_usages. Verify partial results in source. See the `knossos:graph` skill.
 Rules:
   app -x-> cli, tests
@@ -24,7 +24,7 @@ shows:
 
 ```text
 FRESH (scanned 3m ago).
-Knossos project_4e273d56974562dde33b88495d8118a6604b19633c9dacd56efa42ec8c0eee3f (shop)
+Knossos project_4e273d56974562dde33b8849 (shop)
 Use native search by default for direct calls, imports and simple lookups. For two-hop callers on a fresh index, consider list_usages. Verify partial results in source. See the `knossos:graph` skill.
 Hubs:
   run (method, degree 2)

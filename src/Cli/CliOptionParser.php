@@ -6,6 +6,7 @@ namespace Knossos\Cli;
 
 use InvalidArgumentException;
 use Knossos\Mcp\ResponseOptions;
+use Knossos\Store\StableId;
 
 /**
  * Parses `--flag` and `--key=value` arguments against a command's allow-list.
@@ -29,6 +30,8 @@ final class CliOptionParser
         $options = [];
         $endOfOptions = false;
         foreach ($arguments as $argument) {
+            // An id copied from an earlier session can have the whole hash.
+            $argument = StableId::short($argument);
             if ($endOfOptions || !str_starts_with($argument, '--')) {
                 $positionals[] = $argument;
                 continue;
@@ -46,7 +49,7 @@ final class CliOptionParser
             }
             // A bare `--name` is stored as '': a switch reads it as on, and a
             // value option refuses it rather than taking a made-up value.
-            $options[$name][] = $parts[1] ?? '';
+            $options[$name][] = StableId::short($parts[1] ?? '');
         }
         return [$positionals, $options];
     }

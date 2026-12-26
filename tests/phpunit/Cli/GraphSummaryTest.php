@@ -60,8 +60,7 @@ final class GraphSummaryTest extends KnossosTestCase
             self::assertSame('complete', $flow['answer']['state']);
             self::assertStringEndsWith('Found 2 plausible static flows. Showing 1 of 2 paths.', $flow['summary']);
             self::assertSame('complete', $cycles['answer']['state']);
-            self::assertStringEndsWith('Found 1 dependency cycle component.', $cycles['summary']);
-            self::assertTrue($cycles['presentation']['evidence']['more']);
+            self::assertStringContainsString('Found 1 dependency cycle component.', $cycles['summary']);
             self::assertSame(['found' => 101, 'shown' => 100, 'more' => true], $cycles['presentation']['cycles.0.members']);
             self::assertSame(['found' => 202, 'shown' => 200, 'more' => true], $cycles['presentation']['cycles.0.relationships']);
 

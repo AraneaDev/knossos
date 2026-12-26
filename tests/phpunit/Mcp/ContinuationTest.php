@@ -124,11 +124,16 @@ final class ContinuationTest extends KnossosTestCase
 
     public function testOversizedCycleOffersRerunInsteadOfUnusableCursor(): void
     {
-        $code = '<?php namespace Application; function first(){second();} function second(){first();}';
-        for ($i = 0; $i < 1500; ++$i) {
-            $code .= sprintf("\nfunction f%d(){ f%d(); }", $i, ($i + 1) % 1500);
+        // Over several files: a worker's answer for one file has a ceiling of its own.
+        $head = '<?php namespace Application;';
+        $code = array_fill(0, 4, $head);
+        for ($i = 0; $i < 3600; ++$i) {
+            $code[$i % 4] .= sprintf("\nfunction function_with_a_long_name_%d(){ function_with_a_long_name_%d(); }", $i, ($i + 1) % 3600);
         }
-        file_put_contents($this->root . '/Cycle.php', $code);
+        $code[] = $head . ' function first(){second();} function second(){first();}';
+        foreach ($code as $part => $contents) {
+            file_put_contents($this->root . "/Cycle{$part}.php", $contents);
+        }
         (new ProjectScanService($this->pdo, self::repositoryRoot(), [$this->root]))->scan($this->root);
         foreach ([2400, 3800] as $bytes) {
             // Exercise the byte ceiling after the walk and cursor check finish under coverage.

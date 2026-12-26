@@ -29,13 +29,13 @@ final class NativeNodeIndex
      *
      * @param list<ScanContribution> $native
      */
-    public static function build(string $projectId, array $native): self
+    public static function build(string $seed, array $native): self
     {
         $nodes = [];
         $edges = [];
         foreach ($native as $contribution) {
             foreach ($contribution->nodes as $node) {
-                $id = NodeIdentity::of($projectId, $node)[1];
+                $id = NodeIdentity::of($seed, $node)[1];
                 $nodes[$id] ??= [
                     'local_id' => $node->localId,
                     'kind' => $node->kind,

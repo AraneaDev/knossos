@@ -9,6 +9,7 @@ use Knossos\Cli\CliCommand;
 use Knossos\Cli\CliCommandContext;
 use Knossos\Runtime\DataDirectory;
 use Knossos\Runtime\RuntimeFactory;
+use Knossos\Scan\MetricsWarmSpawner;
 use Throwable;
 
 /**
@@ -200,6 +201,10 @@ final class PluginCommand implements CliCommand
         );
         $copies = $this->copies($root);
         $this->materialise($root, $pluginDirectory, $copies, $scripts, prune: true);
+        // Only as self-update calls it: a person installing from a checkout must not upgrade their graph to it.
+        if ($commands === [] && $context->options->single($options, 'data-dir') !== null) {
+            (new MetricsWarmSpawner($context->installationRoot(), DataDirectory::databaseIn($dataDir)))->upgrade();
+        }
         foreach ($commands as $line) {
             $status = 0;
             passthru($line, $status);
@@ -207,12 +212,7 @@ final class PluginCommand implements CliCommand
                 throw new InvalidArgumentException(sprintf('Command failed (exit %d): %s', $status, $line));
             }
         }
-        // After passthru(), not instead of it. The installer writes to the
-        // inherited streams as it runs, so under --json its own output has
-        // already gone to STDOUT and this object cannot be the whole of what a
-        // caller reads. It is still worth emitting: it is the machine-readable
-        // record of what was run, on the last line, where a caller that keeps
-        // only the tail finds it.
+        // After passthru(), whose output went to STDOUT: under --json this record is the last line.
         $context->output(
             [
                 'scope' => $scope,

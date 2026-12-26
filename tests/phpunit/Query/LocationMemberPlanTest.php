@@ -35,7 +35,7 @@ final class LocationMemberPlanTest extends KnossosTestCase
         $plans = $this->plansOf('SELECT bm.boundary_id, n.id, n.kind, n.canonical_name, n.display_name, n.start_line, n.end_line FROM boundary_memberships bm ');
 
         self::assertCount(1, $plans);
-        self::assertStringContainsString('SEARCH bm USING INDEX sqlite_autoindex_boundary_memberships_1 (boundary_id=?)', $plans[0][0]);
+        self::assertStringContainsString('SEARCH bm USING PRIMARY KEY (boundary_id=?)', $plans[0][0]);
         self::assertStringContainsString('SEARCH n USING INDEX sqlite_autoindex_nodes_1 (id=?)', $plans[0][0]);
         self::assertStringNotContainsString('TEMP B-TREE', $plans[0][0]);
         // Once per boundary: Billing and Shipping.

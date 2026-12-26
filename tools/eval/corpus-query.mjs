@@ -255,7 +255,7 @@ export function semanticHash(row, index = row.index) {
                       .replaceAll(root, "<checkout>")
                 : value;
             return text.replace(
-                /(?:symbol|project|scan|edge|node|file)_[a-f0-9]{64}/g,
+                /(?:symbol|project|scan|edge|node|file)_[a-f0-9]{24}(?:[a-f0-9]{40})?/g,
                 (id) => {
                     if (!handles.has(id))
                         handles.set(id, id.split("_")[0] + "_" + handles.size);

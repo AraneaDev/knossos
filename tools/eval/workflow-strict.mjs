@@ -61,7 +61,7 @@ export function authorizeFlow(action, project_id, to) {
     assert.equal(action.kind, "query");
     assert.equal(action.tool, "explain_flow");
     const { from } = action.args;
-    assert.match(from, /^symbol_[a-f0-9]{64}$/);
+    assert.match(from, /^symbol_(?:[a-f0-9]{24}|[a-f0-9]{64})$/);
     assert.notEqual(from, to);
     assert.deepEqual(action.args, { project_id, from, to });
 }

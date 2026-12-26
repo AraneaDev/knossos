@@ -61,7 +61,9 @@ it("replays actions verbatim", async () => {
         const [impact, suggested, swapped] = rows.slice(-3);
         expect(impact.observations.action.kind).toBe("query");
         expect(suggested.args.to).toBe(impact.args.symbol);
-        expect(suggested.args.from).toMatch(/^symbol_[a-f0-9]{64}$/);
+        expect(suggested.args.from).toMatch(
+            /^symbol_(?:[a-f0-9]{24}|[a-f0-9]{64})$/,
+        );
         expect(suggested.observations.paths).toBeGreaterThan(0);
         expect(suggested.args).toEqual(impact.observations.action.args);
         expect(suggested.operation).toEqual(impact.observations.action.tool);
