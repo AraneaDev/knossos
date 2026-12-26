@@ -483,6 +483,11 @@ php	src/Query/TurnBriefService.php
 php	src/Query/UnseenDispatch.php
 php	src/Query/UntestedQueryService.php
 php	src/Query/UsageRanking.php
+php	src/Query/Verdict/FindingCollector.php
+php	src/Query/Verdict/SessionFindings.php
+php	src/Query/Verdict/SessionVerdictService.php
+php	src/Query/Verdict/UntestedChanges.php
+php	src/Query/Verdict/VerdictComparison.php
 php	src/Reconciliation/CaseInsensitiveReferences.php
 php	src/Reconciliation/EdgeCollapse.php
 php	src/Reconciliation/EdgeOccurrence.php
@@ -1288,6 +1293,9 @@ php	tests/phpunit/Query/UntestedTraitConstructorTest.php
 php	tests/phpunit/Query/UntestedUnseenDispatchTest.php
 php	tests/phpunit/Query/UntestedWalkPlanTest.php
 php	tests/phpunit/Query/UntypedReceiverTest.php
+php	tests/phpunit/Query/Verdict/SessionVerdictServiceTest.php
+php	tests/phpunit/Query/Verdict/UntestedChangesTest.php
+php	tests/phpunit/Query/Verdict/VerdictComparisonTest.php
 php	tests/phpunit/Query/ViteGlobImportTest.php
 php	tests/phpunit/Query/WholeProjectCandidatesTest.php
 php	tests/phpunit/Query/WholeProjectOrderPlanTest.php

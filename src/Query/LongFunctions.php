@@ -36,6 +36,18 @@ final readonly class LongFunctions
      */
     public function of(string $projectId): array
     {
+        $items = $this->all($projectId);
+
+        return ['total' => count($items), 'items' => array_slice($items, 0, self::LISTED)];
+    }
+
+    /**
+     * Every one of them, in the same order: what a comparison needs, where a list cut short makes the rest look new.
+     *
+     * @return list<array{component: string, path: string, line: int, lines: int, limit: int}>
+     */
+    public function all(string $projectId): array
+    {
         $items = [];
         $nested = [];
         $generated = GeneratedFiles::of($this->pdo, $projectId);
@@ -62,7 +74,7 @@ final readonly class LongFunctions
         }
         usort($items, static fn(array $a, array $b): int => [$b['lines'] / $b['limit'], $a['path'], $a['line']] <=> [$a['lines'] / $a['limit'], $b['path'], $b['line']]);
 
-        return ['total' => count($items), 'items' => array_slice($items, 0, self::LISTED)];
+        return $items;
     }
 
     /**

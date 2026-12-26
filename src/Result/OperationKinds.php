@@ -12,7 +12,7 @@ final class OperationKinds
     private const PANE = [
         'projection' => [
             'turn-brief', 'pane-page', 'dashboard', 'dashboard-stored', 'component-detail', 'file-detail', 'file-context',
-            'session-changes', 'boundary-couplings', 'graph-search', 'branch-diff', 'churn', 'blast-radius',
+            'session-changes', 'session-verdict', 'boundary-couplings', 'graph-search', 'branch-diff', 'churn', 'blast-radius',
             'path-between', 'notes',
         ],
         'administration' => ['annotate', 'note-adopt', 'note-move', 'note-check', 'note-confirm', 'notes-export', 'notes-import'],
