@@ -24,10 +24,10 @@ final class AnnotateToolDefinition
             'inputSchema' => ['type' => 'object', 'properties' => [
                 'project_id' => ['type' => 'string', 'minLength' => 1],
                 'component' => ['type' => 'string', 'minLength' => 1],
-                'kind' => ['type' => 'string', 'enum' => ['intended_boundary', 'confirmed_dead', 'false_positive', 'intentional', 'note']],
+                'kind' => ['type' => 'string', 'enum' => ['intended_boundary', 'confirmed_dead', 'false_positive', 'intentional', 'intended_length', 'note']],
                 'value' => ['type' => 'string', 'maxLength' => 2000, 'default' => ''],
                 'evidence_paths' => ['type' => 'array', 'maxItems' => 5, 'items' => ['type' => 'string', 'minLength' => 1], 'description' => 'Files your note rests on besides the component\'s own, scanned or not (a CI script counts); it is marked stale when one changes.'],
-                'also' => ['type' => 'array', 'maxItems' => GroupMarks::MOST - 1, 'items' => ['type' => 'string', 'minLength' => 1], 'description' => 'More components for the same false_positive or intentional mark and value, all or none. Only with the person\'s agreement.'],
+                'also' => ['type' => 'array', 'maxItems' => GroupMarks::MOST - 1, 'items' => ['type' => 'string', 'minLength' => 1], 'description' => 'More components for the same false_positive, intentional or intended_length mark and value, all or none. Only with the person\'s agreement.'],
                 'remove' => ['type' => 'boolean', 'default' => false],
                 'replace' => ['type' => 'boolean', 'default' => false, 'description' => 'Replace a different model note stored here; without it such a write is refused and the stored note returned, so you can extend it instead.'],
                 'confirm' => ['type' => 'boolean', 'default' => false, 'description' => 'You checked a stale note and it still holds: rest it on its files as they are now, keeping its text and cited files. Takes no value, evidence_paths, remove or replace.'],

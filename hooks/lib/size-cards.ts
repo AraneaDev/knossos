@@ -1,6 +1,7 @@
 /**
  * The Issues tab's cards of code that is large for what depends on it: the
- * complexity hotspots, by file, and the god classes, by class.
+ * complexity hotspots, by file, the god classes, by class, and the long
+ * functions.
  */
 import type { Dashboard } from '../../types'
 import type { Block } from './cards'
@@ -36,6 +37,18 @@ export function godClassesInput(d: Dashboard): GodClasses | undefined {
     total: d.presentation?.god_classes?.found ?? d.god_classes.length,
     searched: (d.sections?.god_classes?.state ?? 'complete') === 'complete',
     items: d.god_classes.map(c => ({ name: shortName(c.component), canonical: c.component, lines: c.lines, methods: c.methods, uses: c.fan_out, loc: locIn(d.project_root, c.path, c.line) })),
+  }
+}
+
+/** The functions too long to follow, by their own lines. */
+export type LongFunctions = { total: number; items: { name: string; canonical: string; place: string; lines: number; limit: number; loc: Loc | null }[] }
+
+/** The long functions of a dashboard; undefined when the knossos that answered does not say. */
+export function longFunctionsInput(d: Dashboard): LongFunctions | undefined {
+  if (d.long_functions === undefined) return undefined
+  return {
+    total: d.long_functions.total,
+    items: d.long_functions.items.map(f => ({ name: shortName(f.component), canonical: f.component, place: `${f.path}:${f.line}`, lines: f.lines, limit: f.limit, loc: locIn(d.project_root, f.path, f.line) })),
   }
 }
 
@@ -85,6 +98,31 @@ export function godBlock(gods: GodClasses | undefined, selected: number, part: W
         ]
       })
       return { key: 'gods', title, note: [mark(SEVERITY.warn, ` ${gods.total}${gods.searched ? '' : '+'}`)], body: rows, empty: 'none', window }
+    },
+  }
+}
+
+/** The long functions' card: each with a bar of how far it is over its limit, its own lines and the limit. */
+export function longBlock(long: LongFunctions, selected: number, part: WalkPart, tier: Tier, hues: Hues): Block {
+  const title = 'Long functions'
+  const list = long.items
+  return {
+    key: 'long',
+    grow: { length: list.length, min: ISSUES_MIN },
+    make: (columns, limit, scrolled) => {
+      if (list.length === 0) return { key: 'long', title, note: [mark(SEVERITY.ok, ' 0')], body: [], empty: 'none' }
+      const max = Math.max(...list.map(f => f.lines / f.limit))
+      const { rows, window } = windowedTable('long-window', list, { columns, limit, local: localTo(part, selected), scrolled, walk: part.offset }, (shown, start) => {
+        const spec = tableSpec(columns, shown.map(f => f.name), [], [numberWidth('lines', shown.map(f => f.lines), tier), numberWidth('limit', shown.map(f => f.limit), tier)], 56, { tier })
+        return [
+          tableHead('long-cols', spec, { name: 'function', boundary: '', numbers: ['lines', 'limit'] }),
+          ...shown.map((f, n) => {
+            const i = part.offset + start + n
+            return tableRow(`long-${start + n}`, { name: f.name, boundary: null, values: [f.lines, f.limit], barValue: f.lines / f.limit, max, press: `row:${i}`, selected: i === selected }, spec, hues)
+          }),
+        ]
+      })
+      return { key: 'long', title, note: [mark(SEVERITY.warn, ` ${long.total}`)], body: rows, empty: 'none', window }
     },
   }
 }

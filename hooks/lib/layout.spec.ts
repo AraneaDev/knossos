@@ -800,7 +800,7 @@ describe('the issues tab', () => {
   it('places each Issues list in the walk: violations, diagnostics, test findings, dead code, marks, hotspots, god classes, files over budget', () => {
     const issues = issuesInput(full())
     const walk = issuesWalk(issues)
-    const lengths = [issues.policy?.items.length ?? 0, issues.diagnostics?.items.length ?? 0, issues.testFindings?.items.length ?? 0, issues.deadCode.items.length, issues.deadCode.marked?.items.length ?? 0, issues.hotspots.length, issues.gods?.items.length ?? 0, issues.budget?.files.length ?? 0]
+    const lengths = [issues.policy?.items.length ?? 0, issues.diagnostics?.items.length ?? 0, issues.testFindings?.items.length ?? 0, issues.deadCode.items.length, issues.deadCode.marked?.items.length ?? 0, issues.hotspots.length, issues.gods?.items.length ?? 0, issues.long?.items.length ?? 0, issues.budget?.files.length ?? 0]
     expect(ISSUES_WALK.map(part => walk[part])).toEqual(lengths.map((length, i) => ({ offset: lengths.slice(0, i).reduce((a, b) => a + b, 0), length })))
     // The walk is the list the marker steps through, so the last list ends where it does.
     expect(walk.budget.offset + walk.budget.length).toBe(issuesList(issues).length)

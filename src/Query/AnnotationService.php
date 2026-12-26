@@ -18,7 +18,7 @@ use RuntimeException;
  */
 final readonly class AnnotationService extends AbstractArchitectureQueryService
 {
-    public const KINDS = ['intended_boundary', 'confirmed_dead', 'false_positive', 'intentional', 'note', self::CHECK];
+    public const KINDS = ['intended_boundary', 'confirmed_dead', 'false_positive', 'intentional', 'intended_length', 'note', self::CHECK];
 
     /**
      * A person's request, written from the pane, that the model look at a

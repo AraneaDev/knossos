@@ -42,3 +42,27 @@ describe('the god classes card', () => {
     expect(head(dash({ god_classes: [big], sections: { god_classes: { state: 'partial', reasons: ['span_unknown'] } } }))).toMatch(/GOD CLASSES.*1\+/)
   })
 })
+
+describe('the long functions card', () => {
+  const run = { component: 'src/run.ts#runAll', path: 'src/run.ts', line: 9, lines: 1440, limit: 150 }
+  const page = { component: 'src/Page.tsx#Page', path: 'src/Page.tsx', line: 3, lines: 600, limit: 300 }
+
+  it('lists each function with its own lines and its limit, after the god classes and before the budget', () => {
+    const d = dash({ god_classes: [big], long_functions: { total: 31, items: [run, page] } })
+    expect(rawText(findRow(rows(d), 'long-head')!)).toMatch(/LONG FUNCTIONS.*31/)
+    expect(rawText(findRow(rows(d), 'long-0')!)).toMatch(/runAll .*1,?440 +150/)
+    expect(rawText(findRow(rows(d), 'long-1')!)).toMatch(/Page .*600 +300/)
+    const walk = issuesWalk(issuesInput(d))
+    expect([walk.long, walk.budget.offset]).toEqual([{ offset: 1, length: 2 }, 3])
+  })
+
+  it('opens the function at its line from the row the marker is on', () => {
+    const issues = issuesInput(dash({ long_functions: { total: 1, items: [run] } }))
+    expect(issuesList(issues)[issuesWalk(issues).long.offset]).toMatchObject({ canonical: 'src/run.ts#runAll', loc: { line: 9 } })
+  })
+
+  it('says 0 with none, and is no card at all from a knossos that does not say', () => {
+    expect(rawText(findRow(rows(dash({ long_functions: { total: 0, items: [] } })), 'long-head')!)).toMatch(/✓ 0/)
+    expect(findRow(rows(dash({})), 'long-head')).toBeFalsy()
+  })
+})

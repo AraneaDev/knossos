@@ -396,7 +396,7 @@ List durable annotations recorded on components, each with its author (user or m
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
 | `component` | string | no | minLength=1 | none |
-| `kind` | string | no | enum=intended_boundary, confirmed_dead, false_positive, intentional, note, check | none |
+| `kind` | string | no | enum=intended_boundary, confirmed_dead, false_positive, intentional, intended_length, note, check | none |
 | `limit` | integer | no | minimum=1; maximum=100; default=100 | none |
 | `offset` | integer | no | minimum=0; maximum=100000; default=0 | none |
 
@@ -703,10 +703,10 @@ Record, extend, confirm, move or remove your own (model) annotation on a compone
 | --- | --- | --- | --- | --- |
 | `project_id` | string | yes | minLength=1 | none |
 | `component` | string | yes | minLength=1 | none |
-| `kind` | string | yes | enum=intended_boundary, confirmed_dead, false_positive, intentional, note | none |
+| `kind` | string | yes | enum=intended_boundary, confirmed_dead, false_positive, intentional, intended_length, note | none |
 | `value` | string | no | maxLength=2000; default="" | none |
 | `evidence_paths` | array | no | maxItems=5 | Files your note rests on besides the component's own, scanned or not (a CI script counts); it is marked stale when one changes. |
-| `also` | array | no | maxItems=49 | More components for the same false_positive or intentional mark and value, all or none. Only with the person's agreement. |
+| `also` | array | no | maxItems=49 | More components for the same false_positive, intentional or intended_length mark and value, all or none. Only with the person's agreement. |
 | `remove` | boolean | no | default=false | none |
 | `replace` | boolean | no | default=false | Replace a different model note stored here; without it such a write is refused and the stored note returned, so you can extend it instead. |
 | `confirm` | boolean | no | default=false | You checked a stale note and it still holds: rest it on its files as they are now, keeping its text and cited files. Takes no value, evidence_paths, remove or replace. |

@@ -243,6 +243,11 @@ export type Dashboard = Partial<PaneFacts> & {
   /** The classes that reach the project's `god_class_limits`, the furthest past them first (absent from an older knossos). */
   god_classes?: { component: string; path: string | null; line: number; lines: number; methods: number; fan_out: number; commits?: number }[]
   /**
+   * The functions over their limit, the furthest past it first (absent from an older knossos). `lines` are a
+   * function's own, without the functions inside it; `limit` is 150, or 300 for a UI component.
+   */
+  long_functions?: { total: number; items: { component: string; path: string; line: number; lines: number; limit: number }[] }
+  /**
    * The files holding a PHP function longer than the project's
    * `max_php_function_lines` budget (`source`, at its root), the longest
    * first, `total` counting them all; null when the project declares no such

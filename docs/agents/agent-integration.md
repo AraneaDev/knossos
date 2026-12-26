@@ -481,7 +481,7 @@ graph, a disk file that differs from the scan, a note written before spans were
 recorded, and every file cited in `evidence_paths`.
 
 To keep one verdict on several components, pass the others in `also` (CLI
-`--also=NAME`, repeated) with `kind` `false_positive` or `intentional` and one
+`--also=NAME`, repeated) with `kind` `false_positive`, `intentional` or `intended_length` and one
 reason as `value`. Up to 50 components are marked together or not at all: a name
 the graph does not hold, or a mark that is there with another reason, refuses the
 group. Do this only when the person agreed with the verdict.
@@ -548,6 +548,8 @@ knossos list-annotations project_... --json
   out of its dead-code candidates and counts it under `annotated_intentional`.
   On one component, `false_positive` wins over `intentional`, which wins over
   `confirmed_dead`.
+- `intended_length`: this function is long on purpose. The pane leaves it out of
+  its long functions. It says nothing about dead code.
 - `note`: a free-form remark. The [session brief](../claude-code/session-brief.md)
   lists the most recent notes at the start of a session.
 

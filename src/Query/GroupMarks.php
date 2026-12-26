@@ -20,7 +20,7 @@ final readonly class GroupMarks
     /** The most components one verdict covers. */
     public const MOST = 50;
 
-    private const KINDS = ['false_positive', 'intentional'];
+    private const KINDS = ['false_positive', 'intentional', 'intended_length'];
 
     /** @param PDO $pdo a migrated graph database */
     public function __construct(private PDO $pdo, private AnnotationService $annotations) {}
@@ -35,7 +35,7 @@ final readonly class GroupMarks
     public function mark(string $projectId, array $components, string $kind, string $value, bool $execute): ResultEnvelope
     {
         if (!in_array($kind, self::KINDS, true)) {
-            throw new InvalidArgumentException('also takes kind false_positive or intentional: a note is about one component.');
+            throw new InvalidArgumentException('also takes kind false_positive, intentional or intended_length: a note is about one component.');
         }
         $check = fn(): array => $this->checked($projectId, $components, $kind, $value);
         // Checked under the write lock, so what another session stores meanwhile cannot split the group.
@@ -93,7 +93,7 @@ final readonly class GroupMarks
             $names[$name] = $name;
             array_push($warnings, ...$said);
             $dead->execute([$projectId, $name]);
-            if ($dead->fetchColumn() !== false) {
+            if ($kind !== 'intended_length' && $dead->fetchColumn() !== false) {
                 $warnings[] = sprintf('%s stays listed: a person confirmed it dead, and that mark wins.', $name);
             }
         }
