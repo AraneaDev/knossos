@@ -4,6 +4,8 @@ import { define } from "./options";
 import { local } from "@/missing";
 import { gone } from "src/gone";
 import { linked } from "absent-linked";
+import { sibling } from "@absent/core";
+import { unlisted } from "@mixed/unlisted";
 import { build } from "absent-workspace";
 import { defineComponent } from "vue";
 
@@ -13,6 +15,8 @@ export const callout = Block.create({
     },
     storage: { parse: { setup() {} } },
 });
+
+sibling({ alongWithEditor() {} });
 
 export const list = editor.lists.configure({ inline: true }).extend({ render() {} });
 
@@ -26,6 +30,7 @@ export function shadowed(Block: { create(options: unknown): void }) {
 gone({ unresolved() {} });
 linked({ linkedOwn() {} });
 build({ workspaceOwn() {} });
+unlisted({ mixedScope() {} });
 // A component's methods are for its own template to call.
 defineComponent({ methods: { method() {} } });
 

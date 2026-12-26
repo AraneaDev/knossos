@@ -60,9 +60,9 @@ undefined`) and a loader-or-options one (`defineAsyncComponent`) are read
 addCommands() {} })`, with `Node` from `@tiptap/core`) gives no type to read,
   but the import says where it goes. Its functions count as the package's to
   call, so they are no dead-code candidates. This includes nested literals and
-  what such a function returns. The package has to be a dependency in a
-  `package.json` at or above the file, and no package of the project's own
-  workspaces. Vue, Pinia and Vuex are left out, since the project's own
+  what such a function returns. The package has to be a dependency in a `package.json` at or above the
+  file, or share its scope with one (`@tiptap/core` beside `@tiptap/react`). A
+  package of the project's own workspaces does not count. Vue, Pinia and Vuex are left out, since the project's own
   templates and components call those functions. A literal held by a binding
   first is not covered.
 - A function handed on through a cast (`handler as never`, `handler satisfies

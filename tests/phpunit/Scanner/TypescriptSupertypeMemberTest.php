@@ -119,6 +119,8 @@ final class TypescriptSupertypeMemberTest extends KnossosTestCase
             'addCommands' => true,
             // A binding may be used by the project itself.
             'alone' => false,
+            // The package comes along with another of its publisher.
+            'alongWithEditor' => true,
             'cast' => true,
             'chosen' => true,
             // An alias of the project that does not resolve is no package.
@@ -127,6 +129,8 @@ final class TypescriptSupertypeMemberTest extends KnossosTestCase
             'linkedOwn' => false,
             // A component's template calls its methods, so its references decide.
             'method' => false,
+            // The project has a package of that scope too, so this one may be its own.
+            'mixedScope' => false,
             'render' => true,
             // What a handed function returns, and what is nested in the literal, goes along.
             'setCallout' => true,

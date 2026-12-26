@@ -108,22 +108,36 @@ function isFromAbsentPackage(context, callee) {
         .split("/")
         .slice(0, from.text.startsWith("@") ? 2 : 1)
         .join("/");
+    if (HANDS_BACK.has(name)) return false;
+    const { outside, own } = packagesFor(
+        context,
+        path.dirname(callee.getSourceFile().fileName),
+    );
+    if (own.has(name)) return false;
+    if (outside.has(name)) return true;
+    // `@tiptap/core` comes along with `@tiptap/react`: a scope the project
+    // depends on is its publisher's, unless a package of the project is in it.
+    const scope = scopeOf(name);
+    const inScope = (other) => scopeOf(other) === scope;
     return (
-        !HANDS_BACK.has(name) &&
-        packagesFor(context, path.dirname(callee.getSourceFile().fileName)).has(
-            name,
-        )
+        scope !== null && [...outside].some(inScope) && ![...own].some(inScope)
     );
 }
 
-/** The packages from outside the project that a package.json at or above `directory`, inside the root, depends on. */
+/** The scope a package name carries (`@tiptap`), or null. */
+const scopeOf = (name) => (name.startsWith("@") ? name.split("/")[0] : null);
+
+/**
+ * The packages a package.json at or above `directory`, inside the root,
+ * depends on: those from `outside`, and the project's `own`.
+ */
 function packagesFor({ checker, root }, directory) {
     let known = declaredByProgram.get(checker);
     if (known === undefined)
         declaredByProgram.set(checker, (known = new Map()));
     let found = known.get(directory);
     if (found !== undefined) return found;
-    found = new Set();
+    const outside = new Set();
     const own = new Set();
     let current = directory;
     while (relativeInside(root, current) !== null) {
@@ -132,13 +146,14 @@ function packagesFor({ checker, root }, directory) {
             for (const [name, version] of Object.entries(
                 manifest?.[field] ?? {},
             ))
-                if (!LOCAL_VERSION.test(String(version))) found.add(name);
+                (LOCAL_VERSION.test(String(version)) ? own : outside).add(name);
+        if (typeof manifest?.name === "string") own.add(manifest.name);
         for (const name of workspaceNames(current, manifest)) own.add(name);
         const parent = path.dirname(current);
         if (parent === current) break;
         current = parent;
     }
-    for (const name of own) found.delete(name);
+    found = { outside, own };
     known.set(directory, found);
     return found;
 }
