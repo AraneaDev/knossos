@@ -181,7 +181,7 @@ final class ProjectUnitVerificationTest extends KnossosTestCase
 
             try {
                 $error = captureThrows(
-                    fn() => (new ProjectScanService($pdo, self::repositoryRoot(), [$this->root]))->scan($this->root, new ScanOptions(cancellation: $token)),
+                    fn() => (new ProjectScanService($pdo, self::repositoryRoot(), [$this->root], maxRestarts: 0))->scan($this->root, new ScanOptions(cancellation: $token)),
                     ScanSnapshotChangedException::class,
                 );
             } finally {
@@ -199,7 +199,7 @@ final class ProjectUnitVerificationTest extends KnossosTestCase
     {
         $this->stableTreeWithEveryUnitKind();
         $pdo = $this->freshTestDatabase();
-        $service = new ProjectScanService($pdo, self::repositoryRoot(), [$this->root]);
+        $service = new ProjectScanService($pdo, self::repositoryRoot(), [$this->root], maxRestarts: 0);
         $service->scan($this->root);
         $this->backdateDirectories($this->root, 10);
         assertSame('no_change', $service->scan($this->root)->data['fast_path']);

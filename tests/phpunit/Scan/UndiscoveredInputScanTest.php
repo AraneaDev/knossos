@@ -180,7 +180,7 @@ final class UndiscoveredInputScanTest extends KnossosTestCase
             var_export(self::repositoryRoot() . '/tests/Fixtures/workers/fake-worker.php', true),
         ));
 
-        return new ProjectScanService($pdo, $this->installation, [$this->root]);
+        return new ProjectScanService($pdo, $this->installation, [$this->root], maxRestarts: 0);
     }
 
     private function runScan(string $mode, int $batchFiles = 100, bool $otherLanguage = false): LanguageScanResult
