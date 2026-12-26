@@ -74,7 +74,7 @@ final class InfectionExclusionsTest extends KnossosTestCase
             '.*implode\\(\',\', array_fill\\(0, count\\(.*' => [
                 'src/Query/AnnotationNotes.php:85',
                 'src/Query/AnnotationNotes.php:150',
-                'src/Query/ArchitectureHealthQuery.php:173',
+                'src/Query/ArchitectureHealthQuery.php:174',
                 'src/Query/ArchitecturePolicyQueryService.php:531',
                 'src/Query/BoundaryMatrix.php:276',
                 'src/Query/CandidateGraphFacts.php:507',
@@ -133,7 +133,7 @@ final class InfectionExclusionsTest extends KnossosTestCase
             '.*implode\\(\',\', array_fill\\(0, count\\(.*' => [
                 'src/Query/AnnotationNotes.php:85',
                 'src/Query/AnnotationNotes.php:150',
-                'src/Query/ArchitectureHealthQuery.php:173',
+                'src/Query/ArchitectureHealthQuery.php:174',
                 'src/Query/ArchitecturePolicyQueryService.php:531',
                 'src/Query/BoundaryMatrix.php:276',
                 'src/Query/CandidateGraphFacts.php:507',

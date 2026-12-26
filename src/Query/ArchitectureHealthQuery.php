@@ -97,6 +97,8 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
         // roles and boundaries are loaded for the reported page alone. A full
         // row per node, with its roles and boundaries, needed more than 128 MB
         // well before the 50,000-node default.
+        // One read transaction up to the dead-code search, which starts from
+        // what the walk found: a scan that publishes meanwhile changes neither.
         $own = !$this->pdo->inTransaction() && $this->pdo->beginTransaction();
         try {
             ['slice' => $slice, 'walk' => $walk, 'graph' => $graph, 'reachability' => $reachability] = $this->slices->read(
@@ -105,24 +107,23 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
                 $minimumRank,
                 ['nodes' => $maxNodes, 'page' => $limit, 'external' => $includeExternal, 'tests' => $includeTests, 'edges' => $maxEdges],
                 $deadline,
-                fn(): CycleGraphBuilder => $this->cycles->graphBuilder($projectId, $edgeKinds, $minimumRank, $maxNodes, $maxEdges),
+                $this->cycles->graphBuilder($projectId, $edgeKinds, $minimumRank, $maxNodes, $maxEdges),
             );
             $truncation->add(...$slice['truncation_reasons'], ...$walk['truncation_reasons']);
             $rankingReasons = $truncation->reasons();
             [$cycleMembers, $cycleScanTruncated, $graph] = $this->cycleMembers($projectId, $graph, $edgeKinds, $minConfidence, $deadline, $truncation);
             $cycleListing?->answer($this->cycles->listing($projectId, $cycleListing, $graph, $timeoutMs));
+            $ranked = $this->rankNodes($slice, $walk['metrics'], $cycleMembers, $includeExternal, $includeTests, $limit, $ranks);
+            // Before the dead-code search, which on a large graph uses all that is left of a shared window; this takes a fraction of it.
+            $godClassDeadline = $this->deadline($candidateTimeoutMs);
+            $godClasses = $this->godClasses->page($project, $limit, $godClassOffset, fn(): bool => $this->now() > $godClassDeadline);
+            $candidateDeadline = $this->deadline($candidateTimeoutMs);
+            $found = $this->candidates->find($projectId, $edgeKinds, $minimumRank, $includeTests, $candidateDeadline, $candidateConfidence, $candidateOffset, $candidateLimit, $pathPrefix, $includeAnnotated, $includeExamples, $includeUntypedReceiver, $reachability);
         } finally {
             if ($own) {
                 $this->pdo->commit();
             }
         }
-
-        $ranked = $this->rankNodes($slice, $walk['metrics'], $cycleMembers, $includeExternal, $includeTests, $limit, $ranks);
-        // Before the dead-code search, which on a large graph uses all that is left of a shared window; this takes a fraction of it.
-        $godClassDeadline = $this->deadline($candidateTimeoutMs);
-        $godClasses = $this->godClasses->page($project, $limit, $godClassOffset, fn(): bool => $this->now() > $godClassDeadline);
-        $candidateDeadline = $this->deadline($candidateTimeoutMs);
-        $found = $this->candidates->find($projectId, $edgeKinds, $minimumRank, $includeTests, $candidateDeadline, $candidateConfidence, $candidateOffset, $candidateLimit, $pathPrefix, $includeAnnotated, $includeExamples, $includeUntypedReceiver, $reachability);
         foreach (['hub_total', 'hotspot_total'] as $total) {
             if ($ranked[$total] > $limit) {
                 $truncation->add('result_limit');

@@ -17,13 +17,15 @@ use PDO;
  * boundary crossings and whether production code reaches it, and the cycle
  * graph over the same edges.
  *
- * A graph that fits its bounds is read in one pass ({@see self::whole()}): the
- * nodes, then every selected edge once, each counted as it goes by. A graph
- * that does not fit, or one the deadline cuts, is read the way that keeps the
- * top of the ranking whatever is cut ({@see self::counted()}): the degrees are
- * grouped counts in SQL, and the edges are walked after them. Both give the
- * same answer; the counts read every edge twice more, which with the database
- * out of the page cache was most of the time the whole report took.
+ * A project within `max_nodes` is read in one pass ({@see self::whole()}): the
+ * nodes, then every selected edge once, each counted as it goes by. Cut by
+ * `max_edges` or the deadline on the way, the pass keeps what it read and takes
+ * the degrees, which only a whole read can count, from grouped counts in SQL. A
+ * project with more nodes, or no time left to read them, is ranked in SQL first
+ * ({@see self::counted()}), which keeps the top of the ranking whatever is cut.
+ *
+ * Counting in SQL reads every edge twice more, which with the database out of
+ * the page cache was a good part of the time the ranking took.
  *
  * @phpstan-import-type CycleGraph from CycleGraphBuilder
  * @phpstan-type Slice array{ids: list<string>, index: array<string, int>, in: list<int>, out: list<int>, external: list<bool>, test: array<int, true>, boundary_set: array<int, int>, boundary_sets: list<list<string>>, truncation_reasons: list<string>}
@@ -42,13 +44,13 @@ final readonly class HealthSlice extends AbstractArchitectureQueryService
      *
      * @param list<string> $edgeKinds
      * @param Bounds $bounds max_nodes, the page size, whether externals and tests are ranked, and max_edges
-     * @param Closure(): CycleGraphBuilder $builder an empty builder; asked for again when the pass is abandoned
+     * @param CycleGraphBuilder $graph an empty builder, which takes every edge read
      * @return HealthRead
      */
-    public function read(string $projectId, array $edgeKinds, int $minimumRank, array $bounds, int $deadline, Closure $builder): array
+    public function read(string $projectId, array $edgeKinds, int $minimumRank, array $bounds, int $deadline, CycleGraphBuilder $graph): array
     {
-        return $this->whole($projectId, $edgeKinds, $minimumRank, $bounds, $deadline, $builder())
-            ?? $this->counted($projectId, $edgeKinds, $minimumRank, $bounds, $deadline, $builder);
+        return $this->whole($projectId, $edgeKinds, $minimumRank, $bounds, $deadline, $graph)
+            ?? $this->counted($projectId, $edgeKinds, $minimumRank, $bounds, $deadline, $graph);
     }
 
     /**
@@ -56,12 +58,10 @@ final readonly class HealthSlice extends AbstractArchitectureQueryService
      *
      * @param list<string> $edgeKinds
      * @param Bounds $bounds
-     * @param Closure(): CycleGraphBuilder $builder
      * @return HealthRead
      */
-    public function counted(string $projectId, array $edgeKinds, int $minimumRank, array $bounds, int $deadline, Closure $builder): array
+    public function counted(string $projectId, array $edgeKinds, int $minimumRank, array $bounds, int $deadline, CycleGraphBuilder $graph): array
     {
-        $graph = $builder();
         $slice = $this->countedSlice($projectId, $edgeKinds, $minimumRank, $bounds, $deadline);
         $cross = array_fill(0, count($slice['ids']), 0);
         $examined = 0;
@@ -92,9 +92,15 @@ final readonly class HealthSlice extends AbstractArchitectureQueryService
     }
 
     /**
-     * Everything from one read of the nodes and one of the edges; null when
-     * the project has more of either than the bounds allow or the deadline
-     * passes, and nothing read so far is kept.
+     * Everything from one read of the nodes and one of the edges; null, before
+     * any edge is read, when the project has more nodes than the bounds allow
+     * or the deadline passes while they are read.
+     *
+     * When the edges are cut, the crossings and the graph describe the edges
+     * read, as they do after a cut walk of {@see self::counted()}. The degrees
+     * and the dead-code search describe the whole project, so the first come
+     * from SQL then, past the deadline if need be, and the second is left to
+     * its own reads.
      *
      * Nodes come in name order and are numbered as they come. Once the edges
      * are counted they are renumbered in rank order, by a stable sort, so
@@ -106,7 +112,7 @@ final readonly class HealthSlice extends AbstractArchitectureQueryService
      */
     private function whole(string $projectId, array $edgeKinds, int $minimumRank, array $bounds, int $deadline, CycleGraphBuilder $graph): ?array
     {
-        $nodes = $this->now() > $deadline ? null : $this->nodesByName($projectId, $bounds['nodes'], $deadline);
+        $nodes = $this->now() > $deadline || $this->hasMoreNodesThan($bounds['nodes'], $projectId) ? null : $this->nodesByName($projectId, $deadline);
         if ($nodes === null) {
             return null;
         }
@@ -149,34 +155,37 @@ final readonly class HealthSlice extends AbstractArchitectureQueryService
                 return true;
             },
         );
-        if ($reasons !== []) {
-            return null;
+        $reachability = null;
+        if ($reasons === []) {
+            $reachability = self::reachability($slice['ids'], $candidates, $in, $used, $bounds['tests']);
+        } else {
+            $in = $this->degrees('target_id', $index, $projectId, $edgeKinds, $minimumRank);
+            $out = $this->degrees('source_id', $index, $projectId, $edgeKinds, $minimumRank);
         }
-        $reachability = self::reachability($slice['ids'], $candidates, $in, $used, $bounds['tests']);
         [$slice, $cross] = self::ranked($slice, $in, $out, $cross, $bounds);
 
         return [
             'slice' => $slice,
-            'walk' => ['metrics' => ['in' => $slice['in'], 'out' => $slice['out'], 'cross' => $cross], 'edges_examined' => $examined, 'truncation_reasons' => []],
-            'graph' => $graph->graph([]), 'reachability' => $reachability,
+            'walk' => ['metrics' => ['in' => $slice['in'], 'out' => $slice['out'], 'cross' => $cross], 'edges_examined' => $examined, 'truncation_reasons' => $reasons],
+            'graph' => $graph->graph($reasons), 'reachability' => $reachability,
         ];
     }
 
     /**
      * Every node of the project in name order, and which of them are of a kind
-     * the dead-code search reports; null when there are more than `$maxNodes`
-     * or the deadline passes. The names stay in the database.
+     * the dead-code search reports; null when the deadline passes. The names
+     * stay in the database.
      *
      * @return array{Slice, array<int, true>}|null
      */
-    private function nodesByName(string $projectId, int $maxNodes, int $deadline): ?array
+    private function nodesByName(string $projectId, int $deadline): ?array
     {
         $slice = self::EMPTY_SLICE;
         $candidates = [];
         $reportable = array_fill_keys(DeadCodeAnalysis::CANDIDATE_KINDS, true);
-        $statement = $this->pdo->prepare('SELECT n.id, n.kind, n.origin FROM nodes n WHERE n.project_id = ? AND ' . SnapshotFacts::nativeSql('nodes', 'n') . ' ORDER BY n.canonical_name, n.id LIMIT ?');
-        $statement->execute([$projectId, $maxNodes + 1]);
-        $reasons = $this->streamBounded($statement, $maxNodes, $deadline, static function (array $row) use (&$slice, &$candidates, $reportable): bool {
+        $statement = $this->pdo->prepare('SELECT n.id, n.kind, n.origin FROM nodes n WHERE n.project_id = ? AND ' . SnapshotFacts::nativeSql('nodes', 'n') . ' ORDER BY n.canonical_name, n.id');
+        $statement->execute([$projectId]);
+        $reasons = $this->streamBounded($statement, PHP_INT_MAX, $deadline, static function (array $row) use (&$slice, &$candidates, $reportable): bool {
             $number = count($slice['ids']);
             $slice['index'][$row['id']] = $number;
             $slice['ids'][] = (string) $row['id'];
@@ -186,9 +195,55 @@ final readonly class HealthSlice extends AbstractArchitectureQueryService
             }
 
             return true;
-        }, 'node_limit');
+        });
 
         return $reasons === [] ? [$slice, $candidates] : null;
+    }
+
+    /** Whether the project holds more than `$most` nodes of any origin, counted no further than that. */
+    private function hasMoreNodesThan(int $most, string $projectId): bool
+    {
+        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM (SELECT 1 FROM nodes WHERE project_id = ? LIMIT ?)');
+        $statement->execute([$projectId, $most + 1]);
+
+        return (int) $statement->fetchColumn() > $most;
+    }
+
+    /**
+     * How many selected edges of the whole project have each numbered node at one end.
+     *
+     * @param 'source_id'|'target_id' $end
+     * @param array<string, int> $index
+     * @param list<string> $edgeKinds
+     * @return array<int, int> by node number
+     */
+    private function degrees(string $end, array $index, string $projectId, array $edgeKinds, int $minimumRank): array
+    {
+        [$filter, $values] = self::selectedEdges($projectId, $edgeKinds, $minimumRank);
+        $statement = $this->pdo->prepare("SELECT {$end}, COUNT(*) FROM edges WHERE {$filter} GROUP BY {$end}");
+        $statement->execute($values);
+        $degrees = array_fill(0, count($index), 0);
+        while (($row = $statement->fetch(PDO::FETCH_NUM)) !== false) {
+            if (isset($index[$row[0]])) {
+                $degrees[$index[$row[0]]] = (int) $row[1];
+            }
+        }
+
+        return $degrees;
+    }
+
+    /**
+     * The condition on `edges` that counting a degree uses, and its values.
+     *
+     * @param list<string> $edgeKinds
+     * @return array{string, list<string|int>}
+     */
+    private static function selectedEdges(string $projectId, array $edgeKinds, int $minimumRank): array
+    {
+        $filter = sprintf('project_id = ? AND %s AND %s', EnrichedFacts::excludeSql('edges'), EdgeQueries::kindIn('kind', $edgeKinds));
+        $values = [$projectId, ...$edgeKinds];
+
+        return $minimumRank > 1 ? [$filter . ' AND ' . ConfidenceRank::atLeast('confidence'), [...$values, $minimumRank]] : [$filter, $values];
     }
 
     /**
@@ -329,12 +384,7 @@ final readonly class HealthSlice extends AbstractArchitectureQueryService
     private function countedSlice(string $projectId, array $edgeKinds, int $minimumRank, array $bounds, int $deadline): array
     {
         $slice = ['ids' => [], 'index' => [], 'in' => [], 'out' => [], 'external' => [], 'test' => [], 'boundary_set' => [], 'boundary_sets' => [], 'truncation_reasons' => []];
-        $filter = sprintf('project_id = ? AND %s AND %s', EnrichedFacts::excludeSql('edges'), EdgeQueries::kindIn('kind', $edgeKinds));
-        $filterValues = [$projectId, ...$edgeKinds];
-        if ($minimumRank > 1) {
-            $filter .= ' AND ' . ConfidenceRank::atLeast('confidence');
-            $filterValues[] = $minimumRank;
-        }
+        [$filter, $filterValues] = self::selectedEdges($projectId, $edgeKinds, $minimumRank);
         $statement = $this->pdo->prepare(
             'SELECT n.id, n.kind, n.origin, COALESCE(i.degree, 0) AS in_degree, COALESCE(o.degree, 0) AS out_degree FROM nodes n ' .
             sprintf('LEFT JOIN (SELECT target_id AS node_id, COUNT(*) AS degree FROM edges WHERE %s GROUP BY target_id) i ON i.node_id = n.id ', $filter) .

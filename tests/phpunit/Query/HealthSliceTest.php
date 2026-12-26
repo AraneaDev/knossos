@@ -42,7 +42,7 @@ final class HealthSliceTest extends KnossosTestCase
         yield 'one kind' => [['calls'], 1, []];
         yield 'tests ranked' => [HealthSlice::IMPACT_EDGE_KINDS, 1, ['tests' => true]];
         yield 'externals ranked' => [HealthSlice::IMPACT_EDGE_KINDS, 1, ['external' => true]];
-        yield 'exactly as many nodes and edges as allowed' => [HealthSlice::IMPACT_EDGE_KINDS, 1, ['nodes' => 12, 'edges' => 14]];
+        yield 'exactly as many nodes and edges as allowed' => [HealthSlice::IMPACT_EDGE_KINDS, 1, ['nodes' => 14, 'edges' => 14]];
     }
 
     /**
@@ -57,8 +57,8 @@ final class HealthSliceTest extends KnossosTestCase
         $builder = static fn(): CycleGraphBuilder => (new DependencyCycleQuery($pdo))->graphBuilder($project, $kinds, $rank, 1000, 1000);
         $slices = new HealthSlice($pdo);
 
-        $whole = $slices->read($project, $kinds, $rank, $bounds, PHP_INT_MAX, $builder);
-        $counted = $slices->counted($project, $kinds, $rank, $bounds, PHP_INT_MAX, $builder);
+        $whole = $slices->read($project, $kinds, $rank, $bounds, PHP_INT_MAX, $builder());
+        $counted = $slices->counted($project, $kinds, $rank, $bounds, PHP_INT_MAX, $builder());
 
         assertNotNull($whole['reachability'], 'The graph fits its bounds, so one pass answered.');
         assertNull($counted['reachability']);
@@ -72,52 +72,93 @@ final class HealthSliceTest extends KnossosTestCase
         assertSame($counted['graph'], $whole['graph']);
     }
 
-    /** @return iterable<string, array{array<string, mixed>, int}> */
-    public static function cuts(): iterable
-    {
-        yield 'one node too many' => [['nodes' => 11], PHP_INT_MAX];
-        yield 'one edge too many' => [['edges' => 13], PHP_INT_MAX];
-        yield 'no time left' => [[], 0];
-    }
-
-    /** @param array<string, mixed> $asked */
-    #[DataProvider('cuts')]
-    public function testACutGraphUsesTheCounts(array $asked, int $deadline): void
+    /** Cut by `max_edges`, the pass keeps the edges it read and still ranks by every one: the counts' answer. */
+    public function testAPassCutByTheEdgeLimitGivesTheCountsAnswer(): void
     {
         [$pdo, $project] = $this->mixedGraph();
-        $bounds = array_replace(self::BOUNDS, $asked);
         $builder = static fn(): CycleGraphBuilder => (new DependencyCycleQuery($pdo))->graphBuilder($project, HealthSlice::IMPACT_EDGE_KINDS, 1, 1000, 1000);
         $slices = new HealthSlice($pdo);
+        foreach ([1, 2] as $rank) {
+            $bounds = array_replace(self::BOUNDS, ['edges' => 6]);
 
-        $read = $slices->read($project, HealthSlice::IMPACT_EDGE_KINDS, 1, $bounds, $deadline, $builder);
+            $cut = $slices->read($project, HealthSlice::IMPACT_EDGE_KINDS, $rank, $bounds, PHP_INT_MAX, $builder());
+            $counted = $slices->counted($project, HealthSlice::IMPACT_EDGE_KINDS, $rank, $bounds, PHP_INT_MAX, $builder());
+
+            assertNull($cut['reachability'], 'Six edges do not say what nothing refers to.');
+            assertSame(['edge_limit'], $cut['walk']['truncation_reasons']);
+            assertSame(6, $cut['walk']['edges_examined']);
+            foreach (['test', 'boundary_set'] as $map) {
+                ksort($cut['slice'][$map]);
+                ksort($counted['slice'][$map]);
+            }
+            assertSame($counted, $cut);
+        }
+    }
+
+    public function testAProjectWithMoreNodesThanAllowedIsRankedInSql(): void
+    {
+        [$pdo, $project] = $this->mixedGraph();
+        $graph = (new DependencyCycleQuery($pdo))->graphBuilder($project, HealthSlice::IMPACT_EDGE_KINDS, 1, 1000, 1000);
+
+        $read = (new HealthSlice($pdo))->read($project, HealthSlice::IMPACT_EDGE_KINDS, 1, array_replace(self::BOUNDS, ['nodes' => 3]), PHP_INT_MAX, $graph);
 
         assertNull($read['reachability']);
-        assertSame($slices->counted($project, HealthSlice::IMPACT_EDGE_KINDS, 1, $bounds, $deadline, $builder), $read);
+        assertSame(['node_limit'], $read['slice']['truncation_reasons']);
+        assertSame(StableId::symbol($project, 'php', 'class', 'App\\Hub'), $read['slice']['ids'][0]);
+        assertSame([3, 5], [$read['slice']['in'][0], $read['slice']['out'][0]], 'Counted over every edge, not over the three nodes.');
     }
 
     /**
-     * The clock passes the deadline halfway through the edges: nothing of the
-     * pass is kept, and the counts still give the top of the ranking.
+     * The deadline passes at the 65th edge, the second time the walk looks at
+     * the clock: every component stays ranked, by its full degree.
      */
-    public function testADeadlineThatPassesDuringThePassUsesTheCounts(): void
+    public function testADeadlineThatPassesDuringTheEdgesKeepsEveryNodeRanked(): void
+    {
+        [$pdo, $project] = $this->mixedGraph(repeated: 100);
+        $builder = static fn(): CycleGraphBuilder => (new DependencyCycleQuery($pdo))->graphBuilder($project, HealthSlice::IMPACT_EDGE_KINDS, 1, 1000, 1000);
+        $whole = (new HealthSlice($pdo))->read($project, HealthSlice::IMPACT_EDGE_KINDS, 1, self::BOUNDS, PHP_INT_MAX, $builder());
+        // Read before the nodes, on the first of them, and on edges 1 and 65.
+        $reads = 0;
+        $slices = new HealthSlice($pdo, static function () use (&$reads): int {
+            return ++$reads <= 3 ? 0 : 2;
+        });
+
+        $cut = $slices->read($project, HealthSlice::IMPACT_EDGE_KINDS, 1, self::BOUNDS, 1, $builder());
+
+        assertSame(['time_limit'], $cut['walk']['truncation_reasons']);
+        assertSame(64, $cut['walk']['edges_examined']);
+        assertSame(114, $whole['walk']['edges_examined']);
+        assertSame($whole['slice'], $cut['slice']);
+        assertNull($cut['reachability']);
+    }
+
+    /**
+     * Three of the hub's edges join it to a node it shares no boundary with.
+     * All of them share the one that spans the repository, which says nothing.
+     */
+    public function testABoundaryThatSpansTheRepositoryIsNotSharedGround(): void
     {
         [$pdo, $project] = $this->mixedGraph();
-        $builder = static fn(): CycleGraphBuilder => (new DependencyCycleQuery($pdo))->graphBuilder($project, HealthSlice::IMPACT_EDGE_KINDS, 1, 1000, 1000);
-        $sawTimeOut = false;
-        foreach (range(1, 6) as $readsInTime) {
-            $reads = 0;
-            $slices = new HealthSlice($pdo, static function () use (&$reads, $readsInTime): int {
-                return ++$reads <= $readsInTime ? 0 : 2;
-            });
-            $read = $slices->read($project, HealthSlice::IMPACT_EDGE_KINDS, 1, self::BOUNDS, 1, $builder);
-            if ($read['reachability'] === null) {
-                $sawTimeOut = true;
-                assertSame(5, count($read['slice']['ids']), 'The page is kept past the deadline.');
-                assertSame(['time_limit'], $read['slice']['truncation_reasons']);
-                assertSame(0, $read['walk']['edges_examined']);
-            }
-        }
-        assertSame(true, $sawTimeOut);
+        $graph = (new DependencyCycleQuery($pdo))->graphBuilder($project, HealthSlice::IMPACT_EDGE_KINDS, 1, 1000, 1000);
+
+        $read = (new HealthSlice($pdo))->read($project, HealthSlice::IMPACT_EDGE_KINDS, 1, self::BOUNDS, PHP_INT_MAX, $graph);
+
+        $hub = $read['slice']['index'][StableId::symbol($project, 'php', 'class', 'App\\Hub')];
+        assertSame(3, $read['walk']['metrics']['cross'][$hub]);
+    }
+
+    /** With no time to read anything, the counts still give the page that was asked for. */
+    public function testNoTimeLeftStillGivesTheTopOfTheRanking(): void
+    {
+        [$pdo, $project] = $this->mixedGraph();
+        $graph = (new DependencyCycleQuery($pdo))->graphBuilder($project, HealthSlice::IMPACT_EDGE_KINDS, 1, 1000, 1000);
+
+        $read = (new HealthSlice($pdo, static fn(): int => 2))->read($project, HealthSlice::IMPACT_EDGE_KINDS, 1, self::BOUNDS, 1, $graph);
+
+        assertSame(5, count($read['slice']['ids']));
+        assertSame(StableId::symbol($project, 'php', 'class', 'App\\Hub'), $read['slice']['ids'][0]);
+        assertSame(['time_limit'], $read['slice']['truncation_reasons']);
+        assertSame(0, $read['walk']['edges_examined']);
     }
 
     /** @param list<string> $kinds */
@@ -129,7 +170,7 @@ final class HealthSliceTest extends KnossosTestCase
         $builder = static fn(): CycleGraphBuilder => (new DependencyCycleQuery($pdo))->graphBuilder($project, $kinds, $rank, 1000, 1000);
         $candidates = new DeadCodeCandidates($pdo);
 
-        $passed = (new HealthSlice($pdo))->read($project, $kinds, $rank, $bounds, PHP_INT_MAX, $builder)['reachability'];
+        $passed = (new HealthSlice($pdo))->read($project, $kinds, $rank, $bounds, PHP_INT_MAX, $builder())['reachability'];
 
         assertSame($candidates->reachability($project, $kinds, $rank, $bounds['tests'], PHP_INT_MAX), $passed);
     }
@@ -139,7 +180,7 @@ final class HealthSliceTest extends KnossosTestCase
         [$pdo, $project] = $this->mixedGraph();
         $builder = static fn(): CycleGraphBuilder => (new DependencyCycleQuery($pdo))->graphBuilder($project, HealthSlice::IMPACT_EDGE_KINDS, 1, 1000, 1000);
 
-        $passed = (new HealthSlice($pdo))->read($project, HealthSlice::IMPACT_EDGE_KINDS, 1, self::BOUNDS, PHP_INT_MAX, $builder)['reachability'];
+        $passed = (new HealthSlice($pdo))->read($project, HealthSlice::IMPACT_EDGE_KINDS, 1, self::BOUNDS, PHP_INT_MAX, $builder())['reachability'];
 
         $named = [];
         foreach ($passed as $id => $reach) {
@@ -151,8 +192,8 @@ final class HealthSliceTest extends KnossosTestCase
         ], $named);
     }
 
-    /** A scan can publish between the pass and the classification: an id it dropped is left out. */
-    public function testAnIdThatVanishedSinceThePassIsLeftOut(): void
+    /** The search takes a caller's word for what is unreferenced, not for what exists. */
+    public function testAnIdTheGraphDoesNotHoldIsLeftOut(): void
     {
         [$pdo, $project] = $this->mixedGraph();
         $lonely = StableId::symbol($project, 'php', 'class', 'App\\Lonely');
@@ -163,6 +204,24 @@ final class HealthSliceTest extends KnossosTestCase
 
         assertSame(['App\\Lonely'], array_column(array_column($found['candidates'], 'component'), 'canonical_name'));
         assertSame(1, $found['total']);
+    }
+
+    /** The dead-code search reads the snapshot the pass read, so a scan publishing meanwhile cannot split the answer. */
+    public function testTheDeadCodeSearchSharesTheReadOfThePass(): void
+    {
+        [$pdo, $project] = $this->mixedGraph();
+        $inside = [];
+        $clock = static function () use ($pdo, &$inside): int {
+            $inside[] = $pdo->inTransaction();
+
+            return 0;
+        };
+
+        ArchitectureQueryService::forDatabase($pdo, $clock)->services()->healthQueries->architectureHealth($project);
+
+        // The search looks at the clock before each chunk it classifies, and nothing does after it.
+        assertSame(true, end($inside));
+        assertSame(false, $pdo->inTransaction());
     }
 
     /** The answer as a whole, with the pass and with the reads it replaces. */
@@ -179,13 +238,16 @@ final class HealthSliceTest extends KnossosTestCase
     }
 
     /**
-     * Twelve nodes and fourteen edges: equal degrees, a self-reference, an
-     * external, a test, an example, a method no kind search lists as a hub,
-     * two boundaries and all three confidences.
+     * Twelve nodes that count and fourteen edges: equal degrees, a
+     * self-reference, an external, a test, an example, two boundaries beside
+     * one that spans the repository, and all three confidences. Beside them an
+     * enriched node and a test double, which no ranking or search may name.
+     *
+     * @param int $repeated further references from one twin to the other
      *
      * @return array{PDO, string}
      */
-    private function mixedGraph(): array
+    private function mixedGraph(int $repeated = 0): array
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
         $pdo->exec('DELETE FROM edges');
@@ -200,20 +262,24 @@ final class HealthSliceTest extends KnossosTestCase
         }
         $node['Vendor'] = StableId::symbol($project, 'php', 'external_class', 'Vendor\\Thing');
         $repository->saveNode($node['Vendor'], $project, 'php', 'external_class', 'Vendor\\Thing', 'Thing', null, null, null, null, 'external', 'certain', [], 'php:file:src/Mix.php', $ids['scan']);
+        foreach (['Added' => ['class', 'enricher'], 'Double' => ['test_double', 'ast']] as $name => [$kind, $origin]) {
+            $node[$name] = StableId::symbol($project, 'php', $kind, 'App\\' . $name);
+            $repository->saveNode($node[$name], $project, 'php', $kind, 'App\\' . $name, $name, null, $ids['file'], 1, 1, $origin, 'certain', [], 'php:file:src/Mix.php', $ids['scan']);
+        }
         $edges = [
             ['calls', 'Twin1', 'Hub', 'certain'], ['calls', 'Twin2', 'Hub', 'certain'], ['references', 'Hub', 'Twin1', 'probable'], ['references', 'Hub', 'Twin2', 'probable'],
             ['calls', 'Self', 'Self', 'certain'], ['calls', 'Hub', 'Self', 'possible'], ['calls', 'Test', 'ByTest', 'certain'], ['calls', 'Example', 'ByExample', 'certain'],
             ['calls', 'Test', 'ByBoth', 'certain'], ['calls', 'Example', 'ByBoth', 'certain'], ['calls', 'Test', 'Hub', 'certain'], ['calls', 'Hub', 'Weak', 'possible'],
             ['imports', 'Hub', 'Vendor', 'certain'], ['imports', 'Twin1', 'Vendor', 'certain'],
         ];
-        foreach ([...$edges, ['contains', 'Hub', 'Lonely', 'certain']] as $index => [$kind, $source, $target, $confidence]) {
+        foreach ([...$edges, ['contains', 'Hub', 'Lonely', 'certain'], ...array_fill(0, $repeated, ['references', 'Twin1', 'Twin2', 'certain'])] as $index => [$kind, $source, $target, $confidence]) {
             $repository->saveEdge(StableId::edge($project, $kind, $node[$source], $node[$target], 'mix' . $index), $project, $kind, $node[$source], $node[$target], $ids['file'], 1, 1, 'ast', $confidence, [], 'php:file:src/Mix.php', $ids['scan']);
         }
         foreach (['Test' => ReportableComponent::TEST_ROLE, 'Example' => ExampleModuleRule::ROLE] as $name => $role) {
             $repository->saveClassification('role' . $name, $project, $node[$name], $role, 'heuristic', 'probable', 'fixture', $ids['file'], 1, 1, [], $ids['scan']);
         }
-        foreach (['left' => ['Hub', 'Twin1', 'Test'], 'right' => ['Twin2', 'Twin1', 'Self', 'ByTest']] as $boundary => $members) {
-            $repository->saveBoundary($boundary, $project, $boundary, ['path' => $boundary], 'explicit', $ids['scan']);
+        foreach (['left' => ['Hub', 'Twin1', 'Test'], 'right' => ['Twin2', 'Twin1', 'Self', 'ByTest'], 'whole' => ['Hub', 'Twin1', 'Twin2', 'Self', 'Test', 'ByTest', 'Weak']] as $boundary => $members) {
+            $repository->saveBoundary($boundary, $project, $boundary, ['type' => 'path_prefix', 'value' => $boundary === 'whole' ? '' : $boundary], 'explicit', $ids['scan']);
             foreach ($members as $name) {
                 $repository->saveBoundaryMembership($boundary, $project, $node[$name], $ids['scan']);
             }
