@@ -434,6 +434,7 @@ php	src/Query/RequestBudget.php
 php	src/Query/RescanService.php
 php	src/Query/ReviewDiffService.php
 php	src/Query/ReviewSection.php
+php	src/Query/RunByHand.php
 php	src/Query/ScanLedgerEntry.php
 php	src/Query/ScannerFactory.php
 php	src/Query/SearchArguments.php
@@ -1242,6 +1243,7 @@ php	tests/phpunit/Query/SessionChangesServiceTest.php
 php	tests/phpunit/Query/SessionDiffServiceTest.php
 php	tests/phpunit/Query/SessionGatesManifestTest.php
 php	tests/phpunit/Query/SessionGatesTest.php
+php	tests/phpunit/Query/SharedNodesDeadCodeTest.php
 php	tests/phpunit/Query/SignatureLineTest.php
 php	tests/phpunit/Query/SnapshotDiffArchiveTest.php
 php	tests/phpunit/Query/SnapshotDiffTest.php

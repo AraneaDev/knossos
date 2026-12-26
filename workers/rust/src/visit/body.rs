@@ -1,12 +1,13 @@
 //! The `syn` visitor over a body: each expression, pattern and statement
 //! the walk resolves calls, references and receiver types in.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use syn::spanned::Spanned;
 use syn::visit::Visit;
 use syn::Type;
 
+use super::bindings::bound_names;
 use super::receivers::dispatch;
 use super::state::{Calls, Walk};
 use super::types::ALTERNATIVE_MARK;
@@ -376,6 +377,7 @@ impl Walk<'_> {
             enclosing: enclosing.to_owned(),
             container: container.to_owned(),
             receivers,
+            locals: bound_names(signature, block),
             receiver_arguments,
             prefixes: Vec::new(),
             scrutinee: None,
@@ -405,6 +407,7 @@ impl Walk<'_> {
             enclosing: enclosing.to_owned(),
             container: container.to_owned(),
             receivers: BTreeMap::new(),
+            locals: BTreeSet::new(),
             receiver_arguments: BTreeMap::new(),
             prefixes: Vec::new(),
             scrutinee: None,
@@ -446,6 +449,7 @@ impl Walk<'_> {
             enclosing: reference("module", container),
             container: container.to_owned(),
             receivers: BTreeMap::new(),
+            locals: BTreeSet::new(),
             receiver_arguments: BTreeMap::new(),
             prefixes: Vec::new(),
             scrutinee: None,
@@ -465,6 +469,7 @@ impl Walk<'_> {
             enclosing: reference("module", container),
             container: container.to_owned(),
             receivers: BTreeMap::new(),
+            locals: BTreeSet::new(),
             receiver_arguments: BTreeMap::new(),
             prefixes: Vec::new(),
             scrutinee: None,
@@ -483,6 +488,7 @@ impl Walk<'_> {
             enclosing: reference("module", container),
             container: container.to_owned(),
             receivers: BTreeMap::new(),
+            locals: BTreeSet::new(),
             receiver_arguments: BTreeMap::new(),
             prefixes: Vec::new(),
             scrutinee: None,

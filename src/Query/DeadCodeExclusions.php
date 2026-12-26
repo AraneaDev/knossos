@@ -136,7 +136,8 @@ final class DeadCodeExclusions
         // information about whether it is wanted. An ordinary module that
         // nothing imports stays reportable — an orphaned one is precisely
         // what this analysis exists to surface.
-        if ($local === 'entry_scripts' || self::isPackageInitWithModules($row, $facts)) {
+        // A file in a folder of scripts is run by its path, which no scanner marks.
+        if ($local === 'entry_scripts' || self::isPackageInitWithModules($row, $facts) || ($row['kind'] === 'module' && RunByHand::has((string) ($row['relative_path'] ?? '')))) {
             return 'entry_scripts';
         }
         // A `.d.ts` declares what some other file implements. Its symbols

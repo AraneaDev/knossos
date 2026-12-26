@@ -498,3 +498,37 @@ fn call_end_bytes_include_nested_qualified_and_method_calls() {
         .collect();
     assert_eq!(ends, expected);
 }
+
+/// A variable named like a function of its file is the variable: its use is
+/// no reference to the function, which stays unused. The same function named
+/// where nothing binds that name is still referenced.
+#[test]
+fn a_variable_named_like_a_function_does_not_reference_it() {
+    let contributions = scan_fixture(
+        "variable-named-like-a-function",
+        &[(
+            "src/lib.rs",
+            "struct Item { label: u8 }\nfn action() {}\nfn size() {}\nfn given() {}\nfn held() {}\nfn used(x: u8) -> u8 { x }\n\n\
+             pub fn closure(items: Vec<Item>) { items.iter().for_each(|action| drop(action.label)); }\n\
+             pub fn binding() -> u8 { let size = 1; size }\n\
+             pub fn parameter(given: u8) -> u8 { given }\n\
+             pub fn arm(x: Option<u8>) -> u8 { match x { Some(held) => held, None => 0 } }\n\
+             pub fn value(x: Option<u8>) { x.map(used); }\n",
+        )],
+    );
+    let sources = |name: &str| -> Vec<String> {
+        contributions
+            .iter()
+            .flat_map(|contribution| contribution["edges"].as_array().unwrap().clone())
+            .filter(|edge| {
+                edge["kind"] == "references"
+                    && edge["target"] == format!("rust:function:crate::{name}")
+            })
+            .map(|edge| edge["source"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    for name in ["action", "size", "given", "held"] {
+        assert_eq!(Vec::<String>::new(), sources(name), "{name}");
+    }
+    assert_eq!(vec!["rust:function:crate::value"], sources("used"));
+}

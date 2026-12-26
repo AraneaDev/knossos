@@ -7,6 +7,7 @@ namespace Knossos\Query;
 use Knossos\Scanner\Protocol\ConfidenceRank;
 use Knossos\Store\ChunkedInQuery;
 use Knossos\Store\EdgeQueries;
+use Knossos\Store\SharedNodeKinds;
 use Knossos\Store\SnapshotFacts;
 use PDO;
 
@@ -284,6 +285,8 @@ final class DeadCodeReach
      * container elsewhere: a Rust file holding only `impl Parent { .. }` for
      * its parent's type contains nothing, though the methods it adds are
      * called. A module is used when what its file declares is.
+     * A name from outside the project is filed under the first file to use
+     * it and declared by none, so another file's use of it does not count.
      *
      * @param array<string, array<string, mixed>> $provisional
      * @param array<string, array{any: bool, production: bool}> $known
@@ -309,7 +312,7 @@ final class DeadCodeReach
                 . 'AND ' . EdgeQueries::kindFilteredIn('usage.kind', $edgeKinds) . ' AND ' . SnapshotFacts::nativeSql('edges', 'usage') . ' '
                 . 'AND ' . ConfidenceRank::atLeast('usage.confidence') . ' '
                 . 'LEFT JOIN nodes source ON source.id = usage.source_id '
-                . 'WHERE f.project_id = ? AND f.relative_path = ? AND n.id <> ? '
+                . 'WHERE f.project_id = ? AND f.relative_path = ? AND n.id <> ? AND ' . SharedNodeKinds::ownedByFileSql('n.kind') . ' '
                 . 'AND (source.file_id IS NULL OR source.file_id <> f.id)',
             );
             $statement->execute([ReportableComponent::TEST_ROLE, ...$edgeKinds, $minConfidenceRank, $projectId, $path, (string) $id]);
