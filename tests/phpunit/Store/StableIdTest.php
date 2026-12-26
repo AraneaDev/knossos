@@ -207,4 +207,48 @@ final class StableIdTest extends TestCase
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
         );
     }
+
+    /** An id someone kept is cut to the form it is stored in; a name that looks like one is what it says. */
+    public function testOnlyAFieldThatCanHoldAnIdIsCut(): void
+    {
+        $long = 'file_' . str_repeat('0a', 32);
+
+        assertSame(StableId::short($long), StableId::typed($long, 'project_id'));
+        assertSame(StableId::short($long), StableId::typed($long, 'component'));
+        foreach (['name', 'query', 'value', 'path', 'path-prefix', 'task_description'] as $text) {
+            assertSame($long, StableId::typed($long, $text));
+        }
+        $parser = new \Knossos\Cli\CliOptionParser();
+        $cut = StableId::short($long);
+        assertSame([[$cut, $long], []], $parser->parse([$long, $long], 'search-architecture'));
+        assertSame([[$cut, $cut], ['query' => [$long], 'boundary' => [$cut]]], $parser->parse([$long, $long, '--query=' . $long, '--boundary=' . $long], 'graph-search'));
+    }
+
+    /** Every command whose arguments are names, files or text keeps them, and still cuts the id before them. */
+    public function testACommandKeepsTheTextItTakes(): void
+    {
+        $long = 'file_' . str_repeat('0a', 32);
+        $cut = StableId::short($long);
+        $parser = new \Knossos\Cli\CliOptionParser();
+        $expected = [
+            'find-component' => [$cut, $long, $long, $long], 'suggest-location' => [$cut, $long, $long, $long],
+            'annotate-component' => [$cut, $cut, $cut, $long], 'test-impact' => [$cut, $long, $long, $long],
+            'file-context' => [$long, $long, $long, $long], 'impact-analysis' => [$cut, $cut, $cut, $cut],
+        ];
+        foreach ($expected as $command => $positionals) {
+            assertSame($positionals, $parser->parse([$long, $long, $long, $long], $command)[0], $command);
+        }
+    }
+
+    /** A list follows its own field, an object the field of each entry. */
+    public function testTheArgumentsOfAToolCallAreReadByTheirField(): void
+    {
+        $long = 'file_' . str_repeat('0a', 32);
+        $cut = StableId::short($long);
+
+        assertSame(
+            ['project_id' => $cut, 'limit' => 3, 'files' => [$long], 'snapshots' => [$cut], 'boundaries' => [['id' => $cut, 'name' => $long]]],
+            StableId::typedAll(['project_id' => $long, 'limit' => 3, 'files' => [$long], 'snapshots' => [$long], 'boundaries' => [['id' => $long, 'name' => $long]]]),
+        );
+    }
 }

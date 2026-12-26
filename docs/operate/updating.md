@@ -75,8 +75,8 @@ Until it is done, other Knossos commands say that the database is being updated;
 reconnect an MCP server that stopped for that reason. Ids you kept from before
 still work.
 
-On macOS, and in an install without a plugin, nothing runs in the background and
-the first command does the work. With a large graph, run `knossos list-projects`
+In an install without a plugin, and with `KNOSSOS_NO_WARM=1` in the environment,
+nothing runs in the background and the first command does the work. With a large graph, run `knossos list-projects`
 in a terminal before you start a session.
 
 Run `knossos maintain-database vacuum --execute`

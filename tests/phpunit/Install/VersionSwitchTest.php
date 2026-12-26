@@ -511,4 +511,20 @@ PY;
         assertSame(false, file_exists($partial));
         assertSame($origin, getcwd());
     }
+
+    /** Only a process of an installed version can be outdated: a checkout and an image hold no versions. */
+    public function testAnInstallationIsReplacedWhenCurrentPointsAtAnotherVersion(): void
+    {
+        $install = self::scratchPath('knossos-replaced');
+        mkdir($install . '/versions/1.0.0', 0o700, true);
+        self::assertFalse(VersionSwitch::replaced($install . '/versions/1.0.0'), 'No current: nothing says it was replaced.');
+        symlink('versions/1.0.0', $install . '/current');
+        self::assertFalse(VersionSwitch::replaced($install . '/versions/1.0.0'));
+        self::assertTrue(VersionSwitch::replaced($install . '/versions/0.9.0'));
+        self::assertFalse(VersionSwitch::replaced($install));
+        unlink($install . '/current');
+        rmdir($install . '/versions/1.0.0');
+        rmdir($install . '/versions');
+        rmdir($install);
+    }
 }

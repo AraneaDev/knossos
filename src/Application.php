@@ -60,7 +60,7 @@ final class Application
         $command = $bare ? 'tui' : (string) array_shift($arguments);
         $parser = new CliOptionParser();
         try {
-            [$positionals, $options] = $parser->parse($arguments);
+            [$positionals, $options] = $parser->parse($arguments, $command);
             return (new CliCommandRouter(dirname(__DIR__), $parser, new CliHelpRenderer($this->helpStream), self::VERSION))
                 ->route($command, $positionals, $options);
         } catch (Throwable $error) {

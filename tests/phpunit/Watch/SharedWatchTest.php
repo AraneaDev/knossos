@@ -481,4 +481,53 @@ final class SharedWatchTest extends KnossosTestCase
             return true;
         };
     }
+
+    /**
+     * An update moves `current` while a watcher of the version before it goes
+     * on running: it stops and says why, whether it leads or follows, and
+     * leaves the lock to the version installed now.
+     */
+    public function testAWatcherStopsOnceItsVersionIsReplaced(): void
+    {
+        [$pdo, $database, $root, $project] = $this->project();
+        $install = self::scratchPath('knossos-stale');
+        $this->trees[] = $install;
+        foreach (['1.0.0', '1.1.0'] as $version) {
+            mkdir($install . '/versions/' . $version, 0o700, true);
+        }
+        symlink('versions/1.0.0', $install . '/current');
+        $directory = dirname($database) . '/watch';
+        foreach (['leading', 'following'] as $role) {
+            $leader = $role === 'following' ? WatchLock::acquire($directory, $project) : null;
+            $this->pointAt($install, '1.0.0');
+            $events = [];
+            $emit = function (array $event) use (&$events, $install, $role): void {
+                $events[] = $event;
+                if ($event['event'] === ($role === 'leading' ? 'ready' : 'following')) {
+                    $this->pointAt($install, '1.1.0');
+                }
+            };
+
+            (new SharedWatch($pdo, $database, $install . '/versions/1.0.0'))->run($root, 1, 0, new CancellationToken(), $emit, static fn(): bool => true, 200);
+
+            assertSame(['stopped', 'updated'], [end($events)['event'], end($events)['reason']], $role);
+            $leader?->release();
+        }
+        $lock = WatchLock::acquire($directory, $project);
+        assertNotNull($lock);
+        $lock->release();
+
+        // Started by its own path while another version is installed: that was asked for, so it goes on.
+        $events = [];
+        (new SharedWatch($pdo, $database, $install . '/versions/1.0.0'))->run($root, 1, 0, new CancellationToken(), static function (array $event) use (&$events): void {
+            $events[] = $event;
+        }, null, 5);
+        assertSame(['stopped', 'poll_limit'], [end($events)['event'], end($events)['reason']]);
+    }
+
+    private function pointAt(string $install, string $version): void
+    {
+        unlink($install . '/current');
+        symlink('versions/' . $version, $install . '/current');
+    }
 }
