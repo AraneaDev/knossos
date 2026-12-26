@@ -253,7 +253,7 @@ function diagnosticWhere(x: Diagnostic): string {
   return [place, source].filter((part): part is string => part !== null && part !== '').join(' · ')
 }
 
-/** The rows the Issues tab walks: each violation's source, each diagnostic, each test finding, each dead-code candidate, then the hotspot files, the god classes and the files over budget. */
+/** The rows the Issues tab walks: each violation's source, each diagnostic, each test finding, each dead-code candidate, then the hotspot files, the god classes, the long functions and the files over budget. */
 export function issuesList(issues: IssuesInput): Openable[] {
   const file = (path: string, loc: Loc | null): Openable => ({ name: path, canonical: path, loc, file: true })
   return [

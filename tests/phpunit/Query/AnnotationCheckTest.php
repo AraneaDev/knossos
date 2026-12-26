@@ -67,7 +67,7 @@ final class AnnotationCheckTest extends KnossosTestCase
 
         // Refused before the service is reached, with the kinds the agent may write: check is not one.
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('kind must be one of: intended_boundary, confirmed_dead, false_positive, intentional, note.');
+        $this->expectExceptionMessage('kind must be one of: intended_boundary, confirmed_dead, false_positive, intentional, intended_length, note.');
         $tools->call('annotate_component', ['project_id' => $projectId, 'component' => 'App\\Target', 'kind' => 'check', 'execute' => true]);
     }
 

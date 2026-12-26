@@ -13,7 +13,7 @@ use PDO;
  * named inside it, so a factory is not blamed for what it returns. A UI
  * component is allowed more, since its markup is part of it. Left out are
  * test code, code that runs once by hand (scripts, seeders, migrations),
- * and a function marked `intentional` or `false_positive`.
+ * and a function marked `intended_length`.
  */
 final readonly class LongFunctions
 {
@@ -27,7 +27,10 @@ final readonly class LongFunctions
     public const LISTED = 25;
 
     /** Folders of code that is run by hand, where a long run of steps is the point. */
-    private const RUN_BY_HAND = ['scripts', 'seeders', 'seeds', 'migrations', 'tools', 'bin'];
+    private const RUN_BY_HAND = ['seeders', 'seeds', 'migrations'];
+
+    /** Folders of that kind only outside `src`, where a product keeps its own `tools` and `bin`. */
+    private const RUN_BY_HAND_OUTSIDE_SOURCE = ['scripts', 'tools', 'bin'];
 
     /** @param PDO $pdo a migrated graph database */
     public function __construct(private PDO $pdo) {}
@@ -41,6 +44,7 @@ final readonly class LongFunctions
     {
         $items = [];
         $nested = [];
+        $placed = [];
         foreach ($this->candidates($projectId) as $row) {
             $path = (string) $row['relative_path'];
             $limit = self::limit($path, (string) $row['canonical_name']);
@@ -53,7 +57,12 @@ final readonly class LongFunctions
             $nested[$file] ??= $this->spans($file);
             $lines = $end - $start + 1 - self::inside($nested[$file], $start, $end);
             if ($lines > $limit) {
-                $items[] = ['component' => (string) $row['canonical_name'], 'path' => $path, 'line' => $start, 'lines' => $lines, 'limit' => $limit];
+                // Two functions over the same lines (`make = () => ({ run() {} })`) are one long body: the inner one's, whose name is the longer.
+                $place = "{$file}:{$start}:{$end}";
+                if (strlen($items[$placed[$place] ?? -1]['component'] ?? '') > strlen((string) $row['canonical_name'])) {
+                    continue;
+                }
+                $items[$placed[$place] ??= count($items)] = ['component' => (string) $row['canonical_name'], 'path' => $path, 'line' => $start, 'lines' => $lines, 'limit' => $limit];
             }
         }
         usort($items, static fn(array $a, array $b): int => [$b['lines'] / $b['limit'], $a['path'], $a['line']] <=> [$a['lines'] / $a['limit'], $b['path'], $b['line']]);
@@ -72,7 +81,7 @@ final readonly class LongFunctions
             'SELECT n.canonical_name, n.file_id, n.start_line, n.end_line, f.relative_path FROM nodes n JOIN files f ON f.id = n.file_id '
             . "WHERE n.project_id = :project AND n.kind IN ('function', 'method') AND n.origin = 'ast' AND n.end_line - n.start_line + 1 > " . self::LINES . ' '
             . 'AND NOT EXISTS (SELECT 1 FROM classifications c WHERE c.node_id = n.id AND c.role = :test) '
-            . "AND NOT EXISTS (SELECT 1 FROM annotations a WHERE a.project_id = n.project_id AND a.canonical_name = n.canonical_name AND a.kind IN ('intentional', 'false_positive'))",
+            . "AND NOT EXISTS (SELECT 1 FROM annotations a WHERE a.project_id = n.project_id AND a.canonical_name = n.canonical_name AND a.kind = 'intended_length')",
         );
         $statement->execute(['project' => $projectId, 'test' => ReportableComponent::TEST_ROLE]);
 
@@ -93,7 +102,8 @@ final readonly class LongFunctions
     }
 
     /**
-     * How many lines of a function belong to functions inside it, each line once.
+     * How many lines of a function belong to functions inside it, each line
+     * once. One over exactly its own lines is not inside it.
      *
      * @param list<array{int, int}> $spans by first line
      */
@@ -121,9 +131,13 @@ final readonly class LongFunctions
     /** Whether a file is run by hand: in a folder of scripts, or a seed itself. */
     private static function runByHand(string $path): bool
     {
-        $parts = explode('/', strtolower($path));
-        $file = array_pop($parts);
+        $folders = explode('/', $path);
+        $file = array_pop($folders);
+        $folders = array_map(strtolower(...), $folders);
+        $source = array_search('src', $folders, true);
+        $outside = $source === false ? $folders : array_slice($folders, 0, $source);
 
-        return array_intersect($parts, self::RUN_BY_HAND) !== [] || preg_match('/^seed([^a-z]|$)/', $file) === 1;
+        return array_intersect($folders, self::RUN_BY_HAND) !== [] || array_intersect($outside, self::RUN_BY_HAND_OUTSIDE_SOURCE) !== []
+            || preg_match('/^[sS]eed(?![a-z])/', $file) === 1;
     }
 }

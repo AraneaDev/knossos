@@ -40,7 +40,7 @@ describe('the question about a whole card', () => {
     expect(cardAsk(at(dash(), 'dead'))!.text).toMatch(/Only if I agree: call annotate_component .*`also`/)
     expect(cardAsk(at(dash(), 'tests'))!.text).toMatch(/Only if I agree: add them to test_finding_suppressions/)
     expect(cardAsk(at(dash(), 'gods'))!.text).toMatch(/Only if I agree: add them to god_class_suppressions/)
-    expect(cardAsk(at(dash({ long_functions: LONG }), 'long'))!.text).toMatch(/Only if I agree: call annotate_component .*`also`/)
+    expect(cardAsk(at(dash({ long_functions: LONG }), 'long'))!.text).toMatch(/Only if I agree: call annotate_component with kind intended_length, .*`also`/)
     // Nothing accepts a cycle, so there is nothing to offer.
     expect(cardAsk(at(dash(), 'dead', { tab: 'cycles', selected: 0 }))!.text).not.toContain('Only if I agree')
   })

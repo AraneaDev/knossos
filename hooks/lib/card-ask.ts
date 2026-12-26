@@ -105,7 +105,7 @@ function cardOf(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | 'cycles'>
       what: ['long function', 'long functions'],
       judge: 'Which of these are hard to follow or change because of their length? For a real one, name the first step to take out.',
       lines: long.items.map(f => `${f.canonical} ${f.place}: ${grouped(f.lines)} lines of its own, the limit is ${f.limit}`),
-      keep: keep('call annotate_component once per kind and reason, with the rest of the group in `also` and execute.'),
+      keep: keep('call annotate_component with kind intended_length, once per reason, with the rest of the group in `also` and execute.'),
     }
   }
   return null

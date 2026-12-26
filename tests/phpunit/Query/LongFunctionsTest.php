@@ -70,6 +70,13 @@ final class LongFunctionsTest extends KnossosTestCase
         assertSame(['src/a.ts#factory' => 290], $this->listed());
     }
 
+    public function testTwoFunctionsOverTheSameLinesAreListedOnceAsTheInnerOne(): void
+    {
+        $this->store('src/a.ts', 'src/a.ts#make.{object}@1:1::run', 1, 200);
+        $this->store('src/a.ts', 'src/a.ts#make', 1, 200);
+        assertSame(['src/a.ts#make.{object}@1:1::run' => 200], $this->listed());
+    }
+
     public function testAUiComponentIsAllowedMoreAndTheOneFurthestOverItsLimitIsFirst(): void
     {
         $this->store('src/Page.tsx', 'src/Page.tsx#Small', 1, 300);
@@ -88,14 +95,20 @@ final class LongFunctionsTest extends KnossosTestCase
         $this->store('src/a.rs', 'a::tested', 1, 500);
         $this->pdo->prepare('INSERT INTO classifications(node_id, role, project_id, confidence, origin, attributes_json, last_scan_id, rule_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
             ->execute(['node:a::tested', ReportableComponent::TEST_ROLE, $this->project, 'certain', 'derived', '{}', $this->scan, 'test']);
-        assertSame(['src/seedling.ts#grow' => 500], $this->listed());
+        $this->store('src/SeedUsers.ts', 'src/SeedUsers.ts#run', 1, 500);
+        // A product's own folder of tools is no script.
+        $this->store('src/tools/search.ts', 'src/tools/search.ts#search', 1, 500);
+        assertSame(['src/seedling.ts#grow' => 500, 'src/tools/search.ts#search' => 500], $this->listed());
     }
 
     public function testAMarkedFunctionLeavesTheListWithoutAScan(): void
     {
         $this->store('src/a.rs', 'a::one', 1, 500);
         $this->store('src/a.rs', 'a::two', 600, 1000);
-        QueryServices::wire($this->pdo)->groupMarks->mark($this->project, ['a::one'], 'intentional', 'a table of cases', true);
+        QueryServices::wire($this->pdo)->groupMarks->mark($this->project, ['a::one'], 'intended_length', 'a table of cases', true);
+        assertSame(['a::two' => 401], $this->listed());
+        // A mark about its use says nothing about its length.
+        QueryServices::wire($this->pdo)->groupMarks->mark($this->project, ['a::two'], 'intentional', 'parked', true);
         assertSame(['a::two' => 401], $this->listed());
     }
 
