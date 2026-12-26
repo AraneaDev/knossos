@@ -12,7 +12,7 @@ use PDO;
  * A function is measured by its own lines: its span without the functions
  * named inside it, so a factory is not blamed for what it returns. A UI
  * component is allowed more, since its markup is part of it. Left out are
- * test code, code that runs once by hand (scripts, seeders, migrations),
+ * test code, generated files, code that runs once by hand (scripts, seeders, migrations),
  * and a function marked `intended_length`.
  */
 final readonly class LongFunctions
@@ -44,13 +44,14 @@ final readonly class LongFunctions
     {
         $items = [];
         $nested = [];
+        $generated = GeneratedFiles::of($this->pdo, $projectId);
         $placed = [];
         foreach ($this->candidates($projectId) as $row) {
             $path = (string) $row['relative_path'];
             $limit = self::limit($path, (string) $row['canonical_name']);
             $start = (int) $row['start_line'];
             $end = (int) $row['end_line'];
-            if ($end - $start + 1 <= $limit || self::runByHand($path)) {
+            if ($end - $start + 1 <= $limit || self::runByHand($path) || $generated->has($path)) {
                 continue;
             }
             $file = (string) $row['file_id'];

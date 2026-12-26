@@ -1,0 +1,13 @@
+{
+    "name": "supertypes",
+    "private": true,
+    "workspaces": ["packages/*"],
+    "dependencies": {
+        "@absent/editor": "^2.0.0",
+        "@mixed/theirs": "^1.0.0",
+        "absent-editor": "^1.0.0",
+        "absent-linked": "workspace:*",
+        "absent-workspace": "*",
+        "vue": "^3.0.0"
+    }
+}
