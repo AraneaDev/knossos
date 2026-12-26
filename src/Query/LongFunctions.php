@@ -26,12 +26,6 @@ final readonly class LongFunctions
     /** The most rows an answer lists; the total counts them all. */
     public const LISTED = 25;
 
-    /** Folders of code that is run by hand, where a long run of steps is the point. */
-    private const RUN_BY_HAND = ['seeders', 'seeds', 'migrations'];
-
-    /** Folders of that kind only outside `src`, where a product keeps its own `tools` and `bin`. */
-    private const RUN_BY_HAND_OUTSIDE_SOURCE = ['scripts', 'tools', 'bin'];
-
     /** @param PDO $pdo a migrated graph database */
     public function __construct(private PDO $pdo) {}
 
@@ -51,7 +45,7 @@ final readonly class LongFunctions
             $limit = self::limit($path, (string) $row['canonical_name']);
             $start = (int) $row['start_line'];
             $end = (int) $row['end_line'];
-            if ($end - $start + 1 <= $limit || self::runByHand($path) || $generated->has($path)) {
+            if ($end - $start + 1 <= $limit || RunByHand::has($path) || $generated->has($path)) {
                 continue;
             }
             $file = (string) $row['file_id'];
@@ -127,18 +121,5 @@ final readonly class LongFunctions
     private static function limit(string $path, string $name): int
     {
         return preg_match('/\.[jt]sx$/i', $path) === 1 && preg_match('/#[A-Z][A-Za-z0-9]*$/', $name) === 1 ? self::COMPONENT_LINES : self::LINES;
-    }
-
-    /** Whether a file is run by hand: in a folder of scripts, or a seed itself. */
-    private static function runByHand(string $path): bool
-    {
-        $folders = explode('/', $path);
-        $file = array_pop($folders);
-        $folders = array_map(strtolower(...), $folders);
-        $source = array_search('src', $folders, true);
-        $outside = $source === false ? $folders : array_slice($folders, 0, $source);
-
-        return array_intersect($folders, self::RUN_BY_HAND) !== [] || array_intersect($outside, self::RUN_BY_HAND_OUTSIDE_SOURCE) !== []
-            || preg_match('/^[sS]eed(?![a-z])/', $file) === 1;
     }
 }
