@@ -2077,6 +2077,8 @@ js	tools/capture/gif.spec.mjs
 js	tools/capture/options.mjs
 js	tools/capture/page.mjs
 js	tools/capture/page.spec.mjs
+js	tools/capture/plant.mjs
+js	tools/capture/plant.spec.mjs
 js	tools/capture/render.mjs
 js	tools/capture/session.launch.spec.mjs
 js	tools/capture/session.mjs
