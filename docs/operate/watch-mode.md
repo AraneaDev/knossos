@@ -119,6 +119,8 @@ you rarely run it by hand. It differs from the plain watcher in a few ways:
   `snapshot`.
 - It prints a `heartbeat` every 15 seconds, and stops with reason `orphaned`
   once the process that started it is gone.
+- It stops with reason `updated` once an update or a rollback has replaced the
+  version it runs. The pane then starts the watcher of the installed version.
 
 ### Shared events
 
@@ -139,7 +141,7 @@ the table above included. A process that takes the lead at once starts with
 | `snapshot`            | either   | another writer's scan moved the active snapshot                                                                                                                       |
 | `absorbed`            | leader   | changes another writer already scanned were taken in without a scan                                                                                                   |
 | `heartbeat`           | either   | every 15 seconds, so a reader that waits for a line knows the watcher is still there                                                                                  |
-| `stopped`             | either   | the last event of every run that was not refused; reason `cancelled`, `orphaned`, `poll_limit` or `error`                                                             |
+| `stopped`             | either   | the last event of every run that was not refused; reason `cancelled`, `orphaned`, `updated`, `poll_limit` or `error`                                                  |
 
 A follower is `stale` when the leader's own heartbeat is more than 60 seconds
 old: alive, but not polling.

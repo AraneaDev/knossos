@@ -24,6 +24,12 @@ final class StableId
     /** An id as versions before 2.3 made it, with the whole hash. */
     private const FULL = '/\A(?:project|file|scan|symbol|edge|boundary|classification|test_finding)_[0-9a-f]{64}\z/';
 
+    /** The tool arguments and command options that hold text, never an id. */
+    private const TEXT_FIELDS = [
+        'name', 'query', 'value', 'text', 'path', 'file', 'files', 'path_prefix', 'path_contains', 'namespace_prefix',
+        'feature_description', 'task_description', 'task', 'backup_name', 'backup-name',
+    ];
+
     private function __construct() {}
 
     /**
@@ -43,6 +49,17 @@ final class StableId
     public static function short(string $id): string
     {
         return strlen($id) > 64 && preg_match(self::FULL, $id) === 1 ? substr($id, 0, self::HASH_LENGTH - 64) : $id;
+    }
+
+    /**
+     * What someone typed for `$field`, with an id in it as it is stored now.
+     *
+     * A field that holds a name, a path or a text keeps what was typed: a
+     * function called `file_` and 64 hex digits is searched by that name.
+     */
+    public static function typed(string $value, string $field): string
+    {
+        return in_array($field, self::TEXT_FIELDS, true) ? $value : self::short($value);
     }
 
     /**

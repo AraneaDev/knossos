@@ -87,9 +87,16 @@ final readonly class ToolService
         // refresh_if_stale to maintain_database) is left in $arguments so the
         // key validation below rejects it as unknown.
         // An id from an earlier session or a configuration can have the whole hash.
-        array_walk_recursive($arguments, static function (mixed &$value): void {
-            $value = is_string($value) ? StableId::short($value) : $value;
-        });
+        foreach ($arguments as $field => &$given) {
+            if (is_string($given)) {
+                $given = StableId::typed($given, (string) $field);
+            } elseif (is_array($given)) {
+                array_walk_recursive($given, static function (mixed &$value, int|string $key) use ($field): void {
+                    $value = is_string($value) ? StableId::typed($value, is_int($key) ? (string) $field : $key) : $value;
+                });
+            }
+        }
+        unset($given);
         [$response, $arguments] = ResponseOptions::take($name, $declared, $arguments);
         // On by default: an agent that has to ask for a fresh graph pays two
         // round trips to discover it needed one. RefreshPolicy is what makes

@@ -207,4 +207,20 @@ final class StableIdTest extends TestCase
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
         );
     }
+
+    /** An id someone kept is cut to the form it is stored in; a name that looks like one is what it says. */
+    public function testOnlyAFieldThatCanHoldAnIdIsCut(): void
+    {
+        $long = 'file_' . str_repeat('0a', 32);
+
+        assertSame(StableId::short($long), StableId::typed($long, 'project_id'));
+        assertSame(StableId::short($long), StableId::typed($long, 'component'));
+        foreach (['name', 'query', 'value', 'path', 'task_description'] as $text) {
+            assertSame($long, StableId::typed($long, $text));
+        }
+        $parser = new \Knossos\Cli\CliOptionParser();
+        $cut = StableId::short($long);
+        assertSame([[$cut, $long], []], $parser->parse([$long, $long], 'search-architecture'));
+        assertSame([[$cut, $cut], ['query' => [$long], 'boundary' => [$cut]]], $parser->parse([$long, $long, '--query=' . $long, '--boundary=' . $long], 'graph-search'));
+    }
 }
