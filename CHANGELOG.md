@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.5.0](https://github.com/AraneaDev/knossos/compare/v2.4.0...v2.5.0) (2026-12-26)
+
+
+### Features
+
+* show what a session made worse and better ([#654](https://github.com/AraneaDev/knossos/issues/654)) ([e3ef97c](https://github.com/AraneaDev/knossos/commit/e3ef97ceda993d73e1b4078adbce77127f9c7048))
+
+
+### Fixes
+
+* stop reading two kinds of shared names as a use ([#653](https://github.com/AraneaDev/knossos/issues/653)) ([18f6864](https://github.com/AraneaDev/knossos/commit/18f686441a1288647494a2bf680376b9b643aab0))
+
 ## [2.4.0](https://github.com/AraneaDev/knossos/compare/v2.3.0...v2.4.0) (2026-12-26)
 
 
