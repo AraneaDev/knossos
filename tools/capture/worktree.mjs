@@ -265,6 +265,17 @@ export async function stageGraph(
     return stage;
 }
 
+/** Scans the worktree into the stage again, for a shot that starts from files of its own. */
+export const rescan = (worktree, stage) =>
+    run(knossosBin, ["scan", worktree, "--snapshot-retention=5"], {
+        env: {
+            ...process.env,
+            KNOSSOS_DATA_DIR: stage,
+            KNOSSOS_ROOTS_FILE: path.join(stage, "roots.json"),
+        },
+        maxBuffer: 64 * 1024 * 1024,
+    });
+
 /**
  * Waits for the whole Git history: a scan leaves reading it to a job of its
  * own, and one refresh stops after some seconds, so the Churn tab would

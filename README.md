@@ -54,6 +54,15 @@ I review and which tests reach them?”
 Outside Claude Code, run `knossos` in the project for the terminal pane or `knossos web`
 for the browser. Opening Knossos in another project allows and scans that project too.
 
+## See what a session left behind
+
+After each turn that changed code, the pane compares the graph with the one the session
+started from. The card lists what got worse, such as a new dependency cycle or a method
+nothing uses, what got better, and which changed functions no test reaches. The comparison
+runs in the background and sends nothing to Claude.
+
+![The Overview after a turn: one method nothing uses under worse, a removed unused method under better, and the changed functions no test reaches](docs/images/claude-code/session-card.png)
+
 ## Read the evidence
 
 The scanner reads source without running project code or tests. Inferred relationships
