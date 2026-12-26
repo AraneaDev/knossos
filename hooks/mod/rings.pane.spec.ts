@@ -42,7 +42,7 @@ const view = (over: Partial<KnossosView> = {}): KnossosView => ({ inspect: { nam
 function port(v: KnossosView) {
   const values: Record<string, unknown> = {
     brief: null, dashboard, view: v, detail: { snapshot_id: 's1', name: NAME, detail, phase: 'done' }, refresh: { fetchedAt: 0, failed: false }, motion: NO_MOTION, rescan: { phase: 'idle', reason: null }, allow: null, theme: 'dark',
-    changes: NO_CHANGES, sessionRoot: null, live: LIVE_OFF, sessionLedger: null, sessionStart: null, sessionBegan: null, sessionEdits: [], sessionScans: [], sessionRev: null, fileDiff: null, diffFold: null, untestedOnly: false,
+    changes: NO_CHANGES, sessionRoot: null, live: LIVE_OFF, sessionLedger: null, sessionVerdict: null, sessionStart: null, sessionBegan: null, sessionEdits: [], sessionScans: [], sessionRev: null, fileDiff: null, diffFold: null, untestedOnly: false,
     gitHead: null, couplings: null, feedback: null, search: { query: '', for: null, phase: 'idle', answer: null }, peek: null, branch: null, flash: null, churn: null, rings, route: null, note: null, job: null,
   }
   const state = new Proxy({}, { get: (_, key: string) => ({ read: async () => values[key], update: async (change: (x: unknown) => unknown) => (values[key] = change(values[key])) }) })

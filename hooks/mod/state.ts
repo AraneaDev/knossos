@@ -74,6 +74,8 @@ export function initialSession(options: PluginOptions, host: Host) {
     ended: null as string | null,
     /** Whether this session's commit was asked for: a silent answer is not asked again. */
     headAsked: false,
+    /** Continued from the store without the edits it made before: whose change a file was is not known. */
+    resumed: false,
     /** Whether where the checkout stands was asked for this load: start-up asks only when the baseline's own read did not. */
     gitAsked: false,
     /** The newest snapshot the mod knows of: from the dashboard, a turn brief or the watcher. */
@@ -177,6 +179,12 @@ export function initialLoads() {
     dashboardMisses: 0,
     /** Reads of the changes since the session began, one at a time, a request during one coalescing into one more. */
     ledgerFlight: null as SingleFlight | null,
+    verdictFlight: null as SingleFlight | null,
+    /** What the verdict was last asked for: its start, and on the web the graph with it. */
+    verdictAsked: null as string | null,
+    /** How often in a row a read of it failed, for the start it was asked for. */
+    verdictFailed: 0,
+    verdictStart: null as string | null,
     /**
      * Component lookups in flight, by snapshot and name: a press while one runs
      * starts no second. Checked and set with no await between, so two presses

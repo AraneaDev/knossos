@@ -267,7 +267,7 @@ final class PaneCommandsTest extends KnossosTestCase
     #[Group('query')]
     public function testAnUnknownCommandIsRefused(): void
     {
-        assertSame(23, count(PaneCommands::commands()));
+        assertSame(24, count(PaneCommands::commands()));
         $wrapper = new \Knossos\Cli\Command\BriefCommand();
         foreach (PaneCommands::commands() as $command) {
             assertSame(true, $wrapper->supports($command), $command);

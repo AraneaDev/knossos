@@ -64,6 +64,7 @@ function fakePort(setup: Setup = {}) {
         sessionRoot: null,
         live: LIVE_OFF,
         sessionLedger: null,
+        sessionVerdict: null,
         sessionStart: null,
         sessionBegan: null,
         sessionEdits: [],

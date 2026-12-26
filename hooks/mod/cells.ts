@@ -48,6 +48,8 @@ export const INITIAL: CellValues = {
   live: LIVE_OFF,
   /** Everything the scan ledger says changed in the project since the session began, whoever changed it; null until read. */
   sessionLedger: null,
+  /** What the session made worse and better, read as it begins and after a turn that changed code. */
+  sessionVerdict: null,
   /** The snapshot the graph was at when the session began. */
   sessionStart: null,
   /** When the session began (milliseconds), as its stored baseline says: what Changes names when the scan record does not reach back to it. */

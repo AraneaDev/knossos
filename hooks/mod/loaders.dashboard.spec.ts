@@ -58,6 +58,7 @@ function fakePort(initial: Record<string, unknown>, answers: Record<string, stri
         sessionRoot: null,
         live: LIVE_OFF,
         sessionLedger: null,
+        sessionVerdict: null,
         sessionStart: null,
         sessionBegan: null,
         sessionEdits: [],
@@ -152,7 +153,8 @@ describe('refreshing the dashboard', () => {
         await expect(refreshDashboard(io)).resolves.toBe(true)
         mod.session.disabled = true
         await expect(refreshDashboard(io)).resolves.toBe(false)
-        expect(runs).toHaveLength(1)
+        // The one load, and the verdict's start it asked to have kept.
+        expect(runs.map(r => r[2])).toEqual(['dashboard', 'session-verdict'])
     })
 
     it('stores an ok dashboard, marks the refresh fresh at the clock and follows its snapshot', async () => {

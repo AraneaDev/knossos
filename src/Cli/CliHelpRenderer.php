@@ -240,6 +240,7 @@ TEXT;
   knossos file-detail <file> [--db=FILE] [--json]
   knossos file-detail <path> --history-file=FILE [--db=FILE] [--json]
   knossos session-changes [path] (--since=SNAPSHOT | --working-tree) [--db=FILE] [--json]
+  knossos session-verdict [path] --since=SNAPSHOT [--rev=SHA] [--db=FILE] [--json]
   knossos boundary-couplings [path] --from=BOUNDARY --to=BOUNDARY [--db=FILE] [--json]
   knossos graph-search [path] --query=TEXT [--db=FILE] [--json]
   knossos file-context <file> [--db=FILE] [--json]

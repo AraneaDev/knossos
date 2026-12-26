@@ -49,6 +49,7 @@ function fakePort(init: { dashboard?: Dashboard | null; answers?: Record<string,
         sessionStart: null,
         sessionBegan: null,
         sessionLedger: null,
+        sessionVerdict: null,
         sessionRev: null,
         startCycles: null,
         job: null,
@@ -137,8 +138,8 @@ describe('startDeliberately', () => {
         const stopped = await runs(true)
         // Left running, the start goes on past the first scan to the turn's brief; stopped, nothing follows the scan and
         // the reload of what it landed.
-        expect(whole).toEqual(['claim', 'scan', 'dashboard', 'turn-brief'])
-        expect(stopped).toEqual(['claim', 'scan', 'dashboard'])
+        expect(whole).toEqual(['claim', 'scan', 'dashboard', 'session-verdict', 'turn-brief'])
+        expect(stopped).toEqual(['claim', 'scan', 'dashboard', 'session-verdict'])
     })
 
     it('claims the folder with --execute, scans the claimed root, then loads the dashboard, in that order', async () => {

@@ -8,6 +8,7 @@ use Closure;
 use InvalidArgumentException;
 use Knossos\Notes\NotesFile;
 use Knossos\Notes\NotesTransferService;
+use Knossos\Query\Verdict\SessionVerdictService;
 use Knossos\Roots\AllowedRoots;
 use Knossos\Runtime\RuntimeFactory;
 use Knossos\Scan\ScanProgress;
@@ -207,6 +208,8 @@ final readonly class PaneCommands
                 $session = new SessionChangesService($p->pdo, services: $p->testQueries($more['history_path'] ?? ''));
                 return $working ? $session->workingChanges($path) : $session->changes($path, (string) $since);
             }],
+            // Keeps what the session began with on its first call, which is the one thing it writes.
+            'session-verdict' => ['options' => ['since', 'rev'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required): array => (new SessionVerdictService($p->pdo, $p->testQueries()))->verdict($path, $required('since'), $single('rev'))],
             'boundary-couplings' => ['options' => ['from', 'to'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single, Closure $flag, Closure $required): array => (new BoundaryCouplingsService($p->pdo))->couplings($path, $required('from'), $required('to'))],
             'graph-search' => ['options' => ['query'], 'target' => self::PATH, 'answer' => static fn(self $p, string $path, Closure $single): array => (new GraphSearchService($p->pdo))->search($path, $single('query') ?? '')],
             'branch-diff' => ['options' => [], 'target' => self::PATH, 'answer' => static fn(self $p, string $path): array => (new BranchDiffService($p->pdo))->diff($path)],

@@ -66,6 +66,8 @@ case "$SUBCOMMAND" in
     # The folder Knossos was started in (roots file), and the per-project pane setting (its own small file).
     claim|autostart) LIMIT=${KNOSSOS_RUN_TIMEOUT:-15} ;;
     session-changes|session-head|session-diff|boundary-couplings) LIMIT=${KNOSSOS_RUN_TIMEOUT:-15} ;;
+    # Every finding of the graph read twice at most: as a session begins and after a turn that changed code.
+    session-verdict) LIMIT=${KNOSSOS_RUN_TIMEOUT:-60} ;;
     # One row read, asked every few seconds while no watcher runs.
     active-scan) LIMIT=${KNOSSOS_RUN_TIMEOUT:-10} ;;
     watch) LIMIT=0 ;;
@@ -368,6 +370,17 @@ fi
 if [ "$SUBCOMMAND" = session-changes ]; then
     [ "$#" -eq 1 ] || refuse
     case "$1" in --working-tree) ;; --since=*[!A-Za-z0-9_.:-]* | --since=) refuse ;; --since=*) ;; *) refuse ;; esac
+fi
+# session-verdict takes the snapshot the session began at, and after it the
+# commit it began at when git knew one: any other option (`--db=...`) would
+# read another graph.
+if [ "$SUBCOMMAND" = session-verdict ]; then
+    { [ "$#" -ge 1 ] && [ "$#" -le 2 ]; } || refuse
+    case "$1" in --since=*[!A-Za-z0-9_.:-]* | --since=) refuse ;; --since=*) ;; *) refuse ;; esac
+    if [ "$#" -eq 2 ]; then
+        case "$2" in --rev=*[!0-9a-f]* | --rev=) refuse ;; --rev=*) ;; *) refuse ;; esac
+        { [ "${#2}" -ge 13 ] && [ "${#2}" -le 70 ]; } || refuse
+    fi
 fi
 # session-head takes nothing but the project.
 if [ "$SUBCOMMAND" = session-head ]; then
