@@ -39,6 +39,7 @@ const changes = atom({ plugin: 'knossos', key: 'changes' } as const, INITIAL.cha
 const sessionRoot = atom({ plugin: 'knossos', key: 'sessionRoot' } as const, INITIAL.sessionRoot)
 const live = atom({ plugin: 'knossos', key: 'live' } as const, INITIAL.live)
 const sessionLedger = atom({ plugin: 'knossos', key: 'sessionLedger' } as const, INITIAL.sessionLedger)
+const sessionVerdict = atom({ plugin: 'knossos', key: 'sessionVerdict' } as const, INITIAL.sessionVerdict)
 const sessionStart = atom({ plugin: 'knossos', key: 'sessionStart' } as const, INITIAL.sessionStart)
 const sessionBegan = atom({ plugin: 'knossos', key: 'sessionBegan' } as const, INITIAL.sessionBegan)
 const sessionEdits = atom({ plugin: 'knossos', key: 'sessionEdits' } as const, INITIAL.sessionEdits)
@@ -135,6 +136,7 @@ function portOf($: EngineInterface): Port {
       sessionRoot: { read: () => read($, sessionRoot), update: change => update($, sessionRoot, change) },
       live: { read: () => read($, live), update: change => update($, live, change) },
       sessionLedger: { read: () => read($, sessionLedger), update: change => update($, sessionLedger, change) },
+      sessionVerdict: { read: () => read($, sessionVerdict), update: change => update($, sessionVerdict, change) },
       sessionStart: { read: () => read($, sessionStart), update: change => update($, sessionStart, change) },
       sessionBegan: { read: () => read($, sessionBegan), update: change => update($, sessionBegan, change) },
       sessionEdits: { read: () => read($, sessionEdits), update: change => update($, sessionEdits, change) },

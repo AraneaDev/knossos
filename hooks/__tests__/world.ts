@@ -1,3 +1,4 @@
+import { verdict } from './verdict'
 import { paneFacts } from './coverage'
 import { expect, mock } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
@@ -68,6 +69,8 @@ export function world(
     /** What `session-changes` answers: the scan ledger's changes since the session began. */
     stored?: Answer[]
     ledger?: Answer[]
+    /** What `session-verdict` answers: what the session made worse and better; one of another start, which draws nothing, by default. */
+    verdict?: Answer[]
     /** What `session-head` answers (the commit the session begins at), and `session-diff` (a file's change since it). */
     head?: Answer[]
     /** `active-scan`: which snapshot the graph is at, asked while no watcher runs; silence by default. */
@@ -152,6 +155,7 @@ export function world(
     autostart: answers.autostart ?? [{ stdout: '{"status":"ok","autostart":false,"root":"/repo"}' }],
     stored: answers.stored ?? [{ stdout: '' }],
     ledger: answers.ledger ?? [{ stdout: '' }],
+    verdict: answers.verdict ?? [{ stdout: verdict({ since: 'another' }) }],
     head: answers.head ?? [{ stdout: '' }],
     activeScan: answers.activeScan ?? [{ stdout: '' }],
     diff: answers.diff ?? [{ stdout: '' }],
@@ -180,6 +184,7 @@ export function world(
     ['claim', queues.claim],
     ['autostart', queues.autostart],
     ['session-changes', queues.ledger],
+    ['session-verdict', queues.verdict],
     ['session-head', queues.head],
     ['active-scan', queues.activeScan],
     ['session-diff', queues.diff],

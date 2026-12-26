@@ -132,6 +132,12 @@ final class PaneCoverage
             case 'session-changes':
                 $sections['history'] = QueryCoverage::search($data['complete'] ? [] : ['history_gap'], $data['reached'] !== null);
                 break;
+            case 'session-verdict':
+                foreach (['worse', 'better', 'reach', 'untested'] as $list) {
+                    $lists[$list] = Presentation::list($data['totals'][$list], count($data[$list] ?? []));
+                }
+                $sections['findings'] = QueryCoverage::search($data['partial'] === [] ? [] : ['time_limit'], $data['began'] !== null);
+                break;
             case 'turn-brief':
                 $sections['policy'] = self::policy($data['policy']);
                 $lists['policy.violations'] = Presentation::list($data['policy']['total'], count($data['policy']['violations']));

@@ -9,6 +9,7 @@ import type { BoundariesInput, CouplingView } from './boundaries'
 import { paneCaption, paneCoverage, projectOf, snapshotCaution } from './coverage'
 import { recoveryAction, validCursor } from './envelopes'
 import { changesInput, lookAtOf } from './changes'
+import type { VerdictInput } from './verdict'
 import { NO_CHANGES } from './session-changes'
 import { driftInput } from './files'
 import { huesOf } from './palette'
@@ -54,6 +55,7 @@ export type PaneExtras = {
   note?: NoteState | null
   /** Whether the Changes list holds only the files no test reaches. */
   untestedOnly?: boolean
+  verdict?: VerdictInput | null
   /** When the last scan landed and the frames drawn since: what the pane's motion draws from. */
   motion?: Motion
 }
@@ -172,6 +174,7 @@ export function paneInput(args: PaneInputArgs): PaneInput {
     allow: allowing,
     hues,
     changes,
+    verdict: extras.verdict ?? null,
     lookAt: lookAtOf(changes),
     drift,
     driftOpen: drift !== null && view.drift === true,

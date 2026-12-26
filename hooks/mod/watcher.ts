@@ -18,6 +18,7 @@ import { deliverNote, turnEndNote } from './agent'
 import { projectOf, readScope, worktree } from './recovery'
 import { refreshDashboard } from './loaders'
 import { loadLedger, requestLedger, settleUntested } from './session-ledger'
+import { requestVerdict } from './session-verdict'
 import { disable, keepScan, presentPythons, sleep, wrapper } from './port'
 import type { Port } from './port'
 import { startMotion } from './motion'
@@ -143,6 +144,7 @@ async function scan(io: Port): Promise<void> {
   if (note !== null) await deliverNote(io, note)
   // The brief's own scan is in the ledger too.
   requestLedger(io)
+  requestVerdict(io)
   await refreshDashboard(io)
 }
 

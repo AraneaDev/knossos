@@ -483,6 +483,11 @@ php	src/Query/TurnBriefService.php
 php	src/Query/UnseenDispatch.php
 php	src/Query/UntestedQueryService.php
 php	src/Query/UsageRanking.php
+php	src/Query/Verdict/FindingCollector.php
+php	src/Query/Verdict/SessionFindings.php
+php	src/Query/Verdict/SessionVerdictService.php
+php	src/Query/Verdict/UntestedChanges.php
+php	src/Query/Verdict/VerdictComparison.php
 php	src/Reconciliation/CaseInsensitiveReferences.php
 php	src/Reconciliation/EdgeCollapse.php
 php	src/Reconciliation/EdgeOccurrence.php
@@ -1288,6 +1293,9 @@ php	tests/phpunit/Query/UntestedTraitConstructorTest.php
 php	tests/phpunit/Query/UntestedUnseenDispatchTest.php
 php	tests/phpunit/Query/UntestedWalkPlanTest.php
 php	tests/phpunit/Query/UntypedReceiverTest.php
+php	tests/phpunit/Query/Verdict/SessionVerdictServiceTest.php
+php	tests/phpunit/Query/Verdict/UntestedChangesTest.php
+php	tests/phpunit/Query/Verdict/VerdictComparisonTest.php
 php	tests/phpunit/Query/ViteGlobImportTest.php
 php	tests/phpunit/Query/WholeProjectCandidatesTest.php
 php	tests/phpunit/Query/WholeProjectOrderPlanTest.php
@@ -1816,6 +1824,7 @@ js	eslint.config.js
 js	hooks/__tests__/coverage.ts
 js	hooks/__tests__/recovery.ts
 js	hooks/__tests__/streamed.ts
+js	hooks/__tests__/verdict.ts
 js	hooks/__tests__/watcher-port.ts
 js	hooks/__tests__/world.ts
 js	hooks/engine.d.ts
@@ -1964,6 +1973,8 @@ js	hooks/lib/themes.ts
 js	hooks/lib/tiles.spec.ts
 js	hooks/lib/tiles.ts
 js	hooks/lib/types.ts
+js	hooks/lib/verdict.spec.ts
+js	hooks/lib/verdict.ts
 js	hooks/lib/views.test-findings.spec.ts
 js	hooks/lib/views.ts
 js	hooks/lib/wheel.spec.ts
@@ -1989,6 +2000,7 @@ js	hooks/mod/agent.ts
 js	hooks/mod/allow-actions.ts
 js	hooks/mod/allow.first-scan-failure.spec.ts
 js	hooks/mod/annotate-actions.ts
+js	hooks/mod/baseline-store.ts
 js	hooks/mod/cells.spec.ts
 js	hooks/mod/cells.ts
 js	hooks/mod/diff-actions.ts
@@ -2022,6 +2034,8 @@ js	hooks/mod/rings.pane.spec.ts
 js	hooks/mod/scan-stream.ts
 js	hooks/mod/session-baseline.ts
 js	hooks/mod/session-ledger.ts
+js	hooks/mod/session-verdict.spec.ts
+js	hooks/mod/session-verdict.ts
 js	hooks/mod/session.command.spec.ts
 js	hooks/mod/session.end-session.spec.ts
 js	hooks/mod/session.end-turn.spec.ts
@@ -2048,6 +2062,7 @@ js	hooks/register.freshness.test.ts
 js	hooks/register.test-findings.test.ts
 js	hooks/register.test.ts
 js	hooks/register.tsx
+js	hooks/register.verdict.test.ts
 js	scripts/check-doc-kit.mjs
 js	scripts/check-ui-kit.mjs
 js	tools/capture/driver.mjs
@@ -2169,6 +2184,7 @@ js	tools/lint-md.spec.mjs
 js	tools/pane-glyphs.mjs
 js	tools/pane-preview.mjs
 js	tools/pane-preview.spec.mjs
+js	tools/pane-sample-verdict.mjs
 js	tools/ts-resolve.mjs
 js	tui/__tests__/client.ts
 js	tui/args.spec.ts

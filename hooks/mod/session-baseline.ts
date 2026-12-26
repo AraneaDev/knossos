@@ -6,9 +6,11 @@
  */
 import type { SessionRev } from '../../types'
 import { parseSessionDiff, parseSessionHead, parseSessionRev } from '../lib/envelopes'
-import { currentSession, request, requestDiff, saveBaseline, storedBaselines } from './loaders'
+import { currentSession, saveBaseline, storedBaselines } from './baseline-store'
+import { request, requestDiff } from './loaders'
 import { disable, wrapper } from './port'
 import type { Port } from './port'
+import { openVerdict } from './session-verdict'
 import { mod } from './state'
 
 /** The wrapper bounds session-head at 15 s. */
@@ -28,7 +30,9 @@ export async function settleBaseline(io: Port): Promise<void> {
     if (kept.rev !== null) await io.state.sessionRev.update(() => kept.rev)
     if (kept.snapshot !== null) await io.state.sessionStart.update(() => kept.snapshot)
     await io.state.sessionBegan.update(() => kept.startedAt)
+    mod.session.resumed = (await io.state.sessionEdits.read()).length === 0
     mod.session.baselineOf = id
+    await openVerdict(io)
     return rereadDiff(io)
   }
   // Asked once per session: a head read later would name a commit made during it.
@@ -37,6 +41,7 @@ export async function settleBaseline(io: Port): Promise<void> {
     await recordHead(io)
   }
   await saveBaseline(io)
+  await openVerdict(io)
   await rereadDiff(io)
 }
 

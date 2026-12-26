@@ -227,7 +227,8 @@ On Cycles it asks how to break the cycle, on Boundaries what the boundary's
 dependencies are for, and on Overview about the bar the marker rests on.
 
 **Asking about a whole list.** With the marker in the cycles, the test findings,
-the dead-code candidates or the god classes, `l` submits one prompt about that
+the dead-code candidates or the god classes, or on Overview when the session
+made something worse, `l` submits one prompt about that
 whole list. It carries what the pane knows about each item, so Claude does not
 look them up one by one, and asks for a verdict per item: real, false alarm or
 intentional. The key says how many items it sends and roughly how large the

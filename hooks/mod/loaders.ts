@@ -12,10 +12,8 @@ import type { Current } from './recovery'
 import type { Evidence, RetrySource, BranchState, ChurnState, ComponentDetail, NotesFilter, NotesState, CouplingState, Dashboard, DetailState, DiffState, FileDetail, Inspected, KnossosView, RefreshState, RescanState, RingsState, RouteState } from '../../types'
 import { UPGRADE } from '../lib/coverage'
 import { alertKeys, freshAlerts, readAgain } from '../lib/alerts'
-import { BASELINES_KEY, baselinesOf, remember } from '../lib/baseline'
 import type { JobState } from '../lib/band'
 import { BOUNDARY_AXES } from '../lib/boundaries'
-import type { Baseline } from '../lib/baseline'
 import { parseBlastRadius, parseBranchDiff, parseChurn, parseComponentDetail, parseCouplings, parseDashboard, parseFileDetail, parseNotes, parsePathBetween, parseSessionDiff, parseStoredDashboard } from '../lib/envelopes'
 import { flashKeys } from '../lib/flash'
 import { couplingPair } from '../lib/pane-list'
@@ -23,8 +21,10 @@ import { PEEK_TABS } from '../lib/layout'
 import { SingleFlight } from '../lib/scheduler'
 import { disable, light, wrapper } from './port'
 import type { Cell, Port } from './port'
+import { saveBaseline } from './baseline-store'
 import { startMotion } from './motion'
 import { canStream, STREAM_ARGS, streamRun } from './scan-stream'
+import { openVerdict } from './session-verdict'
 import { currentInput, currentList } from './input'
 import { cyclesOf, mod } from './state'
 
@@ -176,6 +176,7 @@ async function readDashboard(io: Port, current?: Current): Promise<void> {
     await io.state.sessionStart.update(() => parsed.snapshot_id)
     await saveBaseline(io)
   }
+  if (parsed.status === 'ok') await openVerdict(io)
   // The cycles as the session found them: what the note after a commit counts as new.
   if (parsed.status === 'ok' && (await io.state.startCycles.read()) === null) await io.state.startCycles.update(() => cyclesOf(parsed))
   // The pane open on a component follows the graph: a new snapshot looks it up again.
@@ -574,27 +575,4 @@ export async function requestDetail(io: Port, shown: Inspected): Promise<void> {
   await requestDiff(io, shown)
   await request(io, 'rings', shown)
   await request(io, 'detail', shown)
-}
-
-/** The session's id, or null when the engine does not say, or still names the session that ended. */
-export async function currentSession(io: Port): Promise<string | null> {
-  const id = await io.session.id().catch(() => null)
-  return typeof id === 'string' && id !== '' && id !== mod.session.ended ? id : null
-}
-
-/** The baselines kept in the plugin's store, by session id; none when it cannot be read. */
-export async function storedBaselines(io: Port): Promise<Record<string, Baseline>> {
-  return baselinesOf(await io.store.get(BASELINES_KEY).catch(() => undefined))
-}
-
-/** Stores the session's baseline as it stands, under its id; a store that refuses is no failure. */
-export async function saveBaseline(io: Port): Promise<void> {
-  const id = await currentSession(io)
-  if (id === null || mod.session.disabled) return
-  const all = await storedBaselines(io)
-  const baseline: Baseline = { rev: await io.state.sessionRev.read(), snapshot: await io.state.sessionStart.read(), startedAt: await io.clock.now() }
-  await io.store.set(BASELINES_KEY, remember(all, id, baseline)).catch(() => undefined)
-  // A session saved before keeps the moment it began.
-  await io.state.sessionBegan.update(() => all[id]?.startedAt ?? baseline.startedAt)
-  mod.session.baselineOf = id
 }

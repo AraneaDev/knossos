@@ -80,6 +80,7 @@ function fakePort(cells: Record<string, unknown> = {}) {
         sessionRoot: null,
         live: LIVE_OFF,
         sessionLedger: null,
+        sessionVerdict: null,
         sessionStart: null,
         sessionBegan: null,
         sessionEdits: [],

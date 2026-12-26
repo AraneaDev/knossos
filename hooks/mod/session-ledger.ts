@@ -4,6 +4,7 @@ import { parseSessionLedger } from '../lib/envelopes'
 import { ledgerFlashKeys } from '../lib/flash'
 import { isWatching } from '../lib/live'
 import { SingleFlight } from '../lib/scheduler'
+import { openVerdict } from './session-verdict'
 import { disable, light, shownChanges, wrapper } from './port'
 import type { Port } from './port'
 import { readHeadRev } from './session-baseline'
@@ -69,6 +70,7 @@ export async function followHead(io: Port): Promise<boolean> {
     await io.state.sessionRev.update(() => head)
     await io.state.fileDiff.update(() => null)
   }
+  await openVerdict(io)
   if (moved || mod.watcher.stream === null || !isWatching(await io.state.live.read())) requestLedger(io)
   return moved
 }

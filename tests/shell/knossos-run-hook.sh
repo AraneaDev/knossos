@@ -384,6 +384,16 @@ expect_refused 'session-changes refuses another option' env KNOSSOS_BIN="$STUBS/
 expect_refused 'session-changes refuses a snapshot that is not a plain id' env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" session-changes "$STUBS/proj" '--since=a b'
 expect_refused 'session-changes refuses no snapshot' env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" session-changes "$STUBS/proj"
 expect_refused 'session-changes refuses a second argument' env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" session-changes "$STUBS/proj" --since=s1 --db=/tmp/x
+# session-verdict: what the session made worse and better, by the snapshot and the commit it began at.
+expect_output 'session-verdict passes the snapshot and the commit' "session-verdict|$ABS_PROJ|--since=scan_ab12|--rev=abcdef1|--json|" \
+    env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" session-verdict "$STUBS/proj" --since=scan_ab12 --rev=abcdef1
+expect_output 'session-verdict takes the snapshot alone' "session-verdict|$ABS_PROJ|--since=scan_ab12|--json|" \
+    env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" session-verdict "$STUBS/proj" --since=scan_ab12
+expect_refused 'session-verdict refuses no snapshot' env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" session-verdict "$STUBS/proj"
+expect_refused 'session-verdict refuses the commit first' env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" session-verdict "$STUBS/proj" --rev=abcdef1 --since=s1
+expect_refused 'session-verdict refuses a commit that is no hex id' env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" session-verdict "$STUBS/proj" --since=s1 --rev=HEAD~1xx
+expect_refused 'session-verdict refuses another option' env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" session-verdict "$STUBS/proj" --since=s1 --db=/tmp/other.sqlite
+expect_refused 'session-verdict refuses a third argument' env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" session-verdict "$STUBS/proj" --since=s1 --rev=abcdef1 --json
 # boundary-couplings: one heat map cell spelled out, by its two boundaries, in that order and nothing else.
 expect_output 'boundary-couplings passes the two boundaries' "boundary-couplings|$ABS_PROJ|--from=namespace:App\\Core|--to=module:hooks (+ts)|--json|" \
     env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" boundary-couplings "$STUBS/proj" '--from=namespace:App\Core' '--to=module:hooks (+ts)'

@@ -3,6 +3,7 @@
  * most depended on, and {@link PaneInput}, everything a render reads from
  * state. Types only; `pane-input.ts` builds it.
  */
+import type { VerdictInput } from './verdict'
 import type { PageAction, Feedback, GitHead, HubSort, PaneTab, RecoveryId } from '../../types'
 import type { BoundariesInput, CouplingView } from './boundaries'
 import type { ChangesInput, LookAt } from './changes'
@@ -90,6 +91,8 @@ export type PaneInput = {
   hues: Hues
   /** Everything this session changed, for the Changes tab. */
   changes: ChangesInput
+  /** What this session made worse and better; null or absent before it is known. */
+  verdict?: VerdictInput | null
   /** The Overview's "Look at now", or null before anything changed. */
   lookAt: LookAt | null
   /** The files drifted since the snapshot, when the dashboard names any. */

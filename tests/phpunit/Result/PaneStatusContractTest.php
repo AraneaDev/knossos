@@ -106,7 +106,7 @@ final class PaneStatusContractTest extends KnossosTestCase
      */
     private static function paneSets(string $source): array
     {
-        preg_match_all('/^const ([A-Z_]+) = new Set\(\[([^\]]*)\]\)/m', $source, $matches, PREG_SET_ORDER);
+        preg_match_all('/^(?:export )?const ([A-Z_]+) = new Set\(\[([^\]]*)\]\)/m', $source, $matches, PREG_SET_ORDER);
         self::assertNotSame([], $matches, 'envelopes.ts declares no status sets.');
         $sets = [];
         foreach ($matches as [, $name, $body]) {
