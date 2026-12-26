@@ -33,6 +33,14 @@ supply a lower bound. `shown` counts the rows returned and `more` is true
 exactly when known rows were withheld. An empty preview says nothing about
 unexplored paths.
 
+### `scan_project` data: `restarts`
+
+A file that changes, appears or disappears during a scan no longer matches what
+the scan read, so the scan starts over with the files as they are then.
+`data.restarts` says how often that happened, at most twice. The key is absent
+when nothing changed. A file that changes on every attempt ends the scan with
+`KNOSSOS_SCAN_SNAPSHOT_CHANGED`, and the previous graph stays in place.
+
 ### `scan_project` data: `worker_signals`
 
 A scan that succeeds with a language missing, because its worker was ended by

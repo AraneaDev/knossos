@@ -168,6 +168,11 @@ final readonly class TreeWalker
             }
 
             $size = $entry->getSize();
+            if ($size === 0 && $language === null && $unitKind === UnitKind::AgentConfig->value) {
+                // It names no script. A tool can leave one for a moment, and a
+                // file that says nothing must not stop a scan by vanishing.
+                return null;
+            }
             if ($size > $this->config->maxFileBytes) {
                 $state->diagnostics[] = $this->tooLarge($relative);
                 return null;
