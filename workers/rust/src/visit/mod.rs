@@ -63,6 +63,7 @@ pub use generated_mock::{GeneratedMock, AUTOMOCK, MOCK_MACRO};
 use labels::{path_label, type_label};
 use placement::mod_child;
 pub use placement::mod_declarations;
+use routes::Routes;
 pub(crate) use scope::FileScope;
 use state::Walk;
 
@@ -98,7 +99,7 @@ pub fn walk(
     walker.collect_function_returns(module, &file.items);
     walker.walk_items(module, "module", &file.items);
     field_facts::attach(walker.facts, module, &file.items);
-    walker.flush_routes();
+    walker.routes.flush(walker.facts);
     walker.flush_trait_impls();
     let placed = std::mem::take(&mut walker.placed);
     let scope = walker.take_scope();
@@ -254,11 +255,9 @@ impl<'a> Walk<'a> {
             current_impl_target: None,
             current_impl_self: None,
             impl_segment: None,
-            frameworks,
             declarations,
             exporting: RefCell::new(BTreeSet::new()),
-            routes: Vec::new(),
-            role_marks: Vec::new(),
+            routes: Routes::new(frameworks),
             struct_fields: BTreeMap::new(),
             function_returns: BTreeMap::new(),
             function_closures: BTreeMap::new(),
@@ -421,7 +420,8 @@ impl Walk<'_> {
             self.facts
                 .node_attribute(&canonical, "runtime_invoked", serde_json::Value::Bool(true));
         }
-        self.attribute_routes(&canonical, &node.attrs);
+        self.routes
+            .read_attributes(self.facts, &canonical, &node.attrs);
         let outer = self.enter_type_params(&node.sig.generics);
         // The declared return type, which a call on the result resolves
         // through in the core (`method_of_return`), as a method's does.

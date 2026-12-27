@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::declarations::{Declarations, FieldType};
+use super::routes::Routes;
 use super::scope::{CrateModule, FileScope};
 use crate::facts::Facts;
 use crate::layout::Layout;
@@ -63,9 +64,6 @@ pub(super) struct Walk<'a> {
     /// walked: a trait's method is another item than an inherent method of
     /// the same name, and two traits' methods of one name are two items.
     pub(super) impl_segment: Option<String>,
-    /// Frameworks the scan request asked this worker to enrich, by short name
-    /// (`axum`, `actix`, `rocket`). Empty means none.
-    pub(super) frameworks: &'a [String],
     /// Scan-wide declaration index, see [`Declarations`].
     pub(super) declarations: &'a Declarations,
     /// The paths [`Walk::exported`] is following re-exports of right now.
@@ -73,11 +71,8 @@ pub(super) struct Walk<'a> {
     /// parent's `pub use child::NAME;` and the child's `use super::*;`), and
     /// that nested ask returns the path as it is instead of recursing.
     pub(super) exporting: RefCell<BTreeSet<String>>,
-    /// Route facts found during the walk, flushed in [`Walk::flush_routes`].
-    pub(super) routes: Vec<RouteCandidate>,
-    /// Framework roles discovered for handlers in this file, applied by
-    /// canonical name once the walk is complete.
-    pub(super) role_marks: Vec<String>,
+    /// The routes found along the way.
+    pub(super) routes: Routes<'a>,
     /// The field types of each struct this file declares, by struct then
     /// field name, so `self.walk.facts.edge()` resolves through the fields.
     pub(super) struct_fields: BTreeMap<String, BTreeMap<String, FieldType>>,
@@ -207,33 +202,6 @@ pub(super) struct Calls<'a, 'b> {
     /// (see [`Calls::await_push`]). Kept outside `receivers`, so a `push`
     /// in a loop or a block still types the `Vec` after it.
     pub(super) pushed: BTreeMap<String, Pushed>,
-}
-
-/// One route fact discovered while walking, emitted after the walk.
-///
-/// Unlike ordinary nodes, a route's handler may be declared later in the file
-/// than the routing call that names it (Rust is order-agnostic), so routes are
-/// deferred until the whole file's declarations are known.
-pub(super) struct RouteCandidate {
-    /// Semantic framework name (`axum`, `actix`, `rocket`) for the node's
-    /// `framework` attribute.
-    pub(super) framework: &'static str,
-    /// HTTP method, uppercase.
-    pub(super) method: String,
-    /// The path as written, when it is a static literal.
-    pub(super) path: String,
-    /// Handler's resolved canonical path, or the container-relative guess
-    /// when nothing resolved it.
-    pub(super) handler: String,
-    /// Whether `handler` is that guess — needs the same-file declarations to
-    /// confirm it, like a call target.
-    pub(super) handler_unconfirmed: bool,
-    /// The function whose body builds the router a call route is declared
-    /// on, as a `rust:function:` reference: another function's `nest(...)`
-    /// mounts it under a prefix. `None` for an attribute route.
-    pub(super) router: Option<String>,
-    /// Where the routing statement is, for evidence.
-    pub(super) span: proc_macro2::Span,
 }
 
 /// What the `push` a binding awaits has told of its element so far.

@@ -10,22 +10,76 @@ use std::collections::BTreeMap;
 use syn::spanned::Spanned;
 
 use super::cfg::{attr_method, attr_path};
-use super::state::{Calls, RouteCandidate, Walk};
-use crate::facts::reference;
+use super::state::Calls;
+use crate::facts::{reference, Facts};
 use crate::resolve::ident_name;
 
-impl Walk<'_> {
+/// The routes one file declares, held back until its walk ends.
+pub(super) struct Routes<'a> {
+    /// Frameworks the scan request asked this worker to enrich, by short name
+    /// (`axum`, `actix`, `rocket`). Empty means none.
+    frameworks: &'a [String],
+    /// Every route found so far, in the order of the walk.
+    found: Vec<RouteCandidate>,
+}
+
+/// One route fact discovered while walking, emitted after the walk.
+///
+/// Unlike ordinary nodes, a route's handler may be declared later in the file
+/// than the routing call that names it (Rust is order-agnostic), so routes are
+/// deferred until the whole file's declarations are known.
+struct RouteCandidate {
+    /// Semantic framework name (`axum`, `actix`, `rocket`) for the node's
+    /// `framework` attribute.
+    framework: &'static str,
+    /// HTTP method, uppercase.
+    method: String,
+    /// The path as written, when it is a static literal.
+    path: String,
+    /// Handler's resolved canonical path, or the container-relative guess
+    /// when nothing resolved it.
+    handler: String,
+    /// Whether `handler` is that guess — needs the same-file declarations to
+    /// confirm it, like a call target.
+    handler_unconfirmed: bool,
+    /// The function whose body builds the router a call route is declared
+    /// on, as a `rust:function:` reference: another function's `nest(...)`
+    /// mounts it under a prefix. `None` for an attribute route.
+    router: Option<String>,
+    /// Where the routing statement is, for evidence.
+    span: proc_macro2::Span,
+}
+
+impl<'a> Routes<'a> {
+    /// No routes yet, of the frameworks the request names.
+    pub(super) fn new(frameworks: &'a [String]) -> Self {
+        Self {
+            frameworks,
+            found: Vec::new(),
+        }
+    }
+
+    /// Whether the scan request asked for `framework`'s routes.
+    fn asks_for(&self, framework: &str) -> bool {
+        self.frameworks.iter().any(|asked| asked == framework)
+    }
+
     /// Record routes declared by actix-style handler attributes.
     ///
     /// `#[get("/path")]`, `#[post(...)]`, … and actix's `#[route("/path",
     /// method = "DELETE")]` are actix's and rocket's primary wiring — both
     /// share the shape, so which framework owns the route is decided by the
     /// scan request's framework list (actix when both are present). The route
-    /// fact is deferred to [`Walk::flush_routes`] like every other route; the
+    /// fact is deferred to [`Routes::flush`] like every other route; the
     /// handler is this function itself, so it is always declared.
-    pub(super) fn attribute_routes(&mut self, canonical: &str, attrs: &[syn::Attribute]) {
-        let actix = self.frameworks.iter().any(|f| f == "actix");
-        let rocket = self.frameworks.iter().any(|f| f == "rocket");
+    pub(super) fn read_attributes(
+        &mut self,
+        facts: &mut Facts,
+        canonical: &str,
+        attrs: &[syn::Attribute],
+    ) {
+        let actix = self.asks_for("actix");
+        let rocket = self.asks_for("rocket");
         if !actix && !rocket {
             return;
         }
@@ -49,7 +103,7 @@ impl Walk<'_> {
                 // `{id}`, `:id`) is a template and kept as written, as the
                 // other languages keep theirs; the core reads all three forms
                 // as parameters when it binds a caller's URL.
-                self.facts.diagnostic(
+                facts.diagnostic(
                     "warning",
                     "RS_DYNAMIC_ROUTE_PATH",
                     "Dynamic Rust route path was skipped.",
@@ -60,7 +114,7 @@ impl Walk<'_> {
             let Some(method) = method else {
                 continue; // an actix `#[route]` without a method names no verb
             };
-            self.routes.push(RouteCandidate {
+            self.found.push(RouteCandidate {
                 framework: if actix { "actix" } else { "rocket" },
                 method,
                 path,
@@ -81,17 +135,17 @@ impl Walk<'_> {
     /// walked, hence always declared; a call route's handler may be an
     /// unresolved guess, which only counts if it names a real declaration in
     /// this file.
-    pub(super) fn flush_routes(&mut self) {
-        for route in &self.routes {
-            if route.handler_unconfirmed
-                && !self.facts.declares(&reference("function", &route.handler))
+    pub(super) fn flush(&self, facts: &mut Facts) {
+        let mut handlers = Vec::new();
+        for route in &self.found {
+            if route.handler_unconfirmed && !facts.declares(&reference("function", &route.handler))
             {
                 // Unknown handler: the route exists only as a guess. Dropping
                 // it is a false negative, never a wrong fact.
                 continue;
             }
             let canonical = format!("{} {} => {}", route.method, route.path, route.handler);
-            self.facts.node_with_attributes(
+            facts.node_with_attributes(
                 "route",
                 &canonical,
                 &format!("{} {}", route.method, route.path),
@@ -116,17 +170,16 @@ impl Walk<'_> {
             );
             let source = reference("route", &canonical);
             let target = reference("function", &route.handler);
-            self.facts
-                .edge("routes_to", &source, &target, "certain", route.span);
+            facts.edge("routes_to", &source, &target, "certain", route.span);
             // The handler role is only meaningful here when the handler is in
             // this file; a cross-file handler keeps its role with its own
             // contribution.
-            if self.facts.declares(&target) {
-                self.role_marks.push(route.handler.clone());
+            if facts.declares(&target) {
+                handlers.push(route.handler.clone());
             }
         }
-        for handler in &self.role_marks {
-            self.facts.node_attribute(
+        for handler in &handlers {
+            facts.node_attribute(
                 handler,
                 "rust_framework_roles",
                 serde_json::json!(["rust.route_handler"]),
@@ -138,7 +191,7 @@ impl Walk<'_> {
 impl Calls<'_, '_> {
     /// An axum `Router::route("/path", get(handler))` or actix
     /// `web::resource("/path").route(web::get().to(handler))` call, recorded
-    /// as a route fact for [`Walk::flush_routes`].
+    /// as a route fact for [`Routes::flush`].
     ///
     /// Only the canonical shapes are handled: the routing shorthand
     /// (`get(handler)`, `routing::post(handler)`, `any(handler)`) for axum,
@@ -151,8 +204,8 @@ impl Calls<'_, '_> {
     /// guessed, mirroring `PY_DYNAMIC_ROUTE_PATH`; a literal template with
     /// parameters is kept as written.
     fn framework_route(&mut self, node: &syn::ExprMethodCall) {
-        let has_axum = self.walk.frameworks.iter().any(|f| f == "axum");
-        let has_actix = self.walk.frameworks.iter().any(|f| f == "actix");
+        let has_axum = self.walk.routes.asks_for("axum");
+        let has_actix = self.walk.routes.asks_for("actix");
         if !has_axum && !has_actix {
             return;
         }
@@ -198,7 +251,7 @@ impl Calls<'_, '_> {
         };
         // A replay of a `cfg` alternative walks this call again.
         if self.replaying == 0 {
-            self.walk.routes.push(path);
+            self.walk.routes.found.push(path);
         }
     }
 
@@ -364,8 +417,8 @@ impl Calls<'_, '_> {
     /// declare: axum's `nest("/p", router)`, or an actix `service(...)`
     /// chained on `scope("/p")`. `None` when it adds none.
     pub(super) fn route_prefix(&self, node: &syn::ExprMethodCall) -> Option<String> {
-        let has_axum = self.walk.frameworks.iter().any(|f| f == "axum");
-        let has_actix = self.walk.frameworks.iter().any(|f| f == "actix");
+        let has_axum = self.walk.routes.asks_for("axum");
+        let has_actix = self.walk.routes.asks_for("actix");
         if has_axum && node.method == "nest" && node.args.len() == 2 {
             return node.args.first().and_then(expr_string);
         }
@@ -383,7 +436,7 @@ impl Calls<'_, '_> {
     /// routes. A router held in a variable or built inline names no
     /// function and mounts nothing.
     pub(super) fn mount_router(&mut self, node: &syn::ExprMethodCall) {
-        if !self.walk.frameworks.iter().any(|f| f == "axum") {
+        if !self.walk.routes.asks_for("axum") {
             return;
         }
         let args: Vec<&syn::Expr> = node.args.iter().collect();
