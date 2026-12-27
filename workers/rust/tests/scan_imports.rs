@@ -192,7 +192,7 @@ fn a_use_super_import_is_rebased_against_the_parent_module() {
 #[test]
 fn self_and_super_use_leaves_inside_a_nested_mod_rebase_against_the_nested_module() {
     // The edge SOURCE is always the file's own module (`crate::net`), per
-    // `collect_uses`'s design note, regardless of nesting. But what a
+    // `UseReader::read`'s design note, regardless of nesting. But what a
     // `self::`/`super::` path itself MEANS is a different question: Rust
     // resolves those against the module the `use` line lexically appears in
     // — here, the nested `inner` module, not the file's own module. A
@@ -534,7 +534,7 @@ fn a_call_through_a_pub_use_reaches_the_type_that_module_re_exports() {
 fn the_finished_file_scope_is_independent_of_walk_state() {
     let files = [
         ("src/visit/scope.rs", include_str!("../src/visit/scope.rs")),
-        ("src/visit/state.rs", include_str!("../src/visit/state.rs")),
+        ("src/visit/paths.rs", include_str!("../src/visit/paths.rs")),
     ];
     let contributions = scan_fixture("scope-dependencies", &files);
     assert_eq!(contributions.len(), files.len());
@@ -552,13 +552,13 @@ fn the_finished_file_scope_is_independent_of_walk_state() {
     assert!(
         !imports.contains(&(
             "rust:module:crate::visit::scope",
-            "rust:module:crate::visit::state"
+            "rust:module:crate::visit::paths"
         )),
         "{imports:?}"
     );
     assert!(
         imports.contains(&(
-            "rust:module:crate::visit::state",
+            "rust:module:crate::visit::paths",
             "rust:module:crate::visit::scope"
         )),
         "{imports:?}"

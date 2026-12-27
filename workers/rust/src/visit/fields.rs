@@ -5,40 +5,48 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use syn::Item;
 
-use super::*;
+use super::declarations::FieldType;
+use super::members::Members;
+use super::types::{split_marks, Types, ALTERNATIVE_MARK};
 use crate::resolve::ident_name;
 
-impl Walk<'_> {
+impl Members {
     /// Record the named field types of every struct in `items`, inline
     /// modules included, resolved through this file's imports, or left to
     /// its glob imports (see [`FieldType::Globbed`]). Collected before the
     /// walk, so an `impl` above its struct still sees them.
-    pub(super) fn collect_struct_fields(&mut self, container: &str, items: &[Item]) {
+    pub(super) fn collect_struct_fields(
+        &mut self,
+        types: &mut Types<'_>,
+        container: &str,
+        items: &[Item],
+    ) {
         for item in items {
             match item {
                 Item::Struct(node) => {
-                    let outer = self.enter_type_params(&node.generics);
-                    let mut fields = self.declared_fields(container, &node.fields);
+                    let outer = types.enter_type_params(&node.generics);
+                    let mut fields = declared_fields(types, container, &node.fields);
                     param_fields(&node.generics, &node.fields, &mut fields);
-                    self.type_params = outer;
+                    types.type_params = outer;
                     let owner = format!("{container}::{}", ident_name(&node.ident));
                     self.record_fields(owner, fields);
                 }
                 // A variant's fields, under the variant's path, are what a
                 // pattern of it binds (`Shape::Circle { radius }`).
                 Item::Enum(node) => {
-                    let outer = self.enter_type_params(&node.generics);
+                    let outer = types.enter_type_params(&node.generics);
                     let enumeration = format!("{container}::{}", ident_name(&node.ident));
                     for variant in &node.variants {
-                        let fields = self.declared_fields(container, &variant.fields);
+                        let fields = declared_fields(types, container, &variant.fields);
                         let owner = format!("{enumeration}::{}", ident_name(&variant.ident));
                         self.record_fields(owner, fields);
                     }
-                    self.type_params = outer;
+                    types.type_params = outer;
                 }
                 Item::Mod(node) => {
                     if let Some((_, inner)) = &node.content {
                         self.collect_struct_fields(
+                            types,
                             &format!("{container}::{}", ident_name(&node.ident)),
                             inner,
                         );
@@ -49,60 +57,62 @@ impl Walk<'_> {
         }
     }
 
-    /// The declared type of each field, by name, or by position (`0`, `1`)
-    /// for a tuple struct's or tuple variant's.
-    pub(super) fn declared_fields(
-        &self,
-        container: &str,
-        fields: &syn::Fields,
-    ) -> BTreeMap<String, FieldType> {
-        let mut types = BTreeMap::new();
-        // A name declared again is a `cfg` alternative of the field: it holds
-        // one of the types, each under the same marks (see
-        // `ALTERNATIVE_MARK`). Alternatives that differ otherwise, or one
-        // whose type is unknown, leave the field untyped.
-        let mut untyped = BTreeSet::new();
-        for (position, field) in fields.iter().enumerate() {
-            let name = field
-                .ident
-                .as_ref()
-                .map_or_else(|| position.to_string(), ident_name);
-            if untyped.contains(&name) {
-                continue;
-            }
-            let declared = self.declared_field_type(container, &field.ty);
-            let merged = match (types.remove(&name), declared) {
-                (None, declared) => declared,
-                (Some(earlier), Some(next)) => alternative_field(earlier, next),
-                (Some(_), None) => None,
-            };
-            match merged {
-                Some(target) => {
-                    types.insert(name, target);
-                }
-                None if field.ident.is_some() => {
-                    untyped.insert(name);
-                }
-                None => {}
-            }
-        }
-        types
-    }
-
     /// Record the field types of one struct or variant. One with no typed
     /// field is recorded too, and `#[cfg]` alternatives of one keep only the
     /// fields they agree on: which one compiles is unknown.
     pub(super) fn record_fields(&mut self, owner: String, fields: BTreeMap<String, FieldType>) {
-        match self.struct_fields.get_mut(&owner) {
+        match self.fields.get_mut(&owner) {
             Some(known) => {
                 known.retain(|name, target| fields.get(name) == Some(target));
             }
             None => {
-                self.struct_fields.insert(owner, fields);
+                self.fields.insert(owner, fields);
             }
         }
     }
+}
 
+/// The declared type of each field, by name, or by position (`0`, `1`)
+/// for a tuple struct's or tuple variant's.
+pub(super) fn declared_fields(
+    types: &Types<'_>,
+    container: &str,
+    fields: &syn::Fields,
+) -> BTreeMap<String, FieldType> {
+    let mut found = BTreeMap::new();
+    // A name declared again is a `cfg` alternative of the field: it holds
+    // one of the types, each under the same marks (see
+    // `ALTERNATIVE_MARK`). Alternatives that differ otherwise, or one
+    // whose type is unknown, leave the field untyped.
+    let mut untyped = BTreeSet::new();
+    for (position, field) in fields.iter().enumerate() {
+        let name = field
+            .ident
+            .as_ref()
+            .map_or_else(|| position.to_string(), ident_name);
+        if untyped.contains(&name) {
+            continue;
+        }
+        let declared = types.declared_field_type(container, &field.ty);
+        let merged = match (found.remove(&name), declared) {
+            (None, declared) => declared,
+            (Some(earlier), Some(next)) => alternative_field(earlier, next),
+            (Some(_), None) => None,
+        };
+        match merged {
+            Some(target) => {
+                found.insert(name, target);
+            }
+            None if field.ident.is_some() => {
+                untyped.insert(name);
+            }
+            None => {}
+        }
+    }
+    found
+}
+
+impl Types<'_> {
     /// Bring the type parameters `generics` declares into scope, returning
     /// the ones in scope before, for the caller to restore.
     pub(super) fn enter_type_params(
@@ -132,7 +142,7 @@ impl Walk<'_> {
         outer
     }
 
-    /// The type arguments of each receiver [`Walk::signature_receivers`]
+    /// The type arguments of each receiver [`Types::signature_receivers`]
     /// typed, with the type they were read for: `self` takes the `impl`
     /// block's (`impl<E: Environment> Context<'_, E>`), and a parameter
     /// the ones written in its type.
@@ -141,11 +151,12 @@ impl Walk<'_> {
         container: &str,
         signature: &syn::Signature,
         receivers: &BTreeMap<String, String>,
+        impl_self: Option<&syn::Type>,
     ) -> BTreeMap<String, (String, Vec<Option<String>>)> {
         let mut arguments = BTreeMap::new();
         for input in &signature.inputs {
             let (name, ty) = match input {
-                syn::FnArg::Receiver(_) => match &self.current_impl_self {
+                syn::FnArg::Receiver(_) => match impl_self {
                     Some(ty) => ("self".to_owned(), ty),
                     None => continue,
                 },
@@ -176,7 +187,7 @@ impl Walk<'_> {
         for input in &signature.inputs {
             match input {
                 syn::FnArg::Receiver(_) => {
-                    if let Some(target) = &self.current_impl_target {
+                    if let Some(target) = &self.names.self_type {
                         receivers.insert("self".to_owned(), target.clone());
                     }
                 }
@@ -197,7 +208,6 @@ impl Walk<'_> {
 /// types as alternatives under the marks both write, or None when the
 /// marks differ or either is not a resolved path.
 pub(super) fn alternative_field(earlier: FieldType, next: FieldType) -> Option<FieldType> {
-    use types::{split_marks, ALTERNATIVE_MARK};
     let (FieldType::Resolved(earlier), FieldType::Resolved(next)) = (earlier, next) else {
         return None;
     };

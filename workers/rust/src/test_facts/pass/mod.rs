@@ -10,28 +10,31 @@
 //! the hand-ons of it, and the writes the code may not show
 //! ([`Handles`]).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use syn::spanned::Spanned;
 use syn::visit::Visit;
 
 use super::doubles::DoubleFact;
 use super::fakes::Fake;
-use super::frameworks::{
-    faux, galvanic, mock_derive, mockers, mockiato, mry, Framework, FrameworkContext, Made,
-};
+use super::frameworks::{mock_derive, mocktopus, mry, FrameworkContext};
 use super::generated::MockResolver;
-use super::handles::{receiver_handle, start, Handles};
+use super::handles::{handle_name, receiver_handle, start, Handles};
 use super::macros::Frozen;
-use super::mockall::{self, MockCall};
 use super::syntax::{strip_parens, BodyNames};
 use super::trait_rivals::TraitRivals;
 use crate::resolve::ident_name;
-use crate::visit::GeneratedMock;
 
+mod body;
 mod chains;
+mod constructors;
 mod fake_handles;
+mod found;
 mod visit;
+
+use body::Body;
+use fake_handles::Fakes;
+use found::Doubles;
 
 /// What one function's pass found.
 #[derive(Debug, Default)]
@@ -82,22 +85,21 @@ pub(super) fn function_doubles(
         .collect();
     let mut hidden = BodyNames::default();
     hidden.visit_block(block);
-    let mut pass = Pass {
+    let body = Body {
         site,
         resolver,
-        found: FunctionDoubles::default(),
-        top_level,
-        statics: Vec::new(),
         hidden: hidden.0,
-        kinds: Vec::new(),
-        fake_slots: Vec::new(),
-        local_fakes: Vec::new(),
-        invoked_by: Vec::new(),
+    };
+    let mut doubles = Doubles::new(top_level);
+    let fakes = Fakes::bind(&body, &mut doubles);
+    let mut pass = Pass {
+        body,
+        doubles,
+        fakes,
+        statics: Vec::new(),
         path_calls: Vec::new(),
         static_made: BTreeMap::new(),
-        mock_traits: BTreeMap::new(),
     };
-    pass.bind_fakes();
     pass.visit_signature(signature);
     pass.visit_block(block);
     pass.finish()
@@ -122,204 +124,22 @@ fn chain_start(expr: &syn::Expr) -> Option<(usize, usize)> {
 
 /// The visitor over one function.
 struct Pass<'p> {
-    /// Where the function is.
-    site: &'p Site<'p>,
-    /// Resolves the mock types it names.
-    resolver: &'p MockResolver<'p>,
-    /// What it found so far.
-    found: FunctionDoubles,
-    /// Where each top-level statement's configuration chain starts.
-    top_level: BTreeSet<(usize, usize)>,
+    /// Where the function is and what its body names.
+    body: Body<'p>,
+    /// The doubles found so far.
+    doubles: Doubles,
+    /// The file's fakes the function may use.
+    fakes: Fakes<'p>,
     /// Each static call on a mockall mock: where it starts, the mock and
     /// the member.
     statics: Vec<((usize, usize), String, String)>,
-    /// Every name an item or `use` in the body declares: it hides a
-    /// generated mock or a fake of that name (a local `struct MockClock`).
-    hidden: BTreeSet<String>,
-    /// Each double's framework, by position.
-    kinds: Vec<Framework>,
-    /// The fake each of the first doubles stands for, by its canonical
-    /// path: the file's fake doubles, which the function only uses.
-    fake_slots: Vec<String>,
-    /// The fakes a local of the function may hold, each with the position
-    /// of its first double.
-    local_fakes: Vec<(&'p Fake, usize)>,
-    /// Each double of a mocked function, with the path a call of it is
-    /// written as.
-    invoked_by: Vec<(usize, String)>,
     /// The path of every path call the function makes, written out.
     path_calls: Vec<String>,
     /// Each static mock made, by mock and member.
     static_made: BTreeMap<(String, String), usize>,
-    /// The traits each mock a framework makes implements, by position
-    /// (`None` for one that could not be placed): a call of any member,
-    /// the mock's own or a trait's, may be taken by another trait in scope
-    /// (see [`TraitRivals`]). A hand-written fake's pins are its own rule's.
-    mock_traits: BTreeMap<usize, Vec<Option<String>>>,
 }
 
-impl<'p> Pass<'p> {
-    /// Whether the body leaves `path`'s first name to the module: no item
-    /// or `use` of the body declares it.
-    fn visible(&self, path: &syn::Path) -> bool {
-        path.leading_colon.is_some()
-            || path
-                .segments
-                .first()
-                .is_some_and(|head| !self.hidden.contains(&ident_name(&head.ident)))
-    }
-
-    /// The mockall mock `path` names, unless the body declares its first
-    /// name.
-    fn resolve(&self, path: &syn::Path) -> Option<(String, &'p GeneratedMock)> {
-        if !self.visible(path) {
-            return None;
-        }
-        self.resolver.resolve(self.site.container, path)
-    }
-
-    /// What a mockall path call `func` is.
-    fn classify(&self, func: &syn::Expr) -> Option<MockCall<'p>> {
-        mockall::classify(func, &|path| self.resolve(path))
-    }
-
-    /// Add one double, returning its position.
-    fn add(&mut self, fact: DoubleFact, framework: Framework) -> usize {
-        self.found.handles.doubles.push(fact.canonical.clone());
-        self.found.doubles.push(fact);
-        self.kinds.push(framework);
-        self.found.doubles.len() - 1
-    }
-
-    /// Make the double `made` describes, at the construct `span`, returning
-    /// its position.
-    fn make(&mut self, span: proc_macro2::Span, made: Made) -> usize {
-        let at = span.start();
-        let canonical = format!(
-            "{}#double:{}:{}",
-            self.site.relative,
-            at.line,
-            at.column + 1
-        );
-        // The trait a mock stands in for; a mockall mock's are the
-        // generator's, set after (see `make_mockall`).
-        let traits = match &made.target {
-            Some(("interface", path)) => vec![Some(path.clone())],
-            _ => Vec::new(),
-        };
-        let fact = DoubleFact {
-            canonical,
-            mock: made.mock,
-            span,
-            framework: made.framework.name(),
-            pattern: made.pattern,
-            target: made.target,
-            target_kind: made.target_kind,
-            members: Vec::new(),
-            invocations: 0,
-            test_case: self.site.test_case.clone(),
-            module: self.site.container.to_owned(),
-        };
-        let index = self.add(fact, made.framework);
-        self.mock_traits.insert(index, traits);
-        if let Some((member, api)) = made.member {
-            self.found.doubles[index].member(&member, api, at.line);
-        }
-        if let Some(path) = made.invoked_by {
-            self.invoked_by.push((index, path));
-        }
-        index
-    }
-
-    /// The double a mockall generator makes at `node`.
-    fn make_mockall(&mut self, node: &syn::Expr, mock: &str, generated: &GeneratedMock) -> usize {
-        let made = Made {
-            framework: Framework::Mockall,
-            mock: mock.to_owned(),
-            pattern: generated.pattern,
-            target: generated
-                .target
-                .clone()
-                .map(|target| (generated.target_kind, target)),
-            target_kind: "class",
-            member: None,
-            invoked_by: None,
-        };
-        let index = self.make(node.span(), made);
-        self.mock_traits.insert(index, generated.traits.clone());
-        index
-    }
-
-    /// The double `expr` makes when it is a constructor or a mockall
-    /// context call.
-    fn constructed(&mut self, expr: &syn::Expr) -> Option<usize> {
-        let context = self.site.frameworks;
-        let container = self.site.container;
-        let (made, at) = match expr {
-            syn::Expr::Call(call) => {
-                if let Some(kind) = self.classify(&call.func) {
-                    return self.mockall_constructed(expr, call, kind);
-                }
-                let syn::Expr::Path(func) = call.func.as_ref() else {
-                    return None;
-                };
-                if !self.visible(&func.path) {
-                    return None;
-                }
-                let made = faux::constructed(context, container, call)
-                    .or_else(|| mockiato::constructed(context, container, call))
-                    .or_else(|| mock_derive::constructed(context, container, call))
-                    .or_else(|| mry::constructed(context, container, expr))?;
-                (made, start(&call.func))
-            }
-            syn::Expr::MethodCall(call) => (
-                mockers::constructed(context, container, call)?,
-                start(&call.method),
-            ),
-            syn::Expr::Macro(mac) if self.visible(&mac.mac.path) => (
-                galvanic::constructed(context, container, &mac.mac)
-                    .or_else(|| mry::constructed(context, container, expr))?,
-                start(&mac.mac.path),
-            ),
-            syn::Expr::Struct(literal) if self.visible(&literal.path) => (
-                mry::constructed(context, container, expr)?,
-                start(&literal.path),
-            ),
-            _ => return None,
-        };
-        let index = self.make(expr.span(), made);
-        self.found.handles.made.insert(at, index);
-        Some(index)
-    }
-
-    /// The double a mockall constructor or context call `call` makes.
-    fn mockall_constructed(
-        &mut self,
-        expr: &syn::Expr,
-        call: &syn::ExprCall,
-        kind: MockCall<'p>,
-    ) -> Option<usize> {
-        let index = match kind {
-            MockCall::Constructor(mock, generated) => self.make_mockall(expr, &mock, generated),
-            MockCall::Context(mock, generated, member) => {
-                let index = self.make_mockall(expr, &mock, generated);
-                let line = call.func.span().start().line;
-                self.found.doubles[index].member(&member, "context", line);
-                index
-            }
-            MockCall::Static(..) => return None,
-        };
-        self.found.handles.made.insert(start(&call.func), index);
-        Some(index)
-    }
-
-    /// The double a `let NAME: MockS = Default::default();` makes.
-    fn defaulted(&mut self, local: &syn::Local, init: &syn::Expr) -> Option<usize> {
-        let path = mockall::defaulted(local, init)?;
-        let (mock, generated) = self.resolve(path)?;
-        Some(self.make_mockall(init, &mock, generated))
-    }
-
+impl Pass<'_> {
     /// Visit what the constructor `expr` is handed: its arguments, its
     /// receiver, its fields or its macro's tokens, never the constructor's
     /// own path.
@@ -349,78 +169,174 @@ impl<'p> Pass<'p> {
         }
     }
 
-    /// Count one call on or hand-on of the double at `index`.
-    fn invoke(&mut self, index: usize) {
-        if let Some(double) = self.found.doubles.get_mut(index) {
-            double.invocations += 1;
+    /// The static mock a call `call` configures, made once per function.
+    pub(super) fn static_mock(&mut self, call: &syn::ExprCall) -> Option<usize> {
+        let syn::Expr::Path(func) = call.func.as_ref() else {
+            return None;
+        };
+        if !self.body.visible(&func.path) {
+            return None;
         }
+        let context = self.body.site.frameworks;
+        let container = self.body.site.container;
+        let made = mry::static_mock(context, container, call)
+            .or_else(|| mock_derive::static_mock(context, container, call))?;
+        let (member, _) = made.member.clone()?;
+        self.doubles
+            .found
+            .handles
+            .static_members
+            .insert(member.clone());
+        let key = (made.mock.clone(), member);
+        if let Some(index) = self.static_made.get(&key) {
+            return Some(*index);
+        }
+        let index = self.doubles.make(&self.body, call.span(), made);
+        self.static_made.insert(key, index);
+        self.doubles
+            .found
+            .handles
+            .made
+            .insert(start(&call.func), index);
+        Some(index)
     }
 
-    /// Count a hand-on of the handle `name`, defeating its value when
-    /// `defeats`.
-    fn hand_on(&mut self, name: &str, defeats: bool) {
-        if let Some(index) = self.found.handles.bound.get(name).copied() {
-            self.invoke(index);
-            if defeats {
-                self.found.handles.defeated.insert(name.to_owned());
+    /// Read a chain `calls` made on a static mock's configuration `call`
+    /// (`Cat::mock_meow(…).returns(…)`): identity and pins only, no handle.
+    pub(super) fn static_chain(
+        &mut self,
+        call: &syn::ExprCall,
+        calls: &[&syn::ExprMethodCall],
+    ) -> bool {
+        let Some(index) = self.static_mock(call) else {
+            return false;
+        };
+        let Some((member, api)) = self.doubles.found.doubles[index]
+            .members
+            .first()
+            .map(|member| (member.name.clone(), member.api))
+        else {
+            return false;
+        };
+        let line = call.func.span().start().line;
+        self.doubles.configure(
+            index,
+            None,
+            (member, api),
+            (line, start(&call.func), line),
+            calls,
+            false,
+        );
+        for argument in &call.args {
+            self.visit_expr(argument);
+        }
+        true
+    }
+
+    /// Make the double of `f.mock_safe(…)` (or `mock_raw`), a mocked
+    /// function's, when `node` is one.
+    pub(super) fn mocked_function(&mut self, node: &syn::ExprMethodCall) -> bool {
+        let syn::Expr::Path(receiver) = node.receiver.as_ref() else {
+            return false;
+        };
+        let local = handle_name(receiver)
+            .is_some_and(|name| self.doubles.found.handles.bound.contains_key(&name));
+        if local || !self.body.visible(&receiver.path) {
+            return false;
+        }
+        let Some((made, pins)) = mocktopus::made(node) else {
+            return false;
+        };
+        let index = self.doubles.make(&self.body, node.span(), made);
+        if let Some(member) = self.doubles.found.doubles[index].members.first_mut() {
+            member.returns.extend(pins);
+        }
+        self.doubles
+            .found
+            .handles
+            .made
+            .insert(start(receiver), index);
+        let span = node.span();
+        self.doubles
+            .found
+            .handles
+            .config_lines
+            .push((span.start().line, span.end().line));
+        for argument in &node.args {
+            self.visit_expr(argument);
+        }
+        true
+    }
+
+    /// Read a `let` that binds a value of a fake, or else any `let`.
+    pub(super) fn visit_fake_local(&mut self, node: &syn::Local) {
+        let value = node
+            .init
+            .as_ref()
+            .filter(|init| init.diverge.is_none())
+            .and_then(|init| self.fakes.value(&init.expr));
+        let Some((fake, first)) = value else {
+            syn::visit::visit_local(self, node);
+            return;
+        };
+        let pattern = match &node.pat {
+            syn::Pat::Type(typed) => typed.pat.as_ref(),
+            other => other,
+        };
+        // The type a binding of the value is annotated with names the
+        // fake, but hands nothing on.
+        self.visit_pat(pattern);
+        match pattern {
+            syn::Pat::Ident(ident) if ident.by_ref.is_none() && ident.subpat.is_none() => {
+                self.doubles
+                    .bind_fake(&ident_name(&ident.ident), fake, first);
             }
+            // Bound to no one name: handed on.
+            _ => self.doubles.invoke(first),
         }
-    }
-
-    /// Note each configured member of a mock whose call another trait in
-    /// scope may take (see [`TraitRivals`]), when a value would otherwise
-    /// be told.
-    fn settle_trait_rivals(&mut self) {
-        let handles = &self.found.handles;
-        let rivalled: Vec<(String, String)> = handles
-            .chains
-            .iter()
-            .filter(|(_, chains)| {
-                matches!(chains.as_slice(), [chain] if matches!(chain.values.as_slice(), [Some(_)]))
-            })
-            .filter_map(|((handle, member), _)| {
-                let index = handles
-                    .member_doubles
-                    .get(&(handle.clone(), member.clone()))
-                    .or_else(|| handles.bound.get(handle))?;
-                let traits = self.mock_traits.get(index)?;
-                self.site
-                    .trait_rivals
-                    .rival(traits, member)
-                    .then(|| (handle.clone(), member.clone()))
-            })
-            .collect();
-        self.found.handles.rivalled.extend(rivalled);
+        if let Some(init) = &node.init {
+            self.visit_made_arguments(&init.expr);
+        }
     }
 
     /// Settle the static calls and the fakes, and hand over.
     fn finish(mut self) -> FunctionDoubles {
-        self.settle_trait_rivals();
+        self.doubles.settle_trait_rivals(&self.body);
         for (at, mock, member) in std::mem::take(&mut self.statics) {
-            let context = self.found.doubles.iter().position(|double| {
+            let context = self.doubles.found.doubles.iter().position(|double| {
                 double.members.first().is_some_and(|first| {
                     first.api == "context" && first.name == member && double.mock == mock
                 })
             });
             if let Some(index) = context {
-                self.invoke(index);
+                self.doubles.invoke(index);
             }
-            self.found.handles.statics.insert(at, context);
+            self.doubles.found.handles.statics.insert(at, context);
         }
-        for (index, path) in std::mem::take(&mut self.invoked_by) {
+        for (index, path) in std::mem::take(&mut self.doubles.invoked_by) {
             let calls = self
                 .path_calls
                 .iter()
                 .filter(|called| **called == path)
                 .count();
-            if let Some(double) = self.found.doubles.get_mut(index) {
+            if let Some(double) = self.doubles.found.doubles.get_mut(index) {
                 double.invocations += calls;
             }
         }
-        let fakes: Vec<DoubleFact> = self.found.doubles.drain(..self.fake_slots.len()).collect();
-        for (fake, double) in self.fake_slots.iter().zip(fakes) {
-            *self.found.fake_invocations.entry(fake.clone()).or_default() += double.invocations;
+        let fakes: Vec<DoubleFact> = self
+            .doubles
+            .found
+            .doubles
+            .drain(..self.fakes.slots.len())
+            .collect();
+        for (fake, double) in self.fakes.slots.iter().zip(fakes) {
+            *self
+                .doubles
+                .found
+                .fake_invocations
+                .entry(fake.clone())
+                .or_default() += double.invocations;
         }
-        self.found
+        self.doubles.found
     }
 }

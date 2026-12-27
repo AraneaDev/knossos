@@ -2,26 +2,39 @@
 //! file's fakes (Decision 4), and mockers' pair of a mock and the handle
 //! that configures it.
 
-use syn::visit::Visit;
-
-use super::Pass;
+use super::body::Body;
+use super::found::Doubles;
 use crate::resolve::ident_name;
 use crate::test_facts::doubles::DoubleFact;
 use crate::test_facts::fakes::Fake;
 use crate::test_facts::frameworks::Framework;
 use crate::test_facts::handles::Chain;
 
-impl<'p> Pass<'p> {
+/// The file's fakes one function's module declares.
+pub(super) struct Fakes<'p> {
+    /// The fake each of the first doubles stands for, by its canonical
+    /// path: the file's fake doubles, which the function only uses.
+    pub(super) slots: Vec<String>,
+    /// The fakes a local of the function may hold, each with the position
+    /// of its first double.
+    pub(super) local: Vec<(&'p Fake, usize)>,
+}
+
+impl<'p> Fakes<'p> {
     /// Bind the file's fakes the function's module declares: each fake's
     /// doubles take the first positions, and a unit fake's own name is a
     /// handle.
-    pub(super) fn bind_fakes(&mut self) {
-        let site = self.site;
+    pub(super) fn bind(body: &Body<'p>, doubles: &mut Doubles) -> Self {
+        let mut bound = Self {
+            slots: Vec::new(),
+            local: Vec::new(),
+        };
+        let site = body.site;
         for fake in site.fakes {
-            if fake.container != site.container || self.hidden.contains(&fake.name) {
+            if fake.container != site.container || body.hidden.contains(&fake.name) {
                 continue;
             }
-            let first = self.found.doubles.len();
+            let first = doubles.found.doubles.len();
             for implemented in &fake.impls {
                 let fact = DoubleFact {
                     canonical: implemented.fact.canonical.clone(),
@@ -36,41 +49,25 @@ impl<'p> Pass<'p> {
                     test_case: None,
                     module: fake.container.clone(),
                 };
-                self.add(fact, Framework::HandWritten);
-                self.fake_slots.push(fake.canonical.clone());
+                doubles.add(fact, Framework::HandWritten);
+                bound.slots.push(fake.canonical.clone());
             }
-            self.local_fakes.push((fake, first));
+            bound.local.push((fake, first));
             if fake.unit {
-                self.found.handles.unit_handles.insert(fake.name.clone());
-                self.bind_fake(&fake.name, fake, first);
+                doubles.found.handles.unit_handles.insert(fake.name.clone());
+                doubles.bind_fake(&fake.name, fake, first);
             }
         }
-    }
 
-    /// Bind `name` as a handle of `fake`, whose first double is at `first`:
-    /// each member answers with the literal it pins, if any.
-    pub(super) fn bind_fake(&mut self, name: &str, fake: &Fake, first: usize) {
-        let handles = &mut self.found.handles;
-        handles.bound.insert(name.to_owned(), first);
-        for (offset, implemented) in fake.impls.iter().enumerate() {
-            for (member, literal) in &implemented.members {
-                let key = (name.to_owned(), member.clone());
-                handles.chains.entry(key.clone()).or_default().push(Chain {
-                    top_level: true,
-                    at: (0, 0),
-                    values: vec![literal.clone()],
-                });
-                handles.member_doubles.insert(key, first + offset);
-            }
-        }
+        bound
     }
 
     /// The fake `expr` makes a value of, with the position of its first
     /// double: `Fake` (a unit struct), `Fake { … }`, or `Fake::new()` or
     /// `Fake::default()` when the file declares that it makes one.
-    pub(super) fn fake_value(&self, expr: &syn::Expr) -> Option<(&'p Fake, usize)> {
+    pub(super) fn value(&self, expr: &syn::Expr) -> Option<(&'p Fake, usize)> {
         let found = |name: &syn::Ident, wants: &dyn Fn(&Fake) -> bool| {
-            self.local_fakes
+            self.local
                 .iter()
                 .find(|(fake, _)| *name == fake.name && wants(fake))
                 .copied()
@@ -100,34 +97,24 @@ impl<'p> Pass<'p> {
             _ => None,
         }
     }
+}
 
-    /// Read a `let` that binds a value of a fake, or else any `let`.
-    pub(super) fn visit_fake_local(&mut self, node: &syn::Local) {
-        let value = node
-            .init
-            .as_ref()
-            .filter(|init| init.diverge.is_none())
-            .and_then(|init| self.fake_value(&init.expr));
-        let Some((fake, first)) = value else {
-            syn::visit::visit_local(self, node);
-            return;
-        };
-        let pattern = match &node.pat {
-            syn::Pat::Type(typed) => typed.pat.as_ref(),
-            other => other,
-        };
-        // The type a binding of the value is annotated with names the
-        // fake, but hands nothing on.
-        self.visit_pat(pattern);
-        match pattern {
-            syn::Pat::Ident(ident) if ident.by_ref.is_none() && ident.subpat.is_none() => {
-                self.bind_fake(&ident_name(&ident.ident), fake, first);
+impl Doubles {
+    /// Bind `name` as a handle of `fake`, whose first double is at `first`:
+    /// each member answers with the literal it pins, if any.
+    pub(super) fn bind_fake(&mut self, name: &str, fake: &Fake, first: usize) {
+        let handles = &mut self.found.handles;
+        handles.bound.insert(name.to_owned(), first);
+        for (offset, implemented) in fake.impls.iter().enumerate() {
+            for (member, literal) in &implemented.members {
+                let key = (name.to_owned(), member.clone());
+                handles.chains.entry(key.clone()).or_default().push(Chain {
+                    top_level: true,
+                    at: (0, 0),
+                    values: vec![literal.clone()],
+                });
+                handles.member_doubles.insert(key, first + offset);
             }
-            // Bound to no one name: handed on.
-            _ => self.invoke(first),
-        }
-        if let Some(init) = &node.init {
-            self.visit_made_arguments(&init.expr);
         }
     }
 

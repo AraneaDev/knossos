@@ -5,71 +5,50 @@
 
 use syn::Type;
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use super::declarations::FieldType;
-use super::globs::Globbed;
-use super::state::Walk;
+use super::paths::Names;
 use crate::resolve::{ident_name, is_primitive};
 
-impl Walk<'_> {
-    /// The declared type of `owner`'s field `field`: from this file when it
-    /// declares the struct, else from the declaration index, which holds
-    /// what the declaring file's own imports resolved it to. A type that
-    /// file names only through its glob imports is resolved here, through
-    /// the whole index (see [`Walk::through_globs`]).
-    pub(super) fn field_type(&self, owner: &str, field: &str) -> Option<String> {
-        let (declared, local) = match self.struct_fields.get(owner) {
-            Some(fields) => (fields.get(field)?.clone(), true),
-            None => (self.declarations.field_type(owner, field)?, false),
-        };
-        match declared {
-            FieldType::Resolved(target) if local => Some(target),
-            FieldType::Resolved(declared) => {
-                let (marks, held) = split_marks(&declared);
-                // A tuple's elements are not placed one by one: it stays in
-                // the file that declares it.
-                if held.starts_with(TUPLE_OPEN) {
-                    return None;
-                }
-                let placed: Option<Vec<String>> = held
-                    .split(ALTERNATIVE_MARK)
-                    .map(|held| {
-                        self.renamed(held.to_owned())
-                            .map(|target| self.exported(target))
-                    })
-                    .collect();
-                placed.map(|targets| {
-                    format!("{marks}{}", targets.join(&ALTERNATIVE_MARK.to_string()))
-                })
-            }
-            FieldType::Globbed {
-                name,
-                marks,
-                sources,
-            } => match self.through_globs(crate::resolve::parent_module(owner), &sources, &name) {
-                Globbed::One(target) => Some(format!("{marks}{target}")),
-                Globbed::Absent | Globbed::Ambiguous => None,
-            },
-            FieldType::Param(_) => None,
+/// What the types written in one file name.
+pub(super) struct Types<'a> {
+    /// What the names in them mean.
+    pub(super) names: Names<'a>,
+    /// The generic type parameters in scope (`T` of `impl<T>`, `fn f<T>`,
+    /// `struct S<T>`), which shadow any type of that name, each with the
+    /// trait bounds it is declared with, inline or in a `where` clause. A
+    /// receiver of one holds some type of its bound: a method called on it
+    /// is the trait's (see [`Types::stated_type`](super::types)).
+    pub(super) type_params: BTreeMap<String, Vec<syn::Path>>,
+    /// The type each alias this file declares names, resolved as the file's
+    /// imports place it, by the alias's canonical path: `type Alias = Policy;`
+    /// in a module, and an impl's associated type, `type Out = Engine;`,
+    /// under the impl's type. A receiver typed by the alias is typed by what
+    /// it names.
+    pub(super) type_aliases: BTreeMap<String, String>,
+    /// The types this file's inherent `impl` blocks are for, which places a
+    /// type a macro declares (`named_enum!(ErrorCode { .. })` beside `impl
+    /// ErrorCode { .. }`) where the declarations do not.
+    pub(super) implemented_types: BTreeSet<String>,
+}
+
+impl<'a> Types<'a> {
+    /// The types of a file no item of which is read yet.
+    pub(super) fn new(names: Names<'a>) -> Self {
+        Self {
+            names,
+            type_params: Default::default(),
+            type_aliases: Default::default(),
+            implemented_types: Default::default(),
         }
     }
+}
 
-    /// The position among `owner`'s type parameters of the one its field
-    /// `field` is declared as (see [`FieldType::Param`]), from this file or
-    /// the declaration index.
-    pub(super) fn field_param(&self, owner: &str, field: &str) -> Option<usize> {
-        let declared = match self.struct_fields.get(owner) {
-            Some(fields) => fields.get(field)?.clone(),
-            None => self.declarations.field_type(owner, field)?,
-        };
-        match declared {
-            FieldType::Param(position) => Some(position),
-            _ => None,
-        }
-    }
-
+impl Types<'_> {
     /// The type each type argument of a written type names (`Context<'_,
     /// D, F>` under `D: Driver` gives the driver trait, then None), seen
-    /// through `&` and parentheses, as [`Walk::receiver_type`] states each.
+    /// through `&` and parentheses, as [`Types::receiver_type`] states each.
     pub(super) fn type_arguments(&self, container: &str, ty: &Type) -> Vec<Option<String>> {
         match ty {
             Type::Reference(reference) => self.type_arguments(container, &reference.elem),
@@ -93,30 +72,6 @@ impl Walk<'_> {
         }
     }
 
-    /// The type the function or method at `callee` returns: from this file
-    /// when it declares it, else from the declaration index, which holds
-    /// what the declaring file's own imports resolved it to. A path a `use`
-    /// re-exports (`report::open_existing` under `pub use store::open_existing;`)
-    /// is looked up where the item is declared.
-    pub(super) fn returned_type(&self, callee: &str) -> Option<String> {
-        // A path this file declares answers for itself, ambiguous or not:
-        // another file's return type at that path is not this one's.
-        if let Some(local) = self.function_returns.get(callee) {
-            return local.clone();
-        }
-        let declared = self.declarations.return_of(callee).or_else(|| {
-            let placed = self.exported(callee.to_owned());
-            if placed == callee {
-                return None;
-            }
-            match self.function_returns.get(&placed) {
-                Some(local) => local.clone(),
-                None => self.declarations.return_of(&placed),
-            }
-        })?;
-        self.placed(&declared)
-    }
-
     /// A type another file states, as the index holds it, placed where this
     /// walk names it: through the `mod` declarations that move a module and
     /// the re-exports of the path. A tuple's elements are not placed one by
@@ -127,11 +82,13 @@ impl Walk<'_> {
             return None;
         }
 
-        self.renamed(held.to_owned())
-            .map(|target| format!("{marks}{}", self.exported(target)))
+        self.names
+            .project
+            .renamed(held.to_owned())
+            .map(|target| format!("{marks}{}", self.names.project.exported(target)))
     }
 
-    /// The type a struct field declares, as [`Walk::receiver_type`] states
+    /// The type a struct field declares, as [`Types::receiver_type`] states
     /// it, or else, for a bare name nothing but this module's glob imports
     /// could bring in, that name and the globs' sources, to be resolved
     /// once every file is indexed.
@@ -140,7 +97,7 @@ impl Walk<'_> {
             return Some(FieldType::Resolved(target));
         }
         let (name, marks) = self.glob_named(container, ty)?;
-        let sources = self.glob_sources(container);
+        let sources = self.names.glob_sources(container);
 
         (!sources.is_empty()).then_some(FieldType::Globbed {
             name,
@@ -150,7 +107,7 @@ impl Walk<'_> {
     }
 
     /// The bare name a receiver type holds, seen through what
-    /// [`Walk::receiver_type`] sees through, with the marks it states for
+    /// [`Types::receiver_type`] sees through, with the marks it states for
     /// the pointers and collections holding it, when only the
     /// enclosing-module guess places that name: it is not a primitive,
     /// `Self`, imported, or declared in this file.
@@ -184,7 +141,7 @@ impl Walk<'_> {
                     {
                         return None;
                     }
-                    match self.resolve_written(container, path)? {
+                    match self.names.resolve_written(container, path)? {
                         (target, true) if !self.declares_type(&target) => {
                             Some((name, String::new()))
                         }
@@ -200,7 +157,7 @@ impl Walk<'_> {
     ///
     /// Only a plain path is handled. `impl Trait for &T`, tuples, and slices name
     /// no declared type in this file, so attributing methods to them would invent
-    /// a node. A path that does name a type is resolved through [`Walk::path_target`]
+    /// a node. A path that does name a type is resolved through [`Names::path_target`]
     /// like any other path — through `use`, `crate`/`self`/`super`, and the
     /// local-container fallback — rather than by keeping only its last segment.
     /// Keeping only the last segment previously collapsed a qualified self type
@@ -213,7 +170,7 @@ impl Walk<'_> {
             return None;
         };
 
-        self.path_target(container, &path.path)
+        self.names.path_target(container, &path.path)
     }
 
     /// The canonical path of a type a receiver holds, seen through `&`,
@@ -318,12 +275,12 @@ impl Walk<'_> {
                                 .contains_key(&ident_name(&bound.segments[0].ident))
                     })
                     .filter_map(|bound| self.stated_type(container, bound))
-                    .find(|bound| self.in_project(bound));
+                    .find(|bound| self.names.project.in_project(bound));
             }
         }
         // `Self` is the impl's type, however `resolve_path` flags it for calls.
         let is_self = path.is_ident("Self");
-        let target = match self.resolve_path(container, path)? {
+        let target = match self.names.resolve_path(container, path)? {
             (target, true)
                 if path.segments.len() == 1
                     && !is_self
@@ -351,11 +308,11 @@ impl Walk<'_> {
             }
             let next = match self.type_aliases.get(&current) {
                 Some(local) => local.clone(),
-                None => match self.declarations.alias_of(&current) {
+                None => match self.names.project.declarations.alias_of(&current) {
                     Some(indexed) if indexed.starts_with(TUPLE_OPEN) => break,
                     Some(indexed) if !split_marks(&indexed).0.is_empty() => indexed,
-                    Some(indexed) => match self.renamed(indexed) {
-                        Some(placed) => self.exported(placed),
+                    Some(indexed) => match self.names.project.renamed(indexed) {
+                        Some(placed) => self.names.project.exported(placed),
                         None => break,
                     },
                     None => break,
@@ -367,10 +324,10 @@ impl Walk<'_> {
     }
 
     /// Whether a type path names a type some file of the project declares,
-    /// as [`Walk::stated_type`] places it.
+    /// as [`Types::stated_type`] places it.
     fn declared_type(&self, container: &str, path: &syn::Path) -> bool {
         self.stated_type(container, path).is_some_and(|target| {
-            self.declares_type(&target) || self.declarations.get(&target).is_some()
+            self.declares_type(&target) || self.names.project.declarations.get(&target).is_some()
         })
     }
 
@@ -379,7 +336,7 @@ impl Walk<'_> {
     /// { .. })` places a type a macro declares in this module, where an
     /// unqualified `impl` resolves.
     fn declares_type(&self, target: &str) -> bool {
-        self.own_declarations.contains(target) || self.implemented_types.contains(target)
+        self.names.own_declarations.contains(target) || self.implemented_types.contains(target)
     }
 
     /// A member path under a type alias, moved to the type the alias names:
@@ -401,13 +358,13 @@ impl Walk<'_> {
 /// The most aliases one type is followed through (see `stated_type`).
 const MAX_ALIAS_HOPS: u8 = 8;
 
-/// What a smart pointer receiver (see [`Walk::receiver_type`]) holds, or
+/// What a smart pointer receiver (see [`Types::receiver_type`]) holds, or
 /// the type itself for any other receiver.
 pub(super) fn pointee_of(owner: &str) -> &str {
     owner.strip_prefix(POINTER_MARK).unwrap_or(owner)
 }
 
-/// The element a collection receiver (see [`Walk::receiver_type`]) holds,
+/// The element a collection receiver (see [`Types::receiver_type`]) holds,
 /// seen through a smart pointer holding the collection, or None for a
 /// receiver that is not a collection.
 pub(super) fn element_of(owner: &str) -> Option<&str> {
@@ -528,7 +485,7 @@ pub(super) const ELEMENT_MARK: &str = "[]";
 /// `.expect(..)` or a `Some(x)`/`Ok(x)` pattern gives the type.
 pub(super) const WRAP_MARK: &str = "?";
 
-/// The value an `Option` or `Result` receiver (see [`Walk::receiver_type`])
+/// The value an `Option` or `Result` receiver (see [`Types::receiver_type`])
 /// holds once unwrapped, seen through a smart pointer holding it, or None
 /// for any other receiver.
 pub(super) fn unwrapped(owner: &str) -> Option<&str> {

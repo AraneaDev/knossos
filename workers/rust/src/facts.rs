@@ -449,7 +449,7 @@ impl Facts {
     }
 
     /// Record one `calls` edge whose target this file has yet to confirm:
-    /// `Walk::resolve_path`'s container-relative fallback, or a single-segment
+    /// `paths::Names::resolve_path`'s container-relative fallback, or a single-segment
     /// callee, which `syn` can render as a rooted path without it naming one.
     ///
     /// Unlike [`Facts::edge`], this is not trusted outright: Rust cannot name
