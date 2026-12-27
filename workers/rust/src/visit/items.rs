@@ -14,41 +14,10 @@ use super::impls::ImplBlock;
 #[cfg(doc)]
 use super::placement::mod_child;
 use super::signatures::{record_associated, record_generics, record_signature};
-use super::state::Walk;
+use super::state::{Member, Owner, Walk};
 use super::types::class_of;
 use crate::facts::reference;
 use crate::resolve::ident_name;
-
-/// What a trait's or an `impl` block's functions are members of.
-pub(super) struct Owner<'n> {
-    /// The canonical path they are declared below.
-    pub(super) path: &'n str,
-    /// The node kind of that path.
-    pub(super) kind: &'static str,
-    /// The segment a trait impl's methods are declared under below their
-    /// type, `<impl Driver>` for `impl Driver for Session`: a trait's method
-    /// is another item than an inherent method of the same name, and two
-    /// traits' methods of one name are two items.
-    pub(super) segment: Option<&'n str>,
-    /// An `impl` block's self type as written, whose type arguments a field
-    /// declared as one of the type's parameters takes.
-    pub(super) self_type: Option<&'n syn::Type>,
-}
-
-/// One function of a trait or an `impl` block.
-pub(super) struct Member<'n> {
-    /// Its attributes.
-    pub(super) attrs: &'n [syn::Attribute],
-    /// Its signature.
-    pub(super) signature: &'n syn::Signature,
-    /// An inherent method's visibility, `None` for a trait's item or a trait
-    /// impl's.
-    pub(super) visibility: Option<&'n syn::Visibility>,
-    /// Its body, when it has one.
-    pub(super) block: Option<&'n syn::Block>,
-    /// Where it is, for evidence.
-    pub(super) span: proc_macro2::Span,
-}
 
 impl Walk<'_> {
     /// Walk one item list whose declarations belong to `container`.

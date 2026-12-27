@@ -8,10 +8,9 @@ use syn::{ImplItem, Item, Type};
 
 use super::calls::is_wasm_bindgen;
 use super::cfg::{cfg_predicate, item_attrs};
-use super::items::{Member, Owner};
 use super::labels::{path_label, type_label};
 use super::signatures::{record_impl_trait, trait_impl_entry};
-use super::state::Walk;
+use super::state::{Member, Owner, Walk};
 use super::types::{class_of, Types};
 
 use crate::facts::reference;

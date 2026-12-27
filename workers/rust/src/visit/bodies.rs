@@ -1,11 +1,13 @@
 //! The code an item holds, each walked on behalf of the node that owns it:
 //! a function's body, a type's fields, a module's values and macros.
 
+use syn::spanned::Spanned;
 use syn::visit::Visit;
 use syn::Type;
 
 use super::bindings::bound_names;
 use super::body::Calls;
+use super::calls::clap_values;
 use super::state::Walk;
 use crate::facts::reference;
 
@@ -75,17 +77,17 @@ impl Walk<'_> {
     ) {
         let mut visitor = Calls::new(self, enclosing.to_owned(), container);
         visitor.caller.serde_references(attrs);
-        visitor.clap_references(attrs);
+        clap_references(&mut visitor, attrs);
         for fields in fields {
             visitor.visit_fields(fields);
             for field in fields.iter() {
                 visitor.caller.serde_references(&field.attrs);
-                visitor.clap_references(&field.attrs);
+                clap_references(&mut visitor, &field.attrs);
             }
         }
         for attrs in field_attrs {
             visitor.caller.serde_references(attrs);
-            visitor.clap_references(attrs);
+            clap_references(&mut visitor, attrs);
         }
     }
 
@@ -104,7 +106,7 @@ impl Walk<'_> {
             return;
         }
         let mut visitor = Calls::new(self, reference("module", container), container);
-        visitor.visit_token_calls(tokens.clone());
+        visitor.caller.visit_token_calls(tokens.clone());
     }
 
     /// Walk a macro invoked at module level (`shape!(Options, fields(..))`)
@@ -121,5 +123,30 @@ impl Walk<'_> {
         let mut visitor = Calls::new(self, reference("module", container), container);
         visitor.visit_type(ty);
         visitor.visit_expr(expr);
+    }
+}
+
+/// What a clap `#[arg(...)]`, `#[command(...)]` or `#[clap(...)]`
+/// attribute names in code rather than in a string: `value_parser = f`
+/// references the function clap calls to parse the value, and any other
+/// `key = expr` that is not a literal (`default_value_t = default()`) is
+/// walked as the expression it is.
+fn clap_references(visitor: &mut Calls<'_, '_>, attrs: &[syn::Attribute]) {
+    for attr in attrs {
+        if !["arg", "command", "clap"]
+            .iter()
+            .any(|name| attr.path().is_ident(name))
+        {
+            continue;
+        }
+        for (key, value) in clap_values(attr) {
+            match &value {
+                syn::Expr::Lit(_) => {}
+                syn::Expr::Path(path) if key == "value_parser" && path.qself.is_none() => {
+                    visitor.caller.function_reference(&path.path, attr.span());
+                }
+                _ => visitor.visit_expr(&value),
+            }
+        }
     }
 }

@@ -7,11 +7,11 @@ use syn::spanned::Spanned;
 use syn::visit::Visit;
 
 use super::bindings::cfg_alternatives;
-use super::calls::{clap_values, Caller};
+use super::calls::Caller;
 use super::declarations::ClosureInputs;
 use super::expressions::{dispatch, strip_place};
 use super::locals::Bindings;
-use super::macros::{macro_expressions, matches_parts, select_arms, token_calls};
+use super::macros::{macro_expressions, matches_parts, select_arms};
 use super::receivers::{Scope, Values};
 use super::router_calls::{mount_router, read_route, route_prefix};
 use super::state::Walk;
@@ -164,7 +164,7 @@ impl syn::visit::Visit<'_> for Calls<'_, '_> {
             return;
         }
         if !self.visit_macro_tokens(node.tokens.clone()) {
-            self.visit_token_calls(node.tokens.clone());
+            self.caller.visit_token_calls(node.tokens.clone());
         }
     }
 
@@ -460,31 +460,6 @@ impl<'a, 'b> Calls<'a, 'b> {
         }
     }
 
-    /// What a clap `#[arg(...)]`, `#[command(...)]` or `#[clap(...)]`
-    /// attribute names in code rather than in a string: `value_parser = f`
-    /// references the function clap calls to parse the value, and any other
-    /// `key = expr` that is not a literal (`default_value_t = default()`) is
-    /// walked as the expression it is.
-    pub(super) fn clap_references(&mut self, attrs: &[syn::Attribute]) {
-        for attr in attrs {
-            if !["arg", "command", "clap"]
-                .iter()
-                .any(|name| attr.path().is_ident(name))
-            {
-                continue;
-            }
-            for (key, value) in clap_values(attr) {
-                match &value {
-                    syn::Expr::Lit(_) => {}
-                    syn::Expr::Path(path) if key == "value_parser" && path.qself.is_none() => {
-                        self.caller.function_reference(&path.path, attr.span());
-                    }
-                    _ => self.visit_expr(&value),
-                }
-            }
-        }
-    }
-
     /// Walk a macro body as expressions, as far as it is made of them (see
     /// [`macro_expressions`]), returning whether all of it was.
     fn visit_macro_tokens(&mut self, tokens: proc_macro2::TokenStream) -> bool {
@@ -540,22 +515,6 @@ impl<'a, 'b> Calls<'a, 'b> {
             self.bindings.receivers = saved;
         }
         true
-    }
-
-    /// Record a `possible` call to every path `tokens` write as one: a
-    /// path of identifiers followed by a parenthesised group, at any depth,
-    /// that is not a declaration (`fn f(`), a method call (`.f(`), a macro
-    /// invocation (`f!(`), a macro metavariable (`$f(`) or a keyword
-    /// (`if (`). `$crate::` is this crate. Read from tokens no parse turned
-    /// into code, so none of it is certain.
-    pub(super) fn visit_token_calls(&mut self, tokens: proc_macro2::TokenStream) {
-        let mut calls = Vec::new();
-        token_calls(tokens, &mut calls);
-        self.caller.walk.facts.enter_possible_scope();
-        for (path, span) in calls {
-            self.caller.visit_call(&path, span);
-        }
-        self.caller.walk.facts.exit_possible_scope();
     }
 }
 

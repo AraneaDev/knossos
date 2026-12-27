@@ -134,7 +134,7 @@ impl Names<'_> {
     /// [`Names::path_target`] and ignore the flag. A `calls` edge cannot: its
     /// target reaches the reconciler as-is, and an unconfirmed target that names
     /// nothing becomes a fabricated external node. See
-    /// [`super::calls::Caller::visit_call`](super::calls::Caller::visit_call).
+    /// [`Caller::visit_call`](super::calls::Caller::visit_call).
     ///
     /// A path a visible `use` re-exports (`crate::visit::go` under `pub use
     /// cfg::go;`) names the item it imports, which is where the graph

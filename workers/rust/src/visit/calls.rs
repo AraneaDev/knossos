@@ -9,6 +9,7 @@
 
 use syn::spanned::Spanned;
 
+use super::macros::token_calls;
 use super::state::Walk;
 use super::uses::import;
 use crate::facts::reference;
@@ -34,7 +35,7 @@ pub(super) struct Caller<'a, 'b> {
 impl Caller<'_, '_> {
     /// Resolve and emit a call, deferring the ones that need confirming.
     ///
-    /// A callee path resolves through [`super::paths::Names::resolve_path`] like every other
+    /// A callee path resolves through [`Names::resolve_path`] like every other
     /// path this worker sees. What the flag it returns decides is whether the
     /// resulting edge can be trusted on the spot.
     ///
@@ -46,7 +47,7 @@ impl Caller<'_, '_> {
     /// Everything else must be confirmed against this file's declarations
     /// first. That is a path whose head is neither rooted nor imported, and a
     /// single-segment callee, which `syn` can render as a rooted path without
-    /// it naming one (see [`super::paths::Names::resolve_path`]). Rust makes an unrooted head
+    /// it naming one (see [`Names::resolve_path`]). Rust makes an unrooted head
     /// legal in exactly two ways: the name was imported, or it is declared in
     /// this same file. Nothing else is callable that way. So such a target is
     /// real only when it lands on a declaration this contribution makes, which
@@ -88,7 +89,7 @@ impl Caller<'_, '_> {
     /// another crate stays an ordinary edge, its external node the
     /// dependency's symbol.
     ///
-    /// [`super::paths::Names::resolve_path`]: super::state::Walk::resolve_path
+    /// [`Names::resolve_path`]: super::paths::Names::resolve_path
     /// [`Walk::walk_mod`]: super::state::Walk::walk_mod
     /// [`Facts::conditional_edge`]: crate::facts::Facts::conditional_edge
     pub(super) fn visit_call(&mut self, path: &syn::Path, span: proc_macro2::Span) {
@@ -106,6 +107,22 @@ impl Caller<'_, '_> {
             };
             self.call_target(&target, unconfirmed, span);
         }
+    }
+
+    /// Record a `possible` call to every path `tokens` write as one: a
+    /// path of identifiers followed by a parenthesised group, at any depth,
+    /// that is not a declaration (`fn f(`), a method call (`.f(`), a macro
+    /// invocation (`f!(`), a macro metavariable (`$f(`) or a keyword
+    /// (`if (`). `$crate::` is this crate. Read from tokens no parse turned
+    /// into code, so none of it is certain.
+    pub(super) fn visit_token_calls(&mut self, tokens: proc_macro2::TokenStream) {
+        let mut calls = Vec::new();
+        token_calls(tokens, &mut calls);
+        self.walk.facts.enter_possible_scope();
+        for (path, span) in calls {
+            self.visit_call(&path, span);
+        }
+        self.walk.facts.exit_possible_scope();
     }
 
     /// Emit the `calls` edge to one target [`Caller::visit_call`] resolved.
