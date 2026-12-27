@@ -31,6 +31,7 @@ mod item_types;
 mod labels;
 mod launches;
 mod macros;
+mod members;
 mod optional_fields;
 mod paths;
 mod placement;
@@ -63,7 +64,9 @@ use exports::Exports;
 use generated::collect_generated_mocks;
 pub use generated::generated_mocks;
 pub use generated_mock::{GeneratedMock, AUTOMOCK, MOCK_MACRO};
+use item_types::{collect_implemented_types, collect_type_aliases};
 use labels::{path_label, type_label};
+use members::Members;
 use paths::Names;
 #[cfg(doc)]
 use placement::mod_child;
@@ -72,6 +75,7 @@ use project::Project;
 use routes::Routes;
 pub(crate) use scope::FileScope;
 use state::Walk;
+use types::Types;
 use uses::UseReader;
 
 /// Walk every item in a parsed file, attributing each to `module`, and
@@ -101,17 +105,21 @@ pub fn walk(
         declaration_paths(module, &file.items),
     );
     let placed = UseReader::read_file(facts, &mut names, &mut Exports::default(), &file.items);
-    let mut walker = Walk::new(facts, names, frameworks);
-    walker.collect_implemented_types(module, &file.items);
-    walker.names.resolve_globs(walker.facts);
-    walker.collect_type_aliases(module, &file.items);
-    walker.collect_struct_fields(module, &file.items);
-    walker.collect_function_returns(module, &file.items);
+    let mut walker = Walk::new(facts, Types::new(names), frameworks);
+    collect_implemented_types(&mut walker.types, module, &file.items);
+    walker.types.names.resolve_globs(walker.facts);
+    collect_type_aliases(&mut walker.types, module, &file.items);
+    walker
+        .members
+        .collect_struct_fields(&mut walker.types, module, &file.items);
+    walker
+        .members
+        .collect_function_returns(&mut walker.types, module, &file.items);
     walker.walk_items(module, "module", &file.items);
     field_facts::attach(walker.facts, module, &file.items);
     walker.routes.flush(walker.facts);
     walker.flush_trait_impls();
-    let scope = walker.names.take_scope();
+    let scope = walker.types.names.take_scope();
     facts.exit_support_scope(file_support);
     facts.exit_cfg_scope(file_gate);
     if file_is_test {
@@ -139,18 +147,22 @@ pub fn index_facts(relative: &str, module: &str, items: &[Item], layout: &Layout
     );
     let mut exports = Exports::default();
     UseReader::read_file(&mut facts, &mut names, &mut exports, items);
-    let mut walker = Walk::new(&mut facts, names, &[]);
-    walker.collect_implemented_types(module, items);
+    let mut walker = Walk::new(&mut facts, Types::new(names), &[]);
+    collect_implemented_types(&mut walker.types, module, items);
     // The glob sources a field type may come through, as this file alone
     // places them; which one provides a name is asked at lookup.
-    walker.names.resolve_globs(walker.facts);
-    walker.collect_type_aliases(module, items);
-    walker.collect_struct_fields(module, items);
-    walker.collect_function_returns(module, items);
+    walker.types.names.resolve_globs(walker.facts);
+    collect_type_aliases(&mut walker.types, module, items);
+    walker
+        .members
+        .collect_struct_fields(&mut walker.types, module, items);
+    walker
+        .members
+        .collect_function_returns(&mut walker.types, module, items);
 
     // Each module-level alias, as this file's own imports resolve the type
     // it names; an impl's associated type is only ever named from its impl.
-    let aliases = std::mem::take(&mut walker.type_aliases);
+    let aliases = std::mem::take(&mut walker.types.type_aliases);
 
     let mut impl_methods = BTreeSet::new();
     let mut gated_impl_methods = BTreeSet::new();
@@ -162,10 +174,17 @@ pub fn index_facts(relative: &str, module: &str, items: &[Item], layout: &Layout
         &mut gated_impl_methods,
     );
     let mut generated_mocks = BTreeMap::new();
-    collect_generated_mocks(&walker.names, module, items, false, &mut generated_mocks);
+    collect_generated_mocks(
+        &walker.types.names,
+        module,
+        items,
+        false,
+        &mut generated_mocks,
+    );
     let mut globs = GlobImports::new();
-    for (container, source) in std::mem::take(&mut walker.names.globs) {
+    for (container, source) in std::mem::take(&mut walker.types.names.globs) {
         let private = walker
+            .types
             .names
             .private_globs
             .contains(&(container.clone(), source.clone()));
@@ -180,12 +199,12 @@ pub fn index_facts(relative: &str, module: &str, items: &[Item], layout: &Layout
         impl_methods,
         gated_impl_methods,
         private_exports: exports.only_private(),
-        value_exports: std::mem::take(&mut walker.names.value_exports),
+        value_exports: std::mem::take(&mut walker.types.names.value_exports),
         export_alternatives: exports.take_alternatives(),
         exports: exports.bound,
-        fields: std::mem::take(&mut walker.struct_fields),
-        returns: std::mem::take(&mut walker.function_returns),
-        closures: std::mem::take(&mut walker.function_closures),
+        fields: std::mem::take(&mut walker.members.fields),
+        returns: std::mem::take(&mut walker.members.returns),
+        closures: std::mem::take(&mut walker.members.closures),
         aliases,
         globs,
         generated_mocks,
@@ -235,20 +254,15 @@ pub struct IndexFacts {
 impl<'a> Walk<'a> {
     /// A walk of a file whose `use` items are read, with nothing of its
     /// items collected yet.
-    fn new(facts: &'a mut Facts, names: Names<'a>, frameworks: &'a [String]) -> Self {
+    fn new(facts: &'a mut Facts, types: Types<'a>, frameworks: &'a [String]) -> Self {
         Walk {
             facts,
-            names,
-            type_params: BTreeMap::new(),
+            types,
+            members: Members::default(),
             current_impl_self: None,
             impl_segment: None,
             routes: Routes::new(frameworks),
-            struct_fields: BTreeMap::new(),
-            function_returns: BTreeMap::new(),
-            function_closures: BTreeMap::new(),
-            implemented_types: BTreeSet::new(),
             trait_impls: Vec::new(),
-            type_aliases: BTreeMap::new(),
         }
     }
 }
@@ -381,7 +395,7 @@ impl Walk<'_> {
         // A crate-root `fn main` is what the runtime invokes — nothing
         // calls or imports it, so without the executable mark the
         // whole entry point reads as dead code.
-        if container == self.names.project.module && name == "main" {
+        if container == self.types.names.project.module && name == "main" {
             self.facts.mark_executable();
             // Only this one is what a Cargo example, test or bench runs: a
             // `main` in an inline `mod` is an ordinary function.
@@ -396,11 +410,12 @@ impl Walk<'_> {
         }
         self.routes
             .read_attributes(self.facts, &canonical, &node.attrs);
-        let outer = self.enter_type_params(&node.sig.generics);
+        let outer = self.types.enter_type_params(&node.sig.generics);
         // The declared return type, which a call on the result resolves
         // through in the core (`method_of_return`), as a method's does.
         if let syn::ReturnType::Type(_, returned) = &node.sig.output {
             if let Some(returned) = self
+                .types
                 .receiver_type(container, returned)
                 .and_then(|returned| types::class_of(&returned).map(str::to_owned))
             {
@@ -418,7 +433,7 @@ impl Walk<'_> {
             &node.sig,
             &node.block,
         );
-        self.type_params = outer;
+        self.types.type_params = outer;
         if is_test {
             self.facts.exit_test_scope();
         }
@@ -447,7 +462,7 @@ impl Walk<'_> {
         // a lifetime bound (`trait Named: 'static`) names no node.
         for supertrait in &node.supertraits {
             if let syn::TypeParamBound::Trait(bound) = supertrait {
-                if let Some(target) = self.names.path_target(container, &bound.path) {
+                if let Some(target) = self.types.names.path_target(container, &bound.path) {
                     self.facts.edge(
                         "extends",
                         &reference("interface", &canonical),
@@ -458,7 +473,7 @@ impl Walk<'_> {
                 }
             }
         }
-        let outer = self.enter_type_params(&node.generics);
+        let outer = self.types.enter_type_params(&node.generics);
         for member in &node.items {
             if let TraitItem::Fn(method) = member {
                 // A trait method with no default body has no block to
@@ -476,7 +491,7 @@ impl Walk<'_> {
                 );
             }
         }
-        self.type_params = outer;
+        self.types.type_params = outer;
     }
 
     /// Walk one `mod` item.
@@ -497,7 +512,7 @@ impl Walk<'_> {
         node: &syn::ItemMod,
         span: proc_macro2::Span,
     ) {
-        let (canonical, _) = self.names.project.child(container, node);
+        let (canonical, _) = self.types.names.project.child(container, node);
         // The whole subtree compiles only under cfg(test), so the mark covers
         // the module node and every item it holds, helpers included.
         let is_test = is_cfg_test(&node.attrs);

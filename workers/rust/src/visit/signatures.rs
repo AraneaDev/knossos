@@ -251,7 +251,7 @@ impl super::Walk<'_> {
         if !self.trait_impls.is_empty() {
             let impls = std::mem::take(&mut self.trait_impls);
             self.facts.node_attribute(
-                &self.names.project.module,
+                &self.types.names.project.module,
                 "trait_impls",
                 Value::Array(impls),
             );

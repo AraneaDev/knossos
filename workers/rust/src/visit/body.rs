@@ -124,7 +124,12 @@ impl syn::visit::Visit<'_> for Calls<'_, '_> {
     }
 
     fn visit_expr_struct(&mut self, node: &syn::ExprStruct) {
-        for (target, unconfirmed) in self.walk.names.resolve_paths(&self.container, &node.path) {
+        for (target, unconfirmed) in self
+            .walk
+            .types
+            .names
+            .resolve_paths(&self.container, &node.path)
+        {
             let endpoint = reference("class", &target);
             if unconfirmed {
                 self.walk.facts.conditional_edge(
@@ -239,7 +244,7 @@ impl syn::visit::Visit<'_> for Calls<'_, '_> {
             }
         };
         let stated = match annotation {
-            Some(ty) => self.walk.receiver_type(&self.container, ty),
+            Some(ty) => self.walk.types.receiver_type(&self.container, ty),
             None => node
                 .init
                 .as_ref()
@@ -277,12 +282,13 @@ impl syn::visit::Visit<'_> for Calls<'_, '_> {
         // A `let` in a block, a loop body or an `unsafe` block ends with it,
         // and so does what a `use` in it imports.
         let saved = self.receivers.clone();
-        let outer = self
-            .walk
-            .names
-            .enter_block_uses(self.walk.facts, &self.container, &node.stmts);
+        let outer =
+            self.walk
+                .types
+                .names
+                .enter_block_uses(self.walk.facts, &self.container, &node.stmts);
         self.visit_statements(&node.stmts);
-        self.walk.names.leave_block_uses(outer);
+        self.walk.types.names.leave_block_uses(outer);
         self.receivers = saved;
     }
 
@@ -373,8 +379,13 @@ impl Walk<'_> {
         signature: &syn::Signature,
         block: &syn::Block,
     ) {
-        let receivers = self.signature_receivers(container, signature);
-        let receiver_arguments = self.signature_arguments(container, signature, &receivers);
+        let receivers = self.types.signature_receivers(container, signature);
+        let receiver_arguments = self.types.signature_arguments(
+            container,
+            signature,
+            &receivers,
+            self.current_impl_self.as_ref(),
+        );
         let mut visitor = Calls {
             walk: self,
             enclosing: enclosing.to_owned(),
@@ -392,10 +403,11 @@ impl Walk<'_> {
         let outer =
             visitor
                 .walk
+                .types
                 .names
                 .enter_block_uses(visitor.walk.facts, container, &block.stmts);
         visitor.visit_statements(&block.stmts);
-        visitor.walk.names.leave_block_uses(outer);
+        visitor.walk.types.names.leave_block_uses(outer);
     }
 
     /// Walk what a type declaration names outside any body: its fields'

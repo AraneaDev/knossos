@@ -61,15 +61,15 @@ impl Walk<'_> {
         container: &str,
         node: &syn::ItemImpl,
     ) -> Option<String> {
-        let target = self.type_path(container, &node.self_ty)?;
-        if !self.names.project.in_project(&target) {
+        let target = self.types.type_path(container, &node.self_ty)?;
+        if !self.types.names.project.in_project(&target) {
             return None;
         }
         if node.trait_.is_some() {
             if let Type::Path(path) = node.self_ty.as_ref() {
                 if path.path.segments.len() == 1
                     && is_standard_type(&ident_name(&path.path.segments[0].ident))
-                    && self.stated_type(container, &path.path).is_none()
+                    && self.types.stated_type(container, &path.path).is_none()
                 {
                     return None;
                 }
@@ -100,13 +100,13 @@ impl Walk<'_> {
         };
         let alternatives = head
             .as_deref()
-            .map(|head| self.names.aliases.alternatives(head))
+            .map(|head| self.types.names.aliases.alternatives(head))
             .unwrap_or_default();
         if let (Some(head), false) = (head, alternatives.is_empty()) {
             for alternative in alternatives {
-                self.names.aliases.choose(&head, &alternative);
+                self.types.names.aliases.choose(&head, &alternative);
                 self.walk_impl_block(container, container_kind, node, span);
-                self.names.aliases.unchoose();
+                self.types.names.aliases.unchoose();
             }
             return;
         }
@@ -136,16 +136,16 @@ impl Walk<'_> {
         // index cannot place stays unvouched and the edges ride out
         // the old drop, because a `contains` edge whose source names
         // nothing would make reconciliation throw.
-        if self.names.project.declarations.get(&target).copied() == Some(1) {
+        if self.types.names.project.declarations.get(&target).copied() == Some(1) {
             self.facts
                 .external_unless_declared(&reference("class", &target));
         }
-        let old_target = self.names.self_type.replace(target.clone());
+        let old_target = self.types.names.self_type.replace(target.clone());
         let old_self = self.current_impl_self.replace((*node.self_ty).clone());
         self.record_associated_types(container, &target, node);
         self.record_implements(container, &target, node, span);
         self.walk_impl_methods(container, &target, node);
-        self.names.self_type = old_target;
+        self.types.names.self_type = old_target;
         self.current_impl_self = old_self;
     }
 
@@ -166,7 +166,7 @@ impl Walk<'_> {
         node: &syn::ItemImpl,
         span: proc_macro2::Span,
     ) -> Option<String> {
-        let target = match (self.type_path(container, &node.self_ty), &node.trait_) {
+        let target = match (self.types.type_path(container, &node.self_ty), &node.trait_) {
             (Some(target), _) => target,
             // `impl<M: Matcher> Matcher for &M`: a blanket impl over a type
             // parameter, or a reference or tuple, names no type to attach to.
@@ -187,12 +187,12 @@ impl Walk<'_> {
         // scope declares or imports (`impl PartialEq<u8> for String`,
         // `impl Shout for str`), which the enclosing-module guess would
         // otherwise make a type of this module.
-        let root = self.names.project.crate_root().to_owned();
+        let root = self.types.names.project.crate_root().to_owned();
         let unplaced = match node.self_ty.as_ref() {
             Type::Path(path) if path.qself.is_none() && path.path.leading_colon.is_none() => {
                 path.path.segments.len() == 1
                     && is_standard_type(&ident_name(&path.path.segments[0].ident))
-                    && self.stated_type(container, &path.path).is_none()
+                    && self.types.stated_type(container, &path.path).is_none()
             }
             _ => false,
         };
@@ -247,8 +247,8 @@ impl Walk<'_> {
     ) {
         for member in &node.items {
             if let ImplItem::Type(associated) = member {
-                if let Some(named) = self.receiver_type(container, &associated.ty) {
-                    self.type_aliases.insert(
+                if let Some(named) = self.types.receiver_type(container, &associated.ty) {
+                    self.types.type_aliases.insert(
                         format!("{target}::{}", ident_name(&associated.ident)),
                         named,
                     );
@@ -270,7 +270,7 @@ impl Walk<'_> {
         span: proc_macro2::Span,
     ) {
         if let Some((trait_path, _)) = &node.trait_ {
-            if let Some(interface) = self.names.path_target(container, trait_path) {
+            if let Some(interface) = self.types.names.path_target(container, trait_path) {
                 self.facts.edge(
                     "implements",
                     &reference("class", target),
@@ -307,7 +307,7 @@ impl Walk<'_> {
         // in Rust has to.
         let exported_impl = node.attrs.iter().any(is_wasm_bindgen);
         self.note_trait_impl(target, node);
-        let outer = self.enter_type_params(&node.generics);
+        let outer = self.types.enter_type_params(&node.generics);
         // A block `impl_target` declared for a trait impl with no project
         // type (`<impl Matcher for &M>`) already names the impl.
         let outer_segment = self.impl_segment.take();
@@ -335,6 +335,7 @@ impl Walk<'_> {
                         // Speculative: `String` or `Vec<T>` names nothing here.
                         if let syn::ReturnType::Type(_, returned) = &method.sig.output {
                             if let Some(returned) = this
+                                .types
                                 .receiver_type(container, returned)
                                 .and_then(|returned| types::class_of(&returned).map(str::to_owned))
                             {
@@ -372,7 +373,7 @@ impl Walk<'_> {
             }
         }
         self.impl_segment = outer_segment;
-        self.type_params = outer;
+        self.types.type_params = outer;
     }
 
     /// Declare one trait or impl method under `owner` and walk its body, when
@@ -419,7 +420,7 @@ impl Walk<'_> {
             None => self.declare(owner, owner_kind, &name, "method", span),
         };
         self.record_signature(&method_canonical, signature, visibility);
-        let outer = self.enter_type_params(&signature.generics);
+        let outer = self.types.enter_type_params(&signature.generics);
         annotate(self, &method_canonical);
         if let Some(block) = block {
             self.walk_body(
@@ -429,7 +430,7 @@ impl Walk<'_> {
                 block,
             );
         }
-        self.type_params = outer;
+        self.types.type_params = outer;
         self.facts.exit_support_scope(support);
         self.facts.exit_cfg_scope(gated);
         self.facts.exit_test_scope_if(is_test);

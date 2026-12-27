@@ -7,21 +7,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::declarations::FieldType;
-use super::paths::Names;
+use super::members::Members;
 use super::routes::Routes;
+use super::types::Types;
 use crate::facts::Facts;
 
 /// A walk in progress: the facts being built plus the names in scope.
 pub(super) struct Walk<'a> {
     /// Where facts accumulate.
     pub(super) facts: &'a mut Facts,
-    /// The generic type parameters in scope (`T` of `impl<T>`, `fn f<T>`,
-    /// `struct S<T>`), which shadow any type of that name, each with the
-    /// trait bounds it is declared with, inline or in a `where` clause. A
-    /// receiver of one holds some type of its bound: a method called on it
-    /// is the trait's (see [`Walk::stated_type`](super::types)).
-    pub(super) type_params: BTreeMap<String, Vec<syn::Path>>,
     /// The current impl block's self type as written, whose type arguments
     /// a field declared as one of the type's parameters takes.
     pub(super) current_impl_self: Option<syn::Type>,
@@ -30,34 +24,15 @@ pub(super) struct Walk<'a> {
     /// walked: a trait's method is another item than an inherent method of
     /// the same name, and two traits' methods of one name are two items.
     pub(super) impl_segment: Option<String>,
-    /// What every name written in the file means.
-    pub(super) names: Names<'a>,
+    /// What the types written in the file name.
+    pub(super) types: Types<'a>,
+    /// What its fields and functions state.
+    pub(super) members: Members,
     /// The routes found along the way.
     pub(super) routes: Routes<'a>,
-    /// The field types of each struct this file declares, by struct then
-    /// field name, so `self.walk.facts.edge()` resolves through the fields.
-    pub(super) struct_fields: BTreeMap<String, BTreeMap<String, FieldType>>,
-    /// The type each function and method this file declares returns, as
-    /// [`Walk::receiver_type`] states it, by canonical path: what a binding
-    /// of a call's result holds (`let trie = sample_trie();`).
-    pub(super) function_returns: super::declarations::FunctionReturns,
-    /// The closure parameters of each function and method this file
-    /// declares, by canonical path: what a closure handed to one is called
-    /// with (see [`FunctionClosures`](super::declarations::FunctionClosures)).
-    pub(super) function_closures: super::declarations::FunctionClosures,
-    /// The types this file's inherent `impl` blocks are for, which places a
-    /// type a macro declares (`named_enum!(ErrorCode { .. })` beside `impl
-    /// ErrorCode { .. }`) where the declarations do not.
-    pub(super) implemented_types: BTreeSet<String>,
     /// The trait impls of the file, in source order, each
     /// `{type, trait, …}` as [`Walk::note_trait_impl`] records it.
     pub(super) trait_impls: Vec<serde_json::Value>,
-    /// The type each alias this file declares names, resolved as the file's
-    /// imports place it, by the alias's canonical path: `type Alias = Policy;`
-    /// in a module, and an impl's associated type, `type Out = Engine;`,
-    /// under the impl's type. A receiver typed by the alias is typed by what
-    /// it names.
-    pub(super) type_aliases: BTreeMap<String, String>,
 }
 
 /// A `syn` visitor that emits a `calls` edge for every resolvable call

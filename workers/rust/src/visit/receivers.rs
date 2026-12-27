@@ -39,12 +39,19 @@ impl Calls<'_, '_> {
             // A field access derefs a smart pointer to what it holds.
             let owner = self.receiver_owner(&field.base)?;
             let member = ident_name(name);
-            if let Some(stated) = self.walk.field_type(pointee_of(&owner), &member) {
+            if let Some(stated) =
+                self.walk
+                    .members
+                    .field_type(&self.walk.types, pointee_of(&owner), &member)
+            {
                 return Some(stated);
             }
             // `self.environment` declared `&'a mut E`: what the receiver's
             // type argument for `E` is (`impl<E: Environment> Context<'_, E>`).
-            let position = self.walk.field_param(pointee_of(&owner), &member)?;
+            let position =
+                self.walk
+                    .members
+                    .field_param(&self.walk.types, pointee_of(&owner), &member)?;
             let base = receiver_name(&field.base)?;
             let (typed, arguments) = self.receiver_arguments.get(&base)?;
             return if *typed == owner {
@@ -64,7 +71,7 @@ impl Calls<'_, '_> {
         let mut owner = path.path.clone();
         owner.segments.pop();
         owner.segments.pop_punct();
-        self.walk.stated_type(&self.container, &owner)
+        self.walk.types.stated_type(&self.container, &owner)
     }
 
     /// The type a `let` initializer gives its binding, when the source
@@ -130,12 +137,12 @@ impl Calls<'_, '_> {
             _ => {}
         }
         if let Some(callee) = self.returning_call(expression) {
-            if let Some(returned) = self.walk.returned_type(&callee) {
+            if let Some(returned) = self.walk.members.returned_type(&self.walk.types, &callee) {
                 return Some(returned);
             }
         }
         match constructed_type(expression) {
-            Some(path) => self.walk.stated_type(&self.container, &path),
+            Some(path) => self.walk.types.stated_type(&self.container, &path),
             None if is_place(expression) => self.receiver_owner(expression),
             None => None,
         }
@@ -165,12 +172,12 @@ impl Calls<'_, '_> {
             let mut owner = path.clone();
             owner.segments.pop();
             owner.segments.pop_punct();
-            return self.walk.stated_type(&self.container, &owner);
+            return self.walk.types.stated_type(&self.container, &owner);
         }
-        match self.walk.names.resolve_path(&self.container, path)? {
-            (target, false) => self.walk.returned_type(&target),
-            (target, true) if self.walk.names.own_declarations.contains(&target) => {
-                self.walk.returned_type(&target)
+        match self.walk.types.names.resolve_path(&self.container, path)? {
+            (target, false) => self.walk.members.returned_type(&self.walk.types, &target),
+            (target, true) if self.walk.types.names.own_declarations.contains(&target) => {
+                self.walk.members.returned_type(&self.walk.types, &target)
             }
             _ => None,
         }
@@ -372,11 +379,16 @@ impl Calls<'_, '_> {
         if path.qself.is_some() {
             return None;
         }
-        match self.walk.names.resolve_path(&self.container, &path.path) {
+        match self
+            .walk
+            .types
+            .names
+            .resolve_path(&self.container, &path.path)
+        {
             Some((target, false)) => Some(target),
             Some((target, true))
                 if path.path.segments.len() == 1
-                    && self.walk.names.own_declarations.contains(&target) =>
+                    && self.walk.types.names.own_declarations.contains(&target) =>
             {
                 Some(target)
             }

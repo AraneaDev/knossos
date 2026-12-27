@@ -42,10 +42,14 @@ impl Calls<'_, '_> {
         for field in &pattern.fields {
             let stated = match (&owner, &field.member) {
                 (Some(owner), syn::Member::Named(member)) => {
-                    self.walk.field_type(owner, &ident_name(member))
+                    self.walk
+                        .members
+                        .field_type(&self.walk.types, owner, &ident_name(member))
                 }
                 (Some(owner), syn::Member::Unnamed(index)) => {
-                    self.walk.field_type(owner, &index.index.to_string())
+                    self.walk
+                        .members
+                        .field_type(&self.walk.types, owner, &index.index.to_string())
                 }
                 _ => None,
             };
@@ -79,9 +83,11 @@ impl Calls<'_, '_> {
         }
         let owner = self.pattern_owner(pattern.qself.as_ref(), &pattern.path);
         for (position, element) in pattern.elems.iter().enumerate() {
-            let stated = owner
-                .as_ref()
-                .and_then(|owner| self.walk.field_type(owner, &position.to_string()));
+            let stated = owner.as_ref().and_then(|owner| {
+                self.walk
+                    .members
+                    .field_type(&self.walk.types, owner, &position.to_string())
+            });
             self.bind_against(element, stated);
         }
     }
@@ -96,6 +102,7 @@ impl Calls<'_, '_> {
             return None;
         }
         self.walk
+            .types
             .names
             .resolve_path(&self.container, path)
             .map(|(target, _)| target)
@@ -150,7 +157,7 @@ impl Calls<'_, '_> {
                 }
             }
             syn::Pat::Type(typed) => {
-                let stated = self.walk.receiver_type(&self.container, &typed.ty);
+                let stated = self.walk.types.receiver_type(&self.container, &typed.ty);
                 self.bind_against(&typed.pat, stated);
             }
             syn::Pat::Struct(inner) => self.bind_struct(inner),

@@ -58,6 +58,7 @@ impl Calls<'_, '_> {
         let router = Some(self.enclosing.clone());
         let Some(path) = path_of(handler).and_then(|path| {
             self.walk
+                .types
                 .names
                 .resolve_path(&self.container, path)
                 .map(|(target, unconfirmed)| RouteCandidate {
@@ -275,7 +276,7 @@ impl Calls<'_, '_> {
             return;
         };
         let Some((target, unconfirmed)) = path_of(&call.func)
-            .and_then(|path| self.walk.names.resolve_path(&self.container, path))
+            .and_then(|path| self.walk.types.names.resolve_path(&self.container, path))
         else {
             return;
         };

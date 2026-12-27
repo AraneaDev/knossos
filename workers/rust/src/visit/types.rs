@@ -5,77 +5,47 @@
 
 use syn::Type;
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use super::declarations::FieldType;
-use super::project::Globbed;
-use super::state::Walk;
+use super::paths::Names;
 use crate::resolve::{ident_name, is_primitive};
 
-impl Walk<'_> {
-    /// The declared type of `owner`'s field `field`: from this file when it
-    /// declares the struct, else from the declaration index, which holds
-    /// what the declaring file's own imports resolved it to. A type that
-    /// file names only through its glob imports is resolved here, through
-    /// the whole index (see [`Walk::through_globs`]).
-    pub(super) fn field_type(&self, owner: &str, field: &str) -> Option<String> {
-        let (declared, local) = match self.struct_fields.get(owner) {
-            Some(fields) => (fields.get(field)?.clone(), true),
-            None => (
-                self.names.project.declarations.field_type(owner, field)?,
-                false,
-            ),
-        };
-        match declared {
-            FieldType::Resolved(target) if local => Some(target),
-            FieldType::Resolved(declared) => {
-                let (marks, held) = split_marks(&declared);
-                // A tuple's elements are not placed one by one: it stays in
-                // the file that declares it.
-                if held.starts_with(TUPLE_OPEN) {
-                    return None;
-                }
-                let placed: Option<Vec<String>> = held
-                    .split(ALTERNATIVE_MARK)
-                    .map(|held| {
-                        self.names
-                            .project
-                            .renamed(held.to_owned())
-                            .map(|target| self.names.project.exported(target))
-                    })
-                    .collect();
-                placed.map(|targets| {
-                    format!("{marks}{}", targets.join(&ALTERNATIVE_MARK.to_string()))
-                })
-            }
-            FieldType::Globbed {
-                name,
-                marks,
-                sources,
-            } => match self.names.project.through_globs(
-                crate::resolve::parent_module(owner),
-                &sources,
-                &name,
-            ) {
-                Globbed::One(target) => Some(format!("{marks}{target}")),
-                Globbed::Absent | Globbed::Ambiguous => None,
-            },
-            FieldType::Param(_) => None,
+/// What the types written in one file name.
+pub(super) struct Types<'a> {
+    /// What the names in them mean.
+    pub(super) names: Names<'a>,
+    /// The generic type parameters in scope (`T` of `impl<T>`, `fn f<T>`,
+    /// `struct S<T>`), which shadow any type of that name, each with the
+    /// trait bounds it is declared with, inline or in a `where` clause. A
+    /// receiver of one holds some type of its bound: a method called on it
+    /// is the trait's (see [`Walk::stated_type`](super::types)).
+    pub(super) type_params: BTreeMap<String, Vec<syn::Path>>,
+    /// The type each alias this file declares names, resolved as the file's
+    /// imports place it, by the alias's canonical path: `type Alias = Policy;`
+    /// in a module, and an impl's associated type, `type Out = Engine;`,
+    /// under the impl's type. A receiver typed by the alias is typed by what
+    /// it names.
+    pub(super) type_aliases: BTreeMap<String, String>,
+    /// The types this file's inherent `impl` blocks are for, which places a
+    /// type a macro declares (`named_enum!(ErrorCode { .. })` beside `impl
+    /// ErrorCode { .. }`) where the declarations do not.
+    pub(super) implemented_types: BTreeSet<String>,
+}
+
+impl<'a> Types<'a> {
+    /// The types of a file no item of which is read yet.
+    pub(super) fn new(names: Names<'a>) -> Self {
+        Self {
+            names,
+            type_params: Default::default(),
+            type_aliases: Default::default(),
+            implemented_types: Default::default(),
         }
     }
+}
 
-    /// The position among `owner`'s type parameters of the one its field
-    /// `field` is declared as (see [`FieldType::Param`]), from this file or
-    /// the declaration index.
-    pub(super) fn field_param(&self, owner: &str, field: &str) -> Option<usize> {
-        let declared = match self.struct_fields.get(owner) {
-            Some(fields) => fields.get(field)?.clone(),
-            None => self.names.project.declarations.field_type(owner, field)?,
-        };
-        match declared {
-            FieldType::Param(position) => Some(position),
-            _ => None,
-        }
-    }
-
+impl Types<'_> {
     /// The type each type argument of a written type names (`Context<'_,
     /// D, F>` under `D: Driver` gives the driver trait, then None), seen
     /// through `&` and parentheses, as [`Walk::receiver_type`] states each.
@@ -100,35 +70,6 @@ impl Walk<'_> {
             }
             _ => Vec::new(),
         }
-    }
-
-    /// The type the function or method at `callee` returns: from this file
-    /// when it declares it, else from the declaration index, which holds
-    /// what the declaring file's own imports resolved it to. A path a `use`
-    /// re-exports (`report::open_existing` under `pub use store::open_existing;`)
-    /// is looked up where the item is declared.
-    pub(super) fn returned_type(&self, callee: &str) -> Option<String> {
-        // A path this file declares answers for itself, ambiguous or not:
-        // another file's return type at that path is not this one's.
-        if let Some(local) = self.function_returns.get(callee) {
-            return local.clone();
-        }
-        let declared = self
-            .names
-            .project
-            .declarations
-            .return_of(callee)
-            .or_else(|| {
-                let placed = self.names.project.exported(callee.to_owned());
-                if placed == callee {
-                    return None;
-                }
-                match self.function_returns.get(&placed) {
-                    Some(local) => local.clone(),
-                    None => self.names.project.declarations.return_of(&placed),
-                }
-            })?;
-        self.placed(&declared)
     }
 
     /// A type another file states, as the index holds it, placed where this
