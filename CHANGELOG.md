@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.5.3](https://github.com/AraneaDev/knossos/compare/v2.5.2...v2.5.3) (2026-12-27)
+
+
+### Fixes
+
+* correct the pane's counts and wording, and hint at a mistyped command ([#663](https://github.com/AraneaDev/knossos/issues/663)) ([24bd426](https://github.com/AraneaDev/knossos/commit/24bd4260215332348218d854ae9d0e95140f9674))
+
 ## [2.5.2](https://github.com/AraneaDev/knossos/compare/v2.5.1...v2.5.2) (2026-12-27)
 
 
