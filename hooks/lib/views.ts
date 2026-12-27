@@ -63,6 +63,8 @@ export type Openable = {
   fold?: string
   /** The opposite key `fold` replaces (a Notes boundary set open replaces the one that set it closed). */
   contrary?: string
+  /** A setting, or an entry of one (Config): `o` starts a change of it. */
+  change?: true
 }
 
 /**

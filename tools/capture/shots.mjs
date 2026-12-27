@@ -495,6 +495,10 @@ export const SHOTS = {
         press("9", String.raw`NOTES`),
         wait("notes", String.raw`[1-9][\d,]* notes?\b`),
     ]),
+    config: pane("config", [
+        press("0", String.raw`CONFIG`),
+        wait("config", String.raw`max_files`),
+    ]),
     finder: pane("finder", find(FIXTURE.hubLetters, "hub")),
     route: pane("route", [
         ...find(FIXTURE.routeFrom, "routeFrom"),

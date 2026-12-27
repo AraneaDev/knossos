@@ -132,7 +132,7 @@ function titleOf(section: Section, width: number): Segment[] {
 
 /** The cards that are panels: text, facts, bars. Every other card is a list on the bare ground, its rows striped. */
 const PANELS: ReadonlySet<string> = new Set([
-  'look', 'turn', 'session', 'composition', 'concentration', 'health', 'trend', 'flows', 'detail', 'notes', 'notes-detail', 'keys', 'branch', 'tests', 'history', 'marked',
+  'look', 'turn', 'session', 'composition', 'concentration', 'health', 'trend', 'flows', 'detail', 'notes', 'notes-detail', 'config-edit', 'config', 'config-detail', 'keys', 'branch', 'tests', 'history', 'marked',
 ])
 
 /** The colour of a panel's edge, or null for a card that is none. A card holding a grid of cells or a diff has no panel: each paints its own ground. */

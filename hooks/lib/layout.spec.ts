@@ -377,12 +377,12 @@ describe('paneRows', () => {
   it('shows the key help on request', () => {
     const rows = paneRows(input({ showKeys: true }), 60)
     // As many tabs as the pane has, and every key the Notes tab offers.
-    expect(textOf(rows)).toMatch(/1–9 +switch tabs \(or click one\)/)
+    expect(textOf(rows)).toMatch(/1–9 0 +switch tabs \(or click one\)/)
     expect(textOf(rows)).toMatch(/ v +on Notes: say a stale note of the model's/)
     expect(textOf(rows)).toMatch(/ q +ask Claude about the marked row/)
     // One key a line, the key in the accent; a long action wraps under its own column.
     const keyOf = (r: Row) => r.segments.find(seg => seg.color === 'suggestion')
-    expect(keyOf(row(rows, 'help-0')!)).toMatchObject({ text: '1–9    ', color: 'suggestion' })
+    expect(keyOf(row(rows, 'help-0')!)).toMatchObject({ text: '1–9 0  ', color: 'suggestion' })
     expect(rows.filter(r => r.key.includes('help-')).every(r => keyOf(r)?.text.length === 7)).toBe(true)
     expect(textOf(paneRows(input(), 60))).not.toContain('switch tabs')
   })
@@ -407,22 +407,23 @@ describe('paneRows', () => {
 
 describe('tabRows', () => {
   it('names every tab in full when it fits, the open one on the selection colour, and no digits on the bar', () => {
-    const [strip, ...rest] = tabRows('hubs', 100, true)
+    const [strip, ...rest] = tabRows('hubs', 104, true)
     expect(rest).toHaveLength(0)
-    expect(plainText(strip!)).toBe(' Overview    Hubs    Boundaries    Cycles    Issues    Changes    Branch    Churn    Notes ')
-    // A little narrower, one cell between the names.
-    expect(plainText(tabRows('hubs', 90, true)[0]!)).toBe(' Overview   Hubs   Boundaries   Cycles   Issues   Changes   Branch   Churn   Notes ')
+    expect(plainText(strip!)).toBe(' Overview    Hubs    Boundaries    Cycles    Issues    Changes    Branch    Churn    Notes    Config ')
+    // A little narrower, one cell between the names; then none, before any name goes.
+    expect(plainText(tabRows('hubs', 98, true)[0]!)).toBe(' Overview   Hubs   Boundaries   Cycles   Issues   Changes   Branch   Churn   Notes   Config ')
+    expect(plainText(tabRows('hubs', 84, true)[0]!)).toBe(' Overview  Hubs  Boundaries  Cycles  Issues  Changes  Branch  Churn  Notes  Config ')
     expect(strip!.segments.find(s => s.press?.id === 'tab:hubs')).toMatchObject({ text: ' Hubs ', bg: 'selected', color: 'suggestion', bold: true })
     expect(strip!.segments.find(s => s.press?.id === 'tab:overview')).toMatchObject({ text: ' Overview ', dim: true })
     expect(strip!.segments.find(s => s.press?.id === 'tab:overview')?.bg).toBeUndefined()
     // Counts ride on the name as superscript badges.
-    expect(plainText(tabRows('hubs', 100, true, { issues: '⁴', changes: '¹²' })[0]!)).toContain(' Issues⁴    Changes¹² ')
+    expect(plainText(tabRows('hubs', 108, true, { issues: '⁴', changes: '¹²' })[0]!)).toContain(' Issues⁴    Changes¹² ')
   })
   it('names the open tab and gives the others their digit where the names do not fit, and always when narrow', () => {
-    expect(plainText(tabRows('overview', 50, true)[0]!)).toBe(' Overview    2    3    4    5    6    7    8    9 ')
-    expect(plainText(tabRows('overview', 34, true)[0]!)).toBe(' Overview  2  3  4  5  6  7  8  9 ')
-    expect(plainText(tabRows('boundaries', 120, true, { issues: '⁴', changes: '⁸' }, true)[0]!)).toBe(' 1    2    Boundaries    4    5⁴    6⁸    7    8    9 ')
-    expect(plainText(tabRows('changes', 36, true, { changes: '¹²' })[0]!)).toBe(' 1  2  3  4  5  Changes¹²  7  8  9 ')
+    expect(plainText(tabRows('overview', 56, true)[0]!)).toBe(' Overview    2    3    4    5    6    7    8    9    0 ')
+    expect(plainText(tabRows('overview', 37, true)[0]!)).toBe(' Overview  2  3  4  5  6  7  8  9  0 ')
+    expect(plainText(tabRows('boundaries', 120, true, { issues: '⁴', changes: '⁸' }, true)[0]!)).toBe(' 1    2    Boundaries    4    5⁴    6⁸    7    8    9    0 ')
+    expect(plainText(tabRows('changes', 39, true, { changes: '¹²' })[0]!)).toBe(' 1  2  3  4  5  Changes¹²  7  8  9  0 ')
     // Never an abbreviation: a pane too narrow even for that keeps the digits alone.
     expect(plainText(tabRows('boundaries', 20, true)[0]!)).toBe(' 1  2  3  4  5  6 ')
     for (const columns of [20, 40, 60, 72]) expect(plainText(tabRows('issues', columns, true, {}, true)[0]!)).not.toMatch(/\b(Over|Bound|Cyc|Chg)\b/)
@@ -444,7 +445,7 @@ describe('tabRows', () => {
   it('gives every tab its digit as hotkey', () => {
     for (const columns of [60, 80]) {
       const presses = tabRows('overview', columns, true)[0]!.segments.flatMap(s => (s.press?.hotkey ? [s.press] : []))
-      expect(presses.map(p => `${p.hotkey}:${p.id.replace('tabkey:', 'tab:')}`)).toEqual(['1:tab:overview', '2:tab:hubs', '3:tab:boundaries', '4:tab:cycles', '5:tab:issues', '6:tab:changes', '7:tab:branch', '8:tab:churn', '9:tab:notes'])
+      expect(presses.map(p => `${p.hotkey}:${p.id.replace('tabkey:', 'tab:')}`)).toEqual(['1:tab:overview', '2:tab:hubs', '3:tab:boundaries', '4:tab:cycles', '5:tab:issues', '6:tab:changes', '7:tab:branch', '8:tab:churn', '9:tab:notes', '0:tab:config'])
     }
   })
 })
@@ -770,7 +771,7 @@ describe('the issues tab', () => {
     expect(plainText(row(paneRows(fullInput(), 90), 'tabs')!)).toContain(' Issues⁹ ')
     expect(plainText(row(paneRows(fullInput(), 40), 'tabs')!)).toContain('5⁹')
     // Nothing to act on: no badge.
-    expect(plainText(row(paneRows(input(), 104), 'tabs')!)).toMatch(/ Issues {4}Changes {4}Branch {4}Churn {4}Notes $/)
+    expect(plainText(row(paneRows(input(), 112), 'tabs')!)).toMatch(/ Issues {4}Changes {4}Branch {4}Churn {4}Notes {4}Config $/)
   })
   it('says what it cannot know from an older knossos, and when no policy is declared', () => {
     const old = textOf(paneRows(input({ tab: 'issues' }), 60))

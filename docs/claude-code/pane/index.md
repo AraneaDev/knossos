@@ -178,7 +178,7 @@ any other press, a tab or `f`, which then does what it does:
 
 | key         | what it does                                                                                                                                          |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `1`–`9`     | switch tabs (or click one)                                                                                                                            |
+| `1`–`9` `0` | switch tabs (or click one)                                                                                                                            |
 | `j` `k`     | move the marker (or Tab, the arrows, or a click)                                                                                                      |
 | `o`         | open the marked row: a component or a file shows what depends on it, an Overview bar the tab it counts                                                |
 | `e`         | open the marked row's file in your editor                                                                                                             |
@@ -199,6 +199,7 @@ any other press, a tab or `f`, which then does what it does:
 | `v`         | on Notes: say a stale note of the model's is still true, so it rests on its files as they are now                                                     |
 | `z`         | on Notes: write every note to knossos-notes.json in the project root                                                                                  |
 | `i`         | on Notes: import knossos-notes.json from the project root; shows what changes, y imports                                                              |
+| `m` `n` `w` | on [Config](config.md): change the marked setting or entry, add one to the marked list, take an entry out or put a value back to its default; shows what changes, y saves it |
 | `r`         | rescan the project now, fresh or not                                                                                                                  |
 | `a`         | allow a refused root (asks first)                                                                                                                     |
 

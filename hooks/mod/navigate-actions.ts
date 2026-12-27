@@ -16,6 +16,7 @@ import type { Loc, Row } from '../lib/types'
 import { currentInput, currentList } from './input'
 import { request, showComponent } from './loaders'
 import { narrowing } from './field-actions'
+import { changeMarked } from './config-actions'
 import { askMove } from './notes-actions'
 import { say } from './port'
 import type { Port } from './port'
@@ -69,6 +70,8 @@ export async function openRow(io: Port, index?: number): Promise<void> {
     })
     return
   }
+  // A setting, or an entry of one: the Config tab asks what it becomes.
+  if (item.change === true) return changeMarked(io)
   // A boundary opens nothing: marking it is what spells it out.
   if (item.inert === true) return
   await showComponent(io, { name: item.canonical, label: item.name, ...(item.file === true ? { file: true } : {}), ...(item.changed === true ? { changed: true } : {}) })

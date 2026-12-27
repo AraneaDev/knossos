@@ -58,6 +58,7 @@ const flash = atom({ plugin: 'knossos', key: 'flash' } as const, INITIAL.flash)
 const motion = atom({ plugin: 'knossos', key: 'motion' } as const, INITIAL.motion)
 const churn = atom({ plugin: 'knossos', key: 'churn' } as const, INITIAL.churn)
 const notes = atom({ plugin: 'knossos', key: 'notes' } as const, INITIAL.notes)
+const config = atom({ plugin: 'knossos', key: 'config' } as const, INITIAL.config)
 const rings = atom({ plugin: 'knossos', key: 'rings' } as const, INITIAL.rings)
 const route = atom({ plugin: 'knossos', key: 'route' } as const, INITIAL.route)
 const note = atom({ plugin: 'knossos', key: 'note' } as const, INITIAL.note)
@@ -155,6 +156,7 @@ function portOf($: EngineInterface): Port {
       motion: { read: () => read($, motion), update: change => update($, motion, change) },
       churn: { read: () => read($, churn), update: change => update($, churn, change) },
       notes: { read: () => read($, notes), update: change => update($, notes, change) },
+      config: { read: () => read($, config), update: change => update($, config, change) },
       rings: { read: () => read($, rings), update: change => update($, rings, change) },
       route: { read: () => read($, route), update: change => update($, route, change) },
       note: { read: () => read($, note), update: change => update($, note, change) },

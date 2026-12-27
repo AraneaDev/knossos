@@ -98,7 +98,7 @@ export const CARD_ICON = {
   hotspots: '!', gods: '!', long: '!', branch: '⎇', crossing: '⇄', 'branch-cycles': '↻', grown: '◎', 'branch-dead': '!', 'branch-policy': '!',
   'branch-files': '≡', find: '⌕', budget: '!', churn: '≡', 'churn-plot': '∴', 'churn-list': '≡', rings: '◎', route: '⇢',
   'route-others': '⇢', flows: '⇄', changes: '±', tests: '✓', trend: '∿', detail: '◇', used: '←', uses: '→', deps: '←', comps: '→',
-  notes: '✎', diff: '±', drift: 'Δ', session: '±', composition: '▥', concentration: '◎', health: '∿',
+  notes: '✎', config: '≡', 'config-edit': '±', 'config-detail': '◇', diff: '±', drift: 'Δ', session: '±', composition: '▥', concentration: '◎', health: '∿',
 } as const satisfies Readonly<Record<string, string>>
 
 /** Glyphs in two families on purpose, because there they say the same thing: ok and tested, a warning and untested, a change, a cycle. */

@@ -693,7 +693,7 @@ export type DiffState = { name: string; rev: string; snapshot: string | null; ph
 export type DiffFold = { name: string; rev: string; snapshot: string | null; open: number[]; from: number }
 
 /** The pane's tabs, in their hotkey order (1 to 9). */
-export type PaneTab = 'overview' | 'hubs' | 'boundaries' | 'cycles' | 'issues' | 'changes' | 'branch' | 'churn' | 'notes'
+export type PaneTab = 'overview' | 'hubs' | 'boundaries' | 'cycles' | 'issues' | 'changes' | 'branch' | 'churn' | 'notes' | 'config'
 
 /** What the Notes tab narrows to: every note, the person's, the model's, the stale, those on a missing name, the flagged. */
 export type NotesFilter = 'all' | 'yours' | 'model' | 'stale' | 'missing' | 'flagged'
@@ -740,6 +740,70 @@ export type Notes = Partial<PaneFacts> & {
   counts: NoteCounts
   truncated: boolean
   reason?: string
+}
+
+/** One setting of `knossos.json` as `knossos config` lists it: a value with its default and bounds, or a list's entries. */
+export type ConfigSetting = {
+  key: string
+  group: string
+  type: 'integer' | 'boolean' | 'strings' | 'objects' | 'map'
+  about: string
+  /** Whether the project's file names it; else the default holds. */
+  set: boolean
+  next_scan: boolean
+  /** Why it is only changed in the file itself, or null. */
+  read_only: string | null
+  value?: number | boolean | null
+  default?: number | boolean | null
+  /** What holds without it, in words, when no fixed value does. */
+  unset?: string
+  minimum?: number | null
+  maximum?: number | null
+  unit?: string
+  entries?: { text: string; value: unknown }[]
+}
+
+/** What `knossos config` answered: every setting, and the file by its hash, or why there is none to list. */
+export type Config = {
+  status: 'ok' | 'refused' | 'error' | 'no-binary'
+  reason?: string
+  file: string
+  exists: boolean
+  hash: string
+  read_only: string | null
+  groups: Record<string, string>
+  settings: ConfigSetting[]
+}
+
+/** The Config tab's settings as last read; `version` moves with each change the pane makes. */
+export type ConfigState = Evidence & { snapshot: string | null; version: number; phase: 'loading' | 'done'; answer: Config | null }
+
+/** What a change to one setting does, or did (`executed`), or why it cannot be made. */
+export type ConfigChange = {
+  status: 'ok' | 'refused' | 'error' | 'no-binary'
+  reason?: string
+  executed?: boolean
+  changed?: boolean
+  hash?: string
+  before?: string | null
+  after?: string | null
+  /** Whether it lets more through a check than before. */
+  looser?: boolean
+  next_scan?: boolean
+  creates?: boolean
+}
+
+/** A change under way on the Config tab: which setting, the fields filled so far, and once it was previewed what it does. */
+export type ConfigEdit = {
+  setting: string
+  /** Where it goes: the setting's own key, `<list>.2` for an entry or `<list>.+` for a new one. */
+  key: string
+  step: number
+  values: Record<string, string>
+  /** What `knossos config` is asked to write; null takes the setting or the entry out. */
+  value?: string | null
+  change?: ConfigChange
+  running?: boolean
 }
 
 /** The Notes tab's answer as last read, for the snapshot, filter and text it was read for (and `version`, moved by each write); loading until it lands. */
@@ -895,6 +959,10 @@ export type KnossosView = {
   notesAsk?: NotesAsk | null
   /** On the Notes tab, the preview of a notes file the person is asked to import (`i`), or null. */
   notesImport?: NotesImport | null
+  /** On the Config tab, the change under way, or null. */
+  configEdit?: ConfigEdit | null
+  /** The snapshot that stood when a setting was saved that counts from the next scan: the tab says so until another lands. */
+  configDue?: string | null
   /** While the finder picks where a note on a missing name moves to (`o` on it): that note. */
   moving?: { component: string; author: 'user' | 'model'; kind: string } | null
 }
@@ -1115,6 +1183,7 @@ declare module 'claude-code' {
       churn: ChurnState | null
       /** The Notes tab's notes, as last read for a snapshot, filter and text. */
       notes: NotesState | null
+      config: ConfigState | null
       /** The blast radius of the component the detail shows. */
       rings: RingsState | null
       /** The route the path explorer draws. */

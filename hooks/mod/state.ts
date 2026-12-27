@@ -356,6 +356,14 @@ export function initialNotes() {
   }
 }
 
+/** The Config tab (`config-actions.ts`, `loaders.ts`). */
+export function initialConfig() {
+  return {
+    /** Moved by each change the pane makes and each time the tab opens, so the settings are read again. */
+    version: 0,
+  }
+}
+
 /** The state of one load, by area: what {@link reset} starts over from the factories above. */
 function initialSlices(options: PluginOptions, host: Host) {
   return {
@@ -375,6 +383,7 @@ function initialSlices(options: PluginOptions, host: Host) {
     allow: initialAllow(),
     deliberate: initialDeliberate(),
     notes: initialNotes(),
+    config: initialConfig(),
   }
 }
 

@@ -85,6 +85,8 @@ export const INITIAL: CellValues = {
   churn: null,
   /** The Notes tab's notes, for the snapshot, filter and text they were read for. */
   notes: null,
+  /** The Config tab's settings, for the snapshot they were read for. */
+  config: null,
   /** The blast radius of the component the detail shows, for its name and snapshot. */
   rings: null,
   /** The route the path explorer draws, for its two ends and snapshot. */
