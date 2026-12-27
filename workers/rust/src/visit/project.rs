@@ -35,6 +35,9 @@ pub(super) struct Project<'a> {
     /// parent's `pub use child::NAME;` and the child's `use super::*;`), and
     /// that nested ask returns the path as it is instead of recursing.
     pub(super) exporting: RefCell<BTreeSet<String>>,
+    /// The re-exports a glob lookup is following right now, each by the
+    /// name it binds: see [`Project::through_export`].
+    following: RefCell<BTreeSet<String>>,
 }
 
 impl<'a> Project<'a> {
@@ -52,6 +55,7 @@ impl<'a> Project<'a> {
             layout,
             declarations,
             exporting: RefCell::new(BTreeSet::new()),
+            following: RefCell::new(BTreeSet::new()),
         }
     }
 
@@ -349,7 +353,10 @@ impl Project<'_> {
                 Some(provided) => provided,
                 None if hidden => continue,
                 None => match self.declarations.export_of(&named) {
-                    Some(Some(_)) => self.exported(full),
+                    Some(Some(_)) => match self.through_export(named, full) {
+                        Some(provided) => provided,
+                        None => continue,
+                    },
                     Some(None) => return Globbed::Ambiguous,
                     None if depth < MAX_GLOB_DEPTH => {
                         let nested: Vec<String> = self
@@ -377,6 +384,22 @@ impl Project<'_> {
         }
 
         found.map_or(Globbed::Absent, Globbed::One)
+    }
+
+    /// `path` followed through the re-export of `name`, its prefix, that a
+    /// glob source holds. `None` while that same re-export is being followed
+    /// already: a module that shares its name with an item it declares
+    /// (`mod peek;` with `pub use peek::peek;` behind a glob) leads back to
+    /// it with a path one segment longer each time, so the glob provides
+    /// nothing there.
+    fn through_export(&self, name: String, path: String) -> Option<String> {
+        if !self.following.borrow_mut().insert(name.clone()) {
+            return None;
+        }
+        let provided = self.exported(path);
+        self.following.borrow_mut().remove(&name);
+
+        Some(provided)
     }
 }
 
