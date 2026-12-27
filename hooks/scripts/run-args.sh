@@ -369,11 +369,11 @@ if [ "$SUBCOMMAND" = config ] && [ "$#" -gt 0 ]; then
     is_text_line "$1" 120 || refuse
     case "$1" in
         --set=*)
-            [ "$#" -ge 3 ] && [ "$#" -le 4 ] || refuse
+            if [ "$#" -lt 3 ] || [ "$#" -gt 4 ]; then refuse; fi
             case "$2" in --value=*) is_text_line "$2" 8200 || refuse ;; *) refuse ;; esac
             hash=$3 ;;
         *)
-            [ "$#" -ge 2 ] && [ "$#" -le 3 ] || refuse
+            if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then refuse; fi
             hash=$2 ;;
     esac
     case "$hash" in --expect=none) ;; --expect=*[!0-9a-f]*) refuse ;; --expect=*) [ "${#hash}" -eq 73 ] || refuse ;; *) refuse ;; esac
