@@ -18,7 +18,7 @@ mod traits;
 /// parameter's position among its inputs (`self` first, for a method): the
 /// inputs of the `Fn`, `FnMut` or `FnOnce` bound its declaration states
 /// (`impl FnOnce(&mut Self, &str)`, `F: Fn(&Item)`, `&dyn Fn(&Item)`), as
-/// `Walk::receiver_type` states each, None for one it cannot.
+/// `super::types::Types::receiver_type` states each, None for one it cannot.
 pub type ClosureInputs = BTreeMap<usize, Vec<Option<String>>>;
 
 /// The [`ClosureInputs`] of each function and method of one file, by
@@ -59,7 +59,7 @@ pub struct Declarations {
     /// Each `mod name;` whose module is not the path it is declared at
     /// (`#[path]`, a binary root's children), by that declared path; `None`
     /// when two declarations send one path to two modules. See
-    /// [`declared_renames`].
+    /// [`declared_renames`](super::declared_renames).
     renames: BTreeMap<String, Option<String>>,
     /// Each name a `use` makes a path of its module, mapped to the
     /// path it imports; `None` when two files map one name apart. See
@@ -164,7 +164,7 @@ pub type StructFields = BTreeMap<String, BTreeMap<String, FieldType>>;
 pub type TypeAliases = BTreeMap<String, String>;
 
 /// The type each function and method of one file returns, by its canonical
-/// path, as `Walk::receiver_type` states it through the file's own imports:
+/// path, as `super::types::Types::receiver_type` states it through the file's own imports:
 /// what a binding of a call's result holds in another file
 /// (`let store = report::open_existing(root)?;`). A function whose return
 /// type the file cannot resolve is not here; a path the file declares twice
@@ -177,7 +177,7 @@ pub type FunctionReturns = BTreeMap<String, Option<String>>;
 pub enum FieldType {
     /// The path the file's own imports, declarations or rooted paths
     /// resolve the type to, marked when a smart pointer holds it (see
-    /// `Walk::receiver_type`).
+    /// `super::types::Types::receiver_type`).
     Resolved(String),
     /// A type named by one bare segment that the file neither declares nor
     /// imports by name, so only its glob imports can bring it in. Which
@@ -188,7 +188,7 @@ pub enum FieldType {
         /// The name as written.
         name: String,
         /// The marks of the smart pointers and collections holding the
-        /// type, as `Walk::receiver_type` writes them.
+        /// type, as `super::types::Types::receiver_type` writes them.
         marks: String,
         /// The modules the globs import from, in the order written.
         sources: Vec<String>,

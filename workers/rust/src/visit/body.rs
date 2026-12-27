@@ -5,14 +5,14 @@ use std::collections::BTreeSet;
 
 use syn::spanned::Spanned;
 use syn::visit::Visit;
-use syn::Type;
 
-use super::bindings::{bound_names, cfg_alternatives};
+use super::bindings::cfg_alternatives;
 use super::calls::{clap_values, Caller};
 use super::declarations::ClosureInputs;
+use super::expressions::{dispatch, strip_place};
 use super::locals::Bindings;
 use super::macros::{macro_expressions, matches_parts, select_arms, token_calls};
-use super::receivers::{dispatch, strip_place, Scope, Values};
+use super::receivers::{Scope, Values};
 use super::router_calls::{mount_router, read_route, route_prefix};
 use super::state::Walk;
 use super::types::ALTERNATIVE_MARK;
@@ -28,14 +28,14 @@ use crate::resolve::ident_name;
 /// growing the cognitive complexity of a larger function.
 pub(super) struct Calls<'a, 'b> {
     /// Whose body it is, which records what is found.
-    caller: Caller<'a, 'b>,
+    pub(super) caller: Caller<'a, 'b>,
     /// The names bound so far.
-    bindings: Bindings,
+    pub(super) bindings: Bindings,
     /// Every name the body binds: parameters, `let`s, closure parameters and
     /// match arms. Such a name used as a value is the variable, not the
     /// function of its file that shares it. Per body and not per scope: a
     /// body that uses one name for both is rarer than the lookup is worth.
-    locals: BTreeSet<String>,
+    pub(super) locals: BTreeSet<String>,
     /// The type of the value the `match` whose arm is about to be walked
     /// matches, for the arm's pattern to bind against.
     scrutinee: Option<String>,
@@ -358,7 +358,7 @@ impl syn::visit::Visit<'_> for Calls<'_, '_> {
 impl<'a, 'b> Calls<'a, 'b> {
     /// A visitor of a body of `enclosing`, declared in `container`, that
     /// binds no name yet.
-    fn new(walk: &'a mut Walk<'b>, enclosing: String, container: &str) -> Self {
+    pub(super) fn new(walk: &'a mut Walk<'b>, enclosing: String, container: &str) -> Self {
         Calls {
             caller: Caller {
                 walk,
@@ -430,7 +430,7 @@ impl<'a, 'b> Calls<'a, 'b> {
     /// edges a replay repeats; routes are recorded on the first walk only.
     /// Past a few nested alternatives, the last one alone stands, as when
     /// there is no `cfg`.
-    fn visit_statements(&mut self, statements: &[syn::Stmt]) {
+    pub(super) fn visit_statements(&mut self, statements: &[syn::Stmt]) {
         /// Alternatives replayed inside one another at most.
         const MAX_REPLAYS: u8 = 2;
         for (index, statement) in statements.iter().enumerate() {
@@ -465,7 +465,7 @@ impl<'a, 'b> Calls<'a, 'b> {
     /// references the function clap calls to parse the value, and any other
     /// `key = expr` that is not a literal (`default_value_t = default()`) is
     /// walked as the expression it is.
-    fn clap_references(&mut self, attrs: &[syn::Attribute]) {
+    pub(super) fn clap_references(&mut self, attrs: &[syn::Attribute]) {
         for attr in attrs {
             if !["arg", "command", "clap"]
                 .iter()
@@ -548,7 +548,7 @@ impl<'a, 'b> Calls<'a, 'b> {
     /// invocation (`f!(`), a macro metavariable (`$f(`) or a keyword
     /// (`if (`). `$crate::` is this crate. Read from tokens no parse turned
     /// into code, so none of it is certain.
-    fn visit_token_calls(&mut self, tokens: proc_macro2::TokenStream) {
+    pub(super) fn visit_token_calls(&mut self, tokens: proc_macro2::TokenStream) {
         let mut calls = Vec::new();
         token_calls(tokens, &mut calls);
         self.caller.walk.facts.enter_possible_scope();
@@ -565,125 +565,5 @@ fn scope_of<'v, 'a>(walk: &'v Walk<'a>, container: &'v str) -> Scope<'v, 'a> {
         types: &walk.types,
         members: &walk.members,
         container,
-    }
-}
-
-impl Walk<'_> {
-    /// Emit a `calls` edge for every resolvable call in one function body.
-    ///
-    /// `enclosing` is the full `rust:<kind>:<canonical>` reference of the
-    /// function or method whose block this is, exactly as `declare` returned
-    /// it wrapped in [`reference`](fn@reference) — its kind is already known for certain at
-    /// the call site, unlike a call target's, so it is never guessed.
-    /// `container` is the module `enclosing` itself is declared in (the same
-    /// value `walk_item` was called with, never an `impl` block's type path),
-    /// and is what an unqualified call inside the body resolves against —
-    /// see [`Walk::path_target`].
-    ///
-    /// Only `Expr::Call` with a path callee resolves. A method call
-    /// (`value.run()`) names no type the worker can see, and is dropped. A
-    /// multi-segment callee the source roots explicitly (`crate::helper()`,
-    /// `self::go()`) or heads with an imported name (`http::get()`) is trusted
-    /// as [`Walk::resolve_path`] resolves it, same as any other path in this
-    /// worker. A callee that is neither — `helper()`, `String::from()`,
-    /// `<Widget>::default()`, `self()` — cannot be vouched for on sight, and is
-    /// emitted solely when it lands on a declaration this same file makes; see
-    /// [`Calls::visit_call`] and `Facts::conditional_edge`. Both branches match
-    /// the Python worker's principle: an unresolved target produces no edge
-    /// instead of a wrong one.
-    ///
-    /// `signature` seeds the receiver types a method call can resolve through:
-    /// `self` names the `impl` block's type, and each parameter its declared
-    /// type. See [`Calls::visit_expr_method_call`].
-    pub(super) fn walk_body(
-        &mut self,
-        enclosing: &str,
-        container: &str,
-        impl_self: Option<&Type>,
-        signature: &syn::Signature,
-        block: &syn::Block,
-    ) {
-        let receivers = self.types.signature_receivers(container, signature);
-        let receiver_arguments = self
-            .types
-            .signature_arguments(container, signature, &receivers, impl_self);
-        let mut visitor = Calls {
-            bindings: Bindings {
-                receivers,
-                arguments: receiver_arguments,
-                ..Bindings::default()
-            },
-            locals: bound_names(signature, block),
-            ..Calls::new(self, enclosing.to_owned(), container)
-        };
-        visitor.visit_signature(signature);
-        let outer = visitor.caller.walk.types.names.enter_block_uses(
-            visitor.caller.walk.facts,
-            container,
-            &block.stmts,
-        );
-        visitor.visit_statements(&block.stmts);
-        visitor.caller.walk.types.names.leave_block_uses(outer);
-    }
-
-    /// Walk what a type declaration names outside any body: its fields'
-    /// types, and the functions serde attributes name by string. `enclosing`
-    /// is the struct, enum or union itself.
-    pub(super) fn walk_type_declaration(
-        &mut self,
-        enclosing: &str,
-        container: &str,
-        attrs: &[syn::Attribute],
-        fields: &[&syn::Fields],
-        field_attrs: &[&[syn::Attribute]],
-    ) {
-        let mut visitor = Calls::new(self, enclosing.to_owned(), container);
-        visitor.caller.serde_references(attrs);
-        visitor.clap_references(attrs);
-        for fields in fields {
-            visitor.visit_fields(fields);
-            for field in fields.iter() {
-                visitor.caller.serde_references(&field.attrs);
-                visitor.clap_references(&field.attrs);
-            }
-        }
-        for attrs in field_attrs {
-            visitor.caller.serde_references(attrs);
-            visitor.clap_references(attrs);
-        }
-    }
-
-    /// Walk a `macro_rules!` definition's body for the calls its expansion
-    /// makes, on behalf of the module that defines it: each path written as
-    /// a call (`valid_text(stringify!($name), value)`) is a `possible` call,
-    /// resolved where the macro is defined, since the body is tokens that
-    /// only an expansion turns into code.
-    pub(super) fn walk_macro_rules(
-        &mut self,
-        container: &str,
-        container_kind: &str,
-        tokens: &proc_macro2::TokenStream,
-    ) {
-        if container_kind != "module" {
-            return;
-        }
-        let mut visitor = Calls::new(self, reference("module", container), container);
-        visitor.visit_token_calls(tokens.clone());
-    }
-
-    /// Walk a macro invoked at module level (`shape!(Options, fields(..))`)
-    /// for the calls its arguments make, on behalf of the module that
-    /// invokes it, read the way an invocation in a function body is.
-    pub(super) fn walk_module_macro(&mut self, container: &str, mac: &syn::Macro) {
-        let mut visitor = Calls::new(self, reference("module", container), container);
-        visitor.visit_macro(mac);
-    }
-
-    /// Walk a module-level `const` or `static`: its type and its initializer,
-    /// whose calls run on behalf of the module that declares it.
-    pub(super) fn walk_module_value(&mut self, container: &str, ty: &Type, expr: &syn::Expr) {
-        let mut visitor = Calls::new(self, reference("module", container), container);
-        visitor.visit_type(ty);
-        visitor.visit_expr(expr);
     }
 }

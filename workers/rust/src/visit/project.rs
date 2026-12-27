@@ -30,7 +30,7 @@ pub(super) struct Project<'a> {
     pub(super) layout: &'a Layout,
     /// Scan-wide declaration index, see [`Declarations`].
     pub(super) declarations: &'a Declarations,
-    /// The paths [`Walk::exported`] is following re-exports of right now.
+    /// The paths [`Project::exported`] is following re-exports of right now.
     /// The glob lookup it falls back on can ask for the same path again (a
     /// parent's `pub use child::NAME;` and the child's `use super::*;`), and
     /// that nested ask returns the path as it is instead of recursing.
@@ -63,7 +63,7 @@ impl<'a> Project<'a> {
 }
 
 impl Project<'_> {
-    /// [`Walk::exported`], once per `cfg` alternative a re-export of `path`
+    /// [`Project::exported`], once per `cfg` alternative a re-export of `path`
     /// or a module above it names (see
     /// [`Declarations::exported_alternatives`](super::declarations::Declarations::exported_alternatives)).
     pub(super) fn exported_all(&self, path: String) -> Vec<String> {
@@ -125,7 +125,7 @@ impl Project<'_> {
 
     /// The module a `self`- or `super`-rooted `path` written in `container`
     /// counts from: `super` from where the module is declared (see
-    /// [`Walk::super_base`]), `self` from where the graph places it.
+    /// [`Project::super_base`]), `self` from where the graph places it.
     pub(super) fn relative_base(&self, container: &str, path: &str) -> String {
         if path == "super" || path.starts_with("super::") {
             self.super_base(container)
@@ -143,8 +143,8 @@ impl Project<'_> {
 
     /// A path as written, with its root as the graph names it: `crate` is
     /// this file's crate root (a target root's own module, see
-    /// [`Walk::crate_module`]), and a project library's crate
-    /// name its root (see [`Walk::library_path`]).
+    /// [`Project::crate_module`]), and a project library's crate
+    /// name its root (see [`Project::library_path`]).
     pub(super) fn anchor_crate(&self, path: &str) -> String {
         if path == "crate" {
             return self.crate_module.get().to_owned();
@@ -170,7 +170,7 @@ impl Project<'_> {
         }
     }
 
-    /// [`Walk::exported`] for a path not already being followed.
+    /// [`Project::exported`] for a path not already being followed.
     fn follow_exports(&self, path: String) -> String {
         /// Re-exports followed for one path at most.
         const MAX_HOPS: usize = 8;
@@ -237,7 +237,7 @@ impl Project<'_> {
     /// child of a module with `use super::*;` reaches what the grandparent
     /// declares. The module is the longest prefix of `path` with glob
     /// imports; a name its sources provide apart resolves to nothing, as in
-    /// [`Walk::through_globs`]. `None` when `path` is declared as written, or
+    /// [`Project::through_globs`]. `None` when `path` is declared as written, or
     /// nothing provides it.
     pub(super) fn through_glob_imports(&self, path: &str) -> Option<String> {
         if self.declarations.get(path).is_some() {
@@ -307,7 +307,7 @@ impl Project<'_> {
         self.through_globs_within(importer, sources, rendered, 0)
     }
 
-    /// [`Walk::through_globs`] `depth` globs away from the module that
+    /// [`Project::through_globs`] `depth` globs away from the module that
     /// wrote the first one. A source that provides the name neither as a
     /// declaration nor as a `use` provides it when its own glob imports do
     /// (`pub use types::*;` in a module a child imports with `use
@@ -380,7 +380,7 @@ impl Project<'_> {
     }
 }
 
-/// What glob imports bring in under one name (see [`Walk::through_globs`]).
+/// What glob imports bring in under one name (see [`Project::through_globs`]).
 pub(super) enum Globbed {
     /// No source provides it.
     Absent,

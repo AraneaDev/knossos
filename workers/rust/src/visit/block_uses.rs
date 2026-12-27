@@ -18,7 +18,7 @@ impl Names<'_> {
     /// Bring what the `use` items among a block's `statements` import into
     /// scope, over the file's own imports of the same names, returning the
     /// imports to restore when the block ends (see
-    /// [`Walk::leave_block_uses`]); `None` when the block has no `use`.
+    /// [`Names::leave_block_uses`]); `None` when the block has no `use`.
     ///
     /// An item in a block is in scope in the whole block, so the `use`
     /// items are read before its first statement. `container` is the module
@@ -170,7 +170,7 @@ impl Names<'_> {
     /// may be any name in scope there, as since the 2018 edition: one the
     /// module or an enclosing block imports stands for what it imports,
     /// while a child module, a rooted path or any other name is taken as
-    /// [`Walk::imported_path`] takes a module-level leaf. `None` when that
+    /// [`Names::imported_path`] takes a module-level leaf. `None` when that
     /// name was imported ambiguously.
     pub(super) fn block_use_path(
         &self,
@@ -192,7 +192,7 @@ impl Names<'_> {
         self.imported_path(container, children, unrooted, written)
     }
 
-    /// End the scope [`Walk::enter_block_uses`] opened, restoring the
+    /// End the scope [`Names::enter_block_uses`] opened, restoring the
     /// imports it returned.
     pub(super) fn leave_block_uses(&mut self, outer: Option<(Aliases, usize)>) {
         if let Some((outer, globs)) = outer {

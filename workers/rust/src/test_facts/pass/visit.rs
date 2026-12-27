@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use syn::visit::Visit;
 
+use super::constructors::{constructed, defaulted};
 use super::Pass;
 use crate::resolve::ident_name;
 use crate::test_facts::assertions::arguments;
@@ -18,14 +19,14 @@ impl<'ast> Visit<'ast> for Pass<'_> {
         // invoked where an item stands (`macro_rules! setup`) may name
         // any handle of the function, hygiene notwithstanding.
         if let syn::Item::Macro(item) = node {
-            self.found.handles.opaque = true;
-            self.galvanic(&item.mac);
+            self.doubles.found.handles.opaque = true;
+            self.doubles.galvanic(&item.mac);
         }
     }
 
     fn visit_stmt_macro(&mut self, node: &'ast syn::StmtMacro) {
         // An unknown macro where an item may stand may expand to anything.
-        self.found.handles.opaque |= self.site.frozen.declares_items(&node.mac);
+        self.doubles.found.handles.opaque |= self.body.site.frozen.declares_items(&node.mac);
         syn::visit::visit_stmt_macro(self, node);
     }
 
@@ -34,8 +35,8 @@ impl<'ast> Visit<'ast> for Pass<'_> {
             if init.diverge.is_some() {
                 return None;
             }
-            self.constructed(&init.expr)
-                .or_else(|| self.defaulted(node, &init.expr))
+            constructed(&self.body, &mut self.doubles, &init.expr)
+                .or_else(|| defaulted(&self.body, &mut self.doubles, node, &init.expr))
         });
         let Some(index) = made else {
             self.visit_fake_local(node);
@@ -46,16 +47,17 @@ impl<'ast> Visit<'ast> for Pass<'_> {
             syn::Pat::Type(typed) => typed.pat.as_ref(),
             other => other,
         };
-        match (pattern, self.kinds[index]) {
+        match (pattern, self.doubles.kinds[index]) {
             (syn::Pat::Ident(ident), _) if ident.by_ref.is_none() && ident.subpat.is_none() => {
-                self.found
+                self.doubles
+                    .found
                     .handles
                     .bound
                     .insert(ident_name(&ident.ident), index);
             }
-            (syn::Pat::Tuple(tuple), Framework::Mockers) => self.bind_pair(tuple, index),
+            (syn::Pat::Tuple(tuple), Framework::Mockers) => self.doubles.bind_pair(tuple, index),
             // Bound to no one name: handed on.
-            _ => self.invoke(index),
+            _ => self.doubles.invoke(index),
         }
         if let Some(init) = &node.init {
             self.visit_made_arguments(&init.expr);
@@ -74,13 +76,13 @@ impl<'ast> Visit<'ast> for Pass<'_> {
             // stands, runs its body here.
             self.visit_expr(&node.func);
         }
-        if let Some(index) = self.constructed(&whole) {
+        if let Some(index) = constructed(&self.body, &mut self.doubles, &whole) {
             // Made and not bound: handed on where it stands.
-            self.invoke(index);
-        } else if let Some(MockCall::Static(mock, member)) = self.classify(&node.func) {
+            self.doubles.invoke(index);
+        } else if let Some(MockCall::Static(mock, member)) = self.body.classify(&node.func) {
             self.statics.push((start(&node.func), mock, member));
-        } else if let Some((_, first)) = self.fake_value(&whole) {
-            self.invoke(first);
+        } else if let Some((_, first)) = self.fakes.value(&whole) {
+            self.doubles.invoke(first);
         } else {
             self.static_mock(node);
         }
@@ -91,10 +93,10 @@ impl<'ast> Visit<'ast> for Pass<'_> {
 
     fn visit_expr_struct(&mut self, node: &'ast syn::ExprStruct) {
         let whole = syn::Expr::Struct(node.clone());
-        if let Some(index) = self.constructed(&whole) {
-            self.invoke(index);
-        } else if let Some((_, first)) = self.fake_value(&whole) {
-            self.invoke(first);
+        if let Some(index) = constructed(&self.body, &mut self.doubles, &whole) {
+            self.doubles.invoke(index);
+        } else if let Some((_, first)) = self.fakes.value(&whole) {
+            self.doubles.invoke(first);
         }
         syn::visit::visit_expr_struct(self, node);
     }
@@ -109,24 +111,28 @@ impl<'ast> Visit<'ast> for Pass<'_> {
             calls.push(inner);
             receiver = inner.receiver.as_ref();
         }
-        let handles = &self.found.handles;
+        let handles = &self.doubles.found.handles;
         let handle = receiver_handle(through_borrow(receiver)).filter(|name| {
             handles.bound.contains_key(name) || handles.config_of.contains_key(name)
         });
         let configured = match (handle, strip_parens(receiver)) {
             (Some(handle), _) => {
-                self.chain(&handle, &calls);
+                self.doubles.chain(&self.body, &handle, &calls);
                 true
             }
-            (None, syn::Expr::Macro(mac)) => self.faux_chain(&mac.mac, &calls),
+            (None, syn::Expr::Macro(mac)) => self.doubles.faux_chain(&self.body, &mac.mac, &calls),
             (None, syn::Expr::Call(call)) => self.static_chain(call, &calls),
             _ => false,
         };
         if !configured {
             // Only mockers' `scenario.create_mock::<…>()` makes a double here.
             if node.turbofish.is_some() {
-                if let Some(index) = self.constructed(&syn::Expr::MethodCall(node.clone())) {
-                    self.invoke(index);
+                if let Some(index) = constructed(
+                    &self.body,
+                    &mut self.doubles,
+                    &syn::Expr::MethodCall(node.clone()),
+                ) {
+                    self.doubles.invoke(index);
                 }
             }
             syn::visit::visit_expr_method_call(self, node);
@@ -142,11 +148,11 @@ impl<'ast> Visit<'ast> for Pass<'_> {
     fn visit_expr_reference(&mut self, node: &'ast syn::ExprReference) {
         if let syn::Expr::Path(path) = strip_parens(&node.expr) {
             if let Some(name) = handle_name(path) {
-                if let Some(index) = self.found.handles.bound.get(&name).copied() {
+                if let Some(index) = self.doubles.found.handles.bound.get(&name).copied() {
                     // A borrow handed anywhere may be cloned out of sight,
                     // and a framework's clone may share the configuration.
-                    let defeats = node.mutability.is_some() || self.shares_clones(index);
-                    self.hand_on(&name, defeats);
+                    let defeats = node.mutability.is_some() || self.doubles.shares_clones(index);
+                    self.doubles.hand_on(&name, defeats);
                     return;
                 }
             }
@@ -157,7 +163,7 @@ impl<'ast> Visit<'ast> for Pass<'_> {
     fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
         if let Some(name) = handle_name(node) {
             // Moved, or read by value.
-            self.hand_on(&name, true);
+            self.doubles.hand_on(&name, true);
         }
         self.visit_path_types(node);
     }
@@ -168,13 +174,14 @@ impl<'ast> Visit<'ast> for Pass<'_> {
         // (G5-10 M4).
         if node.qself.is_none() {
             let named = node.path.segments.last().and_then(|last| {
-                self.local_fakes
+                self.fakes
+                    .local
                     .iter()
                     .find(|(fake, _)| last.ident == fake.name)
                     .map(|(_, first)| *first)
             });
             if let Some(first) = named {
-                self.invoke(first);
+                self.doubles.invoke(first);
             }
         }
         syn::visit::visit_type_path(self, node);
@@ -183,8 +190,8 @@ impl<'ast> Visit<'ast> for Pass<'_> {
     fn visit_expr_assign(&mut self, node: &'ast syn::ExprAssign) {
         if let syn::Expr::Path(path) = strip_parens(&node.left) {
             if let Some(name) = handle_name(path) {
-                if self.found.handles.bound.contains_key(&name) {
-                    self.found.handles.defeated.insert(name);
+                if self.doubles.found.handles.bound.contains_key(&name) {
+                    self.doubles.found.handles.defeated.insert(name);
                     self.visit_expr(&node.right);
                     return;
                 }
@@ -199,24 +206,25 @@ impl<'ast> Visit<'ast> for Pass<'_> {
         let captured: Vec<String> = named
             .0
             .into_iter()
-            .filter(|name| self.found.handles.bound.contains_key(name))
+            .filter(|name| self.doubles.found.handles.bound.contains_key(name))
             .collect();
-        self.found.handles.defeated.extend(captured);
+        self.doubles.found.handles.defeated.extend(captured);
         syn::visit::visit_expr_closure(self, node);
     }
 
     fn visit_expr_unsafe(&mut self, node: &'ast syn::ExprUnsafe) {
-        self.found.handles.unsafe_code = true;
+        self.doubles.found.handles.unsafe_code = true;
         syn::visit::visit_expr_unsafe(self, node);
     }
 
     fn visit_signature(&mut self, node: &'ast syn::Signature) {
-        self.found.handles.unsafe_code |= matches!(node.safety, syn::Safety::Unsafe(_));
+        self.doubles.found.handles.unsafe_code |= matches!(node.safety, syn::Safety::Unsafe(_));
         syn::visit::visit_signature(self, node);
     }
 
     fn visit_pat_ident(&mut self, node: &'ast syn::PatIdent) {
         *self
+            .doubles
             .found
             .handles
             .bindings
@@ -226,7 +234,7 @@ impl<'ast> Visit<'ast> for Pass<'_> {
     }
 
     fn visit_macro(&mut self, node: &'ast syn::Macro) {
-        if self.site.frozen.is_assertion(node) {
+        if self.body.site.frozen.is_assertion(node) {
             if let Some(arguments) = arguments(node) {
                 for argument in &arguments {
                     self.visit_expr(argument);
@@ -234,19 +242,19 @@ impl<'ast> Visit<'ast> for Pass<'_> {
                 return;
             }
         }
-        let configured = self.galvanic(node);
+        let configured = self.doubles.galvanic(node);
         let mut named = BTreeSet::new();
         identifiers(node.tokens.clone(), &mut named);
-        self.found.handles.unsafe_code |= named.contains("unsafe");
+        self.doubles.found.handles.unsafe_code |= named.contains("unsafe");
         let handed: Vec<String> = named
             .into_iter()
-            .filter(|name| self.found.handles.bound.contains_key(name))
+            .filter(|name| self.doubles.found.handles.bound.contains_key(name))
             .collect();
         for name in handed {
             if configured.contains(&name) {
-                self.found.handles.defeated.insert(name);
+                self.doubles.found.handles.defeated.insert(name);
             } else {
-                self.hand_on(&name, true);
+                self.doubles.hand_on(&name, true);
             }
         }
     }
@@ -262,17 +270,6 @@ impl Pass<'_> {
         for segment in &node.path.segments {
             self.visit_path_arguments(&segment.arguments);
         }
-    }
-
-    /// Whether the double at `index` is of a framework whose clones may
-    /// share its configuration: every one but mockall, whose mock clones
-    /// only by a mocked `clone` (a fresh mock), and a fake, whose pins are
-    /// its own code.
-    fn shares_clones(&self, index: usize) -> bool {
-        !matches!(
-            self.kinds[index],
-            Framework::Mockall | Framework::HandWritten
-        )
     }
 }
 

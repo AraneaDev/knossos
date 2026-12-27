@@ -19,7 +19,7 @@ pub(super) struct Types<'a> {
     /// `struct S<T>`), which shadow any type of that name, each with the
     /// trait bounds it is declared with, inline or in a `where` clause. A
     /// receiver of one holds some type of its bound: a method called on it
-    /// is the trait's (see [`Walk::stated_type`](super::types)).
+    /// is the trait's (see [`Types::stated_type`](super::types)).
     pub(super) type_params: BTreeMap<String, Vec<syn::Path>>,
     /// The type each alias this file declares names, resolved as the file's
     /// imports place it, by the alias's canonical path: `type Alias = Policy;`
@@ -48,7 +48,7 @@ impl<'a> Types<'a> {
 impl Types<'_> {
     /// The type each type argument of a written type names (`Context<'_,
     /// D, F>` under `D: Driver` gives the driver trait, then None), seen
-    /// through `&` and parentheses, as [`Walk::receiver_type`] states each.
+    /// through `&` and parentheses, as [`Types::receiver_type`] states each.
     pub(super) fn type_arguments(&self, container: &str, ty: &Type) -> Vec<Option<String>> {
         match ty {
             Type::Reference(reference) => self.type_arguments(container, &reference.elem),
@@ -88,7 +88,7 @@ impl Types<'_> {
             .map(|target| format!("{marks}{}", self.names.project.exported(target)))
     }
 
-    /// The type a struct field declares, as [`Walk::receiver_type`] states
+    /// The type a struct field declares, as [`Types::receiver_type`] states
     /// it, or else, for a bare name nothing but this module's glob imports
     /// could bring in, that name and the globs' sources, to be resolved
     /// once every file is indexed.
@@ -107,7 +107,7 @@ impl Types<'_> {
     }
 
     /// The bare name a receiver type holds, seen through what
-    /// [`Walk::receiver_type`] sees through, with the marks it states for
+    /// [`Types::receiver_type`] sees through, with the marks it states for
     /// the pointers and collections holding it, when only the
     /// enclosing-module guess places that name: it is not a primitive,
     /// `Self`, imported, or declared in this file.
@@ -157,7 +157,7 @@ impl Types<'_> {
     ///
     /// Only a plain path is handled. `impl Trait for &T`, tuples, and slices name
     /// no declared type in this file, so attributing methods to them would invent
-    /// a node. A path that does name a type is resolved through [`Walk::path_target`]
+    /// a node. A path that does name a type is resolved through [`Names::path_target`]
     /// like any other path — through `use`, `crate`/`self`/`super`, and the
     /// local-container fallback — rather than by keeping only its last segment.
     /// Keeping only the last segment previously collapsed a qualified self type
@@ -324,7 +324,7 @@ impl Types<'_> {
     }
 
     /// Whether a type path names a type some file of the project declares,
-    /// as [`Walk::stated_type`] places it.
+    /// as [`Types::stated_type`] places it.
     fn declared_type(&self, container: &str, path: &syn::Path) -> bool {
         self.stated_type(container, path).is_some_and(|target| {
             self.declares_type(&target) || self.names.project.declarations.get(&target).is_some()
@@ -358,13 +358,13 @@ impl Types<'_> {
 /// The most aliases one type is followed through (see `stated_type`).
 const MAX_ALIAS_HOPS: u8 = 8;
 
-/// What a smart pointer receiver (see [`Walk::receiver_type`]) holds, or
+/// What a smart pointer receiver (see [`Types::receiver_type`]) holds, or
 /// the type itself for any other receiver.
 pub(super) fn pointee_of(owner: &str) -> &str {
     owner.strip_prefix(POINTER_MARK).unwrap_or(owner)
 }
 
-/// The element a collection receiver (see [`Walk::receiver_type`]) holds,
+/// The element a collection receiver (see [`Types::receiver_type`]) holds,
 /// seen through a smart pointer holding the collection, or None for a
 /// receiver that is not a collection.
 pub(super) fn element_of(owner: &str) -> Option<&str> {
@@ -485,7 +485,7 @@ pub(super) const ELEMENT_MARK: &str = "[]";
 /// `.expect(..)` or a `Some(x)`/`Ok(x)` pattern gives the type.
 pub(super) const WRAP_MARK: &str = "?";
 
-/// The value an `Option` or `Result` receiver (see [`Walk::receiver_type`])
+/// The value an `Option` or `Result` receiver (see [`Types::receiver_type`])
 /// holds once unwrapped, seen through a smart pointer holding it, or None
 /// for any other receiver.
 pub(super) fn unwrapped(owner: &str) -> Option<&str> {

@@ -65,7 +65,7 @@ pub struct Layout {
     /// its path spells. `cfg` alternatives (`#[cfg(unix)] #[path = "unix.rs"]
     /// mod native;` beside a Windows one) place two files in one module.
     /// Custom Cargo targets also register their reachable paths here.
-    /// Read from the project's files by [`place_path_modules`].
+    /// Read from the project's files by [`Layout::place_path_modules`].
     pub placements: BTreeMap<String, String>,
     /// The files a `#[path]` declaration loads, which keep the files their
     /// own `mod` declarations load beside them, as a `mod.rs` does.
@@ -78,7 +78,7 @@ pub struct Layout {
     /// places it elsewhere, mapped to the path the declaration names it at:
     /// a binary root's `mod events;` loads `src/events.rs` as
     /// `crate::events`, declared as `crate::main::events`, which is where a
-    /// `super` in it counts from. Read by [`place_path_modules`].
+    /// `super` in it counts from. Read by [`Layout::place_path_modules`].
     pub declared_at: BTreeMap<String, String>,
     /// Files that look like standalone Cargo targets by convention but
     /// another root loads with `mod`, plus children of custom targets.
@@ -86,7 +86,7 @@ pub struct Layout {
     pub target_parents: BTreeMap<String, BTreeSet<String>>,
 }
 
-/// One bodiless `mod name;` a file declares: what [`place_path_modules`]
+/// One bodiless `mod name;` a file declares: what [`Layout::place_path_modules`]
 /// needs to know where it sends the file it loads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModDeclaration {
@@ -98,7 +98,7 @@ pub struct ModDeclaration {
     pub path: Option<String>,
 }
 
-/// How deep a chain of `#[path]`-placed files [`place_path_modules`]
+/// How deep a chain of `#[path]`-placed files [`Layout::place_path_modules`]
 /// follows: a file below one placed file is placed in the next round.
 const MAX_PLACEMENT_DEPTH: usize = 16;
 

@@ -142,7 +142,7 @@ impl Types<'_> {
         outer
     }
 
-    /// The type arguments of each receiver [`Walk::signature_receivers`]
+    /// The type arguments of each receiver [`Types::signature_receivers`]
     /// typed, with the type they were read for: `self` takes the `impl`
     /// block's (`impl<E: Environment> Context<'_, E>`), and a parameter
     /// the ones written in its type.

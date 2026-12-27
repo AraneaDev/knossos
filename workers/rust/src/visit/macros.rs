@@ -143,7 +143,7 @@ pub(super) fn top_level_pieces(
 
 /// One comma-separated piece of a macro body, without a leading `"key":` or
 /// `key:`: the expression it parses as, or else the bracketed groups inside
-/// it, which may hold expressions of their own. See [`Calls::visit_macro_tokens`].
+/// it, which may hold expressions of their own. See [`macro_expressions`].
 pub(super) fn macro_piece(
     mut piece: Vec<proc_macro2::TokenTree>,
 ) -> Result<syn::Expr, Vec<proc_macro2::TokenStream>> {

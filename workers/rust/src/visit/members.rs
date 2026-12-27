@@ -18,7 +18,7 @@ pub(super) struct Members {
     /// field name, so `self.walk.facts.edge()` resolves through the fields.
     pub(super) fields: BTreeMap<String, BTreeMap<String, FieldType>>,
     /// The type each function and method this file declares returns, as
-    /// [`Walk::receiver_type`] states it, by canonical path: what a binding
+    /// [`Types::receiver_type`] states it, by canonical path: what a binding
     /// of a call's result holds (`let trie = sample_trie();`).
     pub(super) returns: super::declarations::FunctionReturns,
     /// The closure parameters of each function and method this file
@@ -32,7 +32,7 @@ impl Members {
     /// declares the struct, else from the declaration index, which holds
     /// what the declaring file's own imports resolved it to. A type that
     /// file names only through its glob imports is resolved here, through
-    /// the whole index (see [`Walk::through_globs`]).
+    /// the whole index (see [`super::project::Project::through_globs`]).
     pub(super) fn field_type(&self, types: &Types<'_>, owner: &str, field: &str) -> Option<String> {
         let (declared, local) = match self.fields.get(owner) {
             Some(fields) => (fields.get(field)?.clone(), true),
@@ -161,7 +161,7 @@ impl Members {
 
     /// The closure parameters of the function or method at `callee`: from
     /// this file when it declares it, else from the declaration index, each
-    /// type placed as this file names it (see [`Walk::placed`]). A path a
+    /// type placed as this file names it. A path a
     /// `use` re-exports is looked up where the item is declared.
     pub(super) fn closure_inputs(&self, types: &Types<'_>, callee: &str) -> Option<ClosureInputs> {
         // A path this file declares answers for itself, closures or none.

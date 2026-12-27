@@ -5,8 +5,9 @@
 
 use syn::visit::Visit;
 
+use super::expressions::receiver_name;
 use super::locals::{Bindings, Pushed, PUSH_MARK};
-use super::receivers::{receiver_name, Scope};
+use super::receivers::Scope;
 use super::types::ELEMENT_MARK;
 use crate::resolve::ident_name;
 

@@ -21,7 +21,7 @@ pub(super) struct Bindings {
     pub(super) arguments: BTreeMap<String, (String, Vec<Option<String>>)>,
     /// What the `push` each untyped `Vec` binding awaits has told of its
     /// element, by the placeholder the binding holds among `receivers`
-    /// (see [`Calls::await_push`]). Kept outside `receivers`, so a `push`
+    /// (see [`Bindings::await_push`]). Kept outside `receivers`, so a `push`
     /// in a loop or a block still types the `Vec` after it.
     pub(super) pushed: BTreeMap<String, Pushed>,
 }

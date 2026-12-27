@@ -1,24 +1,23 @@
 //! The configuration chains of one function: on a handle, on a macro
-//! (`faux::when!(h.m)`), on a static mock (`Cat::mock_meow(…)`), a mocked
-//! function's (`f.mock_safe(…)`), and galvanic's `given!` clauses.
+//! (`faux::when!(h.m)`), and galvanic's `given!` clauses.
 
 use std::collections::BTreeSet;
 
 use syn::spanned::Spanned;
-use syn::visit::Visit;
 
-use super::Pass;
+use super::body::Body;
+use super::found::Doubles;
 use crate::resolve::ident_name;
 use crate::test_facts::doubles::Pin;
-use crate::test_facts::frameworks::{faux, galvanic, mock_derive, mocktopus, mry, Framework, Role};
-use crate::test_facts::handles::{handle_name, start, Chain};
+use crate::test_facts::frameworks::{faux, galvanic, mry, Framework, Role};
+use crate::test_facts::handles::{start, Chain};
 use crate::test_facts::mockall;
 use crate::test_facts::syntax::returned_literal;
 
-impl Pass<'_> {
+impl Doubles {
     /// Read a method-call chain rooted at the handle `handle`: `calls` runs
     /// from the outermost call to the innermost, the one on the handle.
-    pub(super) fn chain(&mut self, handle: &str, calls: &[&syn::ExprMethodCall]) {
+    pub(super) fn chain(&mut self, body: &Body<'_>, handle: &str, calls: &[&syn::ExprMethodCall]) {
         let Some(innermost) = calls.last() else {
             return;
         };
@@ -43,7 +42,7 @@ impl Pass<'_> {
         match framework.role(&method) {
             Role::Member(member, api) => {
                 let answers = framework != Framework::Mry
-                    || mry::matches_any(self.site.frameworks, self.site.container, innermost);
+                    || mry::matches_any(body.site.frameworks, body.site.container, innermost);
                 self.configure(
                     index,
                     Some(handle),
@@ -178,70 +177,19 @@ impl Pass<'_> {
         position
     }
 
-    /// The static mock a call `call` configures, made once per function.
-    pub(super) fn static_mock(&mut self, call: &syn::ExprCall) -> Option<usize> {
-        let syn::Expr::Path(func) = call.func.as_ref() else {
-            return None;
-        };
-        if !self.visible(&func.path) {
-            return None;
-        }
-        let context = self.site.frameworks;
-        let container = self.site.container;
-        let made = mry::static_mock(context, container, call)
-            .or_else(|| mock_derive::static_mock(context, container, call))?;
-        let (member, _) = made.member.clone()?;
-        self.found.handles.static_members.insert(member.clone());
-        let key = (made.mock.clone(), member);
-        if let Some(index) = self.static_made.get(&key) {
-            return Some(*index);
-        }
-        let index = self.make(call.span(), made);
-        self.static_made.insert(key, index);
-        self.found.handles.made.insert(start(&call.func), index);
-        Some(index)
-    }
-
-    /// Read a chain `calls` made on a static mock's configuration `call`
-    /// (`Cat::mock_meow(…).returns(…)`): identity and pins only, no handle.
-    pub(super) fn static_chain(
-        &mut self,
-        call: &syn::ExprCall,
-        calls: &[&syn::ExprMethodCall],
-    ) -> bool {
-        let Some(index) = self.static_mock(call) else {
-            return false;
-        };
-        let Some((member, api)) = self.found.doubles[index]
-            .members
-            .first()
-            .map(|member| (member.name.clone(), member.api))
-        else {
-            return false;
-        };
-        let line = call.func.span().start().line;
-        self.configure(
-            index,
-            None,
-            (member, api),
-            (line, start(&call.func), line),
-            calls,
-            false,
-        );
-        for argument in &call.args {
-            self.visit_expr(argument);
-        }
-        true
-    }
-
     /// Read a chain `calls` made on the macro `mac`, when it is
     /// `faux::when!(h.m)` of a faux handle `h`.
-    pub(super) fn faux_chain(&mut self, mac: &syn::Macro, calls: &[&syn::ExprMethodCall]) -> bool {
-        if !self.visible(&mac.path) {
+    pub(super) fn faux_chain(
+        &mut self,
+        body: &Body<'_>,
+        mac: &syn::Macro,
+        calls: &[&syn::ExprMethodCall],
+    ) -> bool {
+        if !body.visible(&mac.path) {
             return false;
         }
         let Some((handle, member)) =
-            faux::configured(self.site.frameworks, self.site.container, mac)
+            faux::configured(body.site.frameworks, body.site.container, mac)
         else {
             return false;
         };
@@ -262,36 +210,6 @@ impl Pass<'_> {
             true,
         );
         self.found.handles.made.insert(at, index);
-        true
-    }
-
-    /// Make the double of `f.mock_safe(…)` (or `mock_raw`), a mocked
-    /// function's, when `node` is one.
-    pub(super) fn mocked_function(&mut self, node: &syn::ExprMethodCall) -> bool {
-        let syn::Expr::Path(receiver) = node.receiver.as_ref() else {
-            return false;
-        };
-        let local =
-            handle_name(receiver).is_some_and(|name| self.found.handles.bound.contains_key(&name));
-        if local || !self.visible(&receiver.path) {
-            return false;
-        }
-        let Some((made, pins)) = mocktopus::made(node) else {
-            return false;
-        };
-        let index = self.make(node.span(), made);
-        if let Some(member) = self.found.doubles[index].members.first_mut() {
-            member.returns.extend(pins);
-        }
-        self.found.handles.made.insert(start(receiver), index);
-        let span = node.span();
-        self.found
-            .handles
-            .config_lines
-            .push((span.start().line, span.end().line));
-        for argument in &node.args {
-            self.visit_expr(argument);
-        }
         true
     }
 

@@ -53,7 +53,7 @@ impl Members {
     }
 
     /// Record what one signature returns under `canonical`, and the
-    /// closures it takes (see [`Walk::record_closures`]), `Self` read as
+    /// closures it takes (see [`Members::record_closures`]), `Self` read as
     /// `owner` when the signature is a method's.
     pub(super) fn record_return(
         &mut self,

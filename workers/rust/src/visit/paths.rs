@@ -4,14 +4,13 @@
 //! `crate`, `self`, `super` and `Self` roots, the `mod` declarations that
 //! place a module elsewhere, and finally the crate-wide declaration index.
 //! An answer that rests on a guess says so, so a caller can demand that
-//! this file confirms it. The file's own `use` lines are read here first,
-//! since they are what every later path resolves through.
+//! this file confirms it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::project::{Globbed, Project};
 use super::scope::FileScope;
-use crate::resolve::{ident_name, is_root, rebase, Aliases};
+use crate::resolve::{ident_name, is_root, rebase, standard_trait, Aliases};
 
 /// What each name written in one file means: its imports, its modules, and
 /// what `Self` stands for.
@@ -29,7 +28,7 @@ pub(super) struct Names<'a> {
     /// known: a glob's path may start with an alias declared later in the
     /// same module.
     pub(super) pending_globs: Vec<(String, String, bool, proc_macro2::Span, bool)>,
-    /// The entries of [`Walk::globs`] a private `use` wrote, visible only
+    /// The entries of [`Names::globs`] a private `use` wrote, visible only
     /// in its module and below it.
     pub(super) private_globs: BTreeSet<(String, String)>,
     /// Each module's own imported names, for a glob's leading alias: a `use`
@@ -37,7 +36,7 @@ pub(super) struct Names<'a> {
     /// one alias to different paths. `None` marks a name bound twice.
     pub(super) module_aliases: BTreeMap<(String, String), Option<String>>,
     /// Each module's `mod` declarations, by module then name, mapped to the
-    /// module each loads (see [`mod_child`](super::placement::mod_child)):
+    /// module each loads (see [`mod_child`](super::placement::mod_child)(super::placement::mod_child)):
     /// what a `use` inside a body of that module reaches a child through.
     /// `None` marks a name two declarations send to two modules.
     pub(super) module_children: BTreeMap<String, BTreeMap<String, Option<String>>>,
@@ -50,11 +49,11 @@ pub(super) struct Names<'a> {
     /// name: a path through `name` there names that module. `None` marks a
     /// name two declarations (under different `cfg`s) send to two modules.
     pub(super) renamed_children: BTreeMap<(String, String), Option<String>>,
-    /// The names of [`Walk::exports`] a `mod` of the same name shares, which
+    /// The names of [`Exports`](super::exports::Exports) a `mod` of the same name shares, which
     /// only a value can: see [`Declarations::add_value_exports`](super::declarations::Declarations::add_value_exports).
     pub(super) value_exports: BTreeSet<String>,
     /// Every path this file declares (see
-    /// [`declaration_paths`](super::declarations::declaration_paths)), which
+    /// [`declaration_paths`](super::declaration_paths::declaration_paths)), which
     /// confirms a type the file names unqualified in its own module whether
     /// or not the index answers for the file.
     pub(super) own_declarations: BTreeSet<String>,
@@ -105,7 +104,7 @@ impl Names<'_> {
         self.resolve_path(container, path).map(|(target, _)| target)
     }
 
-    /// [`Walk::path_target`], plus whether the answer still has to be confirmed
+    /// [`Names::path_target`], plus whether the answer still has to be confirmed
     /// against this file's own declarations before an edge is built from it.
     ///
     /// The second element is `true` in two cases. One is the container-relative
@@ -132,20 +131,20 @@ impl Names<'_> {
     ///
     /// Callers that can afford an unconfirmed answer (an `impl` self type, which
     /// only ever attaches methods to a path this same file also declares) take
-    /// [`Walk::path_target`] and ignore the flag. A `calls` edge cannot: its
+    /// [`Names::path_target`] and ignore the flag. A `calls` edge cannot: its
     /// target reaches the reconciler as-is, and an unconfirmed target that names
     /// nothing becomes a fabricated external node. See
-    /// [`Calls::visit_call`](super::state::Calls::visit_call).
+    /// [`super::calls::Caller::visit_call`](super::calls::Caller::visit_call).
     ///
     /// A path a visible `use` re-exports (`crate::visit::go` under `pub use
     /// cfg::go;`) names the item it imports, which is where the graph
-    /// declares it (see [`Walk::exported`]).
+    /// declares it (see [`Project::exported`]).
     pub(super) fn resolve_path(&self, container: &str, path: &syn::Path) -> Option<(String, bool)> {
         self.resolve_written(container, path)
             .map(|(target, unconfirmed)| (self.project.exported(target), unconfirmed))
     }
 
-    /// Every target [`Walk::resolve_path`] gives `path` across its `cfg`
+    /// Every target [`Names::resolve_path`] gives `path` across its `cfg`
     /// alternatives: once per alternative a `use` binds its head to
     /// (`platform::flush()` under `use unix as platform;` and
     /// `use windows as platform;`), and once per alternative a re-export it
@@ -194,7 +193,7 @@ impl Names<'_> {
         targets
     }
 
-    /// [`Walk::resolve_path`] before re-exports are followed: the path as
+    /// [`Names::resolve_path`] before re-exports are followed: the path as
     /// the file's imports, roots and `mod` declarations place it.
     pub(super) fn resolve_written(
         &self,
@@ -211,32 +210,8 @@ impl Names<'_> {
             return None;
         }
         let single_segment = path.segments.len() == 1;
-        if path.leading_colon.is_some() {
-            return match self.project.library_path(&rendered) {
-                Some(library) => self.project.renamed(library),
-                None => Some(rendered),
-            }
-            .map(|target| (target, single_segment));
-        }
-        if rendered == "crate" || rendered.starts_with("crate::") {
-            return self
-                .project
-                .renamed(self.project.anchor_crate(&rendered))
-                .map(|target| (target, single_segment));
-        }
-        if rendered == "Self" || rendered.starts_with("Self::") {
-            if let Some(target) = &self.self_type {
-                return Some((rendered.replacen("Self", target, 1), single_segment));
-            }
-        }
-        if rendered == "self"
-            || rendered.starts_with("self::")
-            || rendered == "super"
-            || rendered.starts_with("super::")
-        {
-            return rebase(&self.project.relative_base(container, &rendered), &rendered)
-                .and_then(|target| self.project.renamed(target))
-                .map(|target| (target, single_segment));
+        if let Some(answer) = self.rooted(container, path, &rendered) {
+            return answer;
         }
         if let Some(answer) = self.through_renamed_child(container, &rendered) {
             return answer;
@@ -276,7 +251,51 @@ impl Names<'_> {
         if self.aliases.is_ambiguous(head) {
             return None;
         }
+        self.declared(container, &rendered)
+    }
 
+    /// What a path the source roots itself names: `::dep`, `crate`, `Self`,
+    /// `self` or `super` first. `None` when it has no such root.
+    #[allow(clippy::option_option)]
+    fn rooted(
+        &self,
+        container: &str,
+        path: &syn::Path,
+        rendered: &str,
+    ) -> Option<Option<(String, bool)>> {
+        let single_segment = path.segments.len() == 1;
+        if path.leading_colon.is_some() {
+            let target = match self.project.library_path(rendered) {
+                Some(library) => self.project.renamed(library),
+                None => Some(rendered.to_owned()),
+            };
+            return Some(target.map(|target| (target, single_segment)));
+        }
+        if rendered == "crate" || rendered.starts_with("crate::") {
+            let target = self.project.renamed(self.project.anchor_crate(rendered));
+            return Some(target.map(|target| (target, single_segment)));
+        }
+        if rendered == "Self" || rendered.starts_with("Self::") {
+            if let Some(target) = &self.self_type {
+                return Some(Some((rendered.replacen("Self", target, 1), single_segment)));
+            }
+        }
+        if rendered == "self"
+            || rendered.starts_with("self::")
+            || rendered == "super"
+            || rendered.starts_with("super::")
+        {
+            let target = rebase(&self.project.relative_base(container, rendered), rendered)
+                .and_then(|target| self.project.renamed(target));
+            return Some(target.map(|target| (target, single_segment)));
+        }
+        None
+    }
+
+    /// What a path no import, root or `mod` places names, by what the
+    /// project declares.
+    fn declared(&self, container: &str, rendered: &str) -> Option<(String, bool)> {
+        let single_segment = !rendered.contains("::");
         // The crate-wide declaration index: an unimported name can still be
         // placed when exactly one file of the project declares it at an
         // address the path could mean. Candidates are tried in Rust scoping
@@ -312,7 +331,7 @@ impl Names<'_> {
         // so a path below it (`Widget::new`) stays in the module, to be
         // confirmed by this file like any other guess there.
         if !single_segment {
-            let head = rendered.split("::").next().unwrap_or(&rendered);
+            let head = rendered.split("::").next().unwrap_or(rendered);
             let own_head = format!("{container}::{head}");
             if self.own_declarations.contains(&own_head)
                 || self.project.declarations.get(&own_head).is_some()
@@ -322,7 +341,7 @@ impl Names<'_> {
         }
         match self
             .project
-            .through_globs(container, &self.glob_sources(container), &rendered)
+            .through_globs(container, &self.glob_sources(container), rendered)
         {
             Globbed::One(target) => return Some((target, false)),
             Globbed::Ambiguous => return None,
@@ -331,8 +350,8 @@ impl Names<'_> {
         // A prelude trait is in scope everywhere, while a crate-root item
         // of that name is in scope only in the crate root: past the module's
         // own declarations and its globs, the prelude wins.
-        if !(single_segment && standard_trait(&rendered).is_some()) {
-            for candidate in self.index_candidates(container, &rendered) {
+        if !(single_segment && standard_trait(rendered).is_some()) {
+            for candidate in self.index_candidates(container, rendered) {
                 match self.project.declarations.get(&candidate) {
                     Some(1) => return Some((candidate, false)),
                     Some(_) => return None,
@@ -346,7 +365,7 @@ impl Names<'_> {
         // `crate::util` implements `std::convert::From`, never a
         // `crate::util::From` the fallback below would guess.
         if single_segment {
-            if let Some(standard) = standard_trait(&rendered) {
+            if let Some(standard) = standard_trait(rendered) {
                 return Some((standard.to_owned(), false));
             }
         }
@@ -355,7 +374,7 @@ impl Names<'_> {
     }
 
     /// A path whose head is a `mod name;` of `container` that names a module
-    /// other than `container::name` (see [`Walk::renamed_children`]), placed
+    /// other than `container::name` (see [`Names::renamed_children`]), placed
     /// in that module and answered by the declaration index as any other
     /// child-module path is: one declaration is trusted, several resolve to
     /// nothing, none leaves the target to be confirmed by this file. `None`
@@ -528,7 +547,7 @@ impl Names<'_> {
 }
 
 /// A `use` path whose head names a `mod` of the module it is written in,
-/// rewritten onto that module's path (see [`mod_child`]); `Some(None)` when
+/// rewritten onto that module's path (see [`mod_child`](super::placement::mod_child)); `Some(None)` when
 /// two declarations of that name load different modules, `None` for any
 /// other path. A leading `::` (`unrooted` false) always names a crate.
 #[allow(clippy::option_option)]
@@ -550,42 +569,4 @@ pub(super) fn through_child(
         Some(rest) => format!("{child}::{rest}"),
         None => child.clone(),
     }))
-}
-
-/// The standard library path of a trait the Rust 2021 prelude brings into
-/// every module, by its bare name. A trait outside the prelude (`Display`,
-/// `Hash`) is in scope only through an import, which resolves it.
-pub(super) fn standard_trait(name: &str) -> Option<&'static str> {
-    Some(match name {
-        "AsMut" => "std::convert::AsMut",
-        "AsRef" => "std::convert::AsRef",
-        "From" => "std::convert::From",
-        "Into" => "std::convert::Into",
-        "TryFrom" => "std::convert::TryFrom",
-        "TryInto" => "std::convert::TryInto",
-        "Clone" => "std::clone::Clone",
-        "Copy" => "std::marker::Copy",
-        "Send" => "std::marker::Send",
-        "Sized" => "std::marker::Sized",
-        "Sync" => "std::marker::Sync",
-        "Unpin" => "std::marker::Unpin",
-        "Default" => "std::default::Default",
-        "Eq" => "std::cmp::Eq",
-        "Ord" => "std::cmp::Ord",
-        "PartialEq" => "std::cmp::PartialEq",
-        "PartialOrd" => "std::cmp::PartialOrd",
-        "DoubleEndedIterator" => "std::iter::DoubleEndedIterator",
-        "ExactSizeIterator" => "std::iter::ExactSizeIterator",
-        "Extend" => "std::iter::Extend",
-        "FromIterator" => "std::iter::FromIterator",
-        "IntoIterator" => "std::iter::IntoIterator",
-        "Iterator" => "std::iter::Iterator",
-        "Drop" => "std::ops::Drop",
-        "Fn" => "std::ops::Fn",
-        "FnMut" => "std::ops::FnMut",
-        "FnOnce" => "std::ops::FnOnce",
-        "ToOwned" => "std::borrow::ToOwned",
-        "ToString" => "std::string::ToString",
-        _ => return None,
-    })
 }

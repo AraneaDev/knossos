@@ -20,6 +20,20 @@ pub(super) struct Walk<'a> {
     /// The routes found along the way.
     pub(super) routes: Routes<'a>,
     /// The trait impls of the file, in source order, each
-    /// `{type, trait, …}` as [`Walk::note_trait_impl`] records it.
+    /// `{type, trait, …}` as [`super::impls::ImplBlock::declare_trait_impl`] records it.
     pub(super) trait_impls: Vec<serde_json::Value>,
+}
+
+impl<'a> Walk<'a> {
+    /// A walk of a file whose `use` items are read, with nothing of its
+    /// items collected yet.
+    pub(super) fn new(facts: &'a mut Facts, types: Types<'a>, frameworks: &'a [String]) -> Self {
+        Walk {
+            facts,
+            types,
+            members: Members::default(),
+            routes: Routes::new(frameworks),
+            trait_impls: Vec::new(),
+        }
+    }
 }
