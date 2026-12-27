@@ -49,7 +49,25 @@ final class ConfigurationEntries
                 || array_filter(self::missing($before, $after), $readAgain) !== [];
         }
 
-        return str_ends_with($setting, '_suppressions') && self::missing($after, $before) !== [];
+        return str_ends_with($setting, '_suppressions') && self::missing(self::putAside($after), self::putAside($before)) !== [];
+    }
+
+    /**
+     * What each suppression puts aside, without its reason: saying why, or
+     * saying it otherwise, lets nothing more through.
+     *
+     * @param list<mixed> $entries
+     * @return list<mixed>
+     */
+    private static function putAside(array $entries): array
+    {
+        return array_map(static function (mixed $entry): array {
+            $entry = is_array($entry) ? $entry : ['component' => $entry];
+            unset($entry['reason']);
+            ksort($entry);
+
+            return $entry;
+        }, $entries);
     }
 
     /**

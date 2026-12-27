@@ -145,7 +145,7 @@ final class ConfigurationSettings
     private static function suppressions(): array
     {
         return [
-            new ConfigurationSetting('dead_code_suppressions', 'suppressions', ConfigurationSetting::STRINGS, 'Components never reported as unused; a * at the end takes every name that starts so.', nextScan: true),
+            new ConfigurationSetting('dead_code_suppressions', 'suppressions', ConfigurationSetting::OBJECTS, 'Components never reported as unused; a * at the end takes every name that starts so.', nextScan: true),
             new ConfigurationSetting('diagnostic_suppressions', 'suppressions', ConfigurationSetting::OBJECTS, 'Errors and warnings in the scanned code not to report.', nextScan: true),
             new ConfigurationSetting('test_finding_suppressions', 'suppressions', ConfigurationSetting::OBJECTS, 'Findings about tests not to report.'),
             new ConfigurationSetting('god_class_suppressions', 'suppressions', ConfigurationSetting::OBJECTS, 'Large classes the project accepts, each with why.'),

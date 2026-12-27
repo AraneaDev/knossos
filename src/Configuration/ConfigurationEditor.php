@@ -191,6 +191,10 @@ final readonly class ConfigurationEditor
         if ($setting->type === ConfigurationSetting::STRINGS) {
             return $value === '' ? throw new InvalidArgumentException(sprintf('An entry of %s is not empty.', $setting->key)) : $value;
         }
+        // A dead-code suppression without a reason is only a name.
+        if ($setting->key === 'dead_code_suppressions' && $value !== '' && !str_starts_with($value, '{')) {
+            return $value;
+        }
         try {
             $entry = json_decode($value, true, 8, JSON_THROW_ON_ERROR);
         } catch (JsonException) {

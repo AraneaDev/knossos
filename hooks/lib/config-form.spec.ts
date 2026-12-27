@@ -60,7 +60,7 @@ describe('the other forms', () => {
   })
 
   it('asks every suppression with a reason field for one, and leaves an empty place out', () => {
-    for (const key of ['diagnostic_suppressions', 'test_finding_suppressions', 'god_class_suppressions']) {
+    for (const key of ['diagnostic_suppressions', 'test_finding_suppressions', 'god_class_suppressions', 'dead_code_suppressions']) {
       const reason = fieldsOf(setting(key, []), all).at(-1)!
       expect(reason.id, key).toBe('reason')
       expect(settle(reason, ''), key).toHaveProperty('wrong')
@@ -68,6 +68,13 @@ describe('the other forms', () => {
     const s = setting('diagnostic_suppressions', [{ code: 'TS1', path: 'a/*', reason: 'old' }])
     expect(settle(fieldsOf(s, all)[1]!, '')).toEqual({ value: '' })
     expect(JSON.parse(valueOf(s, { ...filled(s, s.entries![0]!.value)!, path: '', reason: 'new' }, s.entries![0]!.value))).toEqual({ code: 'TS1', reason: 'new' })
+  })
+
+  it('gives a dead-code suppression that is only a name its reason', () => {
+    const s = setting('dead_code_suppressions', ['App\\Old*', { component: 'App\\Plugin', reason: 'by name' }])
+    expect(filled(s, 'App\\Old*')).toMatchObject({ component: 'App\\Old*', reason: '' })
+    expect(JSON.parse(valueOf(s, { component: 'App\\Old*', reason: 'unused on purpose' }, 'App\\Old*'))).toEqual({ component: 'App\\Old*', reason: 'unused on purpose' })
+    expect(filled(s, s.entries![1]!.value)).toMatchObject({ component: 'App\\Plugin', reason: 'by name' })
   })
 
   it('asks a value with its bounds, and gives it back as it was typed', () => {

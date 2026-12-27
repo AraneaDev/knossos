@@ -148,6 +148,7 @@ php	src/Configuration/ConfigurationEntries.php
 php	src/Configuration/ConfigurationSetting.php
 php	src/Configuration/ConfigurationSettings.php
 php	src/Configuration/ConfigurationValues.php
+php	src/Configuration/DeadCodeEntries.php
 php	src/Configuration/EnricherDefinition.php
 php	src/Configuration/EnrichersFile.php
 php	src/Configuration/GodClassEntries.php
@@ -896,6 +897,7 @@ php	tests/phpunit/Cli/WatchCommandTest.php
 php	tests/phpunit/Cli/WebCommandTest.php
 php	tests/phpunit/Configuration/ConfigurationEditorTest.php
 php	tests/phpunit/Configuration/ConfigurationSettingsTest.php
+php	tests/phpunit/Configuration/DeadCodeEntriesTest.php
 php	tests/phpunit/Configuration/EnrichersFileTest.php
 php	tests/phpunit/Configuration/GodClassConfigurationTest.php
 php	tests/phpunit/Configuration/HistoryConfigurationTest.php

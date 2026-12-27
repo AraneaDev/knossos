@@ -262,7 +262,24 @@ quality gate tolerates against a baseline snapshot. See
 ### Dead-code suppressions
 
 Each entry is a canonical name, matched exactly or, with a trailing `*`, as a
-prefix. Matching components are omitted from the `architecture_health` dead-code
+prefix. To say why, write it as an object with a `component` and a `reason`; both
+forms can stand in one list:
+
+```json
+{
+    "version": 1,
+    "dead_code_suppressions": [
+        "App\\Legacy\\Exporter",
+        {
+            "component": "App\\Plugins\\*",
+            "reason": "loaded by name at runtime"
+        }
+    ]
+}
+```
+
+Knossos 2.5.3 and older accept names only, and refuse a file with an object in
+this list. Matching components are omitted from the `architecture_health` dead-code
 candidates, and `bounds.suppressed_candidates` reports how many were. A bare
 `"*"` suppresses every candidate in the project, so do not commit it. To mark
 one component as a false positive without editing the file, use

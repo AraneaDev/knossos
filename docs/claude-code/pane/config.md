@@ -28,8 +28,8 @@ or from the next scan.
 
 The form asks one field at a time and Enter goes on. Where a field takes a name
 the project already has, such as the boundary a rule is about, it offers those
-names: click one, or type part of it. A suppression asks for a reason, except
-for dead code, whose entries are plain names.
+names: click one, or type part of it. A suppression asks for a reason. Changing a
+dead-code suppression that is only a name gives it one too.
 
 Nothing is written until you press `y`. First the card shows the setting as it
 is now and as it would become, says so when the change makes a check less

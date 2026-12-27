@@ -26,7 +26,7 @@ const WHERE: Field = { id: 'path', asks: 'only in', hint: 'a folder or file; emp
 
 /** An entry of a list of objects, as knossos sent it. */
 type Entry = Record<string, unknown>
-const entryIn = (value: unknown): Entry => (typeof value === 'object' && value !== null ? (value as Entry) : {})
+const entryIn = (value: unknown): Entry => (typeof value === 'object' && value !== null ? (value as Entry) : typeof value === 'string' ? { component: value } : {})
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
 const names = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [])
 
@@ -58,7 +58,7 @@ export function fieldsOf(setting: ConfigSetting, settings: ConfigSetting[]): Fie
     case 'god_class_suppressions':
       return [{ id: 'component', asks: 'class', hint: 'its full name; a * at the end takes all that start so' }, REASON]
     case 'dead_code_suppressions':
-      return [{ id: 'value', asks: 'component', hint: 'its full name; a * at the end takes all that start so' }]
+      return [{ id: 'component', asks: 'component', hint: 'its full name; a * at the end takes all that start so' }, REASON]
     case 'frameworks':
       return [{ id: 'value', asks: 'framework', hint: 'one of those below', picks: FRAMEWORKS }]
     case 'ignores':

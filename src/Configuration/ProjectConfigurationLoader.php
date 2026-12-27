@@ -113,7 +113,7 @@ final class ProjectConfigurationLoader
         $boundaries = self::boundaries($data['boundaries'] ?? []);
         $policies = self::policies($data['policies'] ?? []);
         $budgets = self::budgets($data['quality_budgets'] ?? []);
-        $suppressions = ConfigurationValues::stringList($data['dead_code_suppressions'] ?? [], 'dead_code_suppressions', 200);
+        $suppressions = DeadCodeEntries::names($data['dead_code_suppressions'] ?? []);
         $diagnosticSuppressions = self::diagnosticSuppressions($data['diagnostic_suppressions'] ?? []);
         $testFindingSuppressions = self::testFindingSuppressions($data['test_finding_suppressions'] ?? []);
         $webRoots = self::webRoots($data['web_roots'] ?? []);

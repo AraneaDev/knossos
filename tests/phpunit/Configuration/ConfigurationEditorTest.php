@@ -196,7 +196,7 @@ final class ConfigurationEditorTest extends KnossosTestCase
             'boundaries' => '{"name":"new","path_prefix":"lib"}',
             'policies' => '{"id":"two","from_boundary":"shell","allow_targets":["core"]}',
             'ignores' => 'dist',
-            'dead_code_suppressions' => 'App\\Old*',
+            'dead_code_suppressions' => '{"component":"App\\\\Old*","reason":"gone soon"}',
             'diagnostic_suppressions' => '{"code":"TS1","path":"a/*","reason":"known"}',
             'test_finding_suppressions' => '{"rule":"TAUTOLOGY","reason":"meant"}',
             'god_class_suppressions' => '{"component":"App\\\\Big","reason":"a table"}',
@@ -237,6 +237,9 @@ final class ConfigurationEditorTest extends KnossosTestCase
         yield 'one no longer read after all' => ['ignores', ['a', '!a/b'], ['a'], true];
         yield 'a suppression more' => ['god_class_suppressions', [], [['component' => 'A', 'reason' => 'b']], true];
         yield 'a suppression less' => ['dead_code_suppressions', ['A'], [], false];
+        yield 'a reason for a name' => ['dead_code_suppressions', ['A'], [['component' => 'A', 'reason' => 'b']], false];
+        yield 'a name put aside instead of another' => ['dead_code_suppressions', ['A'], [['component' => 'B', 'reason' => 'b']], true];
+        yield 'a reason in other words' => ['god_class_suppressions', [['component' => 'A', 'reason' => 'a']], [['component' => 'A', 'reason' => 'b']], false];
         yield 'a rule more' => ['policies', [], [$rule], false];
         yield 'a rule less' => ['policies', [$rule], [], true];
         yield 'a rule that forbids less' => ['policies', [$rule], [['deny_targets' => ['b']] + $rule], true];
