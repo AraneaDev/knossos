@@ -3,6 +3,7 @@
  * (`paneInput`): an `ok` dashboard, the view and the mod's state in, a
  * {@link PaneInput} out. Pure.
  */
+import { grouped } from './text'
 import type { AllowState, BranchState, ChurnState, CouplingState, Dashboard, Feedback, GitHead, KnossosView, LiveState, NotesState, NoteState, RefreshState, RescanState, RingsState, RouteState, SearchState, SessionChanges, TurnBrief } from '../../types'
 import { boundariesInput, couplingView, markedCell } from './boundaries'
 import type { BoundariesInput, CouplingView } from './boundaries'
@@ -133,10 +134,10 @@ export function paneInput(args: PaneInputArgs): PaneInput {
   const action = usable ? 'page' : expired ? 'restart' : 'rerun'
   if (page && section !== page) {
     const counts = d.presentation![page]!
-    coverage = [coverage, page, `Showing ${counts.shown} of ${counts.found}`].filter(Boolean).join(' · ')
+    coverage = [coverage, page, `Showing ${grouped(counts.shown)} of ${grouped(counts.found)}`].filter(Boolean).join(' · ')
   }
   const done = dashboardTab && view.tab === 'hubs' && d.pageComplete
-  if (done && !coverage) coverage = `${done} · Showing ${d[done].length} of ${d[done].length}`
+  if (done && !coverage) coverage = `${done} · Showing ${grouped(d[done].length)} of ${grouped(d[done].length)}`
   return {
     pageBinding: page ? JSON.stringify([project, d.snapshot_id, page, action, d.pages?.[page]]) : undefined,
     pageAction: page ? `${action}:${page}` : undefined,

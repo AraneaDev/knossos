@@ -660,8 +660,8 @@ export function detailArrangement(detail: DetailInput, tier: Tier, hues: Hues = 
   const items = (side: Side, offset: number): HoodItem[] => side.items.map((item, i) => ({ name: item.name, boundary: item.boundary, edges: item.edges, press: `rel:${offset + i}` }))
   const hood = hoodBlock(
     { name: c.name, boundary: c.boundary },
-    { title: c.usedBy.title, count: Number.parseInt(c.usedBy.count, 10) || c.usedBy.items.length, items: items(c.usedBy, 0) },
-    { title: c.uses.title, count: Number.parseInt(c.uses.count, 10) || c.uses.items.length, items: items(c.uses, c.usedBy.items.length) },
+    { title: c.usedBy.title, count: Number.parseInt(c.usedBy.count, 10) || c.usedBy.items.length, cut: c.usedBy.count.endsWith('+'), items: items(c.usedBy, 0) },
+    { title: c.uses.title, count: Number.parseInt(c.uses.count, 10) || c.uses.items.length, cut: c.uses.count.endsWith('+'), items: items(c.uses, c.usedBy.items.length) },
     selected,
     hues,
     (columns, limit) => [
@@ -677,7 +677,7 @@ export function detailArrangement(detail: DetailInput, tier: Tier, hues: Hues = 
 /** One neighbour as the neighbourhood draws it: its name, boundary, edge count and the press that opens it. */
 export type HoodItem = { name: string; boundary: string | null; edges: number; press: string }
 /** One side of a neighbourhood: its title, how many there are in all, and those listed, in walking order from `items[0]`'s press. */
-export type HoodSide = { title: string; count: number; items: HoodItem[] }
+export type HoodSide = { title: string; count: number; /** Whether the count stopped at a limit, so there are more. */ cut?: boolean; items: HoodItem[] }
 
 /** The fewest neighbours each side of the neighbourhood shows, however short the pane. */
 const HOOD_MIN = 3
@@ -693,13 +693,14 @@ const HOOD_MIN = 3
 export function hoodBlock(centre: { name: string; boundary: string | null }, usedBy: HoodSide, uses: HoodSide, selected: number, hues: Hues, fallback: (columns: number, limit: number) => Row[]): Block {
   // The counts at the right of the title, then what the figures on the arrows count.
   const edges = usedBy.items.some(i => i.edges > 0) || uses.items.some(i => i.edges > 0) ? ' · edges' : ''
-  const note = noteOf(`used by ${usedBy.count} · uses ${uses.count}${edges}`)
+  const counts = `used by ${countLabel(usedBy.count, usedBy.cut === true)} · uses ${countLabel(uses.count, uses.cut === true)}`
+  const note = noteOf(`${counts}${edges}`)
   return {
     key: 'hood',
     grow: { length: Math.max(usedBy.items.length, uses.items.length) + 1, min: HOOD_MIN },
     make: (columns, limit) => {
       // Too narrow to draw: the two sides as tables, each headed by its name, the counts in the note as the drawing has them.
-      if (columns < DIAGRAM_MIN) return { key: 'hood', title: 'Dependencies', note: noteOf(`used by ${usedBy.count} · uses ${uses.count}`), body: fallback(columns, limit) }
+      if (columns < DIAGRAM_MIN) return { key: 'hood', title: 'Dependencies', note: noteOf(counts), body: fallback(columns, limit) }
       const side = (s: HoodSide): Neighbour[] => {
         const pressed = s.items.findIndex(i => pressIndex(i.press) === selected)
         const room = s.items.length > limit || s.count > s.items.length ? Math.max(1, limit - 1) : limit

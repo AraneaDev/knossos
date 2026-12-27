@@ -94,7 +94,9 @@ export async function currentInput(io: Port, terminal: boolean): Promise<PaneInp
     else if (id === 'refresh' && !caption) caption = 'unscanned'
     if (!caption || (!id && input.recovery)) return false
     const label = source === 'rings' ? 'Blast radius' : source[0]!.toUpperCase() + source.slice(1)
-    input.coverage = label + ' · ' + caption
+    // A list called what the read is (`couplings`, `routes`, a search's `results`) is not named twice.
+    const own = ['results', source, `${source}s`].find(name => caption.startsWith(`${name} · `))
+    input.coverage = label + ' · ' + (own === undefined ? caption : caption.slice(own.length + 3))
     input.recovery = id && (id !== 'refresh' || input.canRescan) ? id : undefined
     // A detail's generic freshness warning still leaves room for a more specific rings failure.
     return (id !== null && id !== 'refresh') || facts?.status !== 'ok'

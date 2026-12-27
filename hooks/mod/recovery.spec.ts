@@ -466,6 +466,9 @@ it('reports retained search age, ignores a changed query and keeps the previous 
   expect(await currentInput(p.io, true)).toMatchObject({ recovery: 'retry:search', coverage: expect.stringMatching(/7s old.*previous graph/) })
   const coverage = paneLayout((await currentInput(p.io, true))!, 60).body.filter(row => row.key.startsWith('coverage'))
   expect(coverage.flatMap(row => row.segments.map(s => s.text)).join('')).toContain('previous graph')
+  const cut = { status: 'ok', results: [], answer: { state: 'complete', reasons: [] }, presentation: { results: { shown: 20, found: 1500, more: true } } }
+  p.values.set('search', { ...cell, query: 'Foo', failed: false, evidenceSnapshot: null, answer: cut })
+  expect((await currentInput(p.io, true))?.coverage).toBe('Search · Showing 20 of 1,500')
   p.values.set('search', { ...cell, query: 'Bar' })
   expect((await currentInput(p.io, true))?.coverage).toBe('')
 })

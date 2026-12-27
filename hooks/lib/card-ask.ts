@@ -154,4 +154,4 @@ export function cardAsk(input: Pick<PaneInput, 'tab' | 'selected' | 'issues' | '
 
 /** The key's label: how many items the question holds and roughly how large it is. */
 export const cardAskLabel = (ask: CardAsk): string =>
-  `ask about ${ask.total === String(ask.items) ? 'all' : 'the first'} ${ask.items} (~${ask.tokens < 1000 ? `${Math.max(100, Math.round(ask.tokens / 100) * 100)}` : `${(ask.tokens / 1000).toFixed(1)}k`} tokens)`
+  `ask about ${ask.total === String(ask.items) ? 'all' : 'the first'} ${ask.items} (~${ask.tokens < 950 ? Math.max(100, Math.round(ask.tokens / 100) * 100) : `${(Math.round(ask.tokens / 100) / 10).toFixed(1)}k`} tokens)`

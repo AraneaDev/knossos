@@ -1078,6 +1078,7 @@ php	tests/phpunit/Query/AuditBatch2Test.php
 php	tests/phpunit/Query/BlastRadiusTestReachTest.php
 php	tests/phpunit/Query/BoundaryCouplingsServiceTest.php
 php	tests/phpunit/Query/BoundaryLabelsInferredTest.php
+php	tests/phpunit/Query/BoundaryMatrixTest.php
 php	tests/phpunit/Query/BoundaryTest.php
 php	tests/phpunit/Query/BranchComparisonIdentityTest.php
 php	tests/phpunit/Query/BranchComparisonViolationCountTest.php

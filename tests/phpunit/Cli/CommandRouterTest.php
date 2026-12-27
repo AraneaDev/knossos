@@ -219,7 +219,17 @@ final class CommandRouterTest extends \Knossos\Tests\Phpunit\KnossosTestCase
     {
         $router = $this->newRouter();
         $error = captureThrows(fn() => $router->route('no-such-directory-or-command', [], []), InvalidArgumentException::class);
-        assertSame('Unknown command: no-such-directory-or-command', $error->getMessage());
+        assertSame('Unknown command: no-such-directory-or-command. All commands: `knossos help`.', $error->getMessage());
+    }
+
+    public function testAMistypedCommandNamesTheOneMeant(): void
+    {
+        $router = $this->newRouter();
+        $said = static fn(string $typed): string => captureThrows(static fn() => $router->route($typed, [], []), InvalidArgumentException::class)->getMessage();
+        assertSame('Unknown command: architecture-heath. Did you mean `knossos architecture-health`? All commands: `knossos help`.', $said('architecture-heath'));
+        assertSame('Unknown command: docter. Did you mean `knossos doctor`? All commands: `knossos help`.', $said('docter'));
+        // Another word, not a slip.
+        assertSame('Unknown command: overview. All commands: `knossos help`.', $said('overview'));
     }
 
     public function testUsageIsTheHelpList(): void

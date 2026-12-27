@@ -1,4 +1,5 @@
 import type { Dashboard, PaneAnswer, PaneFacts, PaneList, PaneTab } from '../../types'
+import { grouped } from './text'
 
 export const projectOf = (d: Dashboard | null): string => JSON.stringify([d?.project_id, d?.project_root])
 
@@ -9,7 +10,7 @@ export function coverageCaption(answer?: PaneAnswer, list?: PaneList): string {
   const state = answer?.state
   const cause = answer?.reasons.map(r => r.replaceAll('_', ' ')).join(', ')
   const work = state === 'partial' ? 'Partial' : state === 'inconclusive' ? 'Inconclusive' : ''
-  const display = list?.more ? `Showing ${list.shown} of ${work ? 'at least ' : ''}${list.found}` : ''
+  const display = list?.more ? `Showing ${grouped(list.shown)} of ${work ? 'at least ' : ''}${grouped(list.found)}` : ''
   return [work && cause ? `${work} · ${cause}` : work, display].filter(Boolean).join(' · ')
 }
 
@@ -31,6 +32,12 @@ const fields: Partial<Record<PaneTab, string[]>> = {
   changes: ['history', 'files', 'tests', 'scans'],
 }
 
+/** A list as a reader names it: `boundaries items` is the boundaries, `comparison crossing items` what crosses one. */
+function listName(section: string): string {
+  const name = section.replace(/^comparison /, '').replace(/ (items|largest)$/, '')
+  return name === 'crossing' ? 'cross-boundary dependencies' : name
+}
+
 /** Prefer a stopped search over a preview. Show the list whose count the user is reading. */
 export function paneCaption(facts: Partial<PaneFacts> | null | undefined, tab?: PaneTab): string {
   return paneCoverage(facts, tab).caption
@@ -49,7 +56,8 @@ export function paneCoverage(facts: Partial<PaneFacts> | null | undefined, tab?:
   const answer = stopped?.[1] ?? (!tab || (tab === 'overview' && !Object.keys(facts.sections ?? {}).length) ? facts.answer : undefined)
   const caption = coverageCaption(answer, cut?.[1])
   const section = name?.replaceAll(/[._]/g, ' ')
-  const label = section && caption ? `${section} · ${caption}` : caption
+  const said = section && listName(section)
+  const label = said && caption ? `${said} · ${caption}` : caption
   return { caption: tab ? label : (snapshotCaution(facts) + label).trim(), answer, section }
 }
 

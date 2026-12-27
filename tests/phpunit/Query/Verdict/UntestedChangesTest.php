@@ -10,6 +10,7 @@ use Knossos\Query\UntestedQueryService;
 use Knossos\Query\Verdict\UntestedChanges;
 use Knossos\Store\StableId;
 use Knossos\Tests\Phpunit\KnossosTestCase;
+use Knossos\Tests\Phpunit\Support\Scratch;
 use PHPUnit\Framework\Attributes\Group;
 use RuntimeException;
 
@@ -44,16 +45,45 @@ final class UntestedChangesTest extends KnossosTestCase
         self::assertSame([], $this->untested('', ''));
     }
 
+    #[Group('query')]
+    public function testTheLongestIsSaidFirst(): void
+    {
+        $diff = "--- src/a.ts\n+++ src/a.ts\n@@ -10 +10 @@\n-x\n+y\n@@ -205 +205 @@\n-x\n+y";
+
+        self::assertSame(['src/a.ts#long', 'src/a.ts#lonely'], array_column($this->untested($diff, '') ?? [], 'name'));
+    }
+
+    #[Group('query')]
+    public function testADiffOfSeveralMegabytesIsRead(): void
+    {
+        $root = Scratch::directory('large-diff', self::class);
+        $git = static function (string ...$arguments) use ($root): string {
+            exec('git -C ' . escapeshellarg($root) . ' -c user.name=t -c user.email=t@example.test ' . implode(' ', array_map(escapeshellarg(...), $arguments)) . ' 2>&1', $said, $exit);
+            self::assertSame(0, $exit, implode("\n", $said));
+
+            return $said[0] ?? '';
+        };
+        file_put_contents($root . '/a.ts', "a\n");
+        $git('init', '-q');
+        $git('add', '.');
+        $git('commit', '-qm', 'start');
+        file_put_contents($root . '/a.ts', str_repeat(str_repeat('x', 99) . "\n", 30_000));
+        [$pdo, $repository, $ids] = $this->storeFixture();
+        $repository->completeScan($ids['project'], $ids['scan']);
+
+        self::assertSame([], (new UntestedChanges($pdo, new UntestedQueryService($pdo)))->since($ids['project'], $root, $git('rev-parse', 'HEAD')));
+    }
+
     /** @return list<array{name: string, path: string, line: int}>|null */
     private function untested(?string $diff, string $new): ?array
     {
         [$pdo, $repository, $ids] = $this->storeFixture();
         $project = $ids['project'];
-        $node = static function (string $path, string $name, int $line, string $kind = 'function', array $attributes = []) use ($repository, $ids, $project): string {
+        $node = static function (string $path, string $name, int $line, string $kind = 'function', array $attributes = [], int $lines = 10) use ($repository, $ids, $project): string {
             $file = StableId::file($project, $path);
             $repository->saveFile($file, $project, $path, hash('sha256', $path), 10, 1, 'typescript', '1', $ids['scan']);
             $id = StableId::symbol($project, 'typescript', $kind, $name);
-            $repository->saveNode($id, $project, 'typescript', $kind, $name, $name, null, $file, $line, $line + 9, 'ast', 'certain', $attributes, 'ts:file:' . $path, $ids['scan']);
+            $repository->saveNode($id, $project, 'typescript', $kind, $name, $name, null, $file, $line, $line + $lines - 1, 'ast', 'certain', $attributes, 'ts:file:' . $path, $ids['scan']);
 
             return $id;
         };
@@ -62,6 +92,7 @@ final class UntestedChangesTest extends KnossosTestCase
         $node('src/a.ts', 'src/a.ts#calledByName', 30);
         $handed = $node('src/a.ts', 'src/a.ts#handedOver', 40);
         $node('src/a.ts', 'src/a.ts#untouched', 60);
+        $node('src/a.ts', 'src/a.ts#long', 200, lines: 40);
         $node('src/new.ts', 'src/new.ts#fresh', 10);
         $node('src/new.ts', 'src/new.ts#Box::constructor', 30, 'method');
         $node('src/new.ts', 'src/new.ts#{object}@3:4::run', 50, 'method');

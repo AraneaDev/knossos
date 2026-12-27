@@ -956,7 +956,7 @@ final class DashboardServiceTest extends KnossosTestCase
             assertSame(['Core', 'Edge'], array_slice($matrix['boundaries'], 0, 2));
             assertSame(false, $matrix['boundaries_truncated']);
             $at = array_flip($matrix['boundaries']);
-            $labelled = array_count_values(BoundaryLabels::load($pdo, $projectId)->forProject($projectId));
+            $labelled = array_count_values(array_diff_key(BoundaryLabels::load($pdo, $projectId)->forProject($projectId), array_flip($pdo->query("SELECT id FROM nodes WHERE kind IN ('test_case', 'test_double')")->fetchAll(PDO::FETCH_COLUMN))));
             assertSame($labelled['Core'], $matrix['members'][$at['Core']]);
             assertSame(array_sum($labelled), array_sum($matrix['members']));
             assertGreaterThan(0, $matrix['cells'][$at['Edge']][$at['Core']]);
@@ -965,7 +965,7 @@ final class DashboardServiceTest extends KnossosTestCase
             assertCount(count($matrix['boundaries']), $matrix['cells']);
             assertSame([], $matrix['forbidden']);
             // Every labelled component, the axes' or not.
-            assertSame(count(BoundaryLabels::load($pdo, $projectId)->forProject($projectId)), $matrix['labelled']);
+            assertSame(array_sum($labelled), $matrix['labelled']);
             // The flows are the cells off the diagonal that hold an edge, strongest first.
             assertSame(['from' => $at['Edge'], 'to' => $at['Core'], 'edges' => $matrix['cells'][$at['Edge']][$at['Core']], 'forbidden' => false], $matrix['flows'][0]);
             foreach ($matrix['flows'] as $i => $flow) {
