@@ -345,6 +345,26 @@ impl syn::visit::Visit<'_> for Calls<'_, '_> {
     }
 }
 
+impl<'a, 'b> Calls<'a, 'b> {
+    /// A visitor of a body of `enclosing`, declared in `container`, that
+    /// binds no name yet.
+    fn new(walk: &'a mut Walk<'b>, enclosing: String, container: &str) -> Self {
+        Calls {
+            walk,
+            enclosing,
+            container: container.to_owned(),
+            receivers: BTreeMap::new(),
+            locals: BTreeSet::new(),
+            receiver_arguments: BTreeMap::new(),
+            prefixes: Vec::new(),
+            scrutinee: None,
+            closure_inputs: None,
+            replaying: 0,
+            pushed: BTreeMap::new(),
+        }
+    }
+}
+
 impl Walk<'_> {
     /// Emit a `calls` edge for every resolvable call in one function body.
     ///
@@ -376,28 +396,19 @@ impl Walk<'_> {
         &mut self,
         enclosing: &str,
         container: &str,
+        impl_self: Option<&Type>,
         signature: &syn::Signature,
         block: &syn::Block,
     ) {
         let receivers = self.types.signature_receivers(container, signature);
-        let receiver_arguments = self.types.signature_arguments(
-            container,
-            signature,
-            &receivers,
-            self.current_impl_self.as_ref(),
-        );
+        let receiver_arguments = self
+            .types
+            .signature_arguments(container, signature, &receivers, impl_self);
         let mut visitor = Calls {
-            walk: self,
-            enclosing: enclosing.to_owned(),
-            container: container.to_owned(),
             receivers,
             locals: bound_names(signature, block),
             receiver_arguments,
-            prefixes: Vec::new(),
-            scrutinee: None,
-            closure_inputs: None,
-            replaying: 0,
-            pushed: BTreeMap::new(),
+            ..Calls::new(self, enclosing.to_owned(), container)
         };
         visitor.visit_signature(signature);
         let outer =
@@ -421,19 +432,7 @@ impl Walk<'_> {
         fields: &[&syn::Fields],
         field_attrs: &[&[syn::Attribute]],
     ) {
-        let mut visitor = Calls {
-            walk: self,
-            enclosing: enclosing.to_owned(),
-            container: container.to_owned(),
-            receivers: BTreeMap::new(),
-            locals: BTreeSet::new(),
-            receiver_arguments: BTreeMap::new(),
-            prefixes: Vec::new(),
-            scrutinee: None,
-            closure_inputs: None,
-            replaying: 0,
-            pushed: BTreeMap::new(),
-        };
+        let mut visitor = Calls::new(self, enclosing.to_owned(), container);
         visitor.serde_references(attrs);
         visitor.clap_references(attrs);
         for fields in fields {
@@ -463,19 +462,7 @@ impl Walk<'_> {
         if container_kind != "module" {
             return;
         }
-        let mut visitor = Calls {
-            walk: self,
-            enclosing: reference("module", container),
-            container: container.to_owned(),
-            receivers: BTreeMap::new(),
-            locals: BTreeSet::new(),
-            receiver_arguments: BTreeMap::new(),
-            prefixes: Vec::new(),
-            scrutinee: None,
-            closure_inputs: None,
-            replaying: 0,
-            pushed: BTreeMap::new(),
-        };
+        let mut visitor = Calls::new(self, reference("module", container), container);
         visitor.visit_token_calls(tokens.clone());
     }
 
@@ -483,38 +470,14 @@ impl Walk<'_> {
     /// for the calls its arguments make, on behalf of the module that
     /// invokes it, read the way an invocation in a function body is.
     pub(super) fn walk_module_macro(&mut self, container: &str, mac: &syn::Macro) {
-        let mut visitor = Calls {
-            walk: self,
-            enclosing: reference("module", container),
-            container: container.to_owned(),
-            receivers: BTreeMap::new(),
-            locals: BTreeSet::new(),
-            receiver_arguments: BTreeMap::new(),
-            prefixes: Vec::new(),
-            scrutinee: None,
-            closure_inputs: None,
-            replaying: 0,
-            pushed: BTreeMap::new(),
-        };
+        let mut visitor = Calls::new(self, reference("module", container), container);
         visitor.visit_macro(mac);
     }
 
     /// Walk a module-level `const` or `static`: its type and its initializer,
     /// whose calls run on behalf of the module that declares it.
     pub(super) fn walk_module_value(&mut self, container: &str, ty: &Type, expr: &syn::Expr) {
-        let mut visitor = Calls {
-            walk: self,
-            enclosing: reference("module", container),
-            container: container.to_owned(),
-            receivers: BTreeMap::new(),
-            locals: BTreeSet::new(),
-            receiver_arguments: BTreeMap::new(),
-            prefixes: Vec::new(),
-            scrutinee: None,
-            closure_inputs: None,
-            replaying: 0,
-            pushed: BTreeMap::new(),
-        };
+        let mut visitor = Calls::new(self, reference("module", container), container);
         visitor.visit_type(ty);
         visitor.visit_expr(expr);
     }

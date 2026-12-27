@@ -48,7 +48,7 @@ mod state;
 mod types;
 mod uses;
 
-use calls::{is_foreign_export, is_wasm_bindgen};
+use calls::is_foreign_export;
 pub use cfg::include_sites;
 use cfg::{cfg_predicate, is_cfg_test_support, item_attrs};
 pub use cfg::{
@@ -64,8 +64,8 @@ use exports::Exports;
 use generated::collect_generated_mocks;
 pub use generated::generated_mocks;
 pub use generated_mock::{GeneratedMock, AUTOMOCK, MOCK_MACRO};
+use impls::{collect_impl_methods, ImplBlock};
 use item_types::{collect_implemented_types, collect_type_aliases};
-use labels::{path_label, type_label};
 use members::Members;
 use paths::Names;
 #[cfg(doc)]
@@ -74,6 +74,7 @@ pub use placement::mod_declarations;
 use project::Project;
 use routes::Routes;
 pub(crate) use scope::FileScope;
+use signatures::{flush_trait_impls, record_associated, record_generics, record_signature};
 use state::Walk;
 use types::Types;
 use uses::UseReader;
@@ -118,7 +119,7 @@ pub fn walk(
     walker.walk_items(module, "module", &file.items);
     field_facts::attach(walker.facts, module, &file.items);
     walker.routes.flush(walker.facts);
-    walker.flush_trait_impls();
+    flush_trait_impls(walker.facts, module, walker.trait_impls);
     let scope = walker.types.names.take_scope();
     facts.exit_support_scope(file_support);
     facts.exit_cfg_scope(file_gate);
@@ -166,7 +167,8 @@ pub fn index_facts(relative: &str, module: &str, items: &[Item], layout: &Layout
 
     let mut impl_methods = BTreeSet::new();
     let mut gated_impl_methods = BTreeSet::new();
-    walker.collect_impl_methods(
+    collect_impl_methods(
+        &walker.types,
         module,
         items,
         false,
@@ -251,6 +253,37 @@ pub struct IndexFacts {
     pub generated_mocks: BTreeMap<String, GeneratedMock>,
 }
 
+/// What a trait's or an `impl` block's functions are members of.
+struct Owner<'n> {
+    /// The canonical path they are declared below.
+    path: &'n str,
+    /// The node kind of that path.
+    kind: &'static str,
+    /// The segment a trait impl's methods are declared under below their
+    /// type, `<impl Driver>` for `impl Driver for Session`: a trait's method
+    /// is another item than an inherent method of the same name, and two
+    /// traits' methods of one name are two items.
+    segment: Option<&'n str>,
+    /// An `impl` block's self type as written, whose type arguments a field
+    /// declared as one of the type's parameters takes.
+    self_type: Option<&'n syn::Type>,
+}
+
+/// One function of a trait or an `impl` block.
+struct Member<'n> {
+    /// Its attributes.
+    attrs: &'n [syn::Attribute],
+    /// Its signature.
+    signature: &'n syn::Signature,
+    /// An inherent method's visibility, `None` for a trait's item or a trait
+    /// impl's.
+    visibility: Option<&'n syn::Visibility>,
+    /// Its body, when it has one.
+    block: Option<&'n syn::Block>,
+    /// Where it is, for evidence.
+    span: proc_macro2::Span,
+}
+
 impl<'a> Walk<'a> {
     /// A walk of a file whose `use` items are read, with nothing of its
     /// items collected yet.
@@ -259,8 +292,6 @@ impl<'a> Walk<'a> {
             facts,
             types,
             members: Members::default(),
-            current_impl_self: None,
-            impl_segment: None,
             routes: Routes::new(frameworks),
             trait_impls: Vec::new(),
         }
@@ -307,7 +338,7 @@ impl Walk<'_> {
                     "class",
                     item.span(),
                 );
-                self.record_generics(&canonical, &node.generics);
+                record_generics(self.facts, &canonical, &node.generics);
                 self.walk_type_declaration(
                     &reference("class", &canonical),
                     container,
@@ -324,7 +355,7 @@ impl Walk<'_> {
                     "class",
                     item.span(),
                 );
-                self.record_generics(&canonical, &node.generics);
+                record_generics(self.facts, &canonical, &node.generics);
                 // An enum carries `cases` only when it derives Deserialize: mark it either way.
                 self.facts
                     .node_attribute(&canonical, "rust_item", "enum".into());
@@ -358,7 +389,13 @@ impl Walk<'_> {
             }
             Item::Fn(node) => self.walk_fn(container, container_kind, node, item.span()),
             Item::Trait(node) => self.walk_trait(container, container_kind, node, item.span()),
-            Item::Impl(node) => self.walk_impl(container, container_kind, node, item.span()),
+            Item::Impl(node) => ImplBlock {
+                container,
+                container_kind,
+                node,
+                span: item.span(),
+            }
+            .walk(self),
             Item::Mod(node) => self.walk_mod(container, container_kind, node, item.span()),
             Item::Macro(node) if node.mac.path.is_ident("macro_rules") => {
                 self.walk_macro_rules(container, container_kind, &node.mac.tokens);
@@ -391,7 +428,7 @@ impl Walk<'_> {
             self.facts.enter_test_scope();
         }
         let canonical = self.declare(container, container_kind, &name, "function", span);
-        self.record_signature(&canonical, &node.sig, Some(&node.vis));
+        record_signature(self.facts, &canonical, &node.sig, Some(&node.vis));
         // A crate-root `fn main` is what the runtime invokes — nothing
         // calls or imports it, so without the executable mark the
         // whole entry point reads as dead code.
@@ -430,6 +467,7 @@ impl Walk<'_> {
         self.walk_body(
             &reference("function", &canonical),
             container,
+            None,
             &node.sig,
             &node.block,
         );
@@ -455,8 +493,8 @@ impl Walk<'_> {
             "interface",
             span,
         );
-        self.record_generics(&canonical, &node.generics);
-        self.record_associated(&canonical, &node.items);
+        record_generics(self.facts, &canonical, &node.generics);
+        record_associated(self.facts, &canonical, &node.items);
         // A supertrait bound (`trait Named: Display`) names a trait the
         // declared trait extends. Only a plain trait bound is handled;
         // a lifetime bound (`trait Named: 'static`) names no node.
@@ -474,19 +512,26 @@ impl Walk<'_> {
             }
         }
         let outer = self.types.enter_type_params(&node.generics);
+        let owner = Owner {
+            path: &canonical,
+            kind: "interface",
+            segment: None,
+            self_type: None,
+        };
         for member in &node.items {
             if let TraitItem::Fn(method) = member {
                 // A trait method with no default body has no block to
                 // walk: `default` is `None` for a signature-only member.
                 self.walk_member_fn(
                     container,
-                    &canonical,
-                    "interface",
-                    &method.attrs,
-                    &method.sig,
-                    None,
-                    method.default.as_ref(),
-                    member.span(),
+                    &owner,
+                    &Member {
+                        attrs: &method.attrs,
+                        signature: &method.sig,
+                        visibility: None,
+                        block: method.default.as_ref(),
+                        span: member.span(),
+                    },
                     |_, _| {},
                 );
             }
@@ -534,6 +579,67 @@ impl Walk<'_> {
             "certain",
             span,
         );
+    }
+
+    /// Declare one trait or impl method under `owner` and walk its body, when
+    /// it has one. A member compiled only for tests is test code, as a free
+    /// function is (see `Walk::walk_items`), so the whole member sits in a
+    /// test scope. `annotate` adds the facts only one kind of member carries,
+    /// given the method's canonical path, between declaring it and walking
+    /// its body.
+    fn walk_member_fn(
+        &mut self,
+        container: &str,
+        owner: &Owner<'_>,
+        member: &Member<'_>,
+        annotate: impl FnOnce(&mut Self, &str),
+    ) {
+        let is_test = is_cfg_test(member.attrs);
+        self.facts.enter_test_scope_if(is_test);
+        let gated = self.facts.enter_cfg_scope(cfg_predicate(member.attrs));
+        let support = self
+            .facts
+            .enter_support_scope(is_cfg_test_support(member.attrs));
+        let name = ident_name(&member.signature.ident);
+        let method_canonical = match owner.segment {
+            // A trait impl's method, called as `Type::method` or through a
+            // value of the type: that path still reaches it when no
+            // inherent method of the name exists.
+            Some(segment) => {
+                self.facts
+                    .alias(&reference("method", &format!("{}::{name}", owner.path)));
+                self.declare_as(
+                    owner.path,
+                    owner.kind,
+                    &format!("{segment}::{name}"),
+                    &name,
+                    "method",
+                    member.span,
+                )
+            }
+            None => self.declare(owner.path, owner.kind, &name, "method", member.span),
+        };
+        record_signature(
+            self.facts,
+            &method_canonical,
+            member.signature,
+            member.visibility,
+        );
+        let outer = self.types.enter_type_params(&member.signature.generics);
+        annotate(self, &method_canonical);
+        if let Some(block) = member.block {
+            self.walk_body(
+                &reference("method", &method_canonical),
+                container,
+                owner.self_type,
+                member.signature,
+                block,
+            );
+        }
+        self.types.type_params = outer;
+        self.facts.exit_support_scope(support);
+        self.facts.exit_cfg_scope(gated);
+        self.facts.exit_test_scope_if(is_test);
     }
 
     /// Emit one node plus the `contains` edge from its container, returning its

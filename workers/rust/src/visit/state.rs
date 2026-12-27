@@ -16,14 +16,6 @@ use crate::facts::Facts;
 pub(super) struct Walk<'a> {
     /// Where facts accumulate.
     pub(super) facts: &'a mut Facts,
-    /// The current impl block's self type as written, whose type arguments
-    /// a field declared as one of the type's parameters takes.
-    pub(super) current_impl_self: Option<syn::Type>,
-    /// The segment a trait impl's methods are declared under below their
-    /// type, `<impl Driver>` for `impl Driver for Session`, while one is
-    /// walked: a trait's method is another item than an inherent method of
-    /// the same name, and two traits' methods of one name are two items.
-    pub(super) impl_segment: Option<String>,
     /// What the types written in the file name.
     pub(super) types: Types<'a>,
     /// What its fields and functions state.
