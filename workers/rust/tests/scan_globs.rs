@@ -476,3 +476,67 @@ fn a_child_fn_the_parent_re_exports_through_a_third_glob_cycle_scans_whole() {
         );
     }
 }
+
+/// Scan `files` on a small stack, so a lookup that never ends fails fast.
+fn scan_on_a_small_stack(
+    name: &'static str,
+    files: &'static [(&'static str, &'static str)],
+) -> Vec<serde_json::Value> {
+    std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(move || scan_fixture(name, files))
+        .unwrap()
+        .join()
+        .expect("the scan finishes")
+}
+
+#[test]
+fn a_function_named_like_its_module_re_exported_through_a_glob_ends() {
+    // `crate::peek` is a module, and the glob brings in a function of that
+    // name. A path below the module was sent through the glob's re-export
+    // again and again, one segment longer each time.
+    let contributions = scan_on_a_small_stack(
+        "glob-module-and-function",
+        &[
+            (
+                "src/lib.rs",
+                "mod free;\npub use crate::free::*;\nmod peek;\npub mod structs { pub use crate::peek::Peek; }\n",
+            ),
+            ("src/free.rs", "pub use crate::peek::peek;\n"),
+            (
+                "src/peek.rs",
+                "pub struct Peek;\npub fn peek() -> Peek { Peek }\nimpl Peek {\n    pub fn first(&self) -> u8 { self.missing() }\n    pub fn second(&self) -> u8 { self.first() }\n}\n",
+            ),
+        ],
+    );
+
+    assert_eq!(
+        targets_of(
+            &contributions,
+            "calls",
+            "rust:method:crate::peek::Peek::second"
+        ),
+        ["rust:method:crate::peek::Peek::first"]
+    );
+}
+
+#[test]
+fn a_glob_over_a_re_export_from_a_file_left_out_of_the_scan_ends() {
+    let contributions = scan_on_a_small_stack(
+        "glob-re-export-unscanned",
+        &[
+            ("src/lib.rs", "mod alpha;\npub use alpha::*;\n"),
+            (
+                "src/alpha.rs",
+                "#[path = \"scan.rs\"]\nmod native;\npub use native::scan;\n",
+            ),
+        ],
+    );
+
+    for edge in edges_of(&contributions, "imports") {
+        assert!(
+            !format!("{edge:?}").contains("scan::scan::scan"),
+            "{edge:?}"
+        );
+    }
+}
