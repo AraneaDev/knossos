@@ -798,6 +798,9 @@ export type ConfigEdit = {
   setting: string
   /** Where it goes: the setting's own key, `<list>.2` for an entry or `<list>.+` for a new one. */
   key: string
+  /** The file and, for an entry, what stood there when the change began: it is made to that, or refused. */
+  hash: string
+  was?: unknown
   step: number
   values: Record<string, string>
   /** What `knossos config` is asked to write; null takes the setting or the entry out. */

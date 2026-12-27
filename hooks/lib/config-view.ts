@@ -217,7 +217,7 @@ const editTitle = (edit: ConfigEdit): string => (edit.value === null ? (isEntry(
 function editSection(edit: ConfigEdit, input: ConfigInput, columns: number): Section {
   const settings = input.answer?.settings ?? []
   const setting = settings.find(s => s.key === edit.setting)
-  const body = edit.change !== undefined ? changeRows(edit, columns) : setting === undefined || edit.value !== undefined ? [bodyLine('config-keys', busy('Looking at what changes…'), columns)] : fieldRows(edit, fieldsOf(setting, settings), columns)
+  const body = edit.change !== undefined ? changeRows(edit, columns) : setting === undefined || edit.value !== undefined ? [bodyRow('config-keys', [{ text: busy('Looking at what changes…'), dim: true }, apart(), button('config-no', 'cancel', 'x')])] : fieldRows(edit, fieldsOf(setting, settings), columns)
   return { key: 'config-edit', title: editTitle(edit), body }
 }
 

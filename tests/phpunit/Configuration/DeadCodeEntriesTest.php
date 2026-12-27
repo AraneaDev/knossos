@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Knossos\Tests\Configuration;
+namespace Knossos\Tests\Phpunit\Configuration;
 
 use Knossos\Configuration\ProjectConfigurationLoader;
 use Knossos\Discovery\DiscoveryException;

@@ -248,6 +248,11 @@ final class ConfigurationEditorTest extends KnossosTestCase
         yield 'a rule for fewer kinds of use' => ['policies', [$rule], [$rule + ['edge_kinds' => ['calls']]], true];
         yield 'a rule that allows more' => ['policies', [$only], [['allow_targets' => ['b', 'c']] + $only], true];
         yield 'a rule that allows less' => ['policies', [$only], [['allow_targets' => []] + $only], false];
+        yield 'a suppression for one place only' => ['diagnostic_suppressions', [['code' => 'a']], [['code' => 'a', 'path' => 'src']], false];
+        yield 'a suppression for every place' => ['diagnostic_suppressions', [['code' => 'a', 'path' => 'src']], [['code' => 'a']], true];
+        yield 'a name of a family put aside' => ['dead_code_suppressions', ['A*'], ['Ab'], false];
+        yield 'a folder in the ignored one' => ['ignores', ['docs'], ['docs/gen'], false];
+        yield 'a folder beside the ignored one' => ['ignores', ['docs'], ['docs2'], true];
         yield 'a boundary' => ['boundaries', [], [['name' => 'a']], false];
     }
 
@@ -278,5 +283,27 @@ final class ConfigurationEditorTest extends KnossosTestCase
         self::assertSame('TAUTOLOGY', ConfigurationEntries::text('test_finding_suppressions', ['rule' => 'TAUTOLOGY']));
         self::assertSame('App\\Big: a table', ConfigurationEntries::text('god_class_suppressions', ['component' => 'App\\Big', 'reason' => 'a table']));
         self::assertSame('cs runs make cs for src/*', ConfigurationEntries::text('gates', ['name' => 'cs', 'command' => 'make cs', 'applies_to' => ['src/*']]));
+    }
+
+    public function testAPlaceARuleIsAboutIsNotMovedWithoutAWord(): void
+    {
+        $at = static fn(string $path): array => [['name' => 'a', 'path_prefix' => $path]];
+        $rule = [['from_boundary' => 'a', 'deny_targets' => ['b']]];
+
+        self::assertTrue(ConfigurationEntries::looser('boundaries', $at('src'), $at('nowhere'), $rule));
+        self::assertFalse(ConfigurationEntries::looser('boundaries', $at('src'), $at('nowhere'), []));
+        self::assertFalse(ConfigurationEntries::looser('boundaries', $at('src'), [...$at('src'), ['name' => 'b', 'path_prefix' => 'lib']], $rule));
+    }
+
+    public function testALinkThatLeadsNowhereIsNotReplaced(): void
+    {
+        unlink($this->root . '/knossos.json');
+        symlink($this->root . '/gone.json', $this->root . '/knossos.json');
+        $this->expectExceptionMessage('is a link to another file');
+        try {
+            (new ConfigurationEditor($this->root))->change('limits.max_files', '5', true);
+        } finally {
+            self::assertTrue(is_link($this->root . '/knossos.json'));
+        }
     }
 }

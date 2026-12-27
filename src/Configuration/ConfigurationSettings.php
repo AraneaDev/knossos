@@ -164,8 +164,8 @@ final class ConfigurationSettings
         return [
             new ConfigurationSetting('gates', 'gates', ConfigurationSetting::OBJECTS, 'Commands to run before a commit.', readOnly: 'Gates name commands that run on your machine, so they are changed in the file itself.'),
             new ConfigurationSetting('snapshot_retention', 'other', ConfigurationSetting::INTEGER, 'How many earlier scans are kept to compare with.', 5, minimum: 0, maximum: 20, unit: 'scans', nextScan: true),
-            new ConfigurationSetting('history.enabled', 'other', ConfigurationSetting::BOOLEAN, 'Whether the local Git history is read.', true, nextScan: true),
-            new ConfigurationSetting('history.days', 'other', ConfigurationSetting::INTEGER, 'How far back the Git history is read.', 365, minimum: 1, maximum: 3_650, unit: 'days', nextScan: true),
+            new ConfigurationSetting('history.enabled', 'other', ConfigurationSetting::BOOLEAN, 'Whether the local Git history is read.', true),
+            new ConfigurationSetting('history.days', 'other', ConfigurationSetting::INTEGER, 'How far back the Git history is read.', 365, minimum: 1, maximum: 3_650, unit: 'days'),
             new ConfigurationSetting('frameworks', 'other', ConfigurationSetting::STRINGS, 'Frameworks to assume where the project does not name them itself.', nextScan: true),
             new ConfigurationSetting('web_roots', 'other', ConfigurationSetting::MAP, 'Which folder a web server serves a URL prefix from.', nextScan: true, readOnly: $inFile),
             new ConfigurationSetting('enrichers', 'other', ConfigurationSetting::STRINGS, 'Installed programs that add facts to a scan.', nextScan: true, readOnly: 'Enrichers run programs on your machine, so they are changed in the file itself.'),

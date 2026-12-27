@@ -47,6 +47,8 @@ describe('the form of a rule', () => {
     const values = filled(policies, before)!
     expect(values).toEqual({ from: 'core', rule: 'may not use', targets: 'shell' })
     expect(JSON.parse(valueOf(policies, { ...values, targets: 'shell, ns:Query' }, before))).toEqual({ id: 'core-may-not-use-shell', from_boundary: 'core', deny_targets: ['shell', 'ns:Query'], edge_kinds: ['calls'] })
+    // A name with a comma in it cannot stand in a field that parts names with commas.
+    expect(filled(policies, { from_boundary: 'core', deny_targets: ['Web, API'] })).toBeNull()
     // One that forbids and allows at once does not fit these fields.
     expect(filled(policies, policies.entries![1]!.value)).toBeNull()
   })
@@ -56,6 +58,7 @@ describe('the other forms', () => {
   it('reads a place ending in a backslash as a namespace, and any other as a folder', () => {
     expect(filled(boundaries, boundaries.entries![2]!.value)).toEqual({ name: 'ns:Quality', place: 'App\\Quality\\' })
     expect(JSON.parse(valueOf(boundaries, { name: 'x', place: 'App\\' }, boundaries.entries![0]!.value))).toEqual({ name: 'x', namespace_prefix: 'App' })
+    expect(JSON.parse(valueOf(boundaries, { name: 'x', place: 'App\\Query' }))).toEqual({ name: 'x', namespace_prefix: 'App\\Query' })
     expect(JSON.parse(valueOf(boundaries, { name: 'x', place: 'lib' }))).toEqual({ name: 'x', path_prefix: 'lib' })
   })
 

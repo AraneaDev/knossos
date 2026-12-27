@@ -31,43 +31,93 @@ final class ConfigurationEntries
 
     /**
      * Whether the list lets more through a check in `$after` than in
-     * `$before`: a suppression or an ignore more, a rule gone, or a rule that
-     * forbids less.
+     * `$before`: a suppression or an ignore more, unless one before already
+     * covered it; a rule gone, or one that forbids less; a boundary that a
+     * rule names standing for another place, which the rule then no longer
+     * covers.
      *
      * @param list<mixed> $before
      * @param list<mixed> $after
+     * @param list<mixed> $rules the policies, for a boundary
      */
-    public static function looser(string $setting, array $before, array $after): bool
+    public static function looser(string $setting, array $before, array $after, array $rules = []): bool
     {
         if ($setting === 'policies') {
             return self::rulesLoosened($before, $after);
         }
+        if ($setting === 'boundaries') {
+            return self::ruledPlaceMoved($before, $after, $rules);
+        }
         if ($setting === 'ignores') {
             $readAgain = static fn(mixed $pattern): bool => str_starts_with((string) $pattern, '!');
 
-            return array_filter(self::missing($after, $before), static fn(mixed $pattern): bool => !$readAgain($pattern)) !== []
+            return self::uncovered(array_filter($after, static fn(mixed $pattern): bool => !$readAgain($pattern)), $before, self::ignoreCovers(...))
                 || array_filter(self::missing($before, $after), $readAgain) !== [];
         }
 
-        return str_ends_with($setting, '_suppressions') && self::missing(self::putAside($after), self::putAside($before)) !== [];
+        return str_ends_with($setting, '_suppressions') && self::uncovered($after, $before, self::suppressionCovers(...));
     }
 
     /**
-     * What each suppression puts aside, without its reason: saying why, or
-     * saying it otherwise, lets nothing more through.
+     * Whether an entry of `$after` puts aside what none of `$before` did.
      *
-     * @param list<mixed> $entries
-     * @return list<mixed>
+     * @param array<mixed> $after
+     * @param list<mixed> $before
+     * @param callable(mixed, mixed): bool $covers whether the first puts aside all the second does
      */
-    private static function putAside(array $entries): array
+    private static function uncovered(array $after, array $before, callable $covers): bool
     {
-        return array_map(static function (mixed $entry): array {
-            $entry = is_array($entry) ? $entry : ['component' => $entry];
-            unset($entry['reason']);
-            ksort($entry);
+        foreach ($after as $entry) {
+            if (array_filter($before, static fn(mixed $old): bool => $covers($old, $entry)) === []) {
+                return true;
+            }
+        }
 
-            return $entry;
-        }, $entries);
+        return false;
+    }
+
+    /** Whether the ignore `$old` leaves out all that `$new` does: the same pattern, or a folder it lies in. */
+    private static function ignoreCovers(mixed $old, mixed $new): bool
+    {
+        return $old === $new || (strpbrk((string) $old, '*?[!') === false && str_starts_with((string) $new, rtrim((string) $old, '/') . '/'));
+    }
+
+    /**
+     * Whether the suppression `$old` puts aside all that `$new` does. The
+     * reason is no part of it: saying why lets nothing more through.
+     */
+    private static function suppressionCovers(mixed $old, mixed $new): bool
+    {
+        $old = is_array($old) ? $old : ['component' => $old];
+        $new = is_array($new) ? $new : ['component' => $new];
+        $name = (string) ($old['component'] ?? '');
+        $sameName = $name === ($new['component'] ?? '') || (str_ends_with($name, '*') && str_starts_with((string) ($new['component'] ?? ''), substr($name, 0, -1)));
+
+        return $sameName
+            && ($old['code'] ?? null) === ($new['code'] ?? null)
+            && ($old['rule'] ?? null) === ($new['rule'] ?? null)
+            && (($old['path'] ?? '') === '' || $old['path'] === ($new['path'] ?? ''));
+    }
+
+    /**
+     * Whether a boundary one of `$rules` names stands for another place than before.
+     *
+     * @param list<mixed> $before
+     * @param list<mixed> $after
+     * @param list<mixed> $rules
+     */
+    private static function ruledPlaceMoved(array $before, array $after, array $rules): bool
+    {
+        $named = [];
+        foreach ($rules as $rule) {
+            $named = [...$named, $rule['from_boundary'] ?? '', ...($rule['deny_targets'] ?? []), ...($rule['allow_targets'] ?? [])];
+        }
+        $places = static fn(array $entries): array => array_map(
+            static fn(array $entry): string => json_encode([$entry['name'] ?? '', $entry['path_prefix'] ?? '', $entry['namespace_prefix'] ?? ''], JSON_THROW_ON_ERROR),
+            array_filter($entries, static fn(mixed $entry): bool => is_array($entry) && in_array($entry['name'] ?? '', $named, true)),
+        );
+
+        return array_diff($places($before), $places($after)) !== [];
     }
 
     /**

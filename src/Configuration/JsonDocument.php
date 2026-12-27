@@ -40,7 +40,12 @@ final readonly class JsonDocument
             $node = $member['node'];
         }
 
-        return $this->splice($node['start'], $node['end'], $this->render($value, $this->indentAt($node['start']), $this->columnAt($node['start'])));
+        // What stood on one line stays on one.
+        $shown = is_array($value) && $node['members'] !== [] && ($node['kind'] === 'object' || $this->isFlat()) && $this->isOnOneLine($node)
+            ? self::inline($value)
+            : $this->render($value, $this->indentAt($node['start']), $this->columnAt($node['start']));
+
+        return $this->splice($node['start'], $node['end'], $shown);
     }
 
     /**
@@ -85,9 +90,10 @@ final readonly class JsonDocument
     {
         $members = $node['members'];
         if ($members === []) {
-            $whole = $node['kind'] === 'array' ? [$value] : [$key => $value];
+            // `[]` where an object belongs is an empty one, as a decoder that knows no difference reads it.
+            $whole = is_int($key) ? [$value] : [$key => $value];
 
-            return $this->splice($node['start'], $node['end'], $this->render($whole, $this->indentAt($node['start']), $this->columnAt($node['start'])));
+            return $this->splice($node['start'], $node['end'], $this->isFlat() ? self::inline($whole) : $this->render($whole, $this->indentAt($node['start']), $this->columnAt($node['start'])));
         }
         $last = $members[count($members) - 1]['node'];
         $name = $node['kind'] === 'array' ? '' : self::scalar($key) . ': ';
@@ -95,7 +101,7 @@ final readonly class JsonDocument
         if ($onOneLine) {
             $line = $this->splice($last['end'], $last['end'], ', ' . $name . self::inline($value));
             $end = $node['end'] + strlen($line->text) - strlen($this->text);
-            if ($node['kind'] === 'object' || $line->columnAt($end) < self::WIDTH) {
+            if ($node['kind'] === 'object' || $this->isFlat() || $line->columnAt($end) < self::WIDTH) {
                 return $line;
             }
             $values = json_decode(substr($line->text, $node['start'], $end - $node['start']), true, flags: JSON_THROW_ON_ERROR);
@@ -104,7 +110,7 @@ final readonly class JsonDocument
         }
         $indent = $this->indentAt($members[0]['start']);
         // An object beside one written on a single line is written so too.
-        $beside = $last['kind'] === 'object' && !str_contains(substr($this->text, $last['start'], $last['end'] - $last['start']), "\n") ? self::inline($value) : null;
+        $beside = $last['kind'] === 'object' && $this->isOnOneLine($last) ? self::inline($value) : null;
         $shown = $beside !== null && strlen($indent . $beside) < self::WIDTH ? $beside : $this->render($value, $indent, strlen($indent . $name));
 
         return $this->splice($last['end'], $last['end'], ',' . $this->lineBreak() . $indent . $name . $shown);
@@ -219,6 +225,22 @@ final readonly class JsonDocument
         return $indent === '' ? '    ' : $indent;
     }
 
+    /**
+     * Whether the value at `$node` stands on a single line.
+     *
+     * @param Node $node
+     */
+    private function isOnOneLine(array $node): bool
+    {
+        return !str_contains(substr($this->text, $node['start'], $node['end'] - $node['start']), "\n");
+    }
+
+    /** Whether the whole file is one line, as a program writes it; an empty one says nothing of how it is written. */
+    private function isFlat(): bool
+    {
+        return !str_contains(trim($this->text), "\n") && $this->root()['members'] !== [];
+    }
+
     /** The line break the file uses. */
     private function lineBreak(): string
     {
@@ -232,7 +254,8 @@ final readonly class JsonDocument
      */
     private function root(): array
     {
-        return $this->node($this->skip(0));
+        // A byte order mark before it is kept, and is no part of it.
+        return $this->node($this->skip(str_starts_with($this->text, "\xEF\xBB\xBF") ? 3 : 0));
     }
 
     /**

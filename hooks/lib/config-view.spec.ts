@@ -17,6 +17,7 @@ const pane = (s: ConfigState | null, v = view()) => paneInput({ dashboard: d, br
 const text = (v = view(), s: ConfigState | null = state(), columns = 110) => paneLayout(pane(s, v), columns, 70).body.map(plainText).join('\n')
 /** Where the marker stands for the row named `name`. */
 const at = (name: string, v = view()) => listFor(pane(state(), v)).findIndex(i => i.name === name)
+const openKey = (v: KnossosView) => footerRows(pane(state(), v), 200, true).bar.flatMap(r => r.segments).find(x => x.press?.hotkey === 'o')?.press?.label
 const keys = (v: KnossosView, s = state()) => footerRows(pane(s, v), 200, true).bar.flatMap(r => r.segments).flatMap(x => (x.press === undefined ? [] : [x.press.id])).filter(id => id.startsWith('config'))
 
 describe('the Config tab', () => {
@@ -68,8 +69,15 @@ describe('the Config tab', () => {
     expect(text(view(), fixed)).toContain('It can hold comments.')
   })
 
+  it('opens a list and folds a group on o, from the keyboard too', () => {
+    expect(openKey(view())).toBe('fold')
+    expect(openKey(view({ selected: at('policies') }))).toBe('open')
+    expect(openKey(view({ selected: at('policies'), folds: ['config:policies'] }))).toBe('fold')
+    expect(openKey(view({ selected: at('limits.max_files') }))).toBeUndefined()
+  })
+
   it('asks one field at a time, showing what was filled and the names to pick from', () => {
-    const edit: ConfigEdit = { setting: 'policies', key: 'policies.+', step: 2, values: { from: 'core', rule: 'may not use', targets: 'sh' } }
+    const edit: ConfigEdit = { setting: 'policies', key: 'policies.+', hash: 'a', step: 2, values: { from: 'core', rule: 'may not use', targets: 'sh' } }
     const rows = paneLayout(pane(state(), view({ configEdit: edit })), 110, 70).body
     const drawn = rows.map(plainText).join('\n')
     expect(drawn).toContain('ADD TO POLICIES')
@@ -81,7 +89,7 @@ describe('the Config tab', () => {
   })
 
   it('shows exactly what changes, whether a check gets less strict, and asks', () => {
-    const edit: ConfigEdit = { setting: 'policies', key: 'policies.0', step: 0, values: {}, value: null, change: { status: 'ok', executed: false, changed: true, hash: 'a', before: 'core may not use shell', after: null, looser: true, next_scan: false } }
+    const edit: ConfigEdit = { setting: 'policies', key: 'policies.0', hash: 'a', step: 0, values: {}, value: null, change: { status: 'ok', executed: false, changed: true, hash: 'a', before: 'core may not use shell', after: null, looser: true, next_scan: false } }
     const drawn = text(view({ configEdit: edit }))
     expect(drawn).toContain('REMOVE FROM POLICIES?')
     expect(drawn).toMatch(/now +core may not use shell/)

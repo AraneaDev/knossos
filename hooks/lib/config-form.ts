@@ -49,7 +49,7 @@ export function fieldsOf(setting: ConfigSetting, settings: ConfigSetting[]): Fie
       return [
         { id: 'from', asks: 'which part', hint: 'a boundary', picks: boundaryNames(settings).filter(n => !OUTSIDE.includes(n)) },
         { id: 'rule', asks: 'rule', hint: 'may not use, or may only use', picks: Object.keys(RULES) },
-        { id: 'targets', asks: 'which others', hint: 'boundaries, with a comma between', picks: boundaryNames(settings), many: true },
+        { id: 'targets', asks: 'which others', hint: 'boundaries, with a comma between', picks: boundaryNames(settings).filter(n => !n.includes(',')), many: true },
       ]
     case 'diagnostic_suppressions':
       return [{ id: 'code', asks: 'code', hint: 'the code it is reported with, like TS5101' }, WHERE, REASON]
@@ -81,6 +81,8 @@ export function filled(setting: ConfigSetting, value: unknown): Record<string, s
   }
   if (setting.key === 'policies') {
     if (e.deny_targets !== undefined && e.allow_targets !== undefined) return null
+    // The field keeps its names apart with commas, so it cannot hold one that has one.
+    if ([...names(e.deny_targets), ...names(e.allow_targets)].some(n => n.includes(','))) return null
     const rule = e.allow_targets === undefined ? 'may not use' : 'may only use'
     return { from: text(e.from_boundary), rule, targets: names(e[RULES[rule]!]).join(', ') }
   }
@@ -139,7 +141,7 @@ export function valueOf(setting: ConfigSetting, values: Record<string, string>, 
     delete old.path_prefix
     delete old.namespace_prefix
     const place = values.place ?? ''
-    return JSON.stringify({ ...old, name: values.name, ...(place.endsWith('\\') ? { namespace_prefix: place.replace(/\\+$/, '') } : { path_prefix: place }) })
+    return JSON.stringify({ ...old, name: values.name, ...(place.includes('\\') && !place.includes('/') ? { namespace_prefix: place.replace(/\\+$/, '') } : { path_prefix: place }) })
   }
   if (setting.key === 'policies') {
     const { id, edge_kinds, ...rest } = old

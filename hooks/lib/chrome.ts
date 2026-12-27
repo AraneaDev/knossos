@@ -287,6 +287,9 @@ export function footerRows(input: PaneInput, columns: number, hasList: boolean, 
   }
   if (onTab && input.tab === 'config' && input.config.edit === null) {
     const can = canDo(input.config, marked)
+    const line = input.config.walk[marked]
+    // Every row here is a setting, which opens nothing; a group or a list opens in place.
+    if (line !== undefined && line.kind !== 'entry' && line.fold !== null) actions.push(button('open', line.open ? 'fold' : 'open', 'o'))
     if (can.change) actions.push(button('config-change', 'change', 'm'))
     if (can.add) actions.push(button('config-add', 'add', 'n'))
     if (can.remove) actions.push(button('config-remove', input.config.walk[marked]?.kind === 'entry' ? 'remove' : 'back to default', 'w'))

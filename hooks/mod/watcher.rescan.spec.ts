@@ -27,7 +27,7 @@ function rescanPort(scan: string | Promise<string> | string[] = JSON.stringify({
     // A list answers each scan in turn, the last one again for any after.
     const answers = Array.isArray(scan) ? [...scan] : null
     const values = new Map<string, unknown>(
-        Object.entries({ rescan: { phase: 'idle', reason: null }, refresh: { fetchedAt: null, failed: false }, dashboard: null, sessionScans: [], live: LIVE_OFF, sessionStart: null, flash: null }),
+        Object.entries({ rescan: { phase: 'idle', reason: null }, refresh: { fetchedAt: null, failed: false }, dashboard: null, sessionScans: [], live: LIVE_OFF, sessionStart: null, flash: null, view: {} }),
     )
     const runs: string[] = []
     const timers: { at: number; run: () => void; done: boolean }[] = []
@@ -105,6 +105,24 @@ describe('requestRescan', () => {
         await port.advance(0)
         expect(port.runs).toEqual(['scan', 'dashboard'])
         expect(port.values.get('rescan')).toEqual({ phase: 'idle', reason: null })
+    })
+
+    it('says no setting waits for a scan any more once one landed, unless one was saved while it ran', async () => {
+        const port = rescanPort()
+        port.values.set('view', { configDue: 's2' })
+        requestRescan(port.io)
+        await port.advance(0)
+        expect(port.values.get('view')).toEqual({ configDue: null })
+
+        let end = (_: string): void => undefined
+        const slow = rescanPort(new Promise<string>(resolve => (end = resolve)))
+        slow.values.set('view', { configDue: 's2' })
+        requestRescan(slow.io)
+        await slow.advance(0)
+        mod.config.version += 1
+        end(answer({ status: 'ok', snapshot_id: 's2' }))
+        await slow.flush()
+        expect(slow.values.get('view')).toEqual({ configDue: 's2' })
     })
 
     it('coalesces two presses before the timer fires into one scan', async () => {

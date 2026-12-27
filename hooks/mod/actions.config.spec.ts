@@ -94,7 +94,7 @@ describe('changing a value', () => {
         const port = fakePort({ selected: on('limits.max_files') })
         await port.press('config-change')
         await port.runTimers()
-        expect(port.view().configEdit).toEqual({ setting: 'limits.max_files', key: 'limits.max_files', step: 0, values: { value: '5000' } })
+        expect(port.view().configEdit).toEqual({ setting: 'limits.max_files', key: 'limits.max_files', hash: HASH, step: 0, values: { value: '5000' } })
         expect(JSON.stringify(port.focused)).toContain(fieldKey('config-value'))
         expect(PANE).toBeTruthy()
 
@@ -141,7 +141,7 @@ describe('changing a value', () => {
         await port.runTimers()
         port.focused.length = 0
         await port.runTimers()
-        expect(port.view().configEdit).toEqual({ setting: 'limits.max_files', key: 'limits.max_files', step: 0, values: { value: '0' } })
+        expect(port.view().configEdit).toEqual({ setting: 'limits.max_files', key: 'limits.max_files', hash: HASH, step: 0, values: { value: '0' } })
         // The field was gone while knossos looked: the focus goes back into it, to put the value right.
         expect(JSON.stringify(port.focused)).toContain(fieldKey('config-value'))
         expect(port.said()).toBe('✕ max_files must be between 1 and 100000.')
@@ -212,6 +212,23 @@ describe('changing a list', () => {
         await gone.press('config-remove')
         await gone.runTimers()
         expect(gone.runs[0]).toContain('--unset=boundaries.1')
+    })
+
+    it('makes the change to the entry it began with, never to one that took its place', async () => {
+        const port = fakePort({ selected: on('core may not use shell') })
+        await port.press('config-change')
+        const moved = configAnswer({ hash: 'b'.repeat(64) })
+        moved.settings.find(s => s.key === 'policies')!.entries!.unshift({ text: 'x', value: { id: 'zero', from_boundary: 'shell', deny_targets: ['core'], edge_kinds: ['calls'] } })
+        port.values.set('config', { ...STATE, answer: moved })
+        await port.submit('config-from', 'core')
+        await port.submit('config-rule', 'may not use')
+        port.answers.push('{"status":"refused","reason":"knossos.json changed since you read it; look at it again first."}')
+        await port.submit('config-targets', 'shell')
+        await port.runTimers()
+        expect(port.runs[0]).toContain(`--expect=${HASH}`)
+        expect(JSON.parse(port.runs[0]!.find(a => a.startsWith('--value='))!.slice(8))).toEqual({ id: 'one', from_boundary: 'core', deny_targets: ['shell'] })
+        expect(port.view().configEdit).toBeNull()
+        expect(mod.config.version).toBe(1)
     })
 
     it('never starts a change of a gate', async () => {

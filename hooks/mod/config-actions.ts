@@ -6,7 +6,7 @@
  * hash of the file goes with both, so a file edited meanwhile is refused.
  */
 import type { ConfigEdit, ConfigSetting, KnossosView } from '../../types'
-import { canDo, configInput, isList, markedLine } from '../lib/config-view'
+import { canDo, configInput, markedLine } from '../lib/config-view'
 import type { ConfigInput } from '../lib/config-view'
 import { fieldsOf, filled, picked, settle, valueOf } from '../lib/config-form'
 import type { Field } from '../lib/config-form'
@@ -52,10 +52,11 @@ export async function changeMarked(io: Port): Promise<void> {
     return why === null ? undefined : say(io, why, 'alert')
   }
   const s = line.setting
-  const base = { setting: s.key, step: 0, values: {} }
+  const was = line.kind === 'entry' ? s.entries?.[line.at]?.value : undefined
+  const base = { setting: s.key, hash: input.answer!.hash, step: 0, values: {}, ...(was === undefined ? {} : { was }) }
   if (s.type === 'boolean') return preview(io, { ...base, key: s.key, value: s.value === true ? 'false' : 'true' })
-  const values = filled(s, line.kind === 'entry' ? s.entries?.[line.at]?.value : s.value)
-  if (values === null) return say(io, 'this rule both forbids and allows; change it in the file itself', 'alert')
+  const values = filled(s, line.kind === 'entry' ? was : s.value)
+  if (values === null) return say(io, 'this rule does not fit the form; change it in the file itself', 'alert')
   await open(io, input, { ...base, key: line.kind === 'entry' ? `${s.key}.${line.at}` : s.key, values })
 }
 
@@ -64,7 +65,7 @@ export async function addToMarked(io: Port): Promise<void> {
   const { input, selected } = await shown(io)
   const line = markedLine(input, selected)
   if (line === null || line.kind === 'group' || !canDo(input, selected).add) return
-  await open(io, input, { setting: line.setting.key, key: `${line.setting.key}.+`, step: 0, values: {} })
+  await open(io, input, { setting: line.setting.key, key: `${line.setting.key}.+`, hash: input.answer!.hash, step: 0, values: {} })
 }
 
 /** `w`: what taking the marked entry out, or the marked value back to its default, does. */
@@ -72,7 +73,7 @@ export async function removeMarked(io: Port): Promise<void> {
   const { input, selected } = await shown(io)
   const line = markedLine(input, selected)
   if (line === null || line.kind === 'group' || !canDo(input, selected).remove) return
-  await preview(io, { setting: line.setting.key, key: line.kind === 'entry' ? `${line.setting.key}.${line.at}` : line.setting.key, step: 0, values: {}, value: null })
+  await preview(io, { setting: line.setting.key, key: line.kind === 'entry' ? `${line.setting.key}.${line.at}` : line.setting.key, hash: input.answer!.hash, step: 0, values: {}, value: null })
 }
 
 /** What is typed into the form's field `id`, kept at once. */
@@ -110,14 +111,13 @@ export async function submitConfig(io: Port, id: string, text: string): Promise<
     await put(io, { ...edit, values, step: edit.step + 1 })
     return focusField(io, `config-${next.id}`)
   }
-  const at = isList(form.setting) && !edit.key.endsWith('.+') ? Number(edit.key.slice(edit.key.lastIndexOf('.') + 1)) : null
-  await preview(io, { ...edit, values, value: valueOf(form.setting, values, at === null ? undefined : form.setting.entries?.[at]?.value) })
+  await preview(io, { ...edit, values, value: valueOf(form.setting, values, edit.was) })
 }
 
 /** The wrapper's argv for a change: the hash of the file it was decided on, and `--execute` once it was confirmed. */
-export const configArgs = (edit: ConfigEdit, hash: string, execute: boolean): string[] => [
+export const configArgs = (edit: ConfigEdit, execute: boolean): string[] => [
   ...(edit.value === null || edit.value === undefined ? [`--unset=${edit.key}`] : [`--set=${edit.key}`, `--value=${edit.value}`]),
-  `--expect=${hash}`,
+  `--expect=${edit.hash}`,
   ...(execute ? ['--execute'] : []),
 ]
 
@@ -144,19 +144,18 @@ export async function confirmConfig(io: Port): Promise<void> {
 /** Runs the change, dry or for real, and says how it went. */
 async function ask(io: Port, edit: ConfigEdit, execute: boolean): Promise<void> {
   const dashboard = await io.state.dashboard.read()
-  const hash = edit.change?.hash ?? (await io.state.config.read())?.answer?.hash
-  if (hash === undefined) return void (await put(io, null))
-  const done = parseConfigChange(await wrapper(io, 'config', configArgs(edit, hash, execute), CONFIG_TIMEOUT_MS, dashboard?.project_root ?? undefined))
+  const done = parseConfigChange(await wrapper(io, 'config', configArgs(edit, execute), CONFIG_TIMEOUT_MS, dashboard?.project_root ?? undefined))
   if (done?.status === 'no-binary') return disable(io)
   const before = (await io.state.view.read()).configEdit ?? null
   // Cancelled, or another change begun, while knossos looked: what it says is about nothing on show.
-  if (!execute && (before === null || before.key !== edit.key)) return
+  if (!execute && (before === null || before.key !== edit.key || before.value !== edit.value || before.change !== undefined)) return
   if (done?.status !== 'ok') {
-    // The filled form stays to be put right; a change with no form has nothing to keep.
+    const stale = done?.reason?.includes('changed since') === true
+    // The filled form stays to be put right; a change with no form has nothing to keep, and one of a file that changed is about what is no longer there.
     const { value: _, change: __, running: ___, ...form } = edit
-    if (execute || Object.keys(edit.values).length === 0) await put(io, null)
+    if (execute || stale || Object.keys(edit.values).length === 0) await put(io, null)
     else await open(io, (await shown(io)).input, form)
-    if (execute || done?.reason?.includes('changed since') === true) await reread(io)
+    if (execute || stale) await reread(io)
     return say(io, `✕ ${done?.reason ?? 'knossos said nothing'}`, 'alert')
   }
   if (!execute) {

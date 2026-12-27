@@ -32,6 +32,10 @@ final class JsonDocumentTest extends TestCase
         yield 'Windows line breaks' => ["{\r\n  \"a\": 1\r\n}\r\n", ['b'], 2, "{\r\n  \"a\": 1,\r\n  \"b\": 2\r\n}\r\n"];
         yield 'a file on one line' => ['{"a":[1,{"b":"]}"}]}', ['c'], 2, '{"a":[1,{"b":"]}"}], "c": 2}'];
         yield 'a key written twice, the last of which counts' => ['{"a": 1, "a": 2}', ['a'], 3, '{"a": 1, "a": 3}'];
+        yield 'an entry on one line' => ["{\n  \"b\": [\n    { \"n\": \"a\", \"p\": \"s\" }\n  ]\n}", ['b', 0], ['n' => 'c', 'p' => 's'], "{\n  \"b\": [\n    { \"n\": \"c\", \"p\": \"s\" }\n  ]\n}"];
+        yield 'an entry in a file on one line' => ['{"b":[{"n":"a"}]}', ['b', 0], ['n' => 'c'], '{"b":[{ "n": "c" }]}'];
+        yield 'an empty list where an object belongs' => ["{\n  \"l\": []\n}", ['l', 'm'], 5, "{\n  \"l\": {\n    \"m\": 5\n  }\n}"];
+        yield 'a file with a byte order mark' => ["\xEF\xBB\xBF{\n  \"a\": 1\n}", ['b'], 2, "\xEF\xBB\xBF{\n  \"a\": 1,\n  \"b\": 2\n}"];
         yield 'an empty file' => ['{}', ['a'], 1, "{\n    \"a\": 1\n}"];
     }
 

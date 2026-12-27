@@ -111,7 +111,7 @@ final readonly class ConfigurationEditor
             'hash' => self::hash($execute && $changed ? $document->text : $contents),
             'before' => self::shown($setting, $before, $at),
             'after' => self::shown($setting, self::at($after, $setting), $value === null && $at !== null ? null : $at, $value === null && $at !== null),
-            'looser' => $changed && self::looser($setting, $before, self::at($after, $setting)),
+            'looser' => $changed && self::looser($setting, $before, self::at($after, $setting), array_values((array) ($data['policies'] ?? []))),
             'next_scan' => $setting->nextScan,
         ];
     }
@@ -138,10 +138,12 @@ final readonly class ConfigurationEditor
     /** Why the project's file is not changed here, or '' when it can be. */
     private function fixed(?string $path): string
     {
+        $link = $path ?? $this->root . '/knossos.json';
+
         return match (true) {
+            is_link($link) => 'knossos.json is a link to another file; change that file.',
             $path === null => is_writable($this->root) ? '' : 'The project folder cannot be written from here.',
             str_ends_with($path, '.jsonc') => 'knossos.jsonc can hold comments, so it is changed in the file itself.',
-            is_link($path) => 'knossos.json is a link to another file; change that file.',
             !is_writable($path) || !is_writable($this->root) => 'knossos.json cannot be written from here.',
             default => '',
         };
@@ -172,6 +174,9 @@ final readonly class ConfigurationEditor
     /** `$value`, as a person typed it, in the setting's own type. */
     private static function typed(ConfigurationSetting $setting, string $value): mixed
     {
+        if (preg_match('//u', $value) !== 1) {
+            throw new InvalidArgumentException(sprintf('The value for %s is not valid UTF-8 text.', $setting->key));
+        }
         $value = trim($value);
         if ($setting->type === ConfigurationSetting::INTEGER) {
             $digits = str_replace([',', '_', ' '], '', $value);
@@ -309,11 +314,15 @@ final readonly class ConfigurationEditor
         return ($held === null ? $setting->unset : json_encode($held)) . ($value === null && $held !== null ? ' (default)' : '');
     }
 
-    /** Whether the change lets more through a check than before. */
-    private static function looser(ConfigurationSetting $setting, mixed $before, mixed $after): bool
+    /**
+     * Whether the change lets more through a check than before.
+     *
+     * @param list<mixed> $rules
+     */
+    private static function looser(ConfigurationSetting $setting, mixed $before, mixed $after, array $rules): bool
     {
         if (!$setting->isSingle()) {
-            return ConfigurationEntries::looser($setting->key, is_array($before) ? array_values($before) : [], is_array($after) ? array_values($after) : []);
+            return ConfigurationEntries::looser($setting->key, is_array($before) ? array_values($before) : [], is_array($after) ? array_values($after) : [], $rules);
         }
 
         return $setting->higherIsLooser && ($after ?? $setting->default ?? PHP_INT_MAX) > ($before ?? $setting->default ?? PHP_INT_MAX);

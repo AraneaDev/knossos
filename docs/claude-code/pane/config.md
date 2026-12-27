@@ -20,7 +20,7 @@ or from the next scan.
 
 | key | what it does                                                       |
 | --- | ------------------------------------------------------------------ |
-| `m` | change the marked setting or entry (`o` or a click does the same)  |
+| `m` | change the marked setting or entry (a click on it does the same)   |
 | `n` | add an entry to the marked list                                    |
 | `w` | take the marked entry out, or put the marked value back to default |
 | `y` | save what the card shows                                           |

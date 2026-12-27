@@ -4,7 +4,7 @@
  * began as the scan ledger keeps them, the turn's brief, and the pane's
  * rescan.
  */
-import type { LiveState, RescanState, WatchEvent } from '../../types'
+import type { KnossosView, LiveState, RescanState, WatchEvent } from '../../types'
 import { activeBetween, FOLLOWED_SCAN_MS, lookbackMs, scanWindow } from '../lib/activity'
 import type { JobState } from '../lib/band'
 import { UPGRADE } from '../lib/coverage'
@@ -293,6 +293,7 @@ async function runRescan(io: Port, scope: ScanScope, root?: string): Promise<voi
   if (mod.session.disabled || scope.tree !== await worktree(io)) return
   mod.scans.rescanOwner = scope
   await io.state.rescan.update((): RescanState => ({ phase: 'scanning', reason: null }))
+  const settings = mod.config.version
   await startMotion(io, null)
   const otherScan = await outwaitOther(io)
   if (scope.tree !== await worktree(io)) return
@@ -323,6 +324,8 @@ async function runRescan(io: Port, scope: ScanScope, root?: string): Promise<voi
     await io.state.rescan.update((): RescanState => ({ phase: 'failed', reason: landed.degraded, refusedRoot: null }))
   } else {
     await io.state.rescan.update((): RescanState => ({ phase: 'idle', reason: null }))
+    // A scan that finds the same graph keeps its snapshot's id, and has read the settings all the same.
+    if (settings === mod.config.version) await io.state.view.update((v): KnossosView => ((v.configDue ?? null) === null ? v : { ...v, configDue: null })).catch(() => undefined)
   }
 }
 
