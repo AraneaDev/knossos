@@ -48,6 +48,7 @@ final readonly class CliCommandSet
             new AutostartCommand(),
             new SelfUpdateCommand(),
             new EnricherCommand(),
+            new ConfigCommand(),
             new PluginCommand($version),
             new ClientRepairCommand(),
             new MaintenanceCommand(),

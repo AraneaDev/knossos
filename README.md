@@ -54,6 +54,9 @@ I review and which tests reach them?”
 Outside Claude Code, run `knossos` in the project for the terminal pane or `knossos web`
 for the browser. Opening Knossos in another project allows and scans that project too.
 
+The pane's Config tab lists every limit, rule and quality budget of the project, says what
+each one does, and shows the exact change before it saves one to `knossos.json`.
+
 ## See what a session left behind
 
 After each turn that changed code, the pane compares the graph with the one the session

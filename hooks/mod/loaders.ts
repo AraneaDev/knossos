@@ -9,11 +9,12 @@
 import { readPage as loadPage } from './pages'
 import { evidence, graphChanged, missed, projectOf, resetFinder, retryOnce, viewKey, worktree } from './recovery'
 import type { Current } from './recovery'
-import type { Evidence, RetrySource, BranchState, ChurnState, ComponentDetail, NotesFilter, NotesState, CouplingState, Dashboard, DetailState, DiffState, FileDetail, Inspected, KnossosView, RefreshState, RescanState, RingsState, RouteState } from '../../types'
+import type { Evidence, RetrySource, BranchState, ChurnState, ComponentDetail, ConfigState, NotesFilter, NotesState, CouplingState, Dashboard, DetailState, DiffState, FileDetail, Inspected, KnossosView, RefreshState, RescanState, RingsState, RouteState } from '../../types'
 import { UPGRADE } from '../lib/coverage'
 import { alertKeys, freshAlerts, readAgain } from '../lib/alerts'
 import type { JobState } from '../lib/band'
 import { BOUNDARY_AXES } from '../lib/boundaries'
+import { parseConfig } from '../lib/config-envelopes'
 import { parseBlastRadius, parseBranchDiff, parseChurn, parseComponentDetail, parseCouplings, parseDashboard, parseFileDetail, parseNotes, parsePathBetween, parseSessionDiff, parseStoredDashboard } from '../lib/envelopes'
 import { flashKeys } from '../lib/flash'
 import { couplingPair } from '../lib/pane-list'
@@ -46,8 +47,9 @@ const PEEK_DEBOUNCE_MS = 120
 const CHURN_TIMEOUT_MS = 20_000
 const RINGS_TIMEOUT_MS = 20_000
 const ROUTE_TIMEOUT_MS = 20_000
-/** The wrapper bounds the notes commands at 15 s. */
+/** The wrapper bounds the notes commands and config at 15 s. */
 const NOTES_TIMEOUT_MS = 20_000
+const CONFIG_TIMEOUT_MS = 20_000
 
 /**
  * Loads the dashboard into state; false when nothing was stored. Silence, or
@@ -401,6 +403,21 @@ export const LOADERS = {
     parse: parseNotes,
     landed: (c, w, parsed) => (c !== null && c.snapshot === w.snapshot && c.filter === w.filter && c.text === w.text && c.version === w.version ? { ...c, phase: 'done', answer: parsed } : c),
   } satisfies Loader<NotesState, { snapshot: string | null; filter: NotesFilter; text: string; version: number; root: string | undefined }, NonNullable<ReturnType<typeof parseNotes>>>,
+  /** Every setting of knossos.json while the Config tab is open, read again for each graph and after each change (`version`). */
+  config: {
+    cell: io => io.state.config,
+    want: async io => {
+      const v = await io.state.view.read()
+      if (v.tab !== 'config' || v.inspect !== null || (v.route ?? null) !== null) return null
+      const d = await io.state.dashboard.read()
+      return d?.status === 'ok' ? { snapshot: d.snapshot_id ?? null, version: mod.config.version, root: d.project_root ?? undefined } : null
+    },
+    holds: (c, w) => c !== null && c.snapshot === w.snapshot && c.version === w.version,
+    loading: (c, w): ConfigState => ({ snapshot: w.snapshot, version: w.version, phase: 'loading', answer: c?.answer ?? null }),
+    ask: async (_, w) => ({ sub: 'config', args: [], timeoutMs: CONFIG_TIMEOUT_MS, root: w.root }),
+    parse: parseConfig,
+    landed: (c, w, parsed) => (c !== null && c.snapshot === w.snapshot && c.version === w.version ? { ...c, phase: 'done', answer: parsed } : c),
+  } satisfies Loader<ConfigState, { snapshot: string | null; version: number; root: string | undefined }, NonNullable<ReturnType<typeof parseConfig>>>,
   /** A component's blast radius for its detail, for this graph (a file's detail has none): the last rings stay on show meanwhile. */
   rings: {
     cell: io => io.state.rings,

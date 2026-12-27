@@ -363,6 +363,20 @@ expect_refused 'notes-import refuses a file' env KNOSSOS_BIN="$STUBS/echoing" /b
 expect_refused 'notes-import refuses a hash that is not one' env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" notes-import "$STUBS/proj" --execute --expect=xyz
 expect_refused 'notes-import refuses the hash before --execute' env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" notes-import "$STUBS/proj" --expect=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --execute
 
+# config: the settings with nothing, or one change with the hash of the file it was decided on.
+expect_output 'config lists the settings' "config|$ABS_PROJ|--json|" \
+    env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" config "$STUBS/proj"
+expect_output 'config previews a change' "config|$ABS_PROJ|--set=ignores.+|--value=a b|--expect=none|--json|" \
+    env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" config "$STUBS/proj" --set=ignores.+ '--value=a b' --expect=none
+expect_output 'config writes a change' "config|$ABS_PROJ|--unset=limits.max_files|--expect=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|--execute|--json|" \
+    env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" config "$STUBS/proj" --unset=limits.max_files --expect=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --execute
+expect_refused 'config refuses another option' env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" config "$STUBS/proj" --db=/tmp/x.sqlite
+expect_refused 'config refuses a change without the hash' env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" config "$STUBS/proj" --unset=limits.max_files --execute
+expect_refused 'config refuses a hash that is not one' env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" config "$STUBS/proj" --unset=limits.max_files --expect=xyz
+expect_refused 'config refuses a key without its value' env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" config "$STUBS/proj" --set=limits.max_files --expect=none
+expect_refused 'config refuses an option after the change' env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" config "$STUBS/proj" --set=limits.max_files --value=1 --expect=none --db=/tmp/x.sqlite
+expect_refused 'config refuses a key that is no name' env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" config "$STUBS/proj" '--unset=a b' --expect=none
+
 # watch: the live watcher, `knossos watch --shared`, with at most its poll interval.
 expect_output 'watch runs the shared watcher on the project' "watch|$ABS_PROJ|--shared|--poll-ms=1500|" \
     env KNOSSOS_BIN="$STUBS/echoing" /bin/sh "$RUN" watch "$STUBS/proj" --poll-ms=1500

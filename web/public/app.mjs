@@ -333,6 +333,7 @@ function paneView(root, { token, draw: drawn, cardPlace, dom }) {
         wheelRows,
         swipeRows,
         wheelCell,
+        focuser,
         follow,
         provesPane,
     } = dom;
@@ -353,6 +354,7 @@ function paneView(root, { token, draw: drawn, cardPlace, dom }) {
         cols: Math.floor(root.clientWidth / cell.width),
         rows: Math.floor(root.clientHeight / cell.height),
     });
+    const focus = focuser(root);
     const toasts = document.getElementById("toasts");
     const toast = (text) => {
         const shown = Object.assign(document.createElement("div"), {
@@ -393,7 +395,7 @@ function paneView(root, { token, draw: drawn, cardPlace, dom }) {
                             `The browser refused the copy. Copy it from here: ${e.text}`,
                         ),
                     ),
-            focus: (e) => keyed(root, e.key)?.focus(),
+            focus: (e) => focus.to(e.key),
             scroll: (e) =>
                 keyed(root, e.key)?.scrollIntoView({ block: "nearest" }),
             // The server stepped down for another that took the project over (see `follow`).
@@ -454,6 +456,7 @@ function paneView(root, { token, draw: drawn, cardPlace, dom }) {
         patch.body(drawn.drawRows(frame.body));
         patch.footer(drawn.drawRows(frame.footer));
         patch.cards(drawn.drawCards([...frame.body, ...frame.footer]));
+        focus.drawn();
         // A card that rests under the pointer follows its segment's new node.
         if (hovered !== null && !hovered.anchor.isConnected) {
             const again = root.querySelector(

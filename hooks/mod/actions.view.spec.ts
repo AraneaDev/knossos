@@ -300,7 +300,7 @@ describe("a press through the pane's handlers", () => {
         handlersOf(port.io).press('next:2')
         await settle()
         expect(port.view().selected).toBe(2)
-        expect(port.log).toEqual(['update:view', 'request:couplings', 'request:branch', 'request:peek', 'request:churn', 'request:notes'])
+        expect(port.log).toEqual(['update:view', 'request:couplings', 'request:branch', 'request:peek', 'request:churn', 'request:notes', 'request:config'])
         for (const call of vi.mocked(request).mock.calls) expect(call[0]).toBe(port.io)
     })
 
@@ -310,6 +310,6 @@ describe("a press through the pane's handlers", () => {
         handlersOf(port.io).press('nope')
         await settle()
         expect(port.view()).toEqual(VIEW)
-        expect(port.log).toEqual(['request:couplings', 'request:branch', 'request:peek', 'request:churn', 'request:notes'])
+        expect(port.log).toEqual(['request:couplings', 'request:branch', 'request:peek', 'request:churn', 'request:notes', 'request:config'])
     })
 })

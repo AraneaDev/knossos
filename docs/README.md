@@ -24,7 +24,9 @@ is the short version.
   header and layouts, and which keys and settings drive it?
 - [The band](claude-code/pane/band.md): what does the line above the prompt
   say after a turn?
-- [The tabs](claude-code/pane/tabs.md): what does each of the nine tabs show?
+- [The tabs](claude-code/pane/tabs.md): what does each tab show?
+- [The Config tab](claude-code/pane/config.md): how do I see and change a
+  project's settings from the pane?
 - [Notes on components](claude-code/pane/notes.md): how do I read, write,
   confirm and find the notes, yours and the model's?
 - [Details, routes and the finder](claude-code/pane/details.md): what opens

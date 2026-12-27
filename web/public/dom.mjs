@@ -18,13 +18,51 @@ export function cellOf(container) {
     return { width: box.width / 10 || 8, height: box.height || 16 };
 }
 
-/** The element of the page keyed `key`, a press or a field. */
+/** What the pane's key for a field starts with (`fieldKey` in hooks/mod/state.ts); a field is drawn under its bare id. */
+const FIELD = /^field:/;
+
+/** The element of the page keyed `key`: a press, or a field by its id or by the key the pane moves the focus with. */
 export const keyed = (root, key) =>
     key === null || key === undefined
         ? null
         : root.querySelector(
-              `[data-press="${CSS.escape(key)}"], [data-field="${CSS.escape(key)}"]`,
+              `[data-press="${CSS.escape(key)}"], [data-field="${CSS.escape(key.replace(FIELD, ""))}"]`,
           );
+
+/** How long a focus waits for the frame that draws what it goes to. */
+const FOCUS_WAIT_MS = 1000;
+
+/**
+ * Moves the focus within `root` where the pane says. A field is often asked
+ * for just before the frame that draws it arrives: `to` then keeps the key,
+ * and `drawn`, called after each frame, moves the focus once it is there. One
+ * not drawn within a second is dropped, so it never takes the focus from
+ * what the person went on to do.
+ */
+export function focuser(root, now = () => performance.now()) {
+    let wanted = null;
+    const move = () => {
+        const element = keyed(root, wanted.key);
+        if (element === null) return;
+        wanted = null;
+        element.focus();
+        // A field that opens with text in it is typed on from its end.
+        element.setSelectionRange?.(
+            element.value.length,
+            element.value.length,
+        );
+    };
+    return {
+        to(key) {
+            wanted = { key, until: now() + FOCUS_WAIT_MS };
+            move();
+        },
+        drawn() {
+            if (wanted !== null && now() > wanted.until) wanted = null;
+            if (wanted !== null) move();
+        },
+    };
+}
 
 /**
  * Makes `container`'s children the `entries` (keyed HTML), drawing anew only

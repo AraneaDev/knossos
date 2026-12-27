@@ -13,6 +13,7 @@ import type { Loc } from './types'
 import type { Stat } from './tiles'
 import type { OverviewData } from './overview'
 import type { ChurnInput } from './churn'
+import type { ConfigInput } from './config-view'
 import type { NotesInput } from './notes-view'
 import type { RouteInput } from './route'
 import type { BranchInput } from './branch'
@@ -121,6 +122,8 @@ export type PaneInput = {
   churn: ChurnInput
   /** The Notes tab: every note, grouped so what needs the person comes first. */
   notes: NotesInput
+  /** The Config tab's settings, and the change under way. */
+  config: ConfigInput
   /** The route the path explorer draws instead of a tab or a detail, or null. */
   route: RouteInput | null
   /** The glyph that moves in the status pill (see {@link pulseOf}), or ''. */
