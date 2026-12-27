@@ -96,14 +96,14 @@ impl Walk<'_> {
         if self.function_returns.contains_key(callee) {
             return self.function_closures.get(callee)?.clone();
         }
-        let placed = self.exported(callee.to_owned());
-        let declared = match self.declarations.closures_of(callee) {
+        let placed = self.names.project.exported(callee.to_owned());
+        let declared = match self.names.project.declarations.closures_of(callee) {
             Some(declared) => declared,
             None if placed == callee => return None,
             None if self.function_returns.contains_key(&placed) => {
                 return self.function_closures.get(&placed)?.clone();
             }
-            None => self.declarations.closures_of(&placed)?,
+            None => self.names.project.declarations.closures_of(&placed)?,
         };
 
         Some(

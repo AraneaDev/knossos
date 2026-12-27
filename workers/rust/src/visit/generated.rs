@@ -16,8 +16,11 @@ use syn::Item;
 use super::cfg::{is_cfg_test, requires_test};
 use super::declaration_paths::declaration_paths;
 use super::declarations::Declarations;
+use super::exports::Exports;
 use super::generated_mock::{GeneratedMock, AUTOMOCK, MOCK_MACRO};
-use super::state::Walk;
+use super::paths::Names;
+use super::project::Project;
+use super::uses::UseReader;
 use crate::facts::Facts;
 use crate::layout::Layout;
 use crate::resolve::ident_name;
@@ -35,133 +38,133 @@ pub fn generated_mocks(
 ) -> BTreeMap<String, GeneratedMock> {
     let mut facts = Facts::new(relative);
     let declarations = Declarations::new();
-    let mut walker = Walk::new(&mut facts, module, &[], &declarations, layout);
-    walker.own_declarations = declaration_paths(module, items);
-    walker.collect_uses(module, items);
-    walker.resolve_globs();
+    let mut names = Names::new(
+        Project::new(relative, module, &declarations, layout),
+        declaration_paths(module, items),
+    );
+    UseReader::read_file(&mut facts, &mut names, &mut Exports::default(), items);
+    names.resolve_globs(&mut facts);
     let mut out = BTreeMap::new();
-    walker.collect_generated_mocks(module, items, false, &mut out);
+    collect_generated_mocks(&names, module, items, false, &mut out);
     out
 }
 
-impl Walk<'_> {
-    /// Add the mocks `items`, in `container`, generate to `out`; `gated`
-    /// when a `cfg` requiring `test` gates an enclosing module.
-    pub(super) fn collect_generated_mocks(
-        &self,
-        container: &str,
-        items: &[Item],
-        gated: bool,
-        out: &mut BTreeMap<String, GeneratedMock>,
-    ) {
-        for item in items {
-            match item {
-                Item::Trait(node) => {
-                    if let Some(test_gated) = automock(&node.attrs) {
-                        let name = ident_name(&node.ident);
-                        let mock = GeneratedMock {
-                            target: Some(format!("{container}::{name}")),
-                            target_kind: "interface",
-                            pattern: AUTOMOCK,
-                            test_gated: gated || test_gated || is_cfg_test(&node.attrs),
-                            contexts_only: false,
-                            mocked_constructors: constructors(node.items.iter().filter_map(
-                                |item| match item {
-                                    syn::TraitItem::Fn(function) => Some(&function.sig.ident),
-                                    _ => None,
-                                },
-                            )),
-                            file: self.relative.clone(),
-                            traits: vec![Some(format!("{container}::{name}"))],
-                        };
-                        out.insert(format!("{container}::Mock{name}"), mock);
-                    }
-                }
-                Item::Impl(node) => {
-                    let Some(test_gated) = automock(&node.attrs) else {
-                        continue;
-                    };
-                    let syn::Type::Path(self_type) = node.self_ty.as_ref() else {
-                        continue;
-                    };
-                    let Some(last) = self_type.path.segments.last() else {
-                        continue;
-                    };
+/// Add the mocks `items`, in `container`, generate to `out`; `gated`
+/// when a `cfg` requiring `test` gates an enclosing module.
+pub(super) fn collect_generated_mocks(
+    names: &Names<'_>,
+    container: &str,
+    items: &[Item],
+    gated: bool,
+    out: &mut BTreeMap<String, GeneratedMock>,
+) {
+    for item in items {
+        match item {
+            Item::Trait(node) => {
+                if let Some(test_gated) = automock(&node.attrs) {
+                    let name = ident_name(&node.ident);
                     let mock = GeneratedMock {
-                        target: self.path_target(container, &self_type.path),
-                        target_kind: "class",
+                        target: Some(format!("{container}::{name}")),
+                        target_kind: "interface",
                         pattern: AUTOMOCK,
                         test_gated: gated || test_gated || is_cfg_test(&node.attrs),
                         contexts_only: false,
                         mocked_constructors: constructors(node.items.iter().filter_map(|item| {
                             match item {
-                                syn::ImplItem::Fn(function) => Some(&function.sig.ident),
+                                syn::TraitItem::Fn(function) => Some(&function.sig.ident),
                                 _ => None,
                             }
                         })),
-                        file: self.relative.clone(),
-                        traits: node
-                            .trait_
-                            .iter()
-                            .map(|(path, _)| self.path_target(container, path))
-                            .collect(),
+                        file: names.project.relative.clone(),
+                        traits: vec![Some(format!("{container}::{name}"))],
                     };
-                    out.insert(
-                        format!("{container}::Mock{}", ident_name(&last.ident)),
-                        mock,
-                    );
+                    out.insert(format!("{container}::Mock{name}"), mock);
                 }
-                Item::Mod(node) => {
-                    let name = ident_name(&node.ident);
-                    let inner_gated = gated || is_cfg_test(&node.attrs);
-                    if let Some(test_gated) = automock(&node.attrs) {
-                        let mock = GeneratedMock {
-                            target: None,
-                            target_kind: "class",
-                            pattern: AUTOMOCK,
-                            test_gated: inner_gated || test_gated,
-                            contexts_only: true,
-                            mocked_constructors: Vec::new(),
-                            file: self.relative.clone(),
-                            traits: Vec::new(),
-                        };
-                        out.insert(format!("{container}::mock_{name}"), mock);
-                    }
-                    if let Some((_, inner)) = &node.content {
-                        let nested = format!("{container}::{name}");
-                        self.collect_generated_mocks(&nested, inner, inner_gated, out);
-                    }
-                }
-                Item::Macro(node) if is_mock_macro(&node.mac.path) => {
-                    let Some(shape) = MockMacro::of(node.mac.tokens.clone()) else {
-                        continue;
-                    };
-                    let target = match shape.traits.as_slice() {
-                        [only] => self.path_target(container, only),
-                        _ => None,
-                    };
-                    let mock = GeneratedMock {
-                        target_kind: if target.is_some() {
-                            "interface"
-                        } else {
-                            "class"
-                        },
-                        target,
-                        pattern: MOCK_MACRO,
-                        test_gated: gated || is_cfg_test(&node.attrs),
-                        contexts_only: false,
-                        mocked_constructors: shape.constructors,
-                        file: self.relative.clone(),
-                        traits: shape
-                            .traits
-                            .iter()
-                            .map(|path| self.path_target(container, path))
-                            .collect(),
-                    };
-                    out.insert(format!("{container}::Mock{}", shape.name), mock);
-                }
-                _ => {}
             }
+            Item::Impl(node) => {
+                let Some(test_gated) = automock(&node.attrs) else {
+                    continue;
+                };
+                let syn::Type::Path(self_type) = node.self_ty.as_ref() else {
+                    continue;
+                };
+                let Some(last) = self_type.path.segments.last() else {
+                    continue;
+                };
+                let mock = GeneratedMock {
+                    target: names.path_target(container, &self_type.path),
+                    target_kind: "class",
+                    pattern: AUTOMOCK,
+                    test_gated: gated || test_gated || is_cfg_test(&node.attrs),
+                    contexts_only: false,
+                    mocked_constructors: constructors(node.items.iter().filter_map(
+                        |item| match item {
+                            syn::ImplItem::Fn(function) => Some(&function.sig.ident),
+                            _ => None,
+                        },
+                    )),
+                    file: names.project.relative.clone(),
+                    traits: node
+                        .trait_
+                        .iter()
+                        .map(|(path, _)| names.path_target(container, path))
+                        .collect(),
+                };
+                out.insert(
+                    format!("{container}::Mock{}", ident_name(&last.ident)),
+                    mock,
+                );
+            }
+            Item::Mod(node) => {
+                let name = ident_name(&node.ident);
+                let inner_gated = gated || is_cfg_test(&node.attrs);
+                if let Some(test_gated) = automock(&node.attrs) {
+                    let mock = GeneratedMock {
+                        target: None,
+                        target_kind: "class",
+                        pattern: AUTOMOCK,
+                        test_gated: inner_gated || test_gated,
+                        contexts_only: true,
+                        mocked_constructors: Vec::new(),
+                        file: names.project.relative.clone(),
+                        traits: Vec::new(),
+                    };
+                    out.insert(format!("{container}::mock_{name}"), mock);
+                }
+                if let Some((_, inner)) = &node.content {
+                    let nested = format!("{container}::{name}");
+                    collect_generated_mocks(names, &nested, inner, inner_gated, out);
+                }
+            }
+            Item::Macro(node) if is_mock_macro(&node.mac.path) => {
+                let Some(shape) = MockMacro::of(node.mac.tokens.clone()) else {
+                    continue;
+                };
+                let target = match shape.traits.as_slice() {
+                    [only] => names.path_target(container, only),
+                    _ => None,
+                };
+                let mock = GeneratedMock {
+                    target_kind: if target.is_some() {
+                        "interface"
+                    } else {
+                        "class"
+                    },
+                    target,
+                    pattern: MOCK_MACRO,
+                    test_gated: gated || is_cfg_test(&node.attrs),
+                    contexts_only: false,
+                    mocked_constructors: shape.constructors,
+                    file: names.project.relative.clone(),
+                    traits: shape
+                        .traits
+                        .iter()
+                        .map(|path| names.path_target(container, path))
+                        .collect(),
+                };
+                out.insert(format!("{container}::Mock{}", shape.name), mock);
+            }
+            _ => {}
         }
     }
 }

@@ -81,9 +81,9 @@ impl Walk<'_> {
     ) {
         let outer = self.enter_type_params(&signature.generics);
         // `Self`, bare or wrapped (`Result<Self>`), is the impl's type.
-        let outer_target = self.current_impl_target.clone();
+        let outer_target = self.names.self_type.clone();
         if let Some(owner) = owner {
-            self.current_impl_target = Some(owner.to_owned());
+            self.names.self_type = Some(owner.to_owned());
         }
         let stated = match &signature.output {
             syn::ReturnType::Type(_, returned) => self.receiver_type(container, returned),
@@ -91,7 +91,7 @@ impl Walk<'_> {
         };
         let declared = self.function_returns.contains_key(&canonical);
         self.record_closures(container, &canonical, signature, declared);
-        self.current_impl_target = outer_target;
+        self.names.self_type = outer_target;
         self.type_params = outer;
         self.record_returned(canonical, stated);
     }

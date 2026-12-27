@@ -62,7 +62,7 @@ impl Walk<'_> {
         node: &syn::ItemImpl,
     ) -> Option<String> {
         let target = self.type_path(container, &node.self_ty)?;
-        if !self.in_project(&target) {
+        if !self.names.project.in_project(&target) {
             return None;
         }
         if node.trait_.is_some() {
@@ -100,13 +100,13 @@ impl Walk<'_> {
         };
         let alternatives = head
             .as_deref()
-            .map(|head| self.aliases.alternatives(head))
+            .map(|head| self.names.aliases.alternatives(head))
             .unwrap_or_default();
         if let (Some(head), false) = (head, alternatives.is_empty()) {
             for alternative in alternatives {
-                self.aliases.choose(&head, &alternative);
+                self.names.aliases.choose(&head, &alternative);
                 self.walk_impl_block(container, container_kind, node, span);
-                self.aliases.unchoose();
+                self.names.aliases.unchoose();
             }
             return;
         }
@@ -136,16 +136,16 @@ impl Walk<'_> {
         // index cannot place stays unvouched and the edges ride out
         // the old drop, because a `contains` edge whose source names
         // nothing would make reconciliation throw.
-        if self.declarations.get(&target).copied() == Some(1) {
+        if self.names.project.declarations.get(&target).copied() == Some(1) {
             self.facts
                 .external_unless_declared(&reference("class", &target));
         }
-        let old_target = self.current_impl_target.replace(target.clone());
+        let old_target = self.names.self_type.replace(target.clone());
         let old_self = self.current_impl_self.replace((*node.self_ty).clone());
         self.record_associated_types(container, &target, node);
         self.record_implements(container, &target, node, span);
         self.walk_impl_methods(container, &target, node);
-        self.current_impl_target = old_target;
+        self.names.self_type = old_target;
         self.current_impl_self = old_self;
     }
 
@@ -187,7 +187,7 @@ impl Walk<'_> {
         // scope declares or imports (`impl PartialEq<u8> for String`,
         // `impl Shout for str`), which the enclosing-module guess would
         // otherwise make a type of this module.
-        let root = self.crate_root().to_owned();
+        let root = self.names.project.crate_root().to_owned();
         let unplaced = match node.self_ty.as_ref() {
             Type::Path(path) if path.qself.is_none() && path.path.leading_colon.is_none() => {
                 path.path.segments.len() == 1
@@ -270,7 +270,7 @@ impl Walk<'_> {
         span: proc_macro2::Span,
     ) {
         if let Some((trait_path, _)) = &node.trait_ {
-            if let Some(interface) = self.path_target(container, trait_path) {
+            if let Some(interface) = self.names.path_target(container, trait_path) {
                 self.facts.edge(
                     "implements",
                     &reference("class", target),

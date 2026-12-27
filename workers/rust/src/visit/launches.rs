@@ -90,9 +90,11 @@ impl Calls<'_, '_> {
         if name.is_empty() || name.contains(['/', '\\', '.']) {
             return;
         }
-        let relative = self.walk.relative.clone();
+        let relative = self.walk.names.project.relative.clone();
         let package = self
             .walk
+            .names
+            .project
             .layout
             .packages
             .iter()

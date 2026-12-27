@@ -176,7 +176,7 @@ impl Walk<'_> {
         for input in &signature.inputs {
             match input {
                 syn::FnArg::Receiver(_) => {
-                    if let Some(target) = &self.current_impl_target {
+                    if let Some(target) = &self.names.self_type {
                         receivers.insert("self".to_owned(), target.clone());
                     }
                 }

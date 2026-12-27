@@ -6,7 +6,7 @@
 use syn::Type;
 
 use super::declarations::FieldType;
-use super::globs::Globbed;
+use super::project::Globbed;
 use super::state::Walk;
 use crate::resolve::{ident_name, is_primitive};
 
@@ -19,7 +19,10 @@ impl Walk<'_> {
     pub(super) fn field_type(&self, owner: &str, field: &str) -> Option<String> {
         let (declared, local) = match self.struct_fields.get(owner) {
             Some(fields) => (fields.get(field)?.clone(), true),
-            None => (self.declarations.field_type(owner, field)?, false),
+            None => (
+                self.names.project.declarations.field_type(owner, field)?,
+                false,
+            ),
         };
         match declared {
             FieldType::Resolved(target) if local => Some(target),
@@ -33,8 +36,10 @@ impl Walk<'_> {
                 let placed: Option<Vec<String>> = held
                     .split(ALTERNATIVE_MARK)
                     .map(|held| {
-                        self.renamed(held.to_owned())
-                            .map(|target| self.exported(target))
+                        self.names
+                            .project
+                            .renamed(held.to_owned())
+                            .map(|target| self.names.project.exported(target))
                     })
                     .collect();
                 placed.map(|targets| {
@@ -45,7 +50,11 @@ impl Walk<'_> {
                 name,
                 marks,
                 sources,
-            } => match self.through_globs(crate::resolve::parent_module(owner), &sources, &name) {
+            } => match self.names.project.through_globs(
+                crate::resolve::parent_module(owner),
+                &sources,
+                &name,
+            ) {
                 Globbed::One(target) => Some(format!("{marks}{target}")),
                 Globbed::Absent | Globbed::Ambiguous => None,
             },
@@ -59,7 +68,7 @@ impl Walk<'_> {
     pub(super) fn field_param(&self, owner: &str, field: &str) -> Option<usize> {
         let declared = match self.struct_fields.get(owner) {
             Some(fields) => fields.get(field)?.clone(),
-            None => self.declarations.field_type(owner, field)?,
+            None => self.names.project.declarations.field_type(owner, field)?,
         };
         match declared {
             FieldType::Param(position) => Some(position),
@@ -104,16 +113,21 @@ impl Walk<'_> {
         if let Some(local) = self.function_returns.get(callee) {
             return local.clone();
         }
-        let declared = self.declarations.return_of(callee).or_else(|| {
-            let placed = self.exported(callee.to_owned());
-            if placed == callee {
-                return None;
-            }
-            match self.function_returns.get(&placed) {
-                Some(local) => local.clone(),
-                None => self.declarations.return_of(&placed),
-            }
-        })?;
+        let declared = self
+            .names
+            .project
+            .declarations
+            .return_of(callee)
+            .or_else(|| {
+                let placed = self.names.project.exported(callee.to_owned());
+                if placed == callee {
+                    return None;
+                }
+                match self.function_returns.get(&placed) {
+                    Some(local) => local.clone(),
+                    None => self.names.project.declarations.return_of(&placed),
+                }
+            })?;
         self.placed(&declared)
     }
 
@@ -127,8 +141,10 @@ impl Walk<'_> {
             return None;
         }
 
-        self.renamed(held.to_owned())
-            .map(|target| format!("{marks}{}", self.exported(target)))
+        self.names
+            .project
+            .renamed(held.to_owned())
+            .map(|target| format!("{marks}{}", self.names.project.exported(target)))
     }
 
     /// The type a struct field declares, as [`Walk::receiver_type`] states
@@ -140,7 +156,7 @@ impl Walk<'_> {
             return Some(FieldType::Resolved(target));
         }
         let (name, marks) = self.glob_named(container, ty)?;
-        let sources = self.glob_sources(container);
+        let sources = self.names.glob_sources(container);
 
         (!sources.is_empty()).then_some(FieldType::Globbed {
             name,
@@ -184,7 +200,7 @@ impl Walk<'_> {
                     {
                         return None;
                     }
-                    match self.resolve_written(container, path)? {
+                    match self.names.resolve_written(container, path)? {
                         (target, true) if !self.declares_type(&target) => {
                             Some((name, String::new()))
                         }
@@ -213,7 +229,7 @@ impl Walk<'_> {
             return None;
         };
 
-        self.path_target(container, &path.path)
+        self.names.path_target(container, &path.path)
     }
 
     /// The canonical path of a type a receiver holds, seen through `&`,
@@ -318,12 +334,12 @@ impl Walk<'_> {
                                 .contains_key(&ident_name(&bound.segments[0].ident))
                     })
                     .filter_map(|bound| self.stated_type(container, bound))
-                    .find(|bound| self.in_project(bound));
+                    .find(|bound| self.names.project.in_project(bound));
             }
         }
         // `Self` is the impl's type, however `resolve_path` flags it for calls.
         let is_self = path.is_ident("Self");
-        let target = match self.resolve_path(container, path)? {
+        let target = match self.names.resolve_path(container, path)? {
             (target, true)
                 if path.segments.len() == 1
                     && !is_self
@@ -351,11 +367,11 @@ impl Walk<'_> {
             }
             let next = match self.type_aliases.get(&current) {
                 Some(local) => local.clone(),
-                None => match self.declarations.alias_of(&current) {
+                None => match self.names.project.declarations.alias_of(&current) {
                     Some(indexed) if indexed.starts_with(TUPLE_OPEN) => break,
                     Some(indexed) if !split_marks(&indexed).0.is_empty() => indexed,
-                    Some(indexed) => match self.renamed(indexed) {
-                        Some(placed) => self.exported(placed),
+                    Some(indexed) => match self.names.project.renamed(indexed) {
+                        Some(placed) => self.names.project.exported(placed),
                         None => break,
                     },
                     None => break,
@@ -370,7 +386,7 @@ impl Walk<'_> {
     /// as [`Walk::stated_type`] places it.
     fn declared_type(&self, container: &str, path: &syn::Path) -> bool {
         self.stated_type(container, path).is_some_and(|target| {
-            self.declares_type(&target) || self.declarations.get(&target).is_some()
+            self.declares_type(&target) || self.names.project.declarations.get(&target).is_some()
         })
     }
 
@@ -379,7 +395,7 @@ impl Walk<'_> {
     /// { .. })` places a type a macro declares in this module, where an
     /// unqualified `impl` resolves.
     fn declares_type(&self, target: &str) -> bool {
-        self.own_declarations.contains(target) || self.implemented_types.contains(target)
+        self.names.own_declarations.contains(target) || self.implemented_types.contains(target)
     }
 
     /// A member path under a type alias, moved to the type the alias names:

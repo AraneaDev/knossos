@@ -250,8 +250,11 @@ impl super::Walk<'_> {
     pub(super) fn flush_trait_impls(&mut self) {
         if !self.trait_impls.is_empty() {
             let impls = std::mem::take(&mut self.trait_impls);
-            self.facts
-                .node_attribute(&self.module, "trait_impls", Value::Array(impls));
+            self.facts.node_attribute(
+                &self.names.project.module,
+                "trait_impls",
+                Value::Array(impls),
+            );
         }
     }
 

@@ -96,6 +96,7 @@ impl Calls<'_, '_> {
             return None;
         }
         self.walk
+            .names
             .resolve_path(&self.container, path)
             .map(|(target, _)| target)
     }

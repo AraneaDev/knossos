@@ -10,6 +10,7 @@ use syn::spanned::Spanned;
 use syn::visit::Visit;
 
 use super::state::Calls;
+use super::uses::import;
 use crate::facts::reference;
 use crate::resolve::{ident_name, is_prelude_name};
 
@@ -80,7 +81,7 @@ impl Calls<'_, '_> {
             }
             return;
         }
-        for (target, unconfirmed) in self.walk.resolve_paths(&self.container, path) {
+        for (target, unconfirmed) in self.walk.names.resolve_paths(&self.container, path) {
             let target = if unconfirmed {
                 target
             } else {
@@ -100,7 +101,9 @@ impl Calls<'_, '_> {
             return;
         }
         let head = target.split("::").next().unwrap_or(target);
-        if head == self.walk.crate_root() || self.walk.layout.is_project_root(head) {
+        if head == self.walk.names.project.crate_root()
+            || self.walk.names.project.layout.is_project_root(head)
+        {
             self.walk
                 .facts
                 .speculative_edge("calls", &self.enclosing, &endpoint, span);
@@ -117,7 +120,7 @@ impl Calls<'_, '_> {
     /// or enum and as a trait: which one it is, and whether it is declared
     /// here at all rather than being `Vec` or `String`, only the graph knows.
     pub(super) fn type_reference(&mut self, path: &syn::Path, span: proc_macro2::Span) {
-        for (target, unconfirmed) in self.walk.resolve_paths(&self.container, path) {
+        for (target, unconfirmed) in self.walk.names.resolve_paths(&self.container, path) {
             self.type_target(path, &target, unconfirmed, span);
         }
     }
@@ -137,7 +140,7 @@ impl Calls<'_, '_> {
         if unconfirmed
             && path.segments.len() == 1
             && is_prelude_name(&ident_name(&path.segments[0].ident))
-            && !self.walk.own_declarations.contains(target)
+            && !self.walk.names.own_declarations.contains(target)
         {
             return;
         }
@@ -184,7 +187,7 @@ impl Calls<'_, '_> {
         {
             return;
         }
-        for (target, unconfirmed) in self.walk.resolve_paths(&self.container, path) {
+        for (target, unconfirmed) in self.walk.names.resolve_paths(&self.container, path) {
             self.value_target(path, &target, unconfirmed, span);
         }
     }
@@ -312,10 +315,11 @@ impl Calls<'_, '_> {
         if module.segments.is_empty() {
             return;
         }
-        for (target, unconfirmed) in self.walk.resolve_paths(&self.container, &module) {
-            if !unconfirmed && target != self.walk.module && target != self.container {
-                let source = reference("module", &self.walk.module);
-                self.walk.import(&source, &target, span);
+        for (target, unconfirmed) in self.walk.names.resolve_paths(&self.container, &module) {
+            if !unconfirmed && target != self.walk.names.project.module && target != self.container
+            {
+                let source = reference("module", &self.walk.names.project.module);
+                import(self.walk.facts, &source, &target, span);
             }
         }
     }
@@ -325,7 +329,7 @@ impl Calls<'_, '_> {
     /// (`TerminalModes::is_default`): an uppercase segment may still be a
     /// module, so both are offered and the declaration picks.
     pub(super) fn function_reference(&mut self, path: &syn::Path, span: proc_macro2::Span) {
-        for (target, _) in self.walk.resolve_paths(&self.container, path) {
+        for (target, _) in self.walk.names.resolve_paths(&self.container, path) {
             let kinds: &[&str] = match call_kind(&target) {
                 "method" => &["function", "method"],
                 _ => &["function"],

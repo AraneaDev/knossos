@@ -7,11 +7,82 @@
 //! this file confirms it. The file's own `use` lines are read here first,
 //! since they are what every later path resolves through.
 
-use super::globs::Globbed;
-use super::state::Walk;
-use crate::resolve::{ident_name, rebase};
+use std::collections::{BTreeMap, BTreeSet};
 
-impl Walk<'_> {
+use super::project::{Globbed, Project};
+use super::scope::FileScope;
+use crate::resolve::{ident_name, is_root, rebase, Aliases};
+
+/// What each name written in one file means: its imports, its modules, and
+/// what `Self` stands for.
+pub(super) struct Names<'a> {
+    /// The file's place in the project.
+    pub(super) project: Project<'a>,
+    /// Names this file brought into scope.
+    pub(super) aliases: Aliases,
+    /// The modules this file's glob imports (`use a::b::*;`) bring every
+    /// public name of into scope, each with the module that declares it, in
+    /// the order they were written.
+    pub(super) globs: Vec<(String, String)>,
+    /// Glob imports as written, with their module, whether the path is
+    /// absolute (`::dep::*`), and span, until every `use` in the file is
+    /// known: a glob's path may start with an alias declared later in the
+    /// same module.
+    pub(super) pending_globs: Vec<(String, String, bool, proc_macro2::Span, bool)>,
+    /// The entries of [`Walk::globs`] a private `use` wrote, visible only
+    /// in its module and below it.
+    pub(super) private_globs: BTreeSet<(String, String)>,
+    /// Each module's own imported names, for a glob's leading alias: a `use`
+    /// is scoped to the module that declares it, so sibling modules may bind
+    /// one alias to different paths. `None` marks a name bound twice.
+    pub(super) module_aliases: BTreeMap<(String, String), Option<String>>,
+    /// Each module's `mod` declarations, by module then name, mapped to the
+    /// module each loads (see [`mod_child`](super::placement::mod_child)):
+    /// what a `use` inside a body of that module reaches a child through.
+    /// `None` marks a name two declarations send to two modules.
+    pub(super) module_children: BTreeMap<String, BTreeMap<String, Option<String>>>,
+    /// The `(module, name)` of each child module every `mod` declaring it is
+    /// under a `cfg`: only such a module may share its name with a gated
+    /// `use` of another build's module.
+    pub(super) gated_children: BTreeSet<(String, String)>,
+    /// Each `mod name;` whose module is not `container::name` (a binary
+    /// root's or a test target's children, `#[path]`), by its container and
+    /// name: a path through `name` there names that module. `None` marks a
+    /// name two declarations (under different `cfg`s) send to two modules.
+    pub(super) renamed_children: BTreeMap<(String, String), Option<String>>,
+    /// The names of [`Walk::exports`] a `mod` of the same name shares, which
+    /// only a value can: see [`Declarations::add_value_exports`](super::declarations::Declarations::add_value_exports).
+    pub(super) value_exports: BTreeSet<String>,
+    /// Every path this file declares (see
+    /// [`declaration_paths`](super::declarations::declaration_paths)), which
+    /// confirms a type the file names unqualified in its own module whether
+    /// or not the index answers for the file.
+    pub(super) own_declarations: BTreeSet<String>,
+    /// Target type of the current impl block, for resolving `Self`.
+    pub(super) self_type: Option<String>,
+}
+
+impl<'a> Names<'a> {
+    /// The names of a file nothing of which is read yet.
+    pub(super) fn new(project: Project<'a>, own_declarations: BTreeSet<String>) -> Self {
+        Self {
+            project,
+            aliases: Default::default(),
+            globs: Default::default(),
+            pending_globs: Default::default(),
+            private_globs: Default::default(),
+            module_aliases: Default::default(),
+            module_children: Default::default(),
+            gated_children: Default::default(),
+            renamed_children: Default::default(),
+            value_exports: Default::default(),
+            own_declarations,
+            self_type: None,
+        }
+    }
+}
+
+impl Names<'_> {
     /// The canonical target a syntactic path names, resolved through `use`.
     ///
     /// A path rooted at `::` or `crate` is absolute and taken as written. A path
@@ -71,7 +142,7 @@ impl Walk<'_> {
     /// declares it (see [`Walk::exported`]).
     pub(super) fn resolve_path(&self, container: &str, path: &syn::Path) -> Option<(String, bool)> {
         self.resolve_written(container, path)
-            .map(|(target, unconfirmed)| (self.exported(target), unconfirmed))
+            .map(|(target, unconfirmed)| (self.project.exported(target), unconfirmed))
     }
 
     /// Every target [`Walk::resolve_path`] gives `path` across its `cfg`
@@ -113,7 +184,7 @@ impl Walk<'_> {
         };
         let mut targets: Vec<(String, bool)> = Vec::new();
         for (target, unconfirmed) in written {
-            for exported in self.exported_all(target) {
+            for exported in self.project.exported_all(target) {
                 if !targets.iter().any(|(known, _)| *known == exported) {
                     targets.push((exported, unconfirmed));
                 }
@@ -121,24 +192,6 @@ impl Walk<'_> {
         }
 
         targets
-    }
-
-    /// [`Walk::exported`], once per `cfg` alternative a re-export of `path`
-    /// or a module above it names (see
-    /// [`Declarations::exported_alternatives`](super::declarations::Declarations::exported_alternatives)).
-    fn exported_all(&self, path: String) -> Vec<String> {
-        if !self.in_project(&path) {
-            return vec![path];
-        }
-        let alternatives = self.declarations.exported_alternatives(&path);
-        if alternatives.is_empty() {
-            return vec![self.exported(path)];
-        }
-        alternatives
-            .into_iter()
-            .filter_map(|alternative| self.renamed(alternative))
-            .map(|alternative| self.exported(alternative))
-            .collect()
     }
 
     /// [`Walk::resolve_path`] before re-exports are followed: the path as
@@ -159,19 +212,20 @@ impl Walk<'_> {
         }
         let single_segment = path.segments.len() == 1;
         if path.leading_colon.is_some() {
-            return match self.library_path(&rendered) {
-                Some(library) => self.renamed(library),
+            return match self.project.library_path(&rendered) {
+                Some(library) => self.project.renamed(library),
                 None => Some(rendered),
             }
             .map(|target| (target, single_segment));
         }
         if rendered == "crate" || rendered.starts_with("crate::") {
             return self
-                .renamed(self.anchor_crate(&rendered))
+                .project
+                .renamed(self.project.anchor_crate(&rendered))
                 .map(|target| (target, single_segment));
         }
         if rendered == "Self" || rendered.starts_with("Self::") {
-            if let Some(target) = &self.current_impl_target {
+            if let Some(target) = &self.self_type {
                 return Some((rendered.replacen("Self", target, 1), single_segment));
             }
         }
@@ -180,8 +234,8 @@ impl Walk<'_> {
             || rendered == "super"
             || rendered.starts_with("super::")
         {
-            return rebase(&self.relative_base(container, &rendered), &rendered)
-                .and_then(|target| self.renamed(target))
+            return rebase(&self.project.relative_base(container, &rendered), &rendered)
+                .and_then(|target| self.project.renamed(target))
                 .map(|target| (target, single_segment));
         }
         if let Some(answer) = self.through_renamed_child(container, &rendered) {
@@ -204,6 +258,7 @@ impl Walk<'_> {
                     .flatten();
             if value && module_level {
                 return self
+                    .project
                     .renamed(format!("{container}::{head}::{rest}"))
                     .map(|target| (target, false));
             }
@@ -211,8 +266,11 @@ impl Walk<'_> {
         if let Some(expanded) = self.aliases.expand(&rendered) {
             return Some((expanded, false));
         }
-        if let Some(library) = self.library_path(&rendered) {
-            return self.renamed(library).map(|target| (target, single_segment));
+        if let Some(library) = self.project.library_path(&rendered) {
+            return self
+                .project
+                .renamed(library)
+                .map(|target| (target, single_segment));
         }
         let head = rendered.split("::").next().unwrap_or(&rendered);
         if self.aliases.is_ambiguous(head) {
@@ -230,7 +288,7 @@ impl Walk<'_> {
         // trusted outright: the node it names exists in the graph, even when
         // the declaring file is not this one.
         let own = format!("{container}::{rendered}");
-        match self.declarations.get(&own) {
+        match self.project.declarations.get(&own) {
             Some(1) => return Some((own, false)),
             // Ambiguous across files: guessing would silently prefer one
             // declaration over another, so the scoping winner must not
@@ -245,8 +303,8 @@ impl Walk<'_> {
         // the index holds, and must not become a guess this file has to
         // confirm: the declaring file is another one.
         if !single_segment {
-            let through = self.exported(own.clone());
-            if through != own && matches!(self.declarations.get(&through), Some(1)) {
+            let through = self.project.exported(own.clone());
+            if through != own && matches!(self.project.declarations.get(&through), Some(1)) {
                 return Some((own, false));
             }
         }
@@ -257,12 +315,15 @@ impl Walk<'_> {
             let head = rendered.split("::").next().unwrap_or(&rendered);
             let own_head = format!("{container}::{head}");
             if self.own_declarations.contains(&own_head)
-                || self.declarations.get(&own_head).is_some()
+                || self.project.declarations.get(&own_head).is_some()
             {
                 return Some((own, true));
             }
         }
-        match self.through_globs(container, &self.glob_sources(container), &rendered) {
+        match self
+            .project
+            .through_globs(container, &self.glob_sources(container), &rendered)
+        {
             Globbed::One(target) => return Some((target, false)),
             Globbed::Ambiguous => return None,
             Globbed::Absent => {}
@@ -272,7 +333,7 @@ impl Walk<'_> {
         // own declarations and its globs, the prelude wins.
         if !(single_segment && standard_trait(&rendered).is_some()) {
             for candidate in self.index_candidates(container, &rendered) {
-                match self.declarations.get(&candidate) {
+                match self.project.declarations.get(&candidate) {
                     Some(1) => return Some((candidate, false)),
                     Some(_) => return None,
                     None => {}
@@ -314,12 +375,13 @@ impl Walk<'_> {
         };
         let target = format!("{child}::{rest}");
 
-        Some(match self.declarations.get(&target) {
+        Some(match self.project.declarations.get(&target) {
             Some(1) => Some((target, false)),
             Some(_) => None,
             None => {
-                let exported = self.exported(target.clone());
-                let confirmed = exported != target && self.declarations.get(&exported) == Some(&1);
+                let exported = self.project.exported(target.clone());
+                let confirmed =
+                    exported != target && self.project.declarations.get(&exported) == Some(&1);
                 Some((target, !confirmed))
             }
         })
@@ -343,156 +405,10 @@ impl Walk<'_> {
         }
 
         Some(
-            self.renamed(format!("{module}::{rest}"))
+            self.project
+                .renamed(format!("{module}::{rest}"))
                 .map(|target| (target, false)),
         )
-    }
-
-    /// `container` as a `super` counts up from it: at the path its module
-    /// is declared at. A module a binary root declares (`mod events;` in
-    /// `src/main.rs`, loaded as `crate::events`) and every module below it
-    /// are declared below the binary root, `crate::main::events`, rather
-    /// than where the graph places them. The nearest ancestor so declared
-    /// decides; with none, the container is itself.
-    pub(super) fn super_base(&self, container: &str) -> String {
-        self.crate_module.record_lookup();
-        let mut prefix = container;
-        loop {
-            if let Some(declared) = self.layout.declared_at.get(prefix) {
-                return format!("{declared}{}", &container[prefix.len()..]);
-            }
-            match prefix.rsplit_once("::") {
-                Some((parent, _)) => prefix = parent,
-                None => return container.to_owned(),
-            }
-        }
-    }
-
-    /// The module a `self`- or `super`-rooted `path` written in `container`
-    /// counts from: `super` from where the module is declared (see
-    /// [`Walk::super_base`]), `self` from where the graph places it.
-    pub(super) fn relative_base(&self, container: &str, path: &str) -> String {
-        if path == "super" || path.starts_with("super::") {
-            self.super_base(container)
-        } else {
-            container.to_owned()
-        }
-    }
-
-    /// The name this file's crate root has in the graph: `crate` for the
-    /// package at the project root, the crate's own name for a workspace
-    /// member (see `module_path_in_crate`).
-    pub(super) fn crate_root(&self) -> &str {
-        self.module.split("::").next().unwrap_or("crate")
-    }
-
-    /// A path as written, with its root as the graph names it: `crate` is
-    /// this file's crate root (a target root's own module, see
-    /// [`Walk::crate_module`]), and a project library's crate
-    /// name its root (see [`Walk::library_path`]).
-    pub(super) fn anchor_crate(&self, path: &str) -> String {
-        if path == "crate" {
-            return self.crate_module.get().to_owned();
-        }
-        match path.strip_prefix("crate::") {
-            Some(rest) => format!("{}::{rest}", self.crate_module.get()),
-            None => self.library_path(path).unwrap_or_else(|| path.to_owned()),
-        }
-    }
-
-    /// A path inside the project, rewritten through every `mod` declaration
-    /// of the project that loads a module other than its declared path (see
-    /// [`Declarations::renamed`](super::declarations::Declarations::renamed)); `None` when
-    /// one of those is ambiguous.
-    /// A path outside the project is returned unchanged and asks nothing.
-    pub(super) fn renamed(&self, path: String) -> Option<String> {
-        if !self.in_project(&path) {
-            return Some(path);
-        }
-        match self.declarations.renamed(&path) {
-            Some(placed) => placed,
-            None => Some(path),
-        }
-    }
-
-    /// A path inside the project, followed through every visible `use` that
-    /// re-exports it or a module above it (see
-    /// [`Declarations::exported`](super::declarations::Declarations::exported)),
-    /// to the path the graph declares the item at: `crate::visit::go` under
-    /// `pub use cfg::go;` is `crate::visit::cfg::go`. A chain of re-exports
-    /// is followed to its end, within a bound a cycle cannot outrun. A path
-    /// outside the project, or one nothing re-exports, is returned unchanged.
-    ///
-    /// A path whose re-exports are already being followed further up the
-    /// stack is returned unchanged too: the glob lookup below asks for it
-    /// again when a child glob-imports the parent re-exporting the child's
-    /// item, and the outer walk finishes it.
-    pub(super) fn exported(&self, path: String) -> String {
-        if !self.exporting.borrow_mut().insert(path.clone()) {
-            return path;
-        }
-        let followed = self.follow_exports(path.clone());
-        self.exporting.borrow_mut().remove(&path);
-
-        followed
-    }
-
-    /// [`Walk::exported`] for a path not already being followed.
-    fn follow_exports(&self, path: String) -> String {
-        /// Re-exports followed for one path at most.
-        const MAX_HOPS: usize = 8;
-        // `Declarations::exported` never rewrites a path through a prefix
-        // whose re-export targets something below it, so a path cannot grow
-        // by matching one re-export again; the visited set and the bound
-        // end a cycle of re-exports.
-        let mut current = path;
-        let mut visited = std::collections::BTreeSet::new();
-        for _ in 0..MAX_HOPS {
-            if !self.in_project(&current) || !visited.insert(current.clone()) {
-                break;
-            }
-            let (next, globbed) = match self.declarations.exported(&current) {
-                Some(next) => (next, false),
-                None => match self.through_glob_imports(&current) {
-                    Some(next) => (next, true),
-                    None => break,
-                },
-            };
-            match self.renamed(next) {
-                // A glob leading back to a path this walk re-exported is a
-                // child's `use super::*;` meeting the parent's `pub use
-                // child::NAME;`: the child declares the item (a const or a
-                // static, which the index leaves out), so it stays here.
-                Some(next) if globbed && visited.contains(&next) => break,
-                Some(next) if next != current => current = next,
-                _ => break,
-            }
-        }
-
-        current
-    }
-
-    /// Whether `path` is rooted in this project: at this file's crate root,
-    /// its target root's crate, or a workspace member's crate.
-    pub(super) fn in_project(&self, path: &str) -> bool {
-        let head = path.split("::").next().unwrap_or(path);
-        head == self.crate_root()
-            || self.layout.is_project_root(head)
-            || head == self.crate_module.get().split("::").next().unwrap_or("")
-    }
-
-    /// A path headed by the crate name of one of the project's libraries,
-    /// rewritten onto that library's root in the graph: `my_demo::run` in
-    /// `src/main.rs`, `tests/` or `examples/` is `crate::run`, the node the
-    /// library's own file declares. A head that is this file's own crate root
-    /// is left alone, since it already is a graph root.
-    fn library_path(&self, path: &str) -> Option<String> {
-        let head = path.split("::").next().unwrap_or(path);
-        if head == self.crate_root() {
-            return None;
-        }
-
-        self.layout.library_path(path)
     }
 
     /// The paths past the enclosing module and its globs that an
@@ -500,8 +416,8 @@ impl Walk<'_> {
     /// root, then the path as written.
     fn index_candidates(&self, container: &str, rendered: &str) -> Vec<String> {
         let mut candidates = Vec::with_capacity(2);
-        if container != self.crate_root() {
-            candidates.push(format!("{}::{rendered}", self.crate_root()));
+        if container != self.project.crate_root() {
+            candidates.push(format!("{}::{rendered}", self.project.crate_root()));
         }
         if rendered != format!("{container}::{rendered}") {
             candidates.push(rendered.to_owned());
@@ -509,6 +425,131 @@ impl Walk<'_> {
 
         candidates
     }
+
+    /// Move the finished walk's resolution state out (see [`FileScope`]).
+    pub(super) fn take_scope(&mut self) -> FileScope {
+        FileScope {
+            module_aliases: std::mem::take(&mut self.module_aliases),
+            globs: std::mem::take(&mut self.globs),
+            crate_module: std::mem::take(&mut self.project.crate_module),
+            declared: self.own_declarations.clone(),
+        }
+    }
+
+    /// The modules the glob imports `container` itself declares import
+    /// from, in the order written: only those bring names into it.
+    pub(super) fn glob_sources(&self, container: &str) -> Vec<String> {
+        self.globs
+            .iter()
+            .filter(|(declared_in, _)| declared_in == container)
+            .map(|(_, glob)| glob.clone())
+            .collect()
+    }
+
+    /// The path one `use` leaf written in `container` imports, before
+    /// re-exports are followed: through a `mod` of `container` (`children`,
+    /// unless the path is rooted at `::`), the `crate`, `self` and `super`
+    /// roots and the project's renamed `mod` declarations. `None` when a
+    /// child or a rename is ambiguous, or a `super` chain runs out.
+    pub(super) fn imported_path(
+        &self,
+        container: &str,
+        children: &BTreeMap<String, Option<String>>,
+        unrooted: bool,
+        written: &str,
+    ) -> Option<String> {
+        let written = match through_child(children, unrooted, written) {
+            Some(Some(written)) => written,
+            Some(None) => return None,
+            None => written.to_owned(),
+        };
+        if let Some(through) = self.through_rooted_glob(container, children, unrooted, &written) {
+            return self.project.renamed(through);
+        }
+
+        let anchored = self.project.anchor_crate(&written);
+        rebase(&self.project.relative_base(container, &anchored), &anchored)
+            .and_then(|full| self.project.renamed(full))
+    }
+
+    /// A `use` path whose first segment only a glob import of `container`
+    /// brings into scope, rewritten through it: `use process::run;` under
+    /// `use super::*;`, where the parent has `use super::process;`. Only a
+    /// glob rooted at `self`, `super` or `crate` is read, which needs no
+    /// other `use` of the file to place. `None` when the head is rooted, a
+    /// child or this module's own item, or no such glob provides it.
+    pub(super) fn through_rooted_glob(
+        &self,
+        container: &str,
+        children: &BTreeMap<String, Option<String>>,
+        unrooted: bool,
+        written: &str,
+    ) -> Option<String> {
+        let (head, rest) = match written.split_once("::") {
+            Some((head, rest)) => (head, Some(rest)),
+            None => (written, None),
+        };
+        if !unrooted
+            || is_root(head)
+            || children.contains_key(head)
+            || self
+                .own_declarations
+                .contains(&format!("{container}::{head}"))
+        {
+            return None;
+        }
+        let mut sources: Vec<String> = self
+            .pending_globs
+            .iter()
+            .filter(|(declared_in, glob, absolute, _, _)| {
+                declared_in == container
+                    && !absolute
+                    && is_root(glob.split("::").next().unwrap_or(glob))
+            })
+            .filter_map(|(_, glob, _, _, _)| {
+                let anchored = self.project.anchor_crate(glob);
+                rebase(&self.project.relative_base(container, &anchored), &anchored)
+                    .and_then(|full| self.project.renamed(full))
+            })
+            .collect();
+        sources.extend(self.glob_sources(container));
+        sources.dedup();
+        if sources.is_empty() {
+            return None;
+        }
+        match self.project.through_globs(container, &sources, head) {
+            Globbed::One(target) => Some(match rest {
+                Some(rest) => format!("{target}::{rest}"),
+                None => target,
+            }),
+            Globbed::Absent | Globbed::Ambiguous => None,
+        }
+    }
+}
+
+/// A `use` path whose head names a `mod` of the module it is written in,
+/// rewritten onto that module's path (see [`mod_child`]); `Some(None)` when
+/// two declarations of that name load different modules, `None` for any
+/// other path. A leading `::` (`unrooted` false) always names a crate.
+#[allow(clippy::option_option)]
+pub(super) fn through_child(
+    children: &BTreeMap<String, Option<String>>,
+    unrooted: bool,
+    path: &str,
+) -> Option<Option<String>> {
+    if !unrooted {
+        return None;
+    }
+    let (head, rest) = match path.split_once("::") {
+        Some((head, rest)) => (head, Some(rest)),
+        None => (path, None),
+    };
+    let child = children.get(head)?;
+
+    Some(child.as_ref().map(|child| match rest {
+        Some(rest) => format!("{child}::{rest}"),
+        None => child.clone(),
+    }))
 }
 
 /// The standard library path of a trait the Rust 2021 prelude brings into

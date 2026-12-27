@@ -7,13 +7,14 @@ use syn::spanned::Spanned;
 use syn::Item;
 
 use super::cfg::cfg_predicate;
-use super::state::Walk;
-use crate::facts::reference;
+use super::paths::Names;
+use super::uses::import;
+use crate::facts::{reference, Facts};
 use crate::resolve::{
     flatten_use, glob_prefixes, ident_name, is_root, parent_module, Aliases, UseLeaf,
 };
 
-impl Walk<'_> {
+impl Names<'_> {
     /// Bring what the `use` items among a block's `statements` import into
     /// scope, over the file's own imports of the same names, returning the
     /// imports to restore when the block ends (see
@@ -28,6 +29,7 @@ impl Walk<'_> {
     /// block is not read.
     pub(super) fn enter_block_uses(
         &mut self,
+        facts: &mut Facts,
         container: &str,
         statements: &[syn::Stmt],
     ) -> Option<(Aliases, usize)> {
@@ -89,7 +91,7 @@ impl Walk<'_> {
         let leaves: Vec<(UseLeaf, bool)> =
             written.iter().map(|(leaf, _, _)| leaf.clone()).collect();
         let gated: Vec<bool> = written.iter().map(|(_, _, gated)| *gated).collect();
-        let placed = self.place_scope_leaves(
+        let placed = self.project.place_scope_leaves(
             &leaves,
             &gated,
             &BTreeMap::new(),
@@ -102,7 +104,7 @@ impl Walk<'_> {
                 self.block_use_path(container, &children, unrooted, &leaf.full)
             },
         );
-        let source = reference("module", &self.module);
+        let source = reference("module", &self.project.module);
         // Each name, with the paths it binds and whether every `use`
         // binding it is gated, so `cfg` alternatives keep all of theirs.
         let mut bound: BTreeMap<String, (Vec<String>, bool, bool)> = BTreeMap::new();
@@ -117,18 +119,17 @@ impl Walk<'_> {
                     } else {
                         parent_module(&full).to_owned()
                     };
-                    self.import(&source, &module, span);
-                    self.exported(full)
+                    import(facts, &source, &module, span);
+                    self.project.exported(full)
                 })
                 .collect();
             // A trait in scope for this block alone is used by it, `as _`
             // included, as one a module imports is (see `bind_module_leaf`).
             if !leaf.names_module {
                 for full in &fulls {
-                    if self.declarations.is_trait(full) {
+                    if self.project.declarations.is_trait(full) {
                         let endpoint = reference("interface", full);
-                        self.facts
-                            .speculative_edge("references", &source, &endpoint, span);
+                        facts.speculative_edge("references", &source, &endpoint, span);
                     }
                 }
             }
@@ -156,8 +157,8 @@ impl Walk<'_> {
         }
         for (unrooted, glob, span) in block_globs {
             if let Some(found) = self.block_use_path(container, &children, unrooted, &glob) {
-                let placed = self.exported(found);
-                self.import(&source, &placed, span);
+                let placed = self.project.exported(found);
+                import(facts, &source, &placed, span);
                 self.globs.push((container.to_owned(), placed));
             }
         }

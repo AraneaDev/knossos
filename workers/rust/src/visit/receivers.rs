@@ -167,9 +167,9 @@ impl Calls<'_, '_> {
             owner.segments.pop_punct();
             return self.walk.stated_type(&self.container, &owner);
         }
-        match self.walk.resolve_path(&self.container, path)? {
+        match self.walk.names.resolve_path(&self.container, path)? {
             (target, false) => self.walk.returned_type(&target),
-            (target, true) if self.walk.own_declarations.contains(&target) => {
+            (target, true) if self.walk.names.own_declarations.contains(&target) => {
                 self.walk.returned_type(&target)
             }
             _ => None,
@@ -372,11 +372,11 @@ impl Calls<'_, '_> {
         if path.qself.is_some() {
             return None;
         }
-        match self.walk.resolve_path(&self.container, &path.path) {
+        match self.walk.names.resolve_path(&self.container, &path.path) {
             Some((target, false)) => Some(target),
             Some((target, true))
                 if path.path.segments.len() == 1
-                    && self.walk.own_declarations.contains(&target) =>
+                    && self.walk.names.own_declarations.contains(&target) =>
             {
                 Some(target)
             }

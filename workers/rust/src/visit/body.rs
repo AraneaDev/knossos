@@ -124,7 +124,7 @@ impl syn::visit::Visit<'_> for Calls<'_, '_> {
     }
 
     fn visit_expr_struct(&mut self, node: &syn::ExprStruct) {
-        for (target, unconfirmed) in self.walk.resolve_paths(&self.container, &node.path) {
+        for (target, unconfirmed) in self.walk.names.resolve_paths(&self.container, &node.path) {
             let endpoint = reference("class", &target);
             if unconfirmed {
                 self.walk.facts.conditional_edge(
@@ -277,9 +277,12 @@ impl syn::visit::Visit<'_> for Calls<'_, '_> {
         // A `let` in a block, a loop body or an `unsafe` block ends with it,
         // and so does what a `use` in it imports.
         let saved = self.receivers.clone();
-        let outer = self.walk.enter_block_uses(&self.container, &node.stmts);
+        let outer = self
+            .walk
+            .names
+            .enter_block_uses(self.walk.facts, &self.container, &node.stmts);
         self.visit_statements(&node.stmts);
-        self.walk.leave_block_uses(outer);
+        self.walk.names.leave_block_uses(outer);
         self.receivers = saved;
     }
 
@@ -386,9 +389,13 @@ impl Walk<'_> {
             pushed: BTreeMap::new(),
         };
         visitor.visit_signature(signature);
-        let outer = visitor.walk.enter_block_uses(container, &block.stmts);
+        let outer =
+            visitor
+                .walk
+                .names
+                .enter_block_uses(visitor.walk.facts, container, &block.stmts);
         visitor.visit_statements(&block.stmts);
-        visitor.walk.leave_block_uses(outer);
+        visitor.walk.names.leave_block_uses(outer);
     }
 
     /// Walk what a type declaration names outside any body: its fields'
