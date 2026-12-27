@@ -499,11 +499,26 @@
     }
   ],
   "dead_code_suppressions": [
-    "Knossos\\Scanner\\Sdk\\FixtureBuilder*",
-    "workers/typescript/src/exclusions.js#excludedBy",
-    "tui/client.ts#startClient.Stream::close",
-    "hooks/kit/*",
-    "website/kit/*"
+    {
+      "component": "Knossos\\Scanner\\Sdk\\FixtureBuilder*",
+      "reason": "Public SDK for people who write a scanner; only the SDK's own test calls it here."
+    },
+    {
+      "component": "workers/typescript/src/exclusions.js#excludedBy",
+      "reason": "Exported for the test that checks the rules against the core's shared case list."
+    },
+    {
+      "component": "tui/client.ts#startClient.Stream::close",
+      "reason": "web/public/app.mjs calls it on the class it is handed as EventSource, which the graph cannot follow."
+    },
+    {
+      "component": "hooks/kit/*",
+      "reason": "Copied from the shared UI kit and checked by hash, so parts unused here stay in."
+    },
+    {
+      "component": "website/kit/*",
+      "reason": "Copied from the shared docs kit and checked by hash, so parts unused here stay in."
+    }
   ],
   "test_finding_suppressions": [
     {
