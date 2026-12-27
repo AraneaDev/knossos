@@ -7,6 +7,7 @@ namespace Knossos\Query;
 use Closure;
 use Knossos\Store\EnrichedFacts;
 use Knossos\Store\NodeQueries;
+use Knossos\Store\SnapshotFacts;
 use PDO;
 
 /**
@@ -68,7 +69,9 @@ final readonly class BoundaryMatrix
     public function build(string $projectId, BoundaryLabels $labels, array $policies, int $limit = self::AXES, ?array $labelled = null): array
     {
         $labelled ??= $labels->forProject($projectId);
-        $members = array_count_values($labelled);
+        // A test case or a test double is a fact about a component, and no component anywhere else either.
+        $components = array_diff_key($labelled, $this->derived($projectId));
+        $members = array_count_values($components);
         // Ranked as the pane lists boundaries; one that labels nothing would be an empty row.
         $ranked = array_values(array_unique(array_filter(
             array_column($labels->listed(PHP_INT_MAX)['items'], 'name'),
@@ -93,7 +96,7 @@ final readonly class BoundaryMatrix
         return [
             'boundaries' => $names,
             'members' => array_map(static fn(string $name): int => $members[$name], $names),
-            'labelled' => count($labelled),
+            'labelled' => count($components),
             'boundaries_found' => count($ranked), 'boundaries_truncated' => count($ranked) > $limit,
             'cells' => $cells,
             'forbidden' => $forbidden,
@@ -102,6 +105,20 @@ final readonly class BoundaryMatrix
             'truncated' => $reasons !== [],
             'truncation_reasons' => $reasons,
         ];
+    }
+
+    /**
+     * The ids of the nodes that describe a component rather than being one, as keys.
+     *
+     * @return array<string, int>
+     */
+    private function derived(string $projectId): array
+    {
+        $kinds = SnapshotFacts::DERIVED_NODE_KINDS;
+        $statement = $this->pdo->prepare(sprintf('SELECT id FROM nodes WHERE project_id = ? AND kind IN (%s)', implode(', ', array_fill(0, count($kinds), '?'))));
+        $statement->execute([$projectId, ...$kinds]);
+
+        return array_flip($statement->fetchAll(PDO::FETCH_COLUMN));
     }
 
     /**
