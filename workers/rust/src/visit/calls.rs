@@ -2,19 +2,36 @@
 //! receiver types a method call resolves through.
 //!
 //! Function bodies, field types, module-level initializers and macro
-//! arguments are all walked by the one `syn` visitor, `Calls`. A target the
+//! arguments are all walked by the one `syn` visitor, `Calls`, which hands what it
+//! finds to `Caller`. A target the
 //! source does not vouch for is deferred until this file's declarations are
 //! known, or emitted as speculative, never invented.
 
 use syn::spanned::Spanned;
-use syn::visit::Visit;
 
-use super::state::Calls;
+use super::state::Walk;
 use super::uses::import;
 use crate::facts::reference;
 use crate::resolve::{ident_name, is_prelude_name};
 
-impl Calls<'_, '_> {
+/// The function, type or module whose code is being read, and what it names:
+/// the source of every edge that code leaves.
+pub(super) struct Caller<'a, 'b> {
+    /// The walk collecting facts.
+    pub(super) walk: &'a mut Walk<'b>,
+    /// Full `rust:<kind>:<canonical>` reference of the function or method
+    /// whose body this is; the source of every `calls` edge emitted while
+    /// walking it.
+    pub(super) enclosing: String,
+    /// The module `enclosing` is declared in — never an `impl` block's type
+    /// path, since free functions and modules, the only things an
+    /// unqualified call can name, live in module scope. Passed to
+    /// [`Walk::path_target`] as the container an unqualified or relative
+    /// path resolves against.
+    pub(super) container: String,
+}
+
+impl Caller<'_, '_> {
     /// Resolve and emit a call, deferring the ones that need confirming.
     ///
     /// A callee path resolves through [`Walk::resolve_path`] like every other
@@ -60,7 +77,7 @@ impl Calls<'_, '_> {
     /// A callee named in UpperCamelCase builds a value rather than calling
     /// anything: `Wrapper(1)` and `Self(x)` construct a tuple struct, which
     /// they reference, and `Error::Io(e)` an enum variant, whose enum the
-    /// owner reference in [`Calls::visit_expr_call`] already names. Neither
+    /// owner reference in [`super::body::Calls`] already names. Neither
     /// is a function or a method, so neither becomes a `calls` edge.
     ///
     /// A trusted target inside this project (rooted at `crate`, this file's
@@ -91,7 +108,7 @@ impl Calls<'_, '_> {
         }
     }
 
-    /// Emit the `calls` edge to one target [`Calls::visit_call`] resolved.
+    /// Emit the `calls` edge to one target [`Caller::visit_call`] resolved.
     pub(super) fn call_target(&mut self, target: &str, unconfirmed: bool, span: proc_macro2::Span) {
         let endpoint = reference(call_kind(target), target);
         if unconfirmed {
@@ -113,9 +130,7 @@ impl Calls<'_, '_> {
                 .edge("calls", &self.enclosing, &endpoint, "probable", span);
         }
     }
-}
 
-impl Calls<'_, '_> {
     /// Speculative `references` edges to the type a path names, as a struct
     /// or enum and as a trait: which one it is, and whether it is declared
     /// here at all rather than being `Vec` or `String`, only the graph knows.
@@ -125,7 +140,7 @@ impl Calls<'_, '_> {
         }
     }
 
-    /// Emit the references [`Calls::type_reference`] makes to one target.
+    /// Emit the references [`Caller::type_reference`] makes to one target.
     pub(super) fn type_target(
         &mut self,
         path: &syn::Path,
@@ -179,20 +194,15 @@ impl Calls<'_, '_> {
     /// A function named as a value (`map(Self::helper)`, `.or_else(fallback)`),
     /// which no call expression marks. A bare name is usually a local binding,
     /// so an unconfirmed one counts only when this file declares a function
-    /// by that name, the same deferral an unqualified call gets.
+    /// by that name, the same deferral an unqualified call gets. The caller
+    /// leaves out a name the body binds.
     pub(super) fn value_reference(&mut self, path: &syn::Path, span: proc_macro2::Span) {
-        if path
-            .get_ident()
-            .is_some_and(|name| self.locals.contains(&ident_name(name)))
-        {
-            return;
-        }
         for (target, unconfirmed) in self.walk.types.names.resolve_paths(&self.container, path) {
             self.value_target(path, &target, unconfirmed, span);
         }
     }
 
-    /// Emit the references [`Calls::value_reference`] makes to one target.
+    /// Emit the references [`Caller::value_reference`] makes to one target.
     pub(super) fn value_target(
         &mut self,
         path: &syn::Path,
@@ -260,31 +270,6 @@ impl Calls<'_, '_> {
                     }
                 } else {
                     self.function_reference(&path, span);
-                }
-            }
-        }
-    }
-
-    /// What a clap `#[arg(...)]`, `#[command(...)]` or `#[clap(...)]`
-    /// attribute names in code rather than in a string: `value_parser = f`
-    /// references the function clap calls to parse the value, and any other
-    /// `key = expr` that is not a literal (`default_value_t = default()`) is
-    /// walked as the expression it is.
-    pub(super) fn clap_references(&mut self, attrs: &[syn::Attribute]) {
-        for attr in attrs {
-            if !["arg", "command", "clap"]
-                .iter()
-                .any(|name| attr.path().is_ident(name))
-            {
-                continue;
-            }
-            for (key, value) in clap_values(attr) {
-                match &value {
-                    syn::Expr::Lit(_) => {}
-                    syn::Expr::Path(path) if key == "value_parser" && path.qself.is_none() => {
-                        self.function_reference(&path.path, attr.span());
-                    }
-                    _ => self.visit_expr(&value),
                 }
             }
         }
@@ -492,7 +477,7 @@ pub(super) fn serde_function_paths(attr: &syn::Attribute) -> Vec<(syn::Path, boo
 
 /// The `key = expr` pairs of a clap attribute, in order; what precedes a
 /// part that does not parse still counts.
-fn clap_values(attr: &syn::Attribute) -> Vec<(String, syn::Expr)> {
+pub(super) fn clap_values(attr: &syn::Attribute) -> Vec<(String, syn::Expr)> {
     let mut values = Vec::new();
     let _ = attr.parse_nested_meta(|meta| {
         if meta.input.peek(syn::Token![=]) {

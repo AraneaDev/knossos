@@ -2,21 +2,45 @@
 //! local, a field, what a call returns, what an `Option`, a `Result` or a
 //! collection holds, and what an adapter hands its closure.
 
-use super::state::Calls;
+use std::collections::BTreeMap;
+
+use super::declarations::ClosureInputs;
+use super::locals::Bindings;
+use super::members::Members;
 use super::types::{
-    element_of, is_tuple, pointee_of, tuple_type, unwrapped, ALTERNATIVE_MARK, ELEMENT_MARK,
+    element_of, is_tuple, pointee_of, tuple_type, unwrapped, Types, ALTERNATIVE_MARK, ELEMENT_MARK,
     POINTER_MARK, WRAP_MARK,
 };
 use crate::resolve::ident_name;
 
-impl Calls<'_, '_> {
+/// Where the types a body states are looked up.
+#[derive(Clone, Copy)]
+pub(super) struct Scope<'v, 'a> {
+    /// What the types written in the file name.
+    pub(super) types: &'v Types<'a>,
+    /// What its fields and functions state.
+    pub(super) members: &'v Members,
+    /// The module the body is declared in.
+    pub(super) container: &'v str,
+}
+
+/// The types of a body's expressions, as its bindings stand.
+#[derive(Clone, Copy)]
+pub(super) struct Values<'v, 'a> {
+    /// Where a written type is looked up.
+    pub(super) scope: Scope<'v, 'a>,
+    /// The names bound so far.
+    pub(super) bindings: &'v Bindings,
+}
+
+impl Values<'_, '_> {
     /// The type a method call's receiver holds, when the source states it: a
     /// local of known type, a field or an element of one, or an enum variant
     /// or associated constant (`Theme::Regular`), whose type is the path it
     /// sits under.
     pub(super) fn receiver_owner(&self, expression: &syn::Expr) -> Option<String> {
         if let Some(name) = receiver_name(expression) {
-            return self.bound_type(&name);
+            return self.bindings.bound_type(&name);
         }
         let mut current = expression;
         loop {
@@ -40,20 +64,20 @@ impl Calls<'_, '_> {
             let owner = self.receiver_owner(&field.base)?;
             let member = ident_name(name);
             if let Some(stated) =
-                self.walk
+                self.scope
                     .members
-                    .field_type(&self.walk.types, pointee_of(&owner), &member)
+                    .field_type(self.scope.types, pointee_of(&owner), &member)
             {
                 return Some(stated);
             }
             // `self.environment` declared `&'a mut E`: what the receiver's
             // type argument for `E` is (`impl<E: Environment> Context<'_, E>`).
             let position =
-                self.walk
+                self.scope
                     .members
-                    .field_param(&self.walk.types, pointee_of(&owner), &member)?;
+                    .field_param(self.scope.types, pointee_of(&owner), &member)?;
             let base = receiver_name(&field.base)?;
-            let (typed, arguments) = self.receiver_arguments.get(&base)?;
+            let (typed, arguments) = self.bindings.arguments.get(&base)?;
             return if *typed == owner {
                 arguments.get(position).cloned().flatten()
             } else {
@@ -71,7 +95,7 @@ impl Calls<'_, '_> {
         let mut owner = path.path.clone();
         owner.segments.pop();
         owner.segments.pop_punct();
-        self.walk.types.stated_type(&self.container, &owner)
+        self.scope.types.stated_type(self.scope.container, &owner)
     }
 
     /// The type a `let` initializer gives its binding, when the source
@@ -137,12 +161,12 @@ impl Calls<'_, '_> {
             _ => {}
         }
         if let Some(callee) = self.returning_call(expression) {
-            if let Some(returned) = self.walk.members.returned_type(&self.walk.types, &callee) {
+            if let Some(returned) = self.scope.members.returned_type(self.scope.types, &callee) {
                 return Some(returned);
             }
         }
         match constructed_type(expression) {
-            Some(path) => self.walk.types.stated_type(&self.container, &path),
+            Some(path) => self.scope.types.stated_type(self.scope.container, &path),
             None if is_place(expression) => self.receiver_owner(expression),
             None => None,
         }
@@ -172,12 +196,17 @@ impl Calls<'_, '_> {
             let mut owner = path.clone();
             owner.segments.pop();
             owner.segments.pop_punct();
-            return self.walk.types.stated_type(&self.container, &owner);
+            return self.scope.types.stated_type(self.scope.container, &owner);
         }
-        match self.walk.types.names.resolve_path(&self.container, path)? {
-            (target, false) => self.walk.members.returned_type(&self.walk.types, &target),
-            (target, true) if self.walk.types.names.own_declarations.contains(&target) => {
-                self.walk.members.returned_type(&self.walk.types, &target)
+        match self
+            .scope
+            .types
+            .names
+            .resolve_path(self.scope.container, path)?
+        {
+            (target, false) => self.scope.members.returned_type(self.scope.types, &target),
+            (target, true) if self.scope.types.names.own_declarations.contains(&target) => {
+                self.scope.members.returned_type(self.scope.types, &target)
             }
             _ => None,
         }
@@ -261,7 +290,7 @@ impl Calls<'_, '_> {
 
     /// The element a `for` loop binds when it walks a collection of known
     /// type: the collection itself, a reference to it, an `Option`, or an
-    /// iterator over one (see [`Calls::iterator_element`]).
+    /// iterator over one (see [`Values::iterator_element`]).
     pub(super) fn iterated_element(&self, expression: &syn::Expr) -> Option<String> {
         self.iterator_element(expression)
             .or_else(|| self.held_element(expression))
@@ -380,20 +409,71 @@ impl Calls<'_, '_> {
             return None;
         }
         match self
-            .walk
+            .scope
             .types
             .names
-            .resolve_path(&self.container, &path.path)
+            .resolve_path(self.scope.container, &path.path)
         {
             Some((target, false)) => Some(target),
             Some((target, true))
                 if path.path.segments.len() == 1
-                    && self.walk.types.names.own_declarations.contains(&target) =>
+                    && self.scope.types.names.own_declarations.contains(&target) =>
             {
                 Some(target)
             }
             _ => None,
         }
+    }
+
+    /// The stated type of a pushed value, a tuple's element by element.
+    pub(super) fn pushed_type(&self, value: &syn::Expr) -> Option<String> {
+        match value {
+            syn::Expr::Tuple(tuple) => {
+                let elements: Vec<Option<String>> = tuple
+                    .elems
+                    .iter()
+                    .map(|element| self.value_type(element))
+                    .collect();
+                tuple_type(&elements)
+            }
+            other => self.value_type(other),
+        }
+    }
+
+    /// The closures a method call hands on, by argument position, each with
+    /// the types it is called with: what an iterator or `Option` adapter
+    /// yields (see [`Values::closure_argument`]), or what the method's
+    /// declaration states, on a receiver of type `owner`. The receiver is
+    /// the method's first input, so argument `i` is input `i + 1`.
+    pub(super) fn method_closures(
+        &self,
+        call: &syn::ExprMethodCall,
+        owner: Option<&str>,
+    ) -> ClosureInputs {
+        if let Some((position, element)) = self.closure_argument(call) {
+            return BTreeMap::from([(position, vec![Some(element)])]);
+        }
+        // Of `cfg` alternatives, no one method's declaration is the callee's.
+        let Some(owner) = owner.filter(|owner| !owner.contains(ALTERNATIVE_MARK)) else {
+            return BTreeMap::new();
+        };
+        let callee = format!("{owner}::{}", ident_name(&call.method));
+        self.scope
+            .members
+            .closure_inputs(self.scope.types, &callee)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|(position, inputs)| Some((position.checked_sub(1)?, inputs)))
+            .collect()
+    }
+
+    /// The closures a call through a path (`over(|w, i| ..)`,
+    /// `Walk::each(walk, |this, _| ..)`) hands on, by argument position, as
+    /// the callee's declaration states them.
+    pub(super) fn call_closures(&self, path: &syn::ExprPath) -> ClosureInputs {
+        self.called_function(path)
+            .and_then(|callee| self.scope.members.closure_inputs(self.scope.types, &callee))
+            .unwrap_or_default()
     }
 }
 
