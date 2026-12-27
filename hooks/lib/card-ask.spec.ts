@@ -34,6 +34,7 @@ describe('the question about a whole card', () => {
     expect(ask.text).toContain('2. App\\Old2 (class, probable, only tests use it) src/Old.php:2')
     expect(ask.text).toContain('real, false alarm or intentional')
     expect(cardAskLabel(ask)).toMatch(/^ask about all 2 \(~\d00 tokens\)$/)
+    expect([949, 950, 1240].map(tokens => cardAskLabel({ ...ask, tokens }))).toEqual(['~900', '~1.0k', '~1.2k'].map(n => `ask about all 2 (${n} tokens)`))
   })
 
   it('asks to record the verdict only once the person agrees, the way each list leaves items out', () => {

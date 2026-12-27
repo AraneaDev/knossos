@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { deadNote } from './dead-marks'
 import type { Dashboard, DeadCodeMark } from '../../types'
 import { issueRows } from './__tests__/tabs'
 import { findRow, plainText } from './__tests__/plain-text'
@@ -36,6 +37,12 @@ const deadHead = head('DEAD CODE')
 const markedHead = head('MARKED, NOT COUNTED')
 
 describe('marked dead code', () => {
+  it('checks off dead code when there is none, as the other cards do, and not when it is unknown', () => {
+    const none = { total: '0', probable: 0, testOnly: 0, items: [] }
+    expect(deadNote(none, 80)).toBe('✓ 0')
+    expect(deadNote({ ...none, total: '0+' }, 80)).toBe('0+')
+  })
+
   it('keeps the Dead code card to the candidates: its note counts only them', () => {
     // Wide, the marks' card stands beside it on the same line: only the Dead code card's own part is read.
     const own = deadHead(dash(), 300)!.split('MARKED, NOT COUNTED')[0]
