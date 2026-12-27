@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.6.0](https://github.com/AraneaDev/knossos/compare/v2.5.3...v2.6.0) (2026-12-27)
+
+
+### Features
+
+* a Config tab and command to see and change a project's settings ([#668](https://github.com/AraneaDev/knossos/issues/668)) ([5f634ce](https://github.com/AraneaDev/knossos/commit/5f634ce10bc9a3ef2914f0734ee52319cc08b6b5))
+
+
+### Fixes
+
+* **rust-worker:** end a re-export that a glob keeps leading back to ([#666](https://github.com/AraneaDev/knossos/issues/666)) ([c3d9e8f](https://github.com/AraneaDev/knossos/commit/c3d9e8ff3f09ffa51f657760d62468716eb3fc4f))
+
+
+### Refactoring
+
+* **rust-worker:** split the three largest types ([#665](https://github.com/AraneaDev/knossos/issues/665)) ([f1d7a53](https://github.com/AraneaDev/knossos/commit/f1d7a536ff214ae88e2d555a50bdc8590e09ce93))
+
 ## [2.5.3](https://github.com/AraneaDev/knossos/compare/v2.5.2...v2.5.3) (2026-12-27)
 
 
