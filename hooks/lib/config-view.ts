@@ -122,7 +122,7 @@ type Widths = { name: number; value: number }
 function lineEntry(line: ConfigLine, at: number, selected: number, widths: Widths): Entry {
   const base = { selected: at === selected, place: '' }
   if (line.kind === 'group') {
-    const count = line.count === 0 ? '' : `  ${grouped(line.count)} set here`
+    const count = line.count === 0 ? '' : `${spaces(NEST)}${grouped(line.count)} set here`
     return { ...base, mark: foldMark(line.open), need: cells(line.title + count), main: () => [button(`row:${at}`, line.title), { text: count, dim: true }] }
   }
   if (line.kind === 'entry') {
