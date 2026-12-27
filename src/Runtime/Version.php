@@ -13,7 +13,7 @@ namespace Knossos\Runtime;
  */
 final class Version
 {
-    public const CURRENT = '2.5.3'; // x-release-please-version
+    public const CURRENT = '2.6.0'; // x-release-please-version
 
     private function __construct() {}
 }
