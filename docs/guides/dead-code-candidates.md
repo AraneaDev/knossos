@@ -437,7 +437,9 @@ The candidate list reports its own truncation in `bounds.candidates_truncated` a
   the members of a module or class the same way. `confirmed_dead` judges only
   the component it is on.
 - Use `dead_code_suppressions` for whole families of such components (a
-  generated namespace, a plugin directory) rather than annotating each one.
+  generated namespace, a plugin directory) rather than annotating each one. An
+  entry can carry a `reason`; [the Config tab](../claude-code/pane/config.md)
+  asks for one when you add it there.
 
 ## Limits
 

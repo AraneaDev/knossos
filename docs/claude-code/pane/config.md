@@ -4,6 +4,8 @@ Tab `0` lists every setting of the project's
 [`knossos.json`](../../get-started/project-configuration.md), whether the file
 sets it or not, and changes most of them.
 
+![The Config tab: the limits at their defaults, the quality budgets this project sets, and the policies opened, with the marked rule written out in full and explained below](../../images/claude-code/config.png)
+
 ## What it shows
 
 The settings stand under their group: limits, god classes, quality budgets,

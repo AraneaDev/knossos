@@ -6,6 +6,9 @@ reads it, from the CLI, the MCP server or the watcher. You need one when the
 defaults scan too much, or when you want [boundaries and policies](../guides/architecture-rules.md)
 that belong to the repository and not to whoever scans it.
 
+You can write it by hand, change it [from the command line](#from-the-command-line),
+or use [the Config tab](../claude-code/pane/config.md) in the pane.
+
 Use either `knossos.json` or `knossos.jsonc`. Keeping both is an error.
 JSONC accepts comments and trailing commas without changing string contents.
 
