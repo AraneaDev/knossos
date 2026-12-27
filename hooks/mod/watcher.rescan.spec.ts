@@ -114,7 +114,7 @@ describe('requestRescan', () => {
         await port.advance(0)
         expect(port.values.get('view')).toEqual({ configDue: null })
 
-        let end = (_: string): void => undefined
+        let end: (scan: string) => void = () => undefined
         const slow = rescanPort(new Promise<string>(resolve => (end = resolve)))
         slow.values.set('view', { configDue: 's2' })
         requestRescan(slow.io)

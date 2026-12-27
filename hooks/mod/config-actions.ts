@@ -152,9 +152,8 @@ async function ask(io: Port, edit: ConfigEdit, execute: boolean): Promise<void> 
   if (done?.status !== 'ok') {
     const stale = done?.reason?.includes('changed since') === true
     // The filled form stays to be put right; a change with no form has nothing to keep, and one of a file that changed is about what is no longer there.
-    const { value: _, change: __, running: ___, ...form } = edit
     if (execute || stale || Object.keys(edit.values).length === 0) await put(io, null)
-    else await open(io, (await shown(io)).input, form)
+    else await open(io, (await shown(io)).input, { setting: edit.setting, key: edit.key, hash: edit.hash, step: edit.step, values: edit.values, ...(edit.was === undefined ? {} : { was: edit.was }) })
     if (execute || stale) await reread(io)
     return say(io, `✕ ${done?.reason ?? 'knossos said nothing'}`, 'alert')
   }
