@@ -49,9 +49,9 @@ the graph as the session found it:
   one that was there and grew by a tenth or more, and code nothing uses any
   more;
 - `better`: the same findings gone or smaller;
-- `untested`: changed functions no test reaches. One whose name a test calls
-  without the graph knowing whose it is, or that is handed over as a value, is
-  left out;
+- `untested`: changed functions no test reaches, the longest first. One whose
+  name a test calls without the graph knowing whose it is, or that is handed
+  over as a value, is left out;
 - `wider`: components at least five more files, and a quarter more, came to
   depend on. That is reach, neither good nor bad.
 
