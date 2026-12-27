@@ -192,7 +192,7 @@ fn a_use_super_import_is_rebased_against_the_parent_module() {
 #[test]
 fn self_and_super_use_leaves_inside_a_nested_mod_rebase_against_the_nested_module() {
     // The edge SOURCE is always the file's own module (`crate::net`), per
-    // `collect_uses`'s design note, regardless of nesting. But what a
+    // `UseReader::read`'s design note, regardless of nesting. But what a
     // `self::`/`super::` path itself MEANS is a different question: Rust
     // resolves those against the module the `use` line lexically appears in
     // — here, the nested `inner` module, not the file's own module. A

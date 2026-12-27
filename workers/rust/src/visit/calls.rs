@@ -1,11 +1,10 @@
-//! What a body names: calls, references to types and functions, and the
-//! receiver types a method call resolves through.
+//! What a body names: calls, and references to types and functions.
 //!
 //! Function bodies, field types, module-level initializers and macro
-//! arguments are all walked by the one `syn` visitor, `Calls`, which hands what it
-//! finds to `Caller`. A target the
-//! source does not vouch for is deferred until this file's declarations are
-//! known, or emitted as speculative, never invented.
+//! arguments are all walked by the one `syn` visitor, `Calls`, which hands
+//! what it finds to `Caller`. A target the source does not vouch for is
+//! deferred until this file's declarations are known, or emitted as
+//! speculative, never invented.
 
 use syn::spanned::Spanned;
 

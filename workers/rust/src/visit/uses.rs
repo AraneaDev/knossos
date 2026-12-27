@@ -55,8 +55,8 @@ impl<'r, 'a> UseReader<'r, 'a> {
     ///
     /// `container` only drives recursion into nested `mod` blocks — it builds
     /// the canonical path passed to a further-nested `read` call — and
-    /// never the edge source, which is always `self.names.project.module`, the file's own
-    /// module, regardless of how deep the `use` line is nested.
+    /// never the edge source, which is always the file's own module,
+    /// regardless of how deep the `use` line is nested.
     ///
     /// A nested `mod` block's `use` lines are still collected into the same
     /// file-wide alias map. That is wider than Rust's own scoping, which would
@@ -457,7 +457,7 @@ pub(super) fn import(facts: &mut Facts, source: &str, scope: &str, span: proc_ma
 }
 
 /// One path a module-level `use` leaf binds its name to.
-pub(super) struct Binding {
+struct Binding {
     /// The leaf as written.
     leaf: UseLeaf,
     /// The path it imports.

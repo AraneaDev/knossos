@@ -124,7 +124,7 @@ impl Names<'_> {
                 })
                 .collect();
             // A trait in scope for this block alone is used by it, `as _`
-            // included, as one a module imports is (see `bind_module_leaf`).
+            // included, as one a module imports is (see `UseReader::bind`).
             if !leaf.names_module {
                 for full in &fulls {
                     if self.project.declarations.is_trait(full) {

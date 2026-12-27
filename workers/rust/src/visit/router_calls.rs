@@ -21,9 +21,10 @@ use crate::resolve::ident_name;
 /// scope. Anything else — `route_service`, a handler named by a non-path
 /// expression — contributes nothing rather than a guessed route. The
 /// path is served under every enclosing `nest(...)` and `scope(...)`
-/// (`prefixes`) and every `scope(...)` the call is chained on. A path that is not a string literal is diagnosed rather than
-/// guessed, mirroring `PY_DYNAMIC_ROUTE_PATH`; a literal template with
-/// parameters is kept as written.
+/// (`prefixes`) and every `scope(...)` the call is chained on. A path that
+/// is not a string literal is diagnosed rather than guessed, mirroring
+/// `PY_DYNAMIC_ROUTE_PATH`; a literal template with parameters is kept as
+/// written.
 pub(super) fn read_route(
     caller: &mut Caller<'_, '_>,
     prefixes: &[String],

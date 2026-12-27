@@ -12,7 +12,8 @@
 /// to search are kept in a worklist, so the walk is one loop rather than
 /// two functions calling each other.
 ///
-/// Given with whether every token run is expressions; when one is not, the caller may search the body's tokens instead.
+/// Given with whether every token run is expressions; when one is not, the
+/// caller may search the body's tokens instead.
 pub(super) fn macro_expressions(tokens: proc_macro2::TokenStream) -> (Vec<syn::Expr>, bool) {
     use syn::parse::Parser;
     let parser = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
@@ -61,8 +62,7 @@ pub(super) fn matches_parts(
     parser.parse2(tokens).ok()
 }
 
-/// The paths `tokens` write as calls, with where each is, for
-/// `Calls`.
+/// The paths `tokens` write as calls, with where each is.
 pub(super) fn token_calls(
     tokens: proc_macro2::TokenStream,
     out: &mut Vec<(syn::Path, proc_macro2::Span)>,

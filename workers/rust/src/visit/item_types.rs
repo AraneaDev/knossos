@@ -10,7 +10,7 @@ use crate::resolve::ident_name;
 
 impl Members {
     /// Record the return type of every function and method a file declares,
-    /// inline modules included (see `function_returns`). A method returning
+    /// inline modules included, in `returns`. A method returning
     /// `Self` returns its impl's type. Collected before the walk, so a call
     /// above the function's declaration still sees it.
     pub(super) fn collect_function_returns(

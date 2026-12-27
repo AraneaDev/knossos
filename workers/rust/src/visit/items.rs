@@ -134,7 +134,7 @@ impl Walk<'_> {
 
     /// Walk a free function: its node, its markers as a test, an entry point
     /// or a foreign export, its attribute routes, and its body.
-    pub(super) fn walk_fn(
+    fn walk_fn(
         &mut self,
         container: &str,
         container_kind: &str,
@@ -200,7 +200,7 @@ impl Walk<'_> {
 
     /// Walk a trait: its node, the supertraits it extends, and each method it
     /// declares, with the default body when it has one.
-    pub(super) fn walk_trait(
+    fn walk_trait(
         &mut self,
         container: &str,
         container_kind: &str,
@@ -384,7 +384,7 @@ impl Walk<'_> {
 
     /// [`Walk::declare`] for a node whose path below its container is not
     /// its display name: `<impl Driver>::receive` is shown as `receive`.
-    pub(super) fn declare_as(
+    fn declare_as(
         &mut self,
         container: &str,
         container_kind: &str,

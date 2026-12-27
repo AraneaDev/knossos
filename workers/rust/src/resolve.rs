@@ -518,7 +518,7 @@ pub fn is_primitive(name: &str) -> bool {
 /// The standard library path of a trait the Rust 2021 prelude brings into
 /// every module, by its bare name. A trait outside the prelude (`Display`,
 /// `Hash`) is in scope only through an import, which resolves it.
-pub fn standard_trait(name: &str) -> Option<&'static str> {
+pub(crate) fn standard_trait(name: &str) -> Option<&'static str> {
     Some(match name {
         "AsMut" => "std::convert::AsMut",
         "AsRef" => "std::convert::AsRef",

@@ -26,7 +26,7 @@ pub(super) struct Project<'a> {
     /// [`Declarations::renamed`]).
     pub(super) crate_module: CrateModule,
     /// Where the project's crates are, which names each `mod` declaration's
-    /// module (see [`mod_child`](super::placement::mod_child)).
+    /// module (see [`mod_child`]).
     pub(super) layout: &'a Layout,
     /// Scan-wide declaration index, see [`Declarations`].
     pub(super) declarations: &'a Declarations,
