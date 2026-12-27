@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.5.2](https://github.com/AraneaDev/knossos/compare/v2.5.1...v2.5.2) (2026-12-27)
+
+
+### Fixes
+
+* a scan that had to wait is still the session's own ([#662](https://github.com/AraneaDev/knossos/issues/662)) ([ccdf99d](https://github.com/AraneaDev/knossos/commit/ccdf99dde49d317a899cea65194d0266fd590203))
+* ask for a turn's summary again once a late scan lands ([#660](https://github.com/AraneaDev/knossos/issues/660)) ([4208355](https://github.com/AraneaDev/knossos/commit/42083551a6da895812183fa87c02735a17d65bae))
+
 ## [2.5.1](https://github.com/AraneaDev/knossos/compare/v2.5.0...v2.5.1) (2026-12-26)
 
 
