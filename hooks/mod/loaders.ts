@@ -14,7 +14,8 @@ import { UPGRADE } from '../lib/coverage'
 import { alertKeys, freshAlerts, readAgain } from '../lib/alerts'
 import type { JobState } from '../lib/band'
 import { BOUNDARY_AXES } from '../lib/boundaries'
-import { parseBlastRadius, parseBranchDiff, parseChurn, parseComponentDetail, parseConfig, parseCouplings, parseDashboard, parseFileDetail, parseNotes, parsePathBetween, parseSessionDiff, parseStoredDashboard } from '../lib/envelopes'
+import { parseConfig } from '../lib/config-envelopes'
+import { parseBlastRadius, parseBranchDiff, parseChurn, parseComponentDetail, parseCouplings, parseDashboard, parseFileDetail, parseNotes, parsePathBetween, parseSessionDiff, parseStoredDashboard } from '../lib/envelopes'
 import { flashKeys } from '../lib/flash'
 import { couplingPair } from '../lib/pane-list'
 import { PEEK_TABS } from '../lib/layout'
@@ -46,9 +47,8 @@ const PEEK_DEBOUNCE_MS = 120
 const CHURN_TIMEOUT_MS = 20_000
 const RINGS_TIMEOUT_MS = 20_000
 const ROUTE_TIMEOUT_MS = 20_000
-/** The wrapper bounds the notes commands at 15 s. */
+/** The wrapper bounds the notes commands and config at 15 s. */
 const NOTES_TIMEOUT_MS = 20_000
-/** The wrapper bounds config at 15 s. */
 const CONFIG_TIMEOUT_MS = 20_000
 
 /**

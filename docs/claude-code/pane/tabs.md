@@ -1,7 +1,8 @@
 # The pane's tabs
 
-Nine tabs, each a view of the graph: `1`–`9` switches between them, or a
-click on one.
+Ten tabs: `1`–`9` and `0` switch between them, or a click on one. The first
+eight are described here; [Notes](notes.md#notes) and [Config](config.md) have
+pages of their own.
 
 ## Overview
 

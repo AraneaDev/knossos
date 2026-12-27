@@ -25,6 +25,23 @@ completion; the schema is
 This repository's own [`knossos.json`](../../knossos.json) is a worked example
 with ignores, boundaries and deny policies.
 
+## From the command line
+
+`knossos config` lists every setting with the value that holds now, its default
+and what it does. It also changes one setting at a time:
+
+```bash
+knossos config --set=limits.max_files --value=20000
+knossos config --set=limits.max_files --value=20000 --execute
+knossos config --unset=limits.max_files --execute
+```
+
+Without `--execute` it only shows what would change. The rest of the file keeps
+its order and layout, and a change that would leave the file invalid is refused.
+Gates, enrichers, web roots and a `knossos.jsonc` are changed in the file itself.
+In Claude Code and in the browser, [the Config tab](../claude-code/pane/config.md)
+does the same.
+
 ## Settings
 
 Unknown keys are an error. These are the keys:

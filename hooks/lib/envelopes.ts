@@ -1,5 +1,5 @@
 import type { PageSection, PaneFacts, RetrySource, RecoveryId } from '../../types'
-import type { AllowRoot, Annotate, Claim, Config, ConfigChange, BlastRadius, NoteWrite, Notes, NotesExport, NotesImport, BoundaryCouplings, BoundaryRef, BranchDiff, BranchItem, Churn, ComponentDetail, Dashboard, FanIn, FileDetail, GitHead, GraphSearch, Listed, PathBetween, Related, Rescan, ScanProgress, SessionDiff, SessionLedger, SessionRev, TurnBrief, Violation } from '../../types'
+import type { AllowRoot, Annotate, Claim, BlastRadius, NoteWrite, Notes, NotesExport, NotesImport, BoundaryCouplings, BoundaryRef, BranchDiff, BranchItem, Churn, ComponentDetail, Dashboard, FanIn, FileDetail, GitHead, GraphSearch, Listed, PathBetween, Related, Rescan, ScanProgress, SessionDiff, SessionLedger, SessionRev, TurnBrief, Violation } from '../../types'
 import { paneRecord, UPGRADE } from './coverage'
 export { coverageCaption } from './coverage'
 import { absolute } from './paths'
@@ -426,30 +426,6 @@ export function parseNoteWrite(stdout: string): NoteWrite | null {
   const parsed = parse(stdout, NOTE, [], []) as NoteWrite | null
   if (parsed === null || parsed.status !== 'ok') return parsed
   return typeof parsed.executed === 'boolean' ? parsed : null
-}
-
-const CONFIG = new Set(['ok', 'refused', 'error', 'no-binary'])
-
-/** Whether `s` is a setting as `knossos config` lists it: named, explained, and with entries only as sentences. */
-function isSetting(s: unknown): boolean {
-  const setting = s as Record<string, unknown> | null
-  if (typeof setting !== 'object' || setting === null || !['key', 'group', 'type', 'about'].every(k => typeof setting[k] === 'string')) return false
-  return setting.entries === undefined || (Array.isArray(setting.entries) && setting.entries.every(e => typeof (e as { text?: unknown } | null)?.text === 'string'))
-}
-
-/** `config`'s answer from the wrapper's stdout: every setting; null for silence or anything unexpected. */
-export function parseConfig(stdout: string): Config | null {
-  const parsed = parse(stdout, CONFIG, ['settings'], ['groups']) as Config | null
-  if (parsed === null || parsed.status !== 'ok') return parsed === null ? null : { ...parsed, groups: {}, settings: [] }
-  if (typeof parsed.hash !== 'string' || !parsed.settings.every(isSetting)) return null
-  return { ...parsed, read_only: parsed.read_only ?? null, settings: parsed.settings.map(s => ({ ...s, read_only: s.read_only ?? null })) }
-}
-
-/** What a change to a setting does, or did, from the wrapper's stdout; null for silence or anything unexpected. */
-export function parseConfigChange(stdout: string): ConfigChange | null {
-  const parsed = parse(stdout, CONFIG, [], []) as ConfigChange | null
-  if (parsed === null || parsed.status !== 'ok') return parsed
-  return typeof parsed.executed === 'boolean' && typeof parsed.changed === 'boolean' && typeof parsed.hash === 'string' ? parsed : null
 }
 
 /** True when every named field of `o` is a number. */

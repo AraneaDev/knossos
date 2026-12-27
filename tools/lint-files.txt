@@ -1835,6 +1835,7 @@ php	workers/php/src/VariableTypeScope.php
 php	workers/php/src/WorkerInputException.php
 php	workers/php/src/WorkerServer.php
 js	eslint.config.js
+js	hooks/__tests__/config.ts
 js	hooks/__tests__/coverage.ts
 js	hooks/__tests__/recovery.ts
 js	hooks/__tests__/streamed.ts
@@ -1880,6 +1881,11 @@ js	hooks/lib/chrome.keys.spec.ts
 js	hooks/lib/chrome.ts
 js	hooks/lib/churn.spec.ts
 js	hooks/lib/churn.ts
+js	hooks/lib/config-envelopes.ts
+js	hooks/lib/config-form.spec.ts
+js	hooks/lib/config-form.ts
+js	hooks/lib/config-view.spec.ts
+js	hooks/lib/config-view.ts
 js	hooks/lib/coverage.ts
 js	hooks/lib/cycles.spec.ts
 js	hooks/lib/cycles.ts
@@ -1995,6 +2001,7 @@ js	hooks/lib/wheel.spec.ts
 js	hooks/lib/wheel.ts
 js	hooks/mod/actions.allow.spec.ts
 js	hooks/mod/actions.ask-card.spec.ts
+js	hooks/mod/actions.config.spec.ts
 js	hooks/mod/actions.editor.spec.ts
 js	hooks/mod/actions.finder.spec.ts
 js	hooks/mod/actions.finder.wrapper.spec.ts
@@ -2017,6 +2024,7 @@ js	hooks/mod/annotate-actions.ts
 js	hooks/mod/baseline-store.ts
 js	hooks/mod/cells.spec.ts
 js	hooks/mod/cells.ts
+js	hooks/mod/config-actions.ts
 js	hooks/mod/diff-actions.ts
 js	hooks/mod/dig.spec.ts
 js	hooks/mod/dig.ts
@@ -2229,6 +2237,7 @@ js	web/app.start.spec.mjs
 js	web/args.spec.ts
 js	web/args.ts
 js	web/browser.ts
+js	web/dom.spec.mjs
 js	web/draw.spec.mjs
 js	web/fixtures/helpers.ts
 js	web/host.spec.ts

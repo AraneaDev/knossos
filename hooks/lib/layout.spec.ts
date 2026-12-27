@@ -376,7 +376,6 @@ describe('paneRows', () => {
 
   it('shows the key help on request', () => {
     const rows = paneRows(input({ showKeys: true }), 60)
-    // As many tabs as the pane has, and every key the Notes tab offers.
     expect(textOf(rows)).toMatch(/1–9 0 +switch tabs \(or click one\)/)
     expect(textOf(rows)).toMatch(/ v +on Notes: say a stale note of the model's/)
     expect(textOf(rows)).toMatch(/ q +ask Claude about the marked row/)
