@@ -29,6 +29,7 @@
 #        knossos-run.sh note-check <project-dir> --component=<name> [--value=<reason> | --remove] [--execute]
 #        knossos-run.sh note-confirm <project-dir> --component=<name> [--execute]
 #        knossos-run.sh notes-export <project-dir>
+#        knossos-run.sh config <project-dir> [--set=<key> --value=<text> | --unset=<key>] [--expect=<hash>] [--execute]
 #        knossos-run.sh notes-import <project-dir> [--execute --expect=<sha256>]
 #
 # Every failure exits 0. All but three print nothing: the mod reads silence as

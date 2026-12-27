@@ -35,8 +35,8 @@ const pane = (s: NotesState | null, v = view()) => paneInput({ dashboard: d, bri
 const text = (s: NotesState | null, columns = 100, height = 60, v = view()) => paneLayout(pane(s, v), columns, height).body.map(plainText).join('\n')
 
 describe('the Notes tab', () => {
-  it('comes last, on 9, so the older tabs keep their keys', () => {
-    expect(TABS.at(-1)).toEqual({ id: 'notes', full: 'Notes', hotkey: '9' })
+  it('stands on 9, so the older tabs keep their keys', () => {
+    expect(TABS[8]).toEqual({ id: 'notes', full: 'Notes', hotkey: '9' })
   })
 
   it('says what it is doing, or why there is nothing to list', () => {

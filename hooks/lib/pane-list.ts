@@ -14,6 +14,7 @@ import type { Loc } from './types'
 import { overviewList as overviewWalk } from './overview'
 import { branchList } from './branch'
 import { churnList } from './churn'
+import { configList } from './config-view'
 import { notesList } from './notes-view'
 import { routeList } from './route'
 import { finderList } from './finder'
@@ -72,7 +73,7 @@ export function fileHubList(files: FileHub[], filter: string): FileHub[] {
 }
 
 /** What a list addresses: the fields the selection, `o`, `e`, `c` and `q` read. */
-export type ListInput = Pick<PaneInput, 'tab' | 'items' | 'filter' | 'sort' | 'degree' | 'issues' | 'detail' | 'changes' | 'cycles' | 'boundaries' | 'lookAt' | 'overview' | 'drift' | 'driftOpen' | 'fileHubs'> & Partial<Pick<PaneInput, 'finder' | 'branch' | 'churn' | 'notes' | 'route' | 'showKeys'>>
+export type ListInput = Pick<PaneInput, 'tab' | 'items' | 'filter' | 'sort' | 'degree' | 'issues' | 'detail' | 'changes' | 'cycles' | 'boundaries' | 'lookAt' | 'overview' | 'drift' | 'driftOpen' | 'fileHubs'> & Partial<Pick<PaneInput, 'finder' | 'branch' | 'churn' | 'notes' | 'config' | 'route' | 'showKeys'>>
 
 /** A file row of a list: it opens as the file's detail, and `e` opens the file. */
 const fileRow = (path: string, loc: Loc | null): Openable => ({ name: path, canonical: path, loc, file: true })
@@ -113,6 +114,7 @@ export function listFor(input: ListInput): Openable[] {
   if (input.tab === 'branch') return input.branch === undefined ? [] : branchList(input.branch)
   if (input.tab === 'churn') return input.churn === undefined ? [] : churnList(input.churn)
   if (input.tab === 'notes') return input.notes === undefined ? [] : notesList(input.notes)
+  if (input.tab === 'config') return input.config === undefined ? [] : configList(input.config)
   return input.tab === 'issues' ? issuesList(input.issues) : []
 }
 

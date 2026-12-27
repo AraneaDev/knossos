@@ -117,6 +117,7 @@ php	src/Cli/Command/BundleCommand.php
 php	src/Cli/Command/ClaimCommand.php
 php	src/Cli/Command/CliCommandSet.php
 php	src/Cli/Command/ClientRepairCommand.php
+php	src/Cli/Command/ConfigCommand.php
 php	src/Cli/Command/EmitTransaction.php
 php	src/Cli/Command/EnricherCommand.php
 php	src/Cli/Command/HistoryCommand.php
@@ -142,10 +143,17 @@ php	src/Cli/Command/WebCommand.php
 php	src/Cli/DirectoryArgument.php
 php	src/Cli/ProjectDatabaseLocator.php
 php	src/Cli/ProjectReference.php
+php	src/Configuration/ConfigurationEditor.php
+php	src/Configuration/ConfigurationEntries.php
+php	src/Configuration/ConfigurationSetting.php
+php	src/Configuration/ConfigurationSettings.php
+php	src/Configuration/ConfigurationValues.php
+php	src/Configuration/DeadCodeEntries.php
 php	src/Configuration/EnricherDefinition.php
 php	src/Configuration/EnrichersFile.php
 php	src/Configuration/GodClassEntries.php
 php	src/Configuration/GodClassLimits.php
+php	src/Configuration/JsonDocument.php
 php	src/Configuration/ProjectConfiguration.php
 php	src/Configuration/ProjectConfigurationLoader.php
 php	src/Configuration/ProjectGate.php
@@ -836,6 +844,7 @@ php	tests/phpunit/Cli/CliOptionValueSplitTest.php
 php	tests/phpunit/Cli/CliTest.php
 php	tests/phpunit/Cli/CommandRouterTest.php
 php	tests/phpunit/Cli/CommandsTest.php
+php	tests/phpunit/Cli/ConfigCommandTest.php
 php	tests/phpunit/Cli/CoverageMergeTest.php
 php	tests/phpunit/Cli/CreationBriefCommandTest.php
 php	tests/phpunit/Cli/DependencyFanoutTest.php
@@ -886,9 +895,13 @@ php	tests/phpunit/Cli/TuiCommandTest.php
 php	tests/phpunit/Cli/WarmMetricsCommandTest.php
 php	tests/phpunit/Cli/WatchCommandTest.php
 php	tests/phpunit/Cli/WebCommandTest.php
+php	tests/phpunit/Configuration/ConfigurationEditorTest.php
+php	tests/phpunit/Configuration/ConfigurationSettingsTest.php
+php	tests/phpunit/Configuration/DeadCodeEntriesTest.php
 php	tests/phpunit/Configuration/EnrichersFileTest.php
 php	tests/phpunit/Configuration/GodClassConfigurationTest.php
 php	tests/phpunit/Configuration/HistoryConfigurationTest.php
+php	tests/phpunit/Configuration/JsonDocumentTest.php
 php	tests/phpunit/Configuration/ProjectConfigurationBoundsTest.php
 php	tests/phpunit/Configuration/ProjectConfigurationLoaderTest.php
 php	tests/phpunit/Configuration/ProjectConfigurationSchemaAgreementTest.php
@@ -1824,6 +1837,7 @@ php	workers/php/src/VariableTypeScope.php
 php	workers/php/src/WorkerInputException.php
 php	workers/php/src/WorkerServer.php
 js	eslint.config.js
+js	hooks/__tests__/config.ts
 js	hooks/__tests__/coverage.ts
 js	hooks/__tests__/recovery.ts
 js	hooks/__tests__/streamed.ts
@@ -1869,6 +1883,11 @@ js	hooks/lib/chrome.keys.spec.ts
 js	hooks/lib/chrome.ts
 js	hooks/lib/churn.spec.ts
 js	hooks/lib/churn.ts
+js	hooks/lib/config-envelopes.ts
+js	hooks/lib/config-form.spec.ts
+js	hooks/lib/config-form.ts
+js	hooks/lib/config-view.spec.ts
+js	hooks/lib/config-view.ts
 js	hooks/lib/coverage.ts
 js	hooks/lib/cycles.spec.ts
 js	hooks/lib/cycles.ts
@@ -1984,6 +2003,7 @@ js	hooks/lib/wheel.spec.ts
 js	hooks/lib/wheel.ts
 js	hooks/mod/actions.allow.spec.ts
 js	hooks/mod/actions.ask-card.spec.ts
+js	hooks/mod/actions.config.spec.ts
 js	hooks/mod/actions.editor.spec.ts
 js	hooks/mod/actions.finder.spec.ts
 js	hooks/mod/actions.finder.wrapper.spec.ts
@@ -2006,6 +2026,7 @@ js	hooks/mod/annotate-actions.ts
 js	hooks/mod/baseline-store.ts
 js	hooks/mod/cells.spec.ts
 js	hooks/mod/cells.ts
+js	hooks/mod/config-actions.ts
 js	hooks/mod/diff-actions.ts
 js	hooks/mod/dig.spec.ts
 js	hooks/mod/dig.ts
@@ -2218,6 +2239,7 @@ js	web/app.start.spec.mjs
 js	web/args.spec.ts
 js	web/args.ts
 js	web/browser.ts
+js	web/dom.spec.mjs
 js	web/draw.spec.mjs
 js	web/fixtures/helpers.ts
 js	web/host.spec.ts

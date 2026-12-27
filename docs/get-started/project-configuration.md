@@ -6,6 +6,9 @@ reads it, from the CLI, the MCP server or the watcher. You need one when the
 defaults scan too much, or when you want [boundaries and policies](../guides/architecture-rules.md)
 that belong to the repository and not to whoever scans it.
 
+You can write it by hand, change it [from the command line](#from-the-command-line),
+or use [the Config tab](../claude-code/pane/config.md) in the pane.
+
 Use either `knossos.json` or `knossos.jsonc`. Keeping both is an error.
 JSONC accepts comments and trailing commas without changing string contents.
 
@@ -24,6 +27,23 @@ completion; the schema is
 
 This repository's own [`knossos.json`](../../knossos.json) is a worked example
 with ignores, boundaries and deny policies.
+
+## From the command line
+
+`knossos config` lists every setting with the value that holds now, its default
+and what it does. It also changes one setting at a time:
+
+```bash
+knossos config --set=limits.max_files --value=20000
+knossos config --set=limits.max_files --value=20000 --execute
+knossos config --unset=limits.max_files --execute
+```
+
+Without `--execute` it only shows what would change. The rest of the file keeps
+its order and layout, and a change that would leave the file invalid is refused.
+Gates, enrichers, web roots and a `knossos.jsonc` are changed in the file itself.
+In Claude Code and in the browser, [the Config tab](../claude-code/pane/config.md)
+does the same.
 
 ## Settings
 
@@ -245,7 +265,24 @@ quality gate tolerates against a baseline snapshot. See
 ### Dead-code suppressions
 
 Each entry is a canonical name, matched exactly or, with a trailing `*`, as a
-prefix. Matching components are omitted from the `architecture_health` dead-code
+prefix. To say why, write it as an object with a `component` and a `reason`; both
+forms can stand in one list:
+
+```json
+{
+    "version": 1,
+    "dead_code_suppressions": [
+        "App\\Legacy\\Exporter",
+        {
+            "component": "App\\Plugins\\*",
+            "reason": "loaded by name at runtime"
+        }
+    ]
+}
+```
+
+Knossos 2.5.3 and older accept names only, and refuse a file with an object in
+this list. Matching components are omitted from the `architecture_health` dead-code
 candidates, and `bounds.suppressed_candidates` reports how many were. A bare
 `"*"` suppresses every candidate in the project, so do not commit it. To mark
 one component as a false positive without editing the file, use

@@ -54,6 +54,7 @@ final class OperationKindsTest extends KnossosTestCase
         ['cli', 'AutostartCommand', 'launcher', 'Cli/AutostartCommand', 'administration', 'autostart'],
         ['cli', 'SelfUpdateCommand', 'launcher', 'Cli/SelfUpdateCommand', 'administration', 'self-update'],
         ['cli', 'EnricherCommand', 'launcher', 'Cli/EnricherCommand', 'administration', 'enricher'],
+        ['cli', 'ConfigCommand', 'pane', 'Cli/ConfigCommand', 'administration', 'config'],
         ['cli', 'ClientRepairCommand', 'terminal', 'Install/ClientRepair', 'administration', 'repair-client'],
         ['cli', 'PluginCommand', 'launcher', 'Cli/PluginCommand', 'administration', 'install-agent-plugin'],
         ['cli', 'MaintenanceCommand', 'terminal', 'Cli/Commands', 'administration', 'doctor remove-project cleanup-stale-scans maintain-database'],
@@ -223,7 +224,7 @@ final class OperationKindsTest extends KnossosTestCase
             'log_truncated' => 'DatabaseMaintenanceService',
         ],
         'command state' => [
-            'status' => 'GraphBundleService PortableGraphImporter ActiveScanCommand AutostartCommand BriefCommand ClaimCommand ClientDiagnostics ClientRepair SelfUpdateCommand SessionDiffCommand SessionVerdictService HistoryCommand WarmMetricsCommand WatchCommand SelfUpdater HttpEndpoint BlastRadiusService BoundaryCouplingsService BranchDiffService ChurnService ComponentDetailService DashboardService FileContextService FileDetailService GraphSearchService NotesService PaneCommands PanePages PaneProject PathBetweenService ProjectCatalogQueryService PageRows RescanService SessionChangesService SessionDiffService SnapshotResolver TurnBriefService DoctorService ScanTarget SqliteScanLifecycle SqliteSnapshotArchive SharedWatch',
+            'status' => 'GraphBundleService PortableGraphImporter ActiveScanCommand AutostartCommand BriefCommand ClaimCommand ClientDiagnostics ClientRepair ConfigCommand ConfigurationEditor SelfUpdateCommand SessionDiffCommand SessionVerdictService HistoryCommand WarmMetricsCommand WatchCommand SelfUpdater HttpEndpoint BlastRadiusService BoundaryCouplingsService BranchDiffService ChurnService ComponentDetailService DashboardService FileContextService FileDetailService GraphSearchService NotesService PaneCommands PanePages PaneProject PathBetweenService ProjectCatalogQueryService PageRows RescanService SessionChangesService SessionDiffService SnapshotResolver TurnBriefService DoctorService ScanTarget SqliteScanLifecycle SqliteSnapshotArchive SharedWatch',
             'component_status' => 'GraphSearchService NotesService',
         ],
     ];

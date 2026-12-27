@@ -31,6 +31,7 @@ import { tilesBlock } from './tiles'
 import { compositionBlock, concentrationBlock, flowsBlock, healthBlock, notesLineBlock, sessionBlock } from './overview'
 import { branchArrangement, branchCount } from './branch'
 import { churnArrangement } from './churn'
+import { configArrangement } from './config-view'
 import { notesArrangement } from './notes-view'
 import { routeArrangement } from './route'
 import { finderBlock } from './finder'
@@ -472,6 +473,7 @@ function tabArrangement(input: PaneInput, selected: number, tier: Tier): Arrange
   if (input.tab === 'branch') return branchArrangement(input.branch, selected, input.hues, tier)
   if (input.tab === 'churn') return churnArrangement(input.churn, selected, tier, input.hues)
   if (input.tab === 'notes') return notesArrangement(input.notes, selected, input.hues)
+  if (input.tab === 'config') return configArrangement(input.config, selected, input.hues)
   return boundariesArrangement(input.boundaries, tier, input.hues, selected, input.target, input.couplings, input.lit)
 }
 

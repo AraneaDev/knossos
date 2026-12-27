@@ -24,6 +24,9 @@ final class ProjectConfigurationLoader
     /** Where a project declares its maintainability budgets, at its root. */
     public const BUDGETS_FILE = 'maintainability-budgets.json';
 
+    /** The largest configuration file read. */
+    private const MAX_BYTES = 1_000_000;
+
     /**
      * Names a policy gives targets of their own: `@unassigned` is project code
      * in no boundary, `@external` vendor code and builtins. No boundary may
@@ -67,17 +70,41 @@ final class ProjectConfigurationLoader
         if ($file === null) {
             return new ProjectConfiguration();
         }
-        [$path, $data] = $file;
-        self::knownKeys($data, self::ROOT_KEYS, 'project configuration');
+
+        return self::validated($file[1], basename($file[0]));
+    }
+
+    /**
+     * The configuration these file contents hold, by the same rules a file on
+     * disk is read with: what a writer checks a changed `knossos.json` with
+     * before it writes it.
+     */
+    public static function fromContents(string $contents): ProjectConfiguration
+    {
+        if (strlen($contents) > self::MAX_BYTES) {
+            throw new DiscoveryException('PROJECT_CONFIG_UNSAFE: project configuration exceeds 1000000 bytes.');
+        }
+
+        return self::validated(JsonConfig::decode($contents, objectFields: ['history']), 'knossos.json');
+    }
+
+    /**
+     * The configuration the decoded contents of `$file` hold.
+     *
+     * @param array<string, mixed> $data
+     */
+    private static function validated(array $data, string $file): ProjectConfiguration
+    {
+        ConfigurationValues::knownKeys($data, self::ROOT_KEYS, 'project configuration');
         if (($data['version'] ?? null) !== 1) {
             throw new DiscoveryException('PROJECT_CONFIG_VERSION_UNSUPPORTED: version must be 1.');
         }
         $ignores = self::ignores($data['ignores'] ?? []);
-        $history = self::object($data['history'] ?? [], 'history');
-        self::knownKeys($history, self::HISTORY_KEYS, 'history');
+        $history = ConfigurationValues::object($data['history'] ?? [], 'history');
+        ConfigurationValues::knownKeys($history, self::HISTORY_KEYS, 'history');
         $limits = self::limits($data['limits'] ?? []);
-        $retention = self::optionalInteger($data, 'snapshot_retention', 0, 20);
-        $frameworks = self::stringList($data['frameworks'] ?? [], 'frameworks', 20);
+        $retention = ConfigurationValues::optionalInteger($data, 'snapshot_retention', 0, 20);
+        $frameworks = ConfigurationValues::stringList($data['frameworks'] ?? [], 'frameworks', 20);
         foreach ($frameworks as $framework) {
             if (!in_array($framework, self::FRAMEWORKS, true)) {
                 throw new DiscoveryException('PROJECT_CONFIG_INVALID: unsupported framework hint ' . $framework . '.');
@@ -86,7 +113,7 @@ final class ProjectConfigurationLoader
         $boundaries = self::boundaries($data['boundaries'] ?? []);
         $policies = self::policies($data['policies'] ?? []);
         $budgets = self::budgets($data['quality_budgets'] ?? []);
-        $suppressions = self::stringList($data['dead_code_suppressions'] ?? [], 'dead_code_suppressions', 200);
+        $suppressions = DeadCodeEntries::names($data['dead_code_suppressions'] ?? []);
         $diagnosticSuppressions = self::diagnosticSuppressions($data['diagnostic_suppressions'] ?? []);
         $testFindingSuppressions = self::testFindingSuppressions($data['test_finding_suppressions'] ?? []);
         $webRoots = self::webRoots($data['web_roots'] ?? []);
@@ -94,7 +121,7 @@ final class ProjectConfigurationLoader
         $gates = self::gates($data['gates'] ?? []);
 
         return new ProjectConfiguration(
-            path: basename($path),
+            path: $file,
             ignores: $ignores,
             maxFiles: $limits['max_files'],
             maxFileBytes: $limits['max_file_bytes'],
@@ -118,31 +145,41 @@ final class ProjectConfigurationLoader
             webRoots: $webRoots,
             enrichers: $enrichers,
             gates: $gates,
-            historyEnabled: self::optionalBoolean($history, 'enabled') ?? true,
-            historyDays: self::optionalInteger($history, 'days', 1, 3650) ?? 365,
+            historyEnabled: ConfigurationValues::optionalBoolean($history, 'enabled') ?? true,
+            historyDays: ConfigurationValues::optionalInteger($history, 'days', 1, 3650) ?? 365,
         );
     }
 
     /**
-     * The configuration file's path and decoded contents, or null when the
-     * project has none. `knossos.json` and `knossos.jsonc` side by side are
+     * The configuration file of the project at `$root`, or null when it has
+     * none. `knossos.json` and `knossos.jsonc` side by side are
      * refused rather than one picked silently.
-     *
-     * @return array{0: string, 1: array<string, mixed>}|null
      */
-    private static function readConfigFile(string $root): ?array
+    public static function locate(string $root): ?string
     {
         $json = $root . '/knossos.json';
         $jsonc = $root . '/knossos.jsonc';
         if (is_file($json) && is_file($jsonc)) {
             throw new DiscoveryException('PROJECT_CONFIG_AMBIGUOUS: keep only knossos.json or knossos.jsonc.');
         }
-        $path = is_file($jsonc) ? $jsonc : (is_file($json) ? $json : null);
+
+        return is_file($jsonc) ? $jsonc : (is_file($json) ? $json : null);
+    }
+
+    /**
+     * The configuration file's path and decoded contents, or null when the
+     * project has none.
+     *
+     * @return array{0: string, 1: array<string, mixed>}|null
+     */
+    private static function readConfigFile(string $root): ?array
+    {
+        $path = self::locate($root);
         if ($path === null) {
             return null;
         }
         $size = filesize($path);
-        if (!is_int($size) || $size > 1_000_000) {
+        if (!is_int($size) || $size > self::MAX_BYTES) {
             throw new DiscoveryException('PROJECT_CONFIG_UNSAFE: project configuration exceeds 1000000 bytes.');
         }
         $contents = file_get_contents($path);
@@ -162,7 +199,7 @@ final class ProjectConfigurationLoader
      */
     private static function ignores(mixed $value): array
     {
-        $ignores = self::stringList($value, 'ignores', 100);
+        $ignores = ConfigurationValues::stringList($value, 'ignores', 100);
         foreach ($ignores as $pattern) {
             if (strlen($pattern) > 500) {
                 throw new DiscoveryException('PROJECT_CONFIG_UNSAFE: ignore patterns must be at most 500 bytes.');
@@ -183,31 +220,31 @@ final class ProjectConfigurationLoader
      */
     private static function limits(mixed $value): array
     {
-        $limits = self::object($value, 'limits');
-        self::knownKeys($limits, self::LIMIT_KEYS, 'limits');
+        $limits = ConfigurationValues::object($value, 'limits');
+        ConfigurationValues::knownKeys($limits, self::LIMIT_KEYS, 'limits');
 
         return [
-            'max_files' => self::optionalInteger($limits, 'max_files', 1, 100_000),
-            'max_file_bytes' => self::optionalInteger($limits, 'max_file_bytes', 1, 100_000_000),
-            'worker_timeout_ms' => self::optionalInteger(
+            'max_files' => ConfigurationValues::optionalInteger($limits, 'max_files', 1, 100_000),
+            'max_file_bytes' => ConfigurationValues::optionalInteger($limits, 'max_file_bytes', 1, 100_000_000),
+            'worker_timeout_ms' => ConfigurationValues::optionalInteger(
                 $limits,
                 'worker_timeout_ms',
                 WorkerExecutionPolicy::MIN_REQUEST_TIMEOUT_MS,
                 WorkerExecutionPolicy::MAX_REQUEST_TIMEOUT_MS,
             ),
-            'worker_memory_mb' => self::optionalInteger($limits, 'worker_memory_mb', 64, 65536),
+            'worker_memory_mb' => ConfigurationValues::optionalInteger($limits, 'worker_memory_mb', 64, 65536),
             // How many languages' workers a scan runs at once; 1 runs them one after another.
-            'language_concurrency' => self::optionalInteger($limits, 'language_concurrency', 1, WorkerExecutionPolicy::MAX_LANGUAGE_CONCURRENCY),
+            'language_concurrency' => ConfigurationValues::optionalInteger($limits, 'language_concurrency', 1, WorkerExecutionPolicy::MAX_LANGUAGE_CONCURRENCY),
             // How long one scan of the shared watcher may run: a project key, because the plugin's hooks start that watcher.
-            'watch_scan_timeout_ms' => self::optionalInteger($limits, 'watch_scan_timeout_ms', 10_000, 3_600_000),
+            'watch_scan_timeout_ms' => ConfigurationValues::optionalInteger($limits, 'watch_scan_timeout_ms', 10_000, 3_600_000),
             // How long refresh_if_stale may rescan inside a query; read when the query runs, not by the scan.
-            'refresh_budget_ms' => self::optionalInteger($limits, 'refresh_budget_ms', 0, 600_000),
+            'refresh_budget_ms' => ConfigurationValues::optionalInteger($limits, 'refresh_budget_ms', 0, 600_000),
             // Whether a scan that publishes starts the metrics warmer; read by the scan.
-            'warm_metrics' => self::optionalBoolean($limits, 'warm_metrics'),
+            'warm_metrics' => ConfigurationValues::optionalBoolean($limits, 'warm_metrics'),
             // The budget of a graph walk tool called without timeout_ms, in place of the
             // one scaled to the graph; read when the query runs. The bounds are those of
             // \Knossos\Query\GraphSizedBudget, kept literal so this layer does not reach up into Query.
-            'walk_timeout_ms' => self::optionalInteger($limits, 'walk_timeout_ms', 1_000, 60_000),
+            'walk_timeout_ms' => ConfigurationValues::optionalInteger($limits, 'walk_timeout_ms', 1_000, 60_000),
         ];
     }
 
@@ -219,10 +256,10 @@ final class ProjectConfigurationLoader
      */
     private static function boundaries(mixed $value): array
     {
-        $boundaries = self::objectList($value, 'boundaries', 50);
+        $boundaries = ConfigurationValues::objectList($value, 'boundaries', 50);
         $seenBoundaryNames = [];
         foreach ($boundaries as $boundary) {
-            self::knownKeys($boundary, self::BOUNDARY_KEYS, 'boundary');
+            ConfigurationValues::knownKeys($boundary, self::BOUNDARY_KEYS, 'boundary');
             if (!is_string($boundary['name'] ?? null) || $boundary['name'] === '') {
                 throw new DiscoveryException('PROJECT_CONFIG_INVALID: boundary name must be non-empty.');
             }
@@ -259,9 +296,9 @@ final class ProjectConfigurationLoader
      */
     private static function policies(mixed $value): array
     {
-        $policies = self::objectList($value, 'policies', 50);
+        $policies = ConfigurationValues::objectList($value, 'policies', 50);
         foreach ($policies as $policy) {
-            self::knownKeys($policy, self::POLICY_KEYS, 'policy');
+            ConfigurationValues::knownKeys($policy, self::POLICY_KEYS, 'policy');
             if (!is_string($policy['id'] ?? null) || $policy['id'] === '' || !is_string($policy['from_boundary'] ?? null) || $policy['from_boundary'] === '') {
                 throw new DiscoveryException('PROJECT_CONFIG_INVALID: policies require non-empty id and from_boundary.');
             }
@@ -270,7 +307,7 @@ final class ProjectConfigurationLoader
             }
             foreach (['allow_targets', 'deny_targets', 'edge_kinds'] as $list) {
                 if (isset($policy[$list])) {
-                    self::stringList($policy[$list], 'policy ' . $list, 100);
+                    ConfigurationValues::stringList($policy[$list], 'policy ' . $list, 100);
                 }
             }
         }
@@ -287,11 +324,11 @@ final class ProjectConfigurationLoader
      */
     private static function gates(mixed $value): array
     {
-        $entries = self::objectList($value, 'gates', 20);
+        $entries = ConfigurationValues::objectList($value, 'gates', 20);
         $gates = [];
         $seen = [];
         foreach ($entries as $index => $entry) {
-            self::knownKeys($entry, self::GATE_KEYS, 'gate');
+            ConfigurationValues::knownKeys($entry, self::GATE_KEYS, 'gate');
             $name = $entry['name'] ?? null;
             if (!is_string($name) || preg_match('/^[a-z0-9][a-z0-9-]{0,39}$/D', $name) !== 1) {
                 throw new DiscoveryException('PROJECT_CONFIG_INVALID: gates entry ' . $index . ' needs a name of 1 to 40 lowercase letters, digits and hyphens.');
@@ -308,7 +345,7 @@ final class ProjectConfigurationLoader
                 throw new DiscoveryException('PROJECT_CONFIG_INVALID: gates name ' . $name . ' is used twice.');
             }
             $seen[$name] = true;
-            $gates[] = new ProjectGate($name, $command, self::stringList($entry['applies_to'] ?? [], 'gates ' . $name . ' applies_to', 10));
+            $gates[] = new ProjectGate($name, $command, ConfigurationValues::stringList($entry['applies_to'] ?? [], 'gates ' . $name . ' applies_to', 10));
         }
 
         return $gates;
@@ -321,8 +358,8 @@ final class ProjectConfigurationLoader
      */
     private static function budgets(mixed $value): array
     {
-        $budgets = self::object($value, 'quality_budgets');
-        self::knownKeys($budgets, self::BUDGET_KEYS, 'quality_budgets');
+        $budgets = ConfigurationValues::object($value, 'quality_budgets');
+        ConfigurationValues::knownKeys($budgets, self::BUDGET_KEYS, 'quality_budgets');
         $typedBudgets = [];
         foreach ($budgets as $key => $budget) {
             if (!is_int($budget) || $budget < 0 || $budget > 100_000) {
@@ -342,7 +379,7 @@ final class ProjectConfigurationLoader
      */
     private static function enrichers(mixed $value): array
     {
-        $enrichers = self::stringList($value, 'enrichers', 32);
+        $enrichers = ConfigurationValues::stringList($value, 'enrichers', 32);
         foreach ($enrichers as $enricher) {
             if (preg_match(EnricherDefinition::NAME_PATTERN, $enricher) !== 1) {
                 throw new DiscoveryException('PROJECT_CONFIG_INVALID: enricher ' . $enricher . ' is not a name. A project requests an installed enricher by name and never carries a command.');
@@ -364,7 +401,7 @@ final class ProjectConfigurationLoader
      */
     private static function webRoots(mixed $value): array
     {
-        $roots = self::object($value, 'web_roots');
+        $roots = ConfigurationValues::object($value, 'web_roots');
         if (count($roots) > 50) {
             throw new DiscoveryException('PROJECT_CONFIG_INVALID: web_roots may hold at most 50 entries.');
         }
@@ -385,32 +422,6 @@ final class ProjectConfigurationLoader
     }
 
     /**
-     * Reject unrecognised configuration keys, so a typo is reported rather than ignored.
-     *
-     * @param array<string, mixed> $data @param list<string> $allowed
-     */
-    private static function knownKeys(array $data, array $allowed, string $scope): void
-    {
-        $unknown = array_values(array_diff(array_keys($data), $allowed));
-        if ($unknown !== []) {
-            throw new DiscoveryException('PROJECT_CONFIG_UNKNOWN_KEY: unknown ' . $scope . ' key(s): ' . implode(', ', $unknown) . '.');
-        }
-    }
-
-    /**
-     * A configuration value required to be an object.
-     *
-     * @return array<string, mixed>
-     */
-    private static function object(mixed $value, string $field): array
-    {
-        if (!is_array($value) || ($value !== [] && array_is_list($value))) {
-            throw new DiscoveryException('PROJECT_CONFIG_INVALID: ' . $field . ' must be an object.');
-        }
-        return $value;
-    }
-
-    /**
      * The test-fidelity findings the project marks as not worth reporting: each
      * a `rule` (a category, `CATEGORY/sub_rule` or a full rule id) and
      * optionally a `path` (a prefix of the test's file) and a `reason`.
@@ -420,7 +431,7 @@ final class ProjectConfigurationLoader
     private static function testFindingSuppressions(mixed $value): array
     {
         $suppressions = [];
-        foreach (self::objectList($value, 'test_finding_suppressions', 200) as $item) {
+        foreach (ConfigurationValues::objectList($value, 'test_finding_suppressions', 200) as $item) {
             $unknown = array_diff(array_keys($item), ['rule', 'path', 'reason']);
             if ($unknown !== []) {
                 throw new DiscoveryException('PROJECT_CONFIG_INVALID: test_finding_suppressions entries take rule, path and reason only.');
@@ -451,7 +462,7 @@ final class ProjectConfigurationLoader
     private static function diagnosticSuppressions(mixed $value): array
     {
         $suppressions = [];
-        foreach (self::objectList($value, 'diagnostic_suppressions', 200) as $item) {
+        foreach (ConfigurationValues::objectList($value, 'diagnostic_suppressions', 200) as $item) {
             $unknown = array_diff(array_keys($item), ['code', 'path', 'reason']);
             if ($unknown !== []) {
                 throw new DiscoveryException('PROJECT_CONFIG_INVALID: diagnostic_suppressions entries take code, path and reason only.');
@@ -470,74 +481,5 @@ final class ProjectConfigurationLoader
         }
 
         return $suppressions;
-    }
-
-    /**
-     * A configuration value required to be a list of strings.
-     *
-     * @return list<string>
-     */
-    private static function stringList(mixed $value, string $field, int $limit): array
-    {
-        if (!is_array($value) || !array_is_list($value) || count($value) > $limit) {
-            throw new DiscoveryException('PROJECT_CONFIG_INVALID: ' . $field . ' must be a bounded list.');
-        }
-        foreach ($value as $item) {
-            if (!is_string($item) || $item === '') {
-                throw new DiscoveryException('PROJECT_CONFIG_INVALID: ' . $field . ' must contain non-empty strings.');
-            }
-        }
-        return $value;
-    }
-
-    /**
-     * A configuration value required to be a list of objects, such as boundary definitions.
-     *
-     * @return list<array<string, mixed>>
-     */
-    private static function objectList(mixed $value, string $field, int $limit): array
-    {
-        if (!is_array($value) || !array_is_list($value) || count($value) > $limit) {
-            throw new DiscoveryException('PROJECT_CONFIG_INVALID: ' . $field . ' must be a bounded list.');
-        }
-        foreach ($value as $item) {
-            if (!is_array($item) || array_is_list($item)) {
-                throw new DiscoveryException('PROJECT_CONFIG_INVALID: ' . $field . ' entries must be objects.');
-            }
-        }
-        return $value;
-    }
-
-    /**
-     * An optional true-or-false setting, null when absent.
-     *
-     * @param array<string, mixed> $data
-     */
-    private static function optionalBoolean(array $data, string $key): ?bool
-    {
-        if (!array_key_exists($key, $data)) {
-            return null;
-        }
-        if (!is_bool($data[$key])) {
-            throw new DiscoveryException(sprintf('PROJECT_CONFIG_INVALID: %s must be true or false.', $key));
-        }
-        return $data[$key];
-    }
-
-    /**
-     * An optional integer setting, validated within bounds when present.
-     *
-     * @param array<string, mixed> $data
-     */
-    private static function optionalInteger(array $data, string $key, int $minimum, int $maximum): ?int
-    {
-        if (!array_key_exists($key, $data)) {
-            return null;
-        }
-        $value = $data[$key];
-        if (!is_int($value) || $value < $minimum || $value > $maximum) {
-            throw new DiscoveryException(sprintf('PROJECT_CONFIG_INVALID: %s must be between %d and %d.', $key, $minimum, $maximum));
-        }
-        return $value;
     }
 }

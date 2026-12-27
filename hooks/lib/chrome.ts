@@ -13,6 +13,7 @@ import type { Row, Segment } from './types'
 import type { Tier } from './table'
 import { baselineWords } from './baseline'
 import { widthGauge } from './gauge'
+import { canDo } from './config-view'
 import { confirmable, markedNote } from './notes-view'
 import { cycleSteps, unfoldPress } from './cycles'
 import { noteFooterRows } from './notes-card'
@@ -36,6 +37,7 @@ export const TABS: { id: PaneTab; full: string; hotkey: string }[] = [
   { id: 'branch', full: 'Branch', hotkey: '7' },
   { id: 'churn', full: 'Churn', hotkey: '8' },
   { id: 'notes', full: 'Notes', hotkey: '9' },
+  { id: 'config', full: 'Config', hotkey: '0' },
 ]
 
 /** The active tab's ground: the marked row's, so what is chosen looks the same everywhere. */
@@ -153,7 +155,8 @@ function cutCrumbs(crumbs: Segment[], room: number): Segment[] {
  * The tab bar: every tab by its name with its count as a superscript badge
  * (`Issues²`), the open one on {@link TAB_BG}, a cell of room either side of
  * each; where the names do not fit, and always when `narrow`, the others by
- * their digit (the open one keeps its name), then with no room between.
+ * their digit (the open one keeps its name). Either way the room between them
+ * goes first.
  * The digits that switch tabs are said in the `h` help, not on the bar.
  *
  * Every tab's hotkey rides on a hidden twin (`tabkey:<id>`, no text) just
@@ -165,7 +168,7 @@ export function tabRows(active: PaneTab, columns: number, terminal: boolean, bad
   const full = (t: Tab) => `${t.full}${badges[t.id] ?? ''}`
   const digit = (t: Tab) => `${t.hotkey}${badges[t.id] ?? ''}`
   const variants: [(t: Tab) => boolean, number][] = [
-    ...(narrow ? [] : [[() => true, 2] as [(t: Tab) => boolean, number], [() => true, 1] as [(t: Tab) => boolean, number]]),
+    ...(narrow ? [] : [[() => true, 2] as [(t: Tab) => boolean, number], [() => true, 1] as [(t: Tab) => boolean, number], [() => true, 0] as [(t: Tab) => boolean, number]]),
     [t => t.id === active, 2],
     [t => t.id === active, 1],
     [t => t.id === active, 0],
@@ -187,7 +190,7 @@ export function tabRows(active: PaneTab, columns: number, terminal: boolean, bad
 
 /** The keys and what each does, for the key list. */
 const KEY_HELP: [string, string][] = [
-  [`1–${TABS.length}`, 'switch tabs (or click one)'],
+  ['1–9 0', 'switch tabs (or click one)'],
   ['j k', 'move the marker (or Tab, the arrows, or a click)'],
   ['o', 'open the marked row: a component or a file shows what depends on it, an Overview bar the tab it counts'],
   ['e', "open the marked row's file in your editor"],
@@ -207,6 +210,7 @@ const KEY_HELP: [string, string][] = [
   ['v', "on Notes: say a stale note of the model's is still true, so it rests on its files as they are now"],
   ['z', 'on Notes: write every note to knossos-notes.json in the project root'],
   ['i', 'on Notes: import knossos-notes.json from the project root; shows what changes, y imports'],
+  ['m n w', 'on Config: change the marked setting or entry, add one to the marked list, take an entry out or put a value back to its default; shows what changes, y saves it'],
   ['r', 'rescan the project now, fresh or not'],
   ['a', 'allow a refused root (asks first)'],
 ]
@@ -280,6 +284,15 @@ export function footerRows(input: PaneInput, columns: number, hasList: boolean, 
     if (note !== undefined && confirmable(note)) actions.push(button('notes-confirm', 'still true', 'v'))
     actions.push(button('notes-narrow', 'narrow', 'n'), button('notes-filter', `show: ${input.notes.filter}`, 's'), button('notes-export', 'export', 'z'), button('notes-import', 'import', 'i'))
     if (input.notes.filter !== 'all' || input.notes.text !== '') actions.push(button('notes-clear', 'clear', 'x'))
+  }
+  if (onTab && input.tab === 'config' && input.config.edit === null) {
+    const can = canDo(input.config, marked)
+    const line = input.config.walk[marked]
+    // Every row here is a setting, which opens nothing; a group or a list opens in place.
+    if (line !== undefined && line.kind !== 'entry' && line.fold !== null) actions.push(button('open', line.open ? 'fold' : 'open', 'o'))
+    if (can.change) actions.push(button('config-change', 'change', 'm'))
+    if (can.add) actions.push(button('config-add', 'add', 'n'))
+    if (can.remove) actions.push(button('config-remove', input.config.walk[marked]?.kind === 'entry' ? 'remove' : 'back to default', 'w'))
   }
   // From a component's own detail, a route to any other component (the finder picks where it ends).
   if (input.route === null && input.detail?.component !== null && input.detail?.component !== undefined && input.detail.file === undefined) actions.push(button('route', 'route to…', 'p'))

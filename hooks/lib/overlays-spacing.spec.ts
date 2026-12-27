@@ -229,9 +229,9 @@ describe("the route explorer on the pane's spacing", () => {
 describe("the key list, the screens and the footer's note on the pane's spacing", () => {
   it('lists each key at the body, its action in one column, and the line about clicks after a blank row', () => {
     const at: Record<number, string[]> = {
-      60: [' ▎  1–9    switch tabs (or click one)', ' ▎  j k    move the marker (or Tab, the arrows, or a', ' ▎', ' ▎  A file:line opens in your editor on a click. Every'],
-      100: ['  ▎  1–9    switch tabs (or click one)', '  ▎  j k    move the marker (or Tab, the arrows, or a click)', '  ▎', '  ▎  A file:line opens in your editor on a click. Every key has a button.'],
-      140: ['  ▎  1–9    switch tabs (or click one)', '  ▎  j k    move the marker (or Tab, the arrows, or a click)', '  ▎', '  ▎  A file:line opens in your editor on a click. Every key has a button.'],
+      60: [' ▎  1–9 0  switch tabs (or click one)', ' ▎  j k    move the marker (or Tab, the arrows, or a', ' ▎', ' ▎  A file:line opens in your editor on a click. Every'],
+      100: ['  ▎  1–9 0  switch tabs (or click one)', '  ▎  j k    move the marker (or Tab, the arrows, or a click)', '  ▎', '  ▎  A file:line opens in your editor on a click. Every key has a button.'],
+      140: ['  ▎  1–9 0  switch tabs (or click one)', '  ▎  j k    move the marker (or Tab, the arrows, or a click)', '  ▎', '  ▎  A file:line opens in your editor on a click. Every key has a button.'],
     }
     for (const w of WIDTHS) {
       const rows = cardRows(keysBlock().make(w - 4, 100)!, w, tierOf(w))

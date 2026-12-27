@@ -3,7 +3,7 @@
  * the fields' keystrokes, and the few presses that only hand something on
  * (the clipboard, a prompt to Claude). The flows behind the table live
  * beside it: `navigate-actions.ts`, `finder-actions.ts`, `annotate-actions.ts`,
- * `notes-actions.ts`, `allow-actions.ts` and `diff-actions.ts`.
+ * `notes-actions.ts`, `config-actions.ts`, `allow-actions.ts` and `diff-actions.ts`.
  */
 import type { AllowState, KnossosView, PaneTab } from '../../types'
 import { cardAsk } from '../lib/card-ask'
@@ -14,6 +14,7 @@ import { nextFilter } from '../lib/notes-view'
 import { confirmAllow, offerAllow } from './allow-actions'
 import { confirmNote, startNote, submitNote, typeNote } from './annotate-actions'
 import { openHunk, pageDiff } from './diff-actions'
+import { addToMarked, changeMarked, confirmConfig, pickConfig, removeMarked, submitConfig, typeConfig } from './config-actions'
 import { closeFinder, openFinder, openOrMove, retrySearch, startRoute, submitQuery, typeQuery } from './finder-actions'
 import { request, retryRead, readPage } from './loaders'
 import { moveCell, moveSelection, openEditTarget, openFile, openFilter, openPeeked, openRelated, openRow, openStat, showAllFiles, submitFilter, toggleUntested, typeFilter, unfoldCycle } from './navigate-actions'
@@ -90,6 +91,7 @@ async function pressPane(io: Port, id: string, surface?: RenderSurface, binding?
   if (id === 'tab:churn' || id === 'tabkey:churn') await io.state.churn.update(c => c?.phase === 'done' && c.answer?.history ? null : c)
   await request(io, 'churn')
   await request(io, 'notes')
+  await request(io, 'config')
 }
 
 /** What one press does: `rest` is what follows the colon of a prefixed id (`row:3` gives `3`), `id` the whole id. */
@@ -117,7 +119,9 @@ export const PRESSES: ReadonlyMap<string, Press> = new Map<string, Press>([
       const tab = rest as PaneTab
       // The model writes notes through MCP, which moves no snapshot: entering the tab reads them again.
       if (tab === 'notes') mod.notes.version += 1
-      if (TABS.some(t => t.id === tab)) await io.state.view.update(v => ({ ...v, tab, notesImport: null, selected: 0, filtering: false, finding: false, drift: false, target: undefined, degree: null }))
+      // The file is edited outside the pane too, which moves no snapshot until a scan.
+      if (tab === 'config') mod.config.version += 1
+      if (TABS.some(t => t.id === tab)) await io.state.view.update(v => ({ ...v, tab, notesImport: null, configEdit: null, selected: 0, filtering: false, finding: false, drift: false, target: undefined, degree: null }))
     },
   ],
   ['file:', (io, rest) => openFile(io, rest)],
@@ -175,6 +179,12 @@ export const PRESSES: ReadonlyMap<string, Press> = new Map<string, Press>([
   ['notes-import', io => askImport(io)],
   ['notes-yes', async io => (((await io.state.view.read()).notesImport ?? null) !== null ? confirmImport(io) : confirmNotes(io))],
   ['notes-no', viewing(v => ({ ...v, notesAsk: null, notesImport: null }))],
+  ['config-change', io => changeMarked(io)],
+  ['config-add', io => addToMarked(io)],
+  ['config-remove', io => removeMarked(io)],
+  ['config-pick:', (io, rest) => pickConfig(io, rest)],
+  ['config-yes', io => confirmConfig(io)],
+  ['config-no', viewing(v => (v.configEdit?.running === true ? v : { ...v, configEdit: null }))],
   ['notes-move:', (io, rest) => askMove(io, rest)],
   // A note on a missing name the finder found: the Notes tab, on the missing notes, narrowed to its name.
   ['finder-note:', viewing((v, rest) => ({ ...v, finding: false, picking: null, inspect: null, route: null, tab: 'notes', notesFilter: 'missing', notesText: rest, filtering: false, selected: 0 }))],
@@ -203,7 +213,7 @@ export const PRESSES: ReadonlyMap<string, Press> = new Map<string, Press>([
  * the notes card's button beside the footer's `m`, and the empty pane's
  * `scan it` outside Claude Code, which is the rescan the pane's `r` runs.
  */
-const SAME_AS: Readonly<Record<string, string>> = { 'tabkey:': 'tab:', drifted: 'drift', 'prev:': 'next:', 'mark:': 'next:', 'fold:': 'unfold:', 'untested-row': 'untested', 'untested-none': 'untested', 'note-card': 'note', scan: 'rescan' }
+const SAME_AS: Readonly<Record<string, string>> = { 'tabkey:': 'tab:', drifted: 'drift', 'prev:': 'next:', 'mark:': 'next:', 'fold:': 'unfold:', 'untested-row': 'untested', 'untested-none': 'untested', 'note-card': 'note', scan: 'rescan', 'config-scan': 'rescan' }
 
 const pagePress = (id: string) => /^(page|restart|rerun):(hubs|hotspots)$/.test(id) || id === 'page:history'
 
@@ -227,13 +237,18 @@ async function pressAction(io: Port, id: string, surface?: RenderSurface, bindin
   return PRESSES.get(press.key)!(io, press.rest, surface, id, binding)
 }
 
+/** What the ids of the Config tab's fields begin with; the rest is the field of the form. */
+const CONFIG_FIELD = 'config-'
+
 /** Into the field `field` (the finder's, a note's, the hubs filter's, the Notes tab's): what was typed, kept at once. */
 function typeInto(io: Port, field: string, text: string): Promise<void> {
+  if (field.startsWith(CONFIG_FIELD)) return typeConfig(io, field.slice(CONFIG_FIELD.length), text)
   return field === 'find' ? typeQuery(io, text) : field === 'note' ? typeNote(io, text) : field === 'notes-filter' ? typeNotesFilter(io, text) : field === 'notes-reason' ? typeReason(io, text) : typeFilter(io, text)
 }
 
 /** Enter in the field `field`. */
 function submitFrom(io: Port, field: string, text: string): Promise<void> {
+  if (field.startsWith(CONFIG_FIELD)) return submitConfig(io, field.slice(CONFIG_FIELD.length), text)
   return field === 'find' ? submitQuery(io, text) : field === 'note' ? submitNote(io, text) : field === 'notes-filter' ? submitNotesFilter(io, text) : field === 'notes-reason' ? submitReason(io, text) : submitFilter(io, text)
 }
 

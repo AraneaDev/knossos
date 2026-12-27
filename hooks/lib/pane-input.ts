@@ -4,7 +4,7 @@
  * {@link PaneInput} out. Pure.
  */
 import { grouped } from './text'
-import type { AllowState, BranchState, ChurnState, CouplingState, Dashboard, Feedback, GitHead, KnossosView, LiveState, NotesState, NoteState, RefreshState, RescanState, RingsState, RouteState, SearchState, SessionChanges, TurnBrief } from '../../types'
+import type { AllowState, BranchState, ChurnState, ConfigState, CouplingState, Dashboard, Feedback, GitHead, KnossosView, LiveState, NotesState, NoteState, RefreshState, RescanState, RingsState, RouteState, SearchState, SessionChanges, TurnBrief } from '../../types'
 import { boundariesInput, couplingView, markedCell } from './boundaries'
 import type { BoundariesInput, CouplingView } from './boundaries'
 import { paneCaption, paneCoverage, projectOf, snapshotCaution } from './coverage'
@@ -21,6 +21,7 @@ import { branchInput } from './branch'
 import { grown, NO_MOTION } from './motion'
 import type { Motion } from './motion'
 import { churnInput } from './churn'
+import { configInput } from './config-view'
 import { notesInput } from './notes-view'
 import { ringsInput } from './rings'
 import { routeInput } from './route'
@@ -49,6 +50,8 @@ export type PaneExtras = {
   churn?: ChurnState | null
   /** The Notes tab's notes, as last read. */
   notes?: NotesState | null
+  /** The Config tab's settings, as last read. */
+  config?: ConfigState | null
   /** The blast radius of the component the detail shows, as last read. */
   rings?: RingsState | null
   route?: RouteState | null
@@ -111,7 +114,7 @@ export function paneInput(args: PaneInputArgs): PaneInput {
   const canRescan = rescan.phase !== 'scanning' && !scansElsewhere(live)
   const onTab = !view.showKeys && !view.finding && !detail && !route && !view.drift
   const hotspots = churnInput(churn ?? null, d.project_root)
-  const dashboardTab = onTab && !['branch', 'churn', 'notes', 'changes'].includes(view.tab)
+  const dashboardTab = onTab && !['branch', 'churn', 'notes', 'config', 'changes'].includes(view.tab)
   const { caption, answer, section } = dashboardTab ? paneCoverage(d, view.tab) : { caption: '', answer: undefined, section: undefined }
   let coverage = caption
   if (onTab && view.tab === 'changes') {
@@ -190,6 +193,7 @@ export function paneInput(args: PaneInputArgs): PaneInput {
     peek,
     churn: hotspots,
     notes: notesInput(extras.notes ?? null, view.notesFilter ?? 'all', view.notesText ?? '', view.tab === 'notes' && (view.filtering ?? false), view.notesAsk ?? null, view.folds ?? [], view.notesImport ?? null),
+    config: configInput(extras.config ?? null, view.folds ?? [], view.configEdit ?? null, (view.configDue ?? null) !== null && view.configDue === d.snapshot_id),
     route: route === null ? null : routeInput(extras.route ?? null, route.from, route.to, route.index, d.project_root),
   }
 }
