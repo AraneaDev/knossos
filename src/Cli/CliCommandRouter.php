@@ -58,7 +58,7 @@ final class CliCommandRouter
             $handler = $this->handlerFor($command);
         }
         if ($handler === null) {
-            throw new InvalidArgumentException(sprintf('Unknown command: %s', $command));
+            throw new InvalidArgumentException(sprintf('Unknown command: %s. %s', $command, CliHelpRenderer::hintFor($command)));
         }
         $this->options->validate($options, $handler->allowedOptions($command));
         $meta = in_array($command, ['version', '--version', 'help', '--help', '-h', 'usage'], true);

@@ -35,7 +35,30 @@ final class CliHelpRenderer
     /** Print the canonical help text, which is also the source of the generated CLI reference. */
     public function render(): void
     {
-        fwrite($this->stream, implode("\n", [self::projectUsage(), self::scanUsage(), self::analysisUsage(), self::paneUsage(), self::serverUsage()]) . PHP_EOL);
+        fwrite($this->stream, self::usage() . PHP_EOL);
+    }
+
+    /** Every section of the help, in the order it is read. */
+    private static function usage(): string
+    {
+        return implode("\n", [self::projectUsage(), self::scanUsage(), self::analysisUsage(), self::paneUsage(), self::serverUsage()]);
+    }
+
+    /** What to try after a command that does not exist: the listed one spelled most like it, if any, and the list. */
+    public static function hintFor(string $command): string
+    {
+        preg_match_all('/^  knossos ([a-z][a-z-]+)/m', self::usage(), $listed);
+        $near = null;
+        // A slip or two, and in a short word only one: anything further is another word.
+        $least = min(2, intdiv(strlen($command), 3)) + 1;
+        foreach (array_unique($listed[1]) as $name) {
+            $distance = levenshtein(strtolower($command), $name);
+            if ($distance < $least) {
+                [$near, $least] = [$name, $distance];
+            }
+        }
+
+        return ($near === null ? '' : sprintf('Did you mean `knossos %s`? ', $near)) . 'All commands: `knossos help`.';
     }
 
     /** The title, and the commands that list, inspect, move and maintain projects, their snapshots and notes. */
