@@ -25,6 +25,8 @@ final readonly class UntestedChanges
     private const GIT_TIMEOUT_MS = 5_000;
 
     private const TIMEOUT_MS = 10_000;
+    /** What a session's own diff may print: hundreds of changed files are several megabytes. */
+    private const DIFF_BYTES = 32_000_000;
 
     private const CONSTRUCTORS = ['constructor', '__construct', '__init__'];
 
@@ -33,11 +35,11 @@ final readonly class UntestedChanges
     /** @param PDO $pdo a migrated graph database */
     public function __construct(private PDO $pdo, private UntestedQueryService $untested, ?GitProcessRunnerInterface $runner = null)
     {
-        $this->runner = $runner ?? new GitProcessRunner();
+        $this->runner = $runner ?? new GitProcessRunner(self::DIFF_BYTES);
     }
 
     /**
-     * Them by file and line, or null when git or the search from the tests could not say.
+     * Them longest first, since the card shows a few, or null when git or the search from the tests could not say.
      *
      * @return list<array{name: string, path: string, line: int}>|null
      */
@@ -64,6 +66,7 @@ final readonly class UntestedChanges
             return [];
         }
         $said = [];
+        $length = [];
         $called = $this->calledByTests($projectId);
         $rows = ChunkedInQuery::rows($this->pdo, 'SELECT n.canonical_name, n.start_line, n.end_line FROM nodes n WHERE n.project_id = ? AND n.canonical_name IN (%s) '
             . "AND n.kind IN ('function', 'method') AND NOT EXISTS (SELECT 1 FROM edges e WHERE e.project_id = n.project_id AND e.target_id = n.id AND e.kind = 'references')", array_keys($candidates), [$projectId]);
@@ -72,9 +75,10 @@ final readonly class UntestedChanges
             $path = $candidates[$name];
             if (!isset($called[self::last($name)]) && self::touches($changed[$path], (int) $row['start_line'], (int) $row['end_line'])) {
                 $said[] = ['name' => $name, 'path' => $path, 'line' => (int) $row['start_line']];
+                $length[$name] = (int) $row['end_line'] - (int) $row['start_line'];
             }
         }
-        usort($said, static fn(array $a, array $b): int => [$a['path'], $a['line'], $a['name']] <=> [$b['path'], $b['line'], $b['name']]);
+        usort($said, static fn(array $a, array $b): int => [$length[$b['name']], $a['path'], $a['line'], $a['name']] <=> [$length[$a['name']], $b['path'], $b['line'], $b['name']]);
 
         return $said;
     }
@@ -102,15 +106,21 @@ final readonly class UntestedChanges
         $path = null;
         // Lines of the file itself still to come under a hunk: one that looks like a header is no header.
         $left = 0;
-        foreach (explode("\n", $diff) as $line) {
+        // Line by line from the text itself: a large diff as a list of lines takes several times its size.
+        for ($at = 0, $end = strlen($diff); $at < $end; $at = $next + 1) {
+            $next = strpos($diff, "\n", $at);
+            $next = $next === false ? $end : $next;
             if ($left > 0) {
                 --$left;
-            } elseif (str_starts_with($line, '+++ ')) {
+                continue;
+            }
+            $line = substr($diff, $at, $next - $at);
+            if (str_starts_with($line, '+++ ')) {
                 $path = rtrim(substr($line, 4), "\t");
-            } elseif ($path !== null && preg_match('/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/', $line, $at) === 1) {
-                $lines = ($at[3] ?? '') === '' ? 1 : (int) $at[3];
-                $left = $lines + (($at[1] === '') ? 1 : (int) $at[1]);
-                $first = (int) $at[2];
+            } elseif ($path !== null && preg_match('/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/', $line, $hunk) === 1) {
+                $lines = ($hunk[3] ?? '') === '' ? 1 : (int) $hunk[3];
+                $left = $lines + (($hunk[1] === '') ? 1 : (int) $hunk[1]);
+                $first = (int) $hunk[2];
                 // Lines only taken out leave a cut after the line named: [n + 1, n] meets only what holds both sides of it.
                 $changed[$path][] = $lines === 0 ? [$first + 1, $first] : [$first, $first + $lines - 1];
             }

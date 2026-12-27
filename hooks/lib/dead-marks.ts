@@ -7,7 +7,7 @@
  */
 import type { Dashboard } from '../../types'
 import type { Entry, Openable } from './views'
-import { CERTAINTY, MARKED, REACH, kindLegend, legend, mark } from './marks'
+import { SEVERITY, CERTAINTY, MARKED, REACH, kindLegend, legend, mark } from './marks'
 import { NOTE_ROOM, noteOf } from './cards'
 import type { Block, Section } from './cards'
 import { absolute, placeText } from './paths'
@@ -73,8 +73,9 @@ export type DeadCounts = { total: string; probable: number | null; testOnly: num
  * rows show, which go first when it is too long.
  */
 export function deadNote(dead: DeadCounts, columns: number): string {
+  if (dead.total === '0') return `${SEVERITY.ok.glyph} 0`
   // The probable and test-only counts beside the total, so the card does not read as that much dead code.
-  const sure = dead.total === '0' ? '' : ((key: string) => (key === '' ? '' : ` · ${key}`))(legend([[CERTAINTY.probable, dead.probable ?? 0], [REACH.testsOnly, dead.testOnly ?? 0]]))
+  const sure = ((key: string) => (key === '' ? '' : ` · ${key}`))(legend([[CERTAINTY.probable, dead.probable ?? 0], [REACH.testsOnly, dead.testOnly ?? 0]]))
   const listed = dead.items.length > 0 && dead.total !== String(dead.items.length) ? `${dead.total}${sure} · first ${dead.items.length}` : `${dead.total}${sure}`
   const kinds = kindLegend(dead.items.map(c => c.kind))
   const keyed = kinds === '' ? listed : `${listed} · ${kinds}`

@@ -1,5 +1,6 @@
 import { paneFacts } from '../__tests__/coverage'
 import { describe, expect, it } from 'vitest'
+import { paneCaption } from './coverage'
 import { dashboard } from '../__tests__/watcher-port'
 import { parsePage, coverageCaption, parseStoredDashboard, countLabel, detailLines, fileDetailLines, parseAllowRoot, parseBlastRadius, parseBranchDiff, parseComponentDetail, parseCouplings, parseDashboard, parseFileDetail, parseNotesExport, parseNotesImport, parsePathBetween, parseRescan, parseSessionHead, parseTurnBrief, rescanReason, wrapperRefusal } from './envelopes'
 
@@ -318,5 +319,13 @@ describe('pane format', () => {
     expect(coverageCaption(complete)).toBe('')
     expect(coverageCaption({ state: 'partial', reasons: ['depth_horizon'] })).toContain('Partial')
     expect(coverageCaption(complete, { shown: 3, found: 5, more: true })).toBe('Showing 3 of 5')
+    expect(coverageCaption(complete, { shown: 50, found: 11695, more: true })).toBe('Showing 50 of 11,695')
+  })
+  it('names a list that was cut as a reader would', () => {
+    const cut = { shown: 8, found: 25, more: true }
+    const caption = (name: string, tab?: 'boundaries' | 'cycles'): string => paneCaption({ answer: { state: 'complete', reasons: [] }, presentation: { [name]: cut } }, tab)
+    expect(caption('boundaries.items', 'boundaries')).toBe('boundaries · Showing 8 of 25')
+    expect(caption('cycles.largest', 'cycles')).toBe('cycles · Showing 8 of 25')
+    expect(caption('comparison.crossing.items')).toBe('cross-boundary dependencies · Showing 8 of 25')
   })
 })
