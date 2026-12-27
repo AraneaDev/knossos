@@ -6,7 +6,7 @@
 
 use syn::spanned::Spanned;
 
-use super::state::Calls;
+use super::calls::Caller;
 use crate::facts::reference;
 
 /// Programs that run the script named after them, by basename: a command
@@ -24,7 +24,7 @@ const SCRIPTS: [&str; 9] = [
     ".py", ".js", ".mjs", ".cjs", ".ts", ".php", ".rb", ".pl", ".sh",
 ];
 
-impl Calls<'_, '_> {
+impl Caller<'_, '_> {
     /// `Command::new("./target/release/tool")`: a program named by a path
     /// runs that file. A bare name is a command looked up on `PATH`.
     pub(super) fn command_program(&mut self, node: &syn::ExprCall) {
@@ -90,9 +90,12 @@ impl Calls<'_, '_> {
         if name.is_empty() || name.contains(['/', '\\', '.']) {
             return;
         }
-        let relative = self.walk.relative.clone();
+        let relative = self.walk.types.names.project.relative.clone();
         let package = self
             .walk
+            .types
+            .names
+            .project
             .layout
             .packages
             .iter()

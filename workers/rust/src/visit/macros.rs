@@ -1,131 +1,68 @@
-//! Macro bodies walked as the expressions they are made of, as far as they
+//! Macro bodies read as the expressions they are made of, as far as they
 //! parse as Rust.
 
-use syn::visit::Visit;
-
-use super::state::Calls;
-
-impl Calls<'_, '_> {
-    /// Walk a macro body as expressions, as far as it is made of them.
-    ///
-    /// Comma-separated expressions first (`format!`, `assert_eq!`). A body
-    /// that is not (`json!({ "k": f(x) })`) is split at its top-level commas,
-    /// each piece loses a leading `"key":` or `key:`, and what remains is
-    /// parsed on its own; a piece that still does not parse is searched
-    /// through its bracketed groups the same way. Nothing is guessed: only
-    /// token runs that parse as Rust expressions are walked. The groups still
-    /// to search are kept in a worklist, so the walk is one loop rather than
-    /// two functions calling each other.
-    ///
-    /// Returns whether every token run was walked as expressions; when one
-    /// was not, the caller may search the body's tokens instead.
-    pub(super) fn visit_macro_tokens(&mut self, tokens: proc_macro2::TokenStream) -> bool {
-        use syn::parse::Parser;
-        let parser = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
-        let mut pending = vec![tokens];
-        let mut whole = true;
-        while let Some(tokens) = pending.pop() {
-            if let Ok(arguments) = parser.parse2(tokens.clone()) {
-                for argument in &arguments {
-                    self.visit_expr(argument);
-                }
-                continue;
-            }
-            for piece in top_level_pieces(tokens) {
-                match macro_piece(piece) {
-                    Ok(expression) => self.visit_expr(&expression),
-                    Err(groups) => {
-                        whole = false;
-                        pending.extend(groups);
-                    }
+/// The expressions a macro body is made of, as far as it is.
+///
+/// Comma-separated expressions first (`format!`, `assert_eq!`). A body
+/// that is not (`json!({ "k": f(x) })`) is split at its top-level commas,
+/// each piece loses a leading `"key":` or `key:`, and what remains is
+/// parsed on its own; a piece that still does not parse is searched
+/// through its bracketed groups the same way. Nothing is guessed: only
+/// token runs that parse as Rust expressions are walked. The groups still
+/// to search are kept in a worklist, so the walk is one loop rather than
+/// two functions calling each other.
+///
+/// Given with whether every token run is expressions; when one is not, the
+/// caller may search the body's tokens instead.
+pub(super) fn macro_expressions(tokens: proc_macro2::TokenStream) -> (Vec<syn::Expr>, bool) {
+    use syn::parse::Parser;
+    let parser = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
+    let mut pending = vec![tokens];
+    let mut found = Vec::new();
+    let mut whole = true;
+    while let Some(tokens) = pending.pop() {
+        if let Ok(arguments) = parser.parse2(tokens.clone()) {
+            found.extend(arguments);
+            continue;
+        }
+        for piece in top_level_pieces(tokens) {
+            match macro_piece(piece) {
+                Ok(expression) => found.push(expression),
+                Err(groups) => {
+                    whole = false;
+                    pending.extend(groups);
                 }
             }
         }
-        whole
     }
-
-    /// Walk `matches!(value, pattern if guard)`'s arguments as the
-    /// expression, pattern and guard they are, returning whether they
-    /// parsed so.
-    pub(super) fn visit_matches(&mut self, tokens: proc_macro2::TokenStream) -> bool {
-        use syn::parse::Parser;
-        let parser = |input: syn::parse::ParseStream<'_>| {
-            let value: syn::Expr = input.parse()?;
-            input.parse::<syn::Token![,]>()?;
-            let pattern = syn::Pat::parse_multi_with_leading_vert(input)?;
-            let guard = if input.peek(syn::Token![if]) {
-                input.parse::<syn::Token![if]>()?;
-                Some(input.parse::<syn::Expr>()?)
-            } else {
-                None
-            };
-            if input.peek(syn::Token![,]) {
-                input.parse::<syn::Token![,]>()?;
-            }
-            Ok((value, pattern, guard))
-        };
-        let Ok((value, pattern, guard)) = parser.parse2(tokens) else {
-            return false;
-        };
-        self.visit_expr(&value);
-        let saved = self.receivers.clone();
-        self.bind_pattern(&pattern);
-        self.visit_pat(&pattern);
-        if let Some(guard) = &guard {
-            self.visit_expr(guard);
-        }
-        self.receivers = saved;
-        true
-    }
-
-    /// Walk a `select!` body, tokio's or futures', as the arms it is made
-    /// of: `pattern = future, if guard => handler`, after an optional
-    /// `biased;`, with `else`, `complete` and `default` arms that have no
-    /// future. The future and the guard are walked as they stand; the
-    /// handler with the pattern's bindings in scope. Returns whether the
-    /// body parsed so.
-    pub(super) fn visit_select(&mut self, tokens: proc_macro2::TokenStream) -> bool {
-        use syn::parse::Parser;
-        let Ok(arms) = select_arms.parse2(tokens) else {
-            return false;
-        };
-        for arm in &arms {
-            if let Some(future) = &arm.future {
-                self.visit_expr(future);
-            }
-            if let Some(guard) = &arm.guard {
-                self.visit_expr(guard);
-            }
-            let saved = self.receivers.clone();
-            if let Some(pattern) = &arm.pattern {
-                self.bind_pattern(pattern);
-                self.visit_pat(pattern);
-            }
-            self.visit_expr(&arm.handler);
-            self.receivers = saved;
-        }
-        true
-    }
-
-    /// Record a `possible` call to every path `tokens` write as one: a
-    /// path of identifiers followed by a parenthesised group, at any depth,
-    /// that is not a declaration (`fn f(`), a method call (`.f(`), a macro
-    /// invocation (`f!(`), a macro metavariable (`$f(`) or a keyword
-    /// (`if (`). `$crate::` is this crate. Read from tokens no parse turned
-    /// into code, so none of it is certain.
-    pub(super) fn visit_token_calls(&mut self, tokens: proc_macro2::TokenStream) {
-        let mut calls = Vec::new();
-        token_calls(tokens, &mut calls);
-        self.walk.facts.enter_possible_scope();
-        for (path, span) in calls {
-            self.visit_call(&path, span);
-        }
-        self.walk.facts.exit_possible_scope();
-    }
+    (found, whole)
 }
 
-/// The paths `tokens` write as calls, with where each is, for
-/// [`Calls::visit_token_calls`].
+/// The expression, pattern and guard `matches!(value, pattern if guard)`
+/// is given, when its arguments parse so.
+pub(super) fn matches_parts(
+    tokens: proc_macro2::TokenStream,
+) -> Option<(syn::Expr, syn::Pat, Option<syn::Expr>)> {
+    use syn::parse::Parser;
+    let parser = |input: syn::parse::ParseStream<'_>| {
+        let value: syn::Expr = input.parse()?;
+        input.parse::<syn::Token![,]>()?;
+        let pattern = syn::Pat::parse_multi_with_leading_vert(input)?;
+        let guard = if input.peek(syn::Token![if]) {
+            input.parse::<syn::Token![if]>()?;
+            Some(input.parse::<syn::Expr>()?)
+        } else {
+            None
+        };
+        if input.peek(syn::Token![,]) {
+            input.parse::<syn::Token![,]>()?;
+        }
+        Ok((value, pattern, guard))
+    };
+    parser.parse2(tokens).ok()
+}
+
+/// The paths `tokens` write as calls, with where each is.
 pub(super) fn token_calls(
     tokens: proc_macro2::TokenStream,
     out: &mut Vec<(syn::Path, proc_macro2::Span)>,
@@ -206,7 +143,7 @@ pub(super) fn top_level_pieces(
 
 /// One comma-separated piece of a macro body, without a leading `"key":` or
 /// `key:`: the expression it parses as, or else the bracketed groups inside
-/// it, which may hold expressions of their own. See [`Calls::visit_macro_tokens`].
+/// it, which may hold expressions of their own. See [`macro_expressions`].
 pub(super) fn macro_piece(
     mut piece: Vec<proc_macro2::TokenTree>,
 ) -> Result<syn::Expr, Vec<proc_macro2::TokenStream>> {

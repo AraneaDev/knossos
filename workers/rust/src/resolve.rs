@@ -140,7 +140,7 @@ use std::collections::BTreeMap;
 /// in.
 ///
 /// The map is flat across the whole file rather than scoped per `mod` block
-/// (see `Walk::collect_uses`), so two `use` lines in different modules that
+/// (see `UseReader::read_file`), so two `use` lines in different modules that
 /// import different full paths under the same local name collide. Letting
 /// the later insert silently win would misattribute a call resolved against
 /// the earlier module's alias to the later module's import — a wrong edge,
@@ -293,7 +293,7 @@ impl Aliases {
     /// for them: neither can vouch for a full path either way. A caller that
     /// falls back to guessing when a name is *unknown* must not take that
     /// same fallback when the name is *known and poisoned* — see
-    /// `Walk::path_target`, whose container-relative guess is only ever
+    /// `paths::Names::path_target`, whose container-relative guess is only ever
     /// correct for a name nobody imported, never for one two conflicting
     /// imports fought over.
     #[must_use]
@@ -513,6 +513,44 @@ pub fn is_primitive(name: &str) -> bool {
             | "f32"
             | "f64"
     )
+}
+
+/// The standard library path of a trait the Rust 2021 prelude brings into
+/// every module, by its bare name. A trait outside the prelude (`Display`,
+/// `Hash`) is in scope only through an import, which resolves it.
+pub(crate) fn standard_trait(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "AsMut" => "std::convert::AsMut",
+        "AsRef" => "std::convert::AsRef",
+        "From" => "std::convert::From",
+        "Into" => "std::convert::Into",
+        "TryFrom" => "std::convert::TryFrom",
+        "TryInto" => "std::convert::TryInto",
+        "Clone" => "std::clone::Clone",
+        "Copy" => "std::marker::Copy",
+        "Send" => "std::marker::Send",
+        "Sized" => "std::marker::Sized",
+        "Sync" => "std::marker::Sync",
+        "Unpin" => "std::marker::Unpin",
+        "Default" => "std::default::Default",
+        "Eq" => "std::cmp::Eq",
+        "Ord" => "std::cmp::Ord",
+        "PartialEq" => "std::cmp::PartialEq",
+        "PartialOrd" => "std::cmp::PartialOrd",
+        "DoubleEndedIterator" => "std::iter::DoubleEndedIterator",
+        "ExactSizeIterator" => "std::iter::ExactSizeIterator",
+        "Extend" => "std::iter::Extend",
+        "FromIterator" => "std::iter::FromIterator",
+        "IntoIterator" => "std::iter::IntoIterator",
+        "Iterator" => "std::iter::Iterator",
+        "Drop" => "std::ops::Drop",
+        "Fn" => "std::ops::Fn",
+        "FnMut" => "std::ops::FnMut",
+        "FnOnce" => "std::ops::FnOnce",
+        "ToOwned" => "std::borrow::ToOwned",
+        "ToString" => "std::string::ToString",
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

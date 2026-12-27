@@ -49,14 +49,14 @@ impl CrateModule {
 pub struct FileScope {
     /// Each module's own imported names, by module then name, mapped to the
     /// path imported; `None` marks a name bound twice (see
-    /// `Walk::module_aliases`).
+    /// `super::paths::Names::module_aliases`).
     pub(crate) module_aliases: BTreeMap<(String, String), Option<String>>,
     /// The modules each module's glob imports bring every name of into
     /// scope, as `(importing module, source module)` pairs in the order
-    /// written (see `Walk::globs`).
+    /// written (see `super::paths::Names::globs`).
     pub(crate) globs: Vec<(String, String)>,
     /// The module `crate::` names and whether resolution consulted it.
-    /// See `Walk::crate_module` for target roots.
+    /// See `super::project::Project::crate_module` for target roots.
     pub(crate) crate_module: CrateModule,
     /// Every path the file declares an item at (see
     /// `crate::visit::declaration_paths`): a name a module declares

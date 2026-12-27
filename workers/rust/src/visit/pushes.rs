@@ -5,16 +5,13 @@
 
 use syn::visit::Visit;
 
-use super::receivers::receiver_name;
-use super::state::{Calls, Pushed};
-use super::types::{tuple_type, ELEMENT_MARK};
+use super::expressions::receiver_name;
+use super::locals::{Bindings, Pushed, PUSH_MARK};
+use super::receivers::Scope;
+use super::types::ELEMENT_MARK;
 use crate::resolve::ident_name;
 
-/// Leads the placeholder that stands among the receivers for a binding
-/// awaiting its `push`; no receiver type starts with it.
-const PUSH_MARK: char = '~';
-
-impl Calls<'_, '_> {
+impl Bindings {
     /// After `statement`, a `let` binding one name, with no type, to an
     /// empty `Vec::new()`, `Vec::with_capacity(..)` or `vec![]`: when the
     /// statements after it in its block `push` to that name exactly once,
@@ -44,7 +41,7 @@ impl Calls<'_, '_> {
     /// At `v.push(value)` where `v` awaits it: the `Vec` holds what the
     /// source states `value` to be, from here on in every scope `v` is
     /// seen in, or stays untyped when it states nothing.
-    pub(super) fn note_push(&mut self, call: &syn::ExprMethodCall) {
+    pub(super) fn note_push(&mut self, scope: Scope<'_, '_>, call: &syn::ExprMethodCall) {
         if call.method != "push" || call.args.len() != 1 || call.turbofish.is_some() {
             return;
         }
@@ -56,6 +53,7 @@ impl Calls<'_, '_> {
             return;
         };
         let held = self
+            .values(scope)
             .pushed_type(&call.args[0])
             .map(|element| format!("{ELEMENT_MARK}{element}"));
         let next = match (self.pushed.get(&marker), held) {
@@ -64,34 +62,6 @@ impl Calls<'_, '_> {
             _ => Pushed::Unknown,
         };
         self.pushed.insert(marker, next);
-    }
-
-    /// The type a local's binding holds: what the source states, or for a
-    /// `Vec` awaiting its `push`, what that `push` gave it, once walked.
-    pub(super) fn bound_type(&self, name: &str) -> Option<String> {
-        let bound = self.receivers.get(name)?;
-        if !bound.starts_with(PUSH_MARK) {
-            return Some(bound.clone());
-        }
-        match self.pushed.get(bound)? {
-            Pushed::Holds(held) => Some(held.clone()),
-            Pushed::Awaiting | Pushed::Unknown => None,
-        }
-    }
-
-    /// The stated type of a pushed value, a tuple's element by element.
-    fn pushed_type(&self, value: &syn::Expr) -> Option<String> {
-        match value {
-            syn::Expr::Tuple(tuple) => {
-                let elements: Vec<Option<String>> = tuple
-                    .elems
-                    .iter()
-                    .map(|element| self.value_type(element))
-                    .collect();
-                tuple_type(&elements)
-            }
-            other => self.value_type(other),
-        }
     }
 }
 

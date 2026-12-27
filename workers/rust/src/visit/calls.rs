@@ -1,22 +1,40 @@
-//! What a body names: calls, references to types and functions, and the
-//! receiver types a method call resolves through.
+//! What a body names: calls, and references to types and functions.
 //!
 //! Function bodies, field types, module-level initializers and macro
-//! arguments are all walked by the one `syn` visitor, `Calls`. A target the
-//! source does not vouch for is deferred until this file's declarations are
-//! known, or emitted as speculative, never invented.
+//! arguments are all walked by the one `syn` visitor, `Calls`, which hands
+//! what it finds to `Caller`. A target the source does not vouch for is
+//! deferred until this file's declarations are known, or emitted as
+//! speculative, never invented.
 
 use syn::spanned::Spanned;
-use syn::visit::Visit;
 
-use super::state::Calls;
+use super::macros::token_calls;
+use super::state::Walk;
+use super::uses::import;
 use crate::facts::reference;
 use crate::resolve::{ident_name, is_prelude_name};
 
-impl Calls<'_, '_> {
+/// The function, type or module whose code is being read, and what it names:
+/// the source of every edge that code leaves.
+pub(super) struct Caller<'a, 'b> {
+    /// The walk collecting facts.
+    pub(super) walk: &'a mut Walk<'b>,
+    /// Full `rust:<kind>:<canonical>` reference of the function or method
+    /// whose body this is; the source of every `calls` edge emitted while
+    /// walking it.
+    pub(super) enclosing: String,
+    /// The module `enclosing` is declared in — never an `impl` block's type
+    /// path, since free functions and modules, the only things an
+    /// unqualified call can name, live in module scope. Passed to
+    /// [`super::paths::Names::path_target`] as the container an unqualified or relative
+    /// path resolves against.
+    pub(super) container: String,
+}
+
+impl Caller<'_, '_> {
     /// Resolve and emit a call, deferring the ones that need confirming.
     ///
-    /// A callee path resolves through [`Walk::resolve_path`] like every other
+    /// A callee path resolves through [`Names::resolve_path`] like every other
     /// path this worker sees. What the flag it returns decides is whether the
     /// resulting edge can be trusted on the spot.
     ///
@@ -28,7 +46,7 @@ impl Calls<'_, '_> {
     /// Everything else must be confirmed against this file's declarations
     /// first. That is a path whose head is neither rooted nor imported, and a
     /// single-segment callee, which `syn` can render as a rooted path without
-    /// it naming one (see [`Walk::resolve_path`]). Rust makes an unrooted head
+    /// it naming one (see [`Names::resolve_path`]). Rust makes an unrooted head
     /// legal in exactly two ways: the name was imported, or it is declared in
     /// this same file. Nothing else is callable that way. So such a target is
     /// real only when it lands on a declaration this contribution makes, which
@@ -59,7 +77,7 @@ impl Calls<'_, '_> {
     /// A callee named in UpperCamelCase builds a value rather than calling
     /// anything: `Wrapper(1)` and `Self(x)` construct a tuple struct, which
     /// they reference, and `Error::Io(e)` an enum variant, whose enum the
-    /// owner reference in [`Calls::visit_expr_call`] already names. Neither
+    /// owner reference in [`super::body::Calls`] already names. Neither
     /// is a function or a method, so neither becomes a `calls` edge.
     ///
     /// A trusted target inside this project (rooted at `crate`, this file's
@@ -70,7 +88,7 @@ impl Calls<'_, '_> {
     /// another crate stays an ordinary edge, its external node the
     /// dependency's symbol.
     ///
-    /// [`Walk::resolve_path`]: super::state::Walk::resolve_path
+    /// [`Names::resolve_path`]: super::paths::Names::resolve_path
     /// [`Walk::walk_mod`]: super::state::Walk::walk_mod
     /// [`Facts::conditional_edge`]: crate::facts::Facts::conditional_edge
     pub(super) fn visit_call(&mut self, path: &syn::Path, span: proc_macro2::Span) {
@@ -80,17 +98,33 @@ impl Calls<'_, '_> {
             }
             return;
         }
-        for (target, unconfirmed) in self.walk.resolve_paths(&self.container, path) {
+        for (target, unconfirmed) in self.walk.types.names.resolve_paths(&self.container, path) {
             let target = if unconfirmed {
                 target
             } else {
-                self.walk.through_member_alias(target)
+                self.walk.types.through_member_alias(target)
             };
             self.call_target(&target, unconfirmed, span);
         }
     }
 
-    /// Emit the `calls` edge to one target [`Calls::visit_call`] resolved.
+    /// Record a `possible` call to every path `tokens` write as one: a
+    /// path of identifiers followed by a parenthesised group, at any depth,
+    /// that is not a declaration (`fn f(`), a method call (`.f(`), a macro
+    /// invocation (`f!(`), a macro metavariable (`$f(`) or a keyword
+    /// (`if (`). `$crate::` is this crate. Read from tokens no parse turned
+    /// into code, so none of it is certain.
+    pub(super) fn visit_token_calls(&mut self, tokens: proc_macro2::TokenStream) {
+        let mut calls = Vec::new();
+        token_calls(tokens, &mut calls);
+        self.walk.facts.enter_possible_scope();
+        for (path, span) in calls {
+            self.visit_call(&path, span);
+        }
+        self.walk.facts.exit_possible_scope();
+    }
+
+    /// Emit the `calls` edge to one target [`Caller::visit_call`] resolved.
     pub(super) fn call_target(&mut self, target: &str, unconfirmed: bool, span: proc_macro2::Span) {
         let endpoint = reference(call_kind(target), target);
         if unconfirmed {
@@ -100,7 +134,9 @@ impl Calls<'_, '_> {
             return;
         }
         let head = target.split("::").next().unwrap_or(target);
-        if head == self.walk.crate_root() || self.walk.layout.is_project_root(head) {
+        if head == self.walk.types.names.project.crate_root()
+            || self.walk.types.names.project.layout.is_project_root(head)
+        {
             self.walk
                 .facts
                 .speculative_edge("calls", &self.enclosing, &endpoint, span);
@@ -110,19 +146,17 @@ impl Calls<'_, '_> {
                 .edge("calls", &self.enclosing, &endpoint, "probable", span);
         }
     }
-}
 
-impl Calls<'_, '_> {
     /// Speculative `references` edges to the type a path names, as a struct
     /// or enum and as a trait: which one it is, and whether it is declared
     /// here at all rather than being `Vec` or `String`, only the graph knows.
     pub(super) fn type_reference(&mut self, path: &syn::Path, span: proc_macro2::Span) {
-        for (target, unconfirmed) in self.walk.resolve_paths(&self.container, path) {
+        for (target, unconfirmed) in self.walk.types.names.resolve_paths(&self.container, path) {
             self.type_target(path, &target, unconfirmed, span);
         }
     }
 
-    /// Emit the references [`Calls::type_reference`] makes to one target.
+    /// Emit the references [`Caller::type_reference`] makes to one target.
     pub(super) fn type_target(
         &mut self,
         path: &syn::Path,
@@ -137,7 +171,7 @@ impl Calls<'_, '_> {
         if unconfirmed
             && path.segments.len() == 1
             && is_prelude_name(&ident_name(&path.segments[0].ident))
-            && !self.walk.own_declarations.contains(target)
+            && !self.walk.types.names.own_declarations.contains(target)
         {
             return;
         }
@@ -176,20 +210,15 @@ impl Calls<'_, '_> {
     /// A function named as a value (`map(Self::helper)`, `.or_else(fallback)`),
     /// which no call expression marks. A bare name is usually a local binding,
     /// so an unconfirmed one counts only when this file declares a function
-    /// by that name, the same deferral an unqualified call gets.
+    /// by that name, the same deferral an unqualified call gets. The caller
+    /// leaves out a name the body binds.
     pub(super) fn value_reference(&mut self, path: &syn::Path, span: proc_macro2::Span) {
-        if path
-            .get_ident()
-            .is_some_and(|name| self.locals.contains(&ident_name(name)))
-        {
-            return;
-        }
-        for (target, unconfirmed) in self.walk.resolve_paths(&self.container, path) {
+        for (target, unconfirmed) in self.walk.types.names.resolve_paths(&self.container, path) {
             self.value_target(path, &target, unconfirmed, span);
         }
     }
 
-    /// Emit the references [`Calls::value_reference`] makes to one target.
+    /// Emit the references [`Caller::value_reference`] makes to one target.
     pub(super) fn value_target(
         &mut self,
         path: &syn::Path,
@@ -262,31 +291,6 @@ impl Calls<'_, '_> {
         }
     }
 
-    /// What a clap `#[arg(...)]`, `#[command(...)]` or `#[clap(...)]`
-    /// attribute names in code rather than in a string: `value_parser = f`
-    /// references the function clap calls to parse the value, and any other
-    /// `key = expr` that is not a literal (`default_value_t = default()`) is
-    /// walked as the expression it is.
-    pub(super) fn clap_references(&mut self, attrs: &[syn::Attribute]) {
-        for attr in attrs {
-            if !["arg", "command", "clap"]
-                .iter()
-                .any(|name| attr.path().is_ident(name))
-            {
-                continue;
-            }
-            for (key, value) in clap_values(attr) {
-                match &value {
-                    syn::Expr::Lit(_) => {}
-                    syn::Expr::Path(path) if key == "value_parser" && path.qself.is_none() => {
-                        self.function_reference(&path.path, attr.span());
-                    }
-                    _ => self.visit_expr(&value),
-                }
-            }
-        }
-    }
-
     /// The module an inline path reaches, imported as a `use` of it would be:
     /// `grep::cli::CommandReaderBuilder::new()` written without a `use` line
     /// depends on `grep_cli` just as `use grep::cli::CommandReaderBuilder;`
@@ -312,10 +316,18 @@ impl Calls<'_, '_> {
         if module.segments.is_empty() {
             return;
         }
-        for (target, unconfirmed) in self.walk.resolve_paths(&self.container, &module) {
-            if !unconfirmed && target != self.walk.module && target != self.container {
-                let source = reference("module", &self.walk.module);
-                self.walk.import(&source, &target, span);
+        for (target, unconfirmed) in self
+            .walk
+            .types
+            .names
+            .resolve_paths(&self.container, &module)
+        {
+            if !unconfirmed
+                && target != self.walk.types.names.project.module
+                && target != self.container
+            {
+                let source = reference("module", &self.walk.types.names.project.module);
+                import(self.walk.facts, &source, &target, span);
             }
         }
     }
@@ -325,7 +337,7 @@ impl Calls<'_, '_> {
     /// (`TerminalModes::is_default`): an uppercase segment may still be a
     /// module, so both are offered and the declaration picks.
     pub(super) fn function_reference(&mut self, path: &syn::Path, span: proc_macro2::Span) {
-        for (target, _) in self.walk.resolve_paths(&self.container, path) {
+        for (target, _) in self.walk.types.names.resolve_paths(&self.container, path) {
             let kinds: &[&str] = match call_kind(&target) {
                 "method" => &["function", "method"],
                 _ => &["function"],
@@ -481,7 +493,7 @@ pub(super) fn serde_function_paths(attr: &syn::Attribute) -> Vec<(syn::Path, boo
 
 /// The `key = expr` pairs of a clap attribute, in order; what precedes a
 /// part that does not parse still counts.
-fn clap_values(attr: &syn::Attribute) -> Vec<(String, syn::Expr)> {
+pub(super) fn clap_values(attr: &syn::Attribute) -> Vec<(String, syn::Expr)> {
     let mut values = Vec::new();
     let _ = attr.parse_nested_meta(|meta| {
         if meta.input.peek(syn::Token![=]) {

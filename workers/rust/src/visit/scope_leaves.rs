@@ -3,10 +3,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::state::Walk;
+use super::project::Project;
 use crate::resolve::{is_root, UseLeaf};
 
-impl Walk<'_> {
+impl Project<'_> {
     /// Where each `use` leaf of one scope (a module's items, or a block's)
     /// imports from, given with whether its path is unrooted.
     ///

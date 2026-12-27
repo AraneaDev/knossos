@@ -170,7 +170,7 @@ fn collect_item_paths<'a>(
                 // aliases, which this collector does not have.
                 // A trait impl for a primitive or prelude type
                 // (`impl Shout for str`) declares its methods on a block of
-                // its own, not on a type of this module (see `Walk::walk_impl`).
+                // its own, not on a type of this module (see `ImplBlock::target`).
                 let foreign = |name: &str| node.trait_.is_some() && is_standard_type(name);
                 if let Some(name) = impl_target_name(&node.self_ty).filter(|name| !foreign(name)) {
                     let owner = format!("{module}::{name}");
