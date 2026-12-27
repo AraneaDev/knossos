@@ -346,6 +346,10 @@ TEXT;
   knossos enricher add <name> [--timeout=N] [--env=NAME=VALUE]... [--kinds=a,b]
                        [--replace] [--db=FILE] [--json] -- <command> [args...]
   knossos enricher remove <name> [--db=FILE] [--json]
+  knossos config [path] [--set=KEY --value=VALUE | --unset=KEY] [--execute]
+                 [--expect=HASH] [--db=FILE] [--json]
+                (every setting of knossos.json with its value and what it does;
+                 --set and --unset show a change, and --execute writes it)
   knossos web [path] [--port=N] [--no-open] [--editor=<command>]
                 (the pane in a browser tab; runs until Ctrl-C, needs Node 24+)
 

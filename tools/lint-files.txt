@@ -117,6 +117,7 @@ php	src/Cli/Command/BundleCommand.php
 php	src/Cli/Command/ClaimCommand.php
 php	src/Cli/Command/CliCommandSet.php
 php	src/Cli/Command/ClientRepairCommand.php
+php	src/Cli/Command/ConfigCommand.php
 php	src/Cli/Command/EmitTransaction.php
 php	src/Cli/Command/EnricherCommand.php
 php	src/Cli/Command/HistoryCommand.php
@@ -142,10 +143,16 @@ php	src/Cli/Command/WebCommand.php
 php	src/Cli/DirectoryArgument.php
 php	src/Cli/ProjectDatabaseLocator.php
 php	src/Cli/ProjectReference.php
+php	src/Configuration/ConfigurationEditor.php
+php	src/Configuration/ConfigurationEntries.php
+php	src/Configuration/ConfigurationSetting.php
+php	src/Configuration/ConfigurationSettings.php
+php	src/Configuration/ConfigurationValues.php
 php	src/Configuration/EnricherDefinition.php
 php	src/Configuration/EnrichersFile.php
 php	src/Configuration/GodClassEntries.php
 php	src/Configuration/GodClassLimits.php
+php	src/Configuration/JsonDocument.php
 php	src/Configuration/ProjectConfiguration.php
 php	src/Configuration/ProjectConfigurationLoader.php
 php	src/Configuration/ProjectGate.php
@@ -836,6 +843,7 @@ php	tests/phpunit/Cli/CliOptionValueSplitTest.php
 php	tests/phpunit/Cli/CliTest.php
 php	tests/phpunit/Cli/CommandRouterTest.php
 php	tests/phpunit/Cli/CommandsTest.php
+php	tests/phpunit/Cli/ConfigCommandTest.php
 php	tests/phpunit/Cli/CoverageMergeTest.php
 php	tests/phpunit/Cli/CreationBriefCommandTest.php
 php	tests/phpunit/Cli/DependencyFanoutTest.php
@@ -886,9 +894,12 @@ php	tests/phpunit/Cli/TuiCommandTest.php
 php	tests/phpunit/Cli/WarmMetricsCommandTest.php
 php	tests/phpunit/Cli/WatchCommandTest.php
 php	tests/phpunit/Cli/WebCommandTest.php
+php	tests/phpunit/Configuration/ConfigurationEditorTest.php
+php	tests/phpunit/Configuration/ConfigurationSettingsTest.php
 php	tests/phpunit/Configuration/EnrichersFileTest.php
 php	tests/phpunit/Configuration/GodClassConfigurationTest.php
 php	tests/phpunit/Configuration/HistoryConfigurationTest.php
+php	tests/phpunit/Configuration/JsonDocumentTest.php
 php	tests/phpunit/Configuration/ProjectConfigurationBoundsTest.php
 php	tests/phpunit/Configuration/ProjectConfigurationLoaderTest.php
 php	tests/phpunit/Configuration/ProjectConfigurationSchemaAgreementTest.php

@@ -42,7 +42,7 @@ final class OperationKinds
             ],
             'administration' => [
                 ...self::PANE['administration'], 'help', '--help', '-h', 'usage', 'version', '--version',
-                'annotate-component', 'allow-root', 'claim', 'autostart', 'self-update', 'enricher',
+                'annotate-component', 'allow-root', 'claim', 'autostart', 'self-update', 'enricher', 'config',
                 'install-agent-plugin', 'doctor', 'repair-client', 'remove-project', 'move-project', 'export-notes', 'import-notes',
                 'cleanup-stale-scans', 'maintain-database',
             ],

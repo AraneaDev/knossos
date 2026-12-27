@@ -62,6 +62,8 @@ case "$SUBCOMMAND" in
     notes|note-adopt|note-move|note-check|note-confirm) LIMIT=${KNOSSOS_RUN_TIMEOUT:-15} ;;
     # Every note written to, or read from, the project's knossos-notes.json.
     notes-export|notes-import) LIMIT=${KNOSSOS_RUN_TIMEOUT:-30} ;;
+    # The Config tab: the settings of knossos.json, or one of them changed.
+    config) LIMIT=${KNOSSOS_RUN_TIMEOUT:-15} ;;
     allow-root) LIMIT=${KNOSSOS_RUN_TIMEOUT:-15} ;;
     # The folder Knossos was started in (roots file), and the per-project pane setting (its own small file).
     claim|autostart) LIMIT=${KNOSSOS_RUN_TIMEOUT:-15} ;;
@@ -358,6 +360,24 @@ if [ "$SUBCOMMAND" = notes-import ]; then
            case "$2" in --expect=*[!0-9a-f]*) refuse ;; --expect=*) [ "${#2}" -eq 73 ] || refuse ;; *) refuse ;; esac ;;
         *) refuse ;;
     esac
+fi
+# config takes nothing to list the settings, or one change: `--set=` a key
+# with its `--value=`, or `--unset=` a key, then always the hash of the file it
+# was decided on, and last `--execute` once the person confirmed it.
+if [ "$SUBCOMMAND" = config ] && [ "$#" -gt 0 ]; then
+    case "$1" in --set=*[!a-z0-9_.+]* | --set= | --unset=*[!a-z0-9_.+]* | --unset=) refuse ;; --set=* | --unset=*) ;; *) refuse ;; esac
+    is_text_line "$1" 120 || refuse
+    case "$1" in
+        --set=*)
+            [ "$#" -ge 3 ] && [ "$#" -le 4 ] || refuse
+            case "$2" in --value=*) is_text_line "$2" 8200 || refuse ;; *) refuse ;; esac
+            hash=$3 ;;
+        *)
+            [ "$#" -ge 2 ] && [ "$#" -le 3 ] || refuse
+            hash=$2 ;;
+    esac
+    case "$hash" in --expect=none) ;; --expect=*[!0-9a-f]*) refuse ;; --expect=*) [ "${#hash}" -eq 73 ] || refuse ;; *) refuse ;; esac
+    case "$1:$#" in --set=*:4) [ "$4" = --execute ] || refuse ;; --unset=*:3) [ "$3" = --execute ] || refuse ;; esac
 fi
 # scan takes nothing but the project: an option such as `--db=...` would point the write at another graph.
 if [ "$SUBCOMMAND" = scan ]; then
