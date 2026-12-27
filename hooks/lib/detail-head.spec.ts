@@ -6,7 +6,7 @@ import { rawText } from './__tests__/plain-text'
 import { rowWidth } from './rows'
 import { tierOf } from './table'
 import { cells } from './text'
-import { detailInput } from './views'
+import { detailArrangement, detailInput } from './views'
 
 const METHOD = { name: 'Checkout::capture', canonical: 'App\\Checkout::capture', kind: 'method', boundary: 'billing', place: 'src/Checkout.php:42', loc: null }
 const LINE = 'capture(order: App\\Order, retries?: int): ?App\\Receipt'
@@ -113,5 +113,12 @@ describe('the detail input', () => {
     expect(input(LINE).component?.signature).toBe(LINE)
     expect(input(null).component?.signature).toBeNull()
     expect(input().component?.signature).toBeNull()
+  })
+  it('keeps the plus of a count that stopped at its limit on the drawn card', () => {
+    const cut = answer()
+    const detail = { ...cut, component: { ...cut.component, used_by: { count: 100, truncated: true, names: [] } } }
+    const { left } = detailArrangement(detailInput({ name: 'App\\Checkout::capture', label: 'capture' }, { snapshot_id: 's1', name: 'App\\Checkout::capture', phase: 'done', detail }, '/w'), tierOf(120))
+    const hood = left.find(block => block.key === 'hood')!
+    expect(cardRows(hood.make(120, 5, undefined)!, 120, tierOf(120)).map(rawText).join('\n')).toContain('used by 100+ · uses 0')
   })
 })
