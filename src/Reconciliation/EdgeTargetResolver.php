@@ -134,6 +134,14 @@ final class EdgeTargetResolver
         return [$reference, $targetId];
     }
 
+    /** Whether the class of a `php:method:Type::name` reference, or a supertype or trait of it, declares a property `$name`. */
+    public function declaresProperty(string $methodReference): bool
+    {
+        [$class, $name] = array_pad(explode('::', $methodReference, 2), 2, '');
+
+        return $this->resolve(str_replace(':method:', ':property:', $class) . '::$' . $name, false)[1] !== null;
+    }
+
     /**
      * The spelling an external node for a reference is named by: the one the
      * case-insensitive keys chose, once any edge has needed them, else the

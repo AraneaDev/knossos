@@ -333,6 +333,10 @@ final readonly class GraphAssembler
                     continue;
                 }
                 [$reference, $targetId] = $targets->resolve($targetReference, $returned, ($edge->attributes['suffix'] ?? false) === true, $targetReference !== $edge->targetReference);
+                if ($targetId !== null && ($edge->attributes['accessor'] ?? false) === true && $targets->declaresProperty($edge->targetReference)) {
+                    // PHP asks the magic accessor only for a property the class does not declare.
+                    continue;
+                }
                 if ($targetId === null && $deferred) {
                     // A speculative reference the graph cannot confirm. Dropping
                     // it keeps an inference that did not pay off out of the
