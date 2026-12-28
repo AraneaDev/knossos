@@ -31,6 +31,8 @@ the call is written in:
   `($kind === null ? null : Readers::json($kind))?->read()`, which types its
   receiver from the other branch
 - `$x = $y` when `$y`'s type is known, which is probable
+- `$x = $this->reader ?? new Reader()` when both operands have the same class,
+  which is probable
 - variables destructured from a call whose docblock names an array shape:
   `[$a, $b] = $this->pair()` under `@return array{Graph, Record}`, or
   `['graph' => $g] = self::named()` under `@return array{graph: Graph}`, take

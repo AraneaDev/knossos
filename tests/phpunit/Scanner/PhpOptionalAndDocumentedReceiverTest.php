@@ -547,6 +547,44 @@ final class PhpOptionalAndDocumentedReceiverTest extends KnossosTestCase
         )));
     }
 
+    /**
+     * `$service = $this->service ?? new Service()` holds whichever operand is
+     * set, so the variable has a class exactly when both operands have that one.
+     */
+    public function testAVariableHoldingACoalescedValueOfOneClassIsTyped(): void
+    {
+        $scan = $this->scan(<<<'PHP'
+            <?php
+            namespace App;
+
+            final class Runner
+            {
+                public function __construct(private ?Service $service = null, private ?Other $other = null) {}
+
+                public function run($unknown): void
+                {
+                    $agreed = $this->service ?? new Service();
+                    $agreed->agreed();
+                    $copied = $agreed ?? new Service();
+                    $copied->copied();
+                    $disagreed = $this->other ?? new Service();
+                    $disagreed->disagreed();
+                    $left = $unknown ?? new Service();
+                    $left->unknownLeft();
+                    $right = $this->service ?? $unknown;
+                    $right->unknownRight();
+                }
+            }
+            PHP);
+
+        assertArrayContains(['calls', 'php:method:App\Runner::run', 'php:method:App\Service::agreed'], $scan['edges']);
+        assertArrayContains(['calls', 'php:method:App\Runner::run', 'php:method:App\Service::copied'], $scan['edges']);
+        $called = implode("\n", array_column($scan['edges'], 2));
+        foreach (['disagreed', 'unknownLeft', 'unknownRight'] as $method) {
+            self::assertStringNotContainsString('::' . $method, $called);
+        }
+    }
+
     /** @return array{edges: list<array{string, string, string}>, untyped: list<string>, speculative: list<string>, confidence: array<string, string>} */
     private function scan(string $source): array
     {
