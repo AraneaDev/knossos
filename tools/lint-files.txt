@@ -1488,6 +1488,7 @@ php	tests/phpunit/Scanner/PhpCommandDispatchFactsTest.php
 php	tests/phpunit/Scanner/PhpDocumentedClassTest.php
 php	tests/phpunit/Scanner/PhpFieldsTest.php
 php	tests/phpunit/Scanner/PhpForeachDestructuringTest.php
+php	tests/phpunit/Scanner/PhpHeldCallResultTest.php
 php	tests/phpunit/Scanner/PhpLivewireBladeTest.php
 php	tests/phpunit/Scanner/PhpMemberNamesTest.php
 php	tests/phpunit/Scanner/PhpOptionalAndDocumentedReceiverTest.php
@@ -1784,6 +1785,7 @@ php	workers/php/src/CallableReach.php
 php	workers/php/src/CollectedFacts.php
 php	workers/php/src/DeclarationFacts.php
 php	workers/php/src/DeclarationScope.php
+php	workers/php/src/DeclaredReturns.php
 php	workers/php/src/DocblockTypes.php
 php	workers/php/src/DocumentedClass.php
 php	workers/php/src/FactCollector.php

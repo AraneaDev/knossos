@@ -7,10 +7,8 @@ namespace KnossosPhpScanner;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
-use PhpParser\Node\NullableType;
 use PhpParser\Node\Scalar;
 use PhpParser\Node\Stmt;
-use PhpParser\NodeFinder;
 
 /**
  * Infers what a local variable holds from the code that binds it, so a later
@@ -22,116 +20,19 @@ use PhpParser\NodeFinder;
  * value is untracked. The class enclosing the code is passed to each entry
  * point, since `$this`, `self` and `parent` are read against it.
  *
- * The return types it reads are this file's own, indexed before the traversal
- * because a method is routinely called above its own declaration.
+ * The return types it reads are this file's own, which {@see DeclaredReturns}
+ * indexes before the traversal, because a method is routinely called above its
+ * own declaration.
  */
 final class ReceiverTypeInference
 {
     use ResolvesClassName;
 
-    /**
-     * Declared return types of the methods this file declares, keyed
-     * `Class::method` in lower case, since PHP reads both names so.
-     *
-     * Collected up front because a method is routinely called above its own
-     * declaration, and a single-pass visitor would not have read the signature
-     * yet when it reaches the call.
-     *
-     * @var array<string, string>
-     */
-    private array $returnTypes = [];
-
-    /**
-     * What the closure a method returns yields when it is called, keyed as
-     * {@see self::$returnTypes} is, for a method whose docblock declares
-     * `@return \Closure(): X`. The native type says only `\Closure`.
-     *
-     * @var array<string, DocumentedClass>
-     */
-    private array $closureReturns = [];
-
-    /**
-     * The class each element of the list a method returns is, keyed as
-     * {@see self::$returnTypes} is, for a method whose docblock declares
-     * `@return list<X>`. The native type says only `array`.
-     *
-     * @var array<string, DocumentedClass>
-     */
-    private array $elementReturns = [];
-
-    /** @var array<string, true> The methods of {@see self::$returnTypes} declared to return `?X`. */
-    private array $nullableReturns = [];
-
-    /** The variables a destructuring of a documented return shape binds. */
-    private readonly ShapeReturns $shapes;
-
     public function __construct(
         private readonly VariableTypeScope $variables,
-        private readonly DocblockTypes $docblocks,
-    ) {
-        $this->shapes = new ShapeReturns($variables, $docblocks);
-    }
-
-    /**
-     * Index what the closures returned by one namespace block's methods yield,
-     * and what the lists they return hold, as their docblocks declare it, read
-     * through that block's imports.
-     *
-     * @param array<\PhpParser\Node> $statements
-     */
-    public function readClosureReturns(int $scope, string $namespace, array $statements): void
-    {
-        foreach ((new NodeFinder())->findInstanceOf($statements, Stmt\ClassLike::class) as $class) {
-            $className = $class->namespacedName?->toString();
-            $classTemplates = DocblockTypes::templates($class->getDocComment()?->getText() ?? '');
-            foreach ($className === null ? [] : $class->getMethods() as $method) {
-                $docComment = $method->getDocComment()?->getText() ?? '';
-                $templates = [...$classTemplates, ...DocblockTypes::templates($docComment)];
-                $key = strtolower($className . '::' . $method->name->toString());
-                $yielded = DocblockTypes::documentedClosureResult($docComment);
-                $resolved = $yielded === null ? null : $this->docblocks->documentedClass($yielded, $scope, $namespace, $className, $templates);
-                if ($resolved !== null) {
-                    $this->closureReturns[$key] = $resolved;
-                }
-                $returned = DocblockTypes::documentedReturn($docComment);
-                $element = $returned === null ? null : DocblockTypes::elementType($returned);
-                $elementClass = $element === null ? null : $this->docblocks->documentedClass($element, $scope, $namespace, $className, $templates);
-                if ($elementClass !== null) {
-                    $this->elementReturns[$key] = $elementClass;
-                }
-                $this->shapes->read($key, $returned, $scope, $namespace, $className, $templates);
-            }
-        }
-    }
-
-    /**
-     * Index the declared return types of the methods the file declares.
-     *
-     * @param array<\PhpParser\Node> $nodes
-     */
-    public function readReturnTypes(array $nodes): void
-    {
-        foreach ((new NodeFinder())->findInstanceOf($nodes, Stmt\ClassLike::class) as $class) {
-            $className = $class->namespacedName?->toString();
-            if ($className === null) {
-                // An anonymous class has no name to key its members by.
-                continue;
-            }
-            foreach ($class->getMethods() as $method) {
-                // Only one named type is usable: a union or an intersection names
-                // no one receiver. `?Reader` names Reader, as the reconciler reads it.
-                $type = OptionalValue::namedType($method->returnType);
-                if ($method->returnType instanceof NullableType) {
-                    $this->nullableReturns[strtolower($className . '::' . $method->name->toString())] = true;
-                }
-                if ($type !== null) {
-                    // `self` and `static` name the declaring class itself.
-                    $returned = $type->toString();
-                    $this->returnTypes[strtolower($className . '::' . $method->name->toString())] = in_array(strtolower($returned), ['self', 'static'], true) ? $className : $returned;
-                }
-            }
-        }
-    }
+        private readonly DeclaredReturns $returns,
+        private readonly ShapeReturns $shapes,
+    ) {}
 
     /**
      * Track `$x = new Foo` so later `$x->method()` calls can be attributed to Foo.
@@ -215,6 +116,13 @@ final class ReceiverTypeInference
 
             return;
         }
+        if ($node->expr instanceof Expr\BinaryOp\Coalesce) {
+            // `$x = $this->x ?? Type::make()`: the right operand is the fallback
+            // for when the left is unset, so the variable is read as the left one.
+            $this->assignment(new Expr\Assign($node->var, $node->expr->left), $class);
+
+            return;
+        }
         if ($this->propertyAssignment($node->var->name, $node->expr, $class)) {
             return;
         }
@@ -225,6 +133,14 @@ final class ReceiverTypeInference
             // member access on this variable can name it; the reconciler, which
             // sees every file, finishes the resolution.
             $this->variables->setReturnSource($node->var->name, $callee);
+
+            return;
+        }
+        $path = $this->propertyPath(OptionalValue::withoutNull($node->expr), $class);
+        if ($path !== null) {
+            // `$result = $context->jobs()->purge()`: a call on what another call
+            // returns, kept as the path the same receiver has inline.
+            $this->variables->setPropertySource($node->var->name, $path);
 
             return;
         }
@@ -251,9 +167,16 @@ final class ReceiverTypeInference
             ? $this->resolvedClassNameIn($node->expr->class, $class)
             : $this->returnedType($node->expr, $class);
         $held = $this->variables->type($node->var->name);
-        if ($assigned !== null && ($held === null || $held === $assigned) && $this->variables->returnSource($node->var->name) === null
-            && $this->variables->propertySource($node->var->name) === null) {
+        $unread = $this->variables->returnSource($node->var->name) === null && $this->variables->propertySource($node->var->name) === null;
+        if ($assigned !== null && ($held === null || $held === $assigned) && $unread) {
             $this->variables->set($node->var->name, $assigned, 'probable');
+
+            return;
+        }
+        $callee = $assigned === null && $held === null && $unread ? $this->calleeReference($node->expr, $class) : null;
+        if ($callee !== null) {
+            // `$x ??= Type::make()`: what another file declares that call returns.
+            $this->variables->setReturnSource($node->var->name, $callee);
 
             return;
         }
@@ -294,10 +217,7 @@ final class ReceiverTypeInference
         }
         $element = match (true) {
             $node->expr instanceof Expr\Variable && is_string($node->expr->name) => $this->variables->element($node->expr->name),
-            // A property of this class whose docblock names its element type.
-            $node->expr instanceof Expr\PropertyFetch && $node->expr->var instanceof Expr\Variable && $node->expr->var->name === 'this'
-                && $node->expr->name instanceof Identifier => $class['elements'][$node->expr->name->toString()] ?? null,
-            default => $this->returnedElementType($node->expr, $class),
+            default => self::propertyElementType($node->expr, $class) ?? $this->returnedElementType($node->expr, $class),
         };
         if ($element !== null) {
             // A parameter whose docblock names its element type, or a call to
@@ -340,7 +260,7 @@ final class ReceiverTypeInference
             // `(new Kernel())->server()`: the receiver is named inline.
             return $this->resolvedClassNameIn($expression->var->class, $class) . '::' . $expression->name->toString();
         }
-        if ($expression instanceof Expr\MethodCall && $expression->name instanceof Identifier) {
+        if (($expression instanceof Expr\MethodCall || $expression instanceof Expr\NullsafeMethodCall) && $expression->name instanceof Identifier) {
             // A call on a collaborator whose type is declared — an injected
             // property or a typed parameter. The collaborator's own declaration
             // is usually in another file, which is exactly the case this exists
@@ -365,9 +285,7 @@ final class ReceiverTypeInference
      */
     public function returnedType(Expr $expression, ?array $class): ?string
     {
-        $key = $this->calledMethodKey($expression, $class);
-
-        return $key === null ? null : ($this->returnTypes[$key] ?? null);
+        return $this->returns->type($this->calledMethodKey($expression, $class));
     }
 
     /**
@@ -378,7 +296,7 @@ final class ReceiverTypeInference
      */
     public function returnsNullable(Expr $expression, ?array $class): bool
     {
-        return isset($this->nullableReturns[$this->calledMethodKey($expression, $class) ?? '']);
+        return $this->returns->isNullable($this->calledMethodKey($expression, $class));
     }
 
     /**
@@ -435,7 +353,7 @@ final class ReceiverTypeInference
      * (`Type::m()`), or else a property path. `$this->services ?? Type::wire()`
      * holds its left operand whenever that is set, the right being the
      * fallback for when it is not, so it is read as the left one when that
-     * has a path.
+     * has a path. A variable that holds what a call returned is that call.
      *
      * @param array{name: string, parent: ?string, properties: array<string, string>}|null $class
      */
@@ -444,7 +362,8 @@ final class ReceiverTypeInference
         if ($expression instanceof Expr\BinaryOp\Coalesce) {
             return $this->valuePath($expression->left, $class) ?? $this->valuePath($expression->right, $class);
         }
-        $callee = $this->calleeReference($expression, $class);
+        $callee = $this->calleeReference($expression, $class)
+            ?? ($expression instanceof Expr\Variable && is_string($expression->name) ? $this->variables->returnSource($expression->name) : null);
         if ($callee !== null) {
             return $callee . '()';
         }
@@ -460,9 +379,7 @@ final class ReceiverTypeInference
      */
     private function returnedElementType(Expr $expression, ?array $class): ?DocumentedClass
     {
-        $key = $this->calledMethodKey($expression, $class);
-
-        return $key === null ? null : ($this->elementReturns[$key] ?? null);
+        return $this->returns->element($this->calledMethodKey($expression, $class));
     }
 
     /**
@@ -487,7 +404,18 @@ final class ReceiverTypeInference
             return $key ?? $this->variables->element($expression->var->name);
         }
 
-        return $this->returnedElementType($expression->var, $class);
+        return self::propertyElementType($expression->var, $class) ?? $this->returnedElementType($expression->var, $class);
+    }
+
+    /**
+     * The class each element of a property of this class is, as the property's docblock declares it.
+     *
+     * @param array{name: string, parent: ?string, properties: array<string, string>, elements?: array<string, DocumentedClass>}|null $class
+     */
+    private static function propertyElementType(Expr $expression, ?array $class): ?DocumentedClass
+    {
+        return $expression instanceof Expr\PropertyFetch && $expression->var instanceof Expr\Variable && $expression->var->name === 'this'
+            && $expression->name instanceof Identifier ? $class['elements'][$expression->name->toString()] ?? null : null;
     }
 
     /**
@@ -515,9 +443,7 @@ final class ReceiverTypeInference
         if (($expression instanceof Expr\Closure || $expression instanceof Expr\ArrowFunction) && $expression->returnType instanceof Name) {
             return new DocumentedClass($this->resolvedClassNameIn($expression->returnType, $class));
         }
-        $key = $this->calledMethodKey($expression, $class);
-
-        return $key === null ? null : ($this->closureReturns[$key] ?? null);
+        return $this->returns->closureResult($this->calledMethodKey($expression, $class));
     }
 
     /**

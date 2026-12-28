@@ -34,6 +34,9 @@ final class FactCollector extends NodeVisitorAbstract
     /** What each local variable in scope holds, as far as the code shows. */
     private readonly VariableTypeScope $variables;
 
+    /** What this file's own methods are declared to return. */
+    private readonly DeclaredReturns $returns;
+
     /** Infers those variables' classes from the code that binds them. */
     private readonly ReceiverTypeInference $receivers;
 
@@ -66,7 +69,9 @@ final class FactCollector extends NodeVisitorAbstract
         $this->scope = new DeclarationScope($this->facts);
         $this->docblocks = new DocblockTypes();
         $this->variables = new VariableTypeScope();
-        $this->receivers = new ReceiverTypeInference($this->variables, $this->docblocks);
+        $shapes = new ShapeReturns($this->variables, $this->docblocks);
+        $this->returns = new DeclaredReturns($this->docblocks, $shapes);
+        $this->receivers = new ReceiverTypeInference($this->variables, $this->returns, $shapes);
         [$this->eloquent, $this->launchArgv, $this->declarations, $this->properties, $this->references] = $this->createConcerns();
     }
 
@@ -93,9 +98,9 @@ final class FactCollector extends NodeVisitorAbstract
         }
         foreach ($scopes === [] ? [0 => $nodes] : $scopes as $scope => $statements) {
             $this->docblocks->readImports($scope, $statements);
-            $this->receivers->readClosureReturns($scope, $namespaces[$scope] ?? '', $statements);
+            $this->returns->readClosureReturns($scope, $namespaces[$scope] ?? '', $statements);
         }
-        $this->receivers->readReturnTypes($nodes);
+        $this->returns->readReturnTypes($nodes);
 
         return null;
     }
