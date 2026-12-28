@@ -63,7 +63,8 @@ final class PropertyAccessFacts
      * property, and it may be an Eloquent relation: `$line->product` runs
      * `Line::product()` through the model's magic accessor. Both edges are
      * speculative, so the reconciler keeps only the one whose target the class
-     * (or a supertype or trait of it) declares.
+     * (or a supertype or trait of it) declares. Where it declares both, PHP
+     * reads the property: `accessor` says to drop the method then.
      */
     private function propertyRead(Expr\PropertyFetch|Expr\NullsafePropertyFetch $node): void
     {
@@ -77,7 +78,7 @@ final class PropertyAccessFacts
                 : $this->variables->type($node->var->name);
         }
         if ($class !== null) {
-            $this->facts->addEdge('references', $this->scope->currentSource(), CollectedFacts::reference('method', $class . '::' . $node->name->toString()), $node, 'probable', ['speculative' => true]);
+            $this->facts->addEdge('references', $this->scope->currentSource(), CollectedFacts::reference('method', $class . '::' . $node->name->toString()), $node, 'probable', ['speculative' => true, 'accessor' => true]);
             $this->propertyReference($class, $node->name->toString(), $node);
 
             return;

@@ -1335,6 +1335,7 @@ php	tests/phpunit/Reconciliation/LaunchHelpersSharingTest.php
 php	tests/phpunit/Reconciliation/MaintenanceTest.php
 php	tests/phpunit/Reconciliation/MillisecondsTest.php
 php	tests/phpunit/Reconciliation/NodeReferenceIndexTest.php
+php	tests/phpunit/Reconciliation/PropertyReadTargetTest.php
 php	tests/phpunit/Reconciliation/ReconciliationExceptionTest.php
 php	tests/phpunit/Reconciliation/ReconciliationResultTest.php
 php	tests/phpunit/Reconciliation/ReconciliationTest.php
