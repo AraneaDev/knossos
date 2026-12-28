@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.7.0](https://github.com/AraneaDev/knossos/compare/v2.6.0...v2.7.0) (2026-12-28)
+
+
+### Features
+
+* say when to ask the graph, and type a variable assigned from ?? ([#670](https://github.com/AraneaDev/knossos/issues/670)) ([45313b3](https://github.com/AraneaDev/knossos/commit/45313b31996177357729111693ec749590970392))
+
 ## [2.6.0](https://github.com/AraneaDev/knossos/compare/v2.5.3...v2.6.0) (2026-12-27)
 
 
