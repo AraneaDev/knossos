@@ -23,7 +23,7 @@ use ReflectionClassConstant;
  */
 final class SessionBriefRendererBoundaryTest extends KnossosTestCase
 {
-    private const POINTER = 'Ask Knossos first who calls a method whose name other classes share (list_usages) and what breaks when something changes (impact_analysis). Use native search for plain text and names only one class has. Verify partial results in source. See the `knossos:graph` skill.';
+    private const POINTER = 'Ask Knossos first who calls an instance method whose name several classes define (list_usages) and what breaks when something changes (impact_analysis). Use native search alone for plain text, callers of a method declared static and names with one definition. Unsure which it is? Check the declaration, not the Class::method notation. Verify partial results in source. See the `knossos:graph` skill.';
 
     /** @return iterable<string, array{int|null, string}> */
     public static function ages(): iterable

@@ -163,7 +163,7 @@ Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`
 
 ## `list_usages`
 
-List every usage site of a symbol with file:line evidence: one row per occurrence. Use instead of grepping for callers; where impact_analysis gives the transitive set, this gives the exact call sites.
+List every usage site of a symbol with file:line evidence: one row per occurrence. Use for an instance method whose name several classes define: it tells them apart by type. For a method declared static or a name with one definition, grep is enough. Where impact_analysis gives the transitive set, this gives the exact call sites.
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
