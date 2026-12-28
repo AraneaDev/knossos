@@ -42,7 +42,7 @@ final readonly class SessionBriefRenderer
     ];
 
     /** Keep the native fallback visible even when the brief is truncated. */
-    public const POINTER = 'Use native search by default for direct calls, imports and simple lookups. For two-hop callers on a fresh index, consider list_usages. Verify partial results in source. See the `knossos:graph` skill.';
+    public const POINTER = 'Ask Knossos first who calls a method whose name other classes share (list_usages) and what breaks when something changes (impact_analysis). Use native search for plain text and names only one class has. Verify partial results in source. See the `knossos:graph` skill.';
 
     /**
      * The note rule, said where a session takes its instructions. Said only in
