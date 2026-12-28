@@ -1021,7 +1021,7 @@ final class CommandsTest extends \Knossos\Tests\Phpunit\KnossosTestCase
             );
             $cmd = new QueryCommand();
             // The command prints its summary; capturing it keeps the test run's own output clean.
-            $this->expectOutputRegex('/^Found 1 potential static dependant within depth 6\./');
+            $this->expectOutputRegex('/^Found 1 potential static dependant within depth 6: 1 in 1 file, and 0 in tests\./');
             assertSame(0, $cmd->run('impact-analysis', [$projectId, 'Fixture\\CheckoutService'], [], $context));
         } finally {
             $cleanup();

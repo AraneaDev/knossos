@@ -162,7 +162,7 @@ final class RepresentsTraversalTest extends KnossosTestCase
     private function dependants(string $symbol): array
     {
         $dependants = [];
-        foreach ($this->query()->impactAnalysis($this->projectId, $symbol)->data['dependants'] as $dependant) {
+        foreach ($this->query()->impactAnalysis($this->projectId, $symbol, byFile: false)->data['dependants'] as $dependant) {
             $dependants[$dependant['node']['canonical_name']] = $dependant;
         }
 

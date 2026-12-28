@@ -78,7 +78,7 @@ final class PropertyReachTest extends KnossosTestCase
     {
         [$pdo, $projectId, $root] = $this->holding();
         try {
-            $dependants = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Holder::$helper')->data['dependants'];
+            $dependants = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Holder::$helper', byFile: false)->data['dependants'];
             $byName = array_column(array_map(static fn(array $d): array => ['name' => $d['node']['canonical_name'], 'd' => $d], $dependants), 'd', 'name');
             assertSame('probable', $byName['App\\Tests\\HolderTest::testRuns']['path_confidence'] ?? null);
             // The class is passed through, never listed for its own property.
@@ -94,7 +94,7 @@ final class PropertyReachTest extends KnossosTestCase
         [$pdo, $projectId, $root] = $this->holding();
         try {
             $property = self::id($pdo, $projectId, 'App\\Holder::$helper');
-            $dependants = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Holder::$helper')->data['dependants'];
+            $dependants = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Holder::$helper', byFile: false)->data['dependants'];
             $byName = [];
             foreach ($dependants as $d) {
                 $byName[$d['node']['canonical_name']] = $d;

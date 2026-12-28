@@ -82,6 +82,7 @@ async function replay(call, project_id, name, version, self, strict) {
     const impact = await call(name + ":impact", "impact_analysis", {
         project_id,
         symbol: component.id,
+        by_file: false,
         ...profile,
     });
     const action = observations(impact).action;

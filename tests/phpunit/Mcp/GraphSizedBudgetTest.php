@@ -147,7 +147,7 @@ final class GraphSizedBudgetTest extends KnossosTestCase
             self::assertSame(1500, $bounds('dependency_cycles', ['timeout_ms' => 1500]));
             self::assertSame(60000, $bounds('dependency_cycles', ['timeout_ms' => 60000]));
             // A tool that accepts at most 5 s runs with that, not with the project's 42.
-            self::assertSame(5000, $bounds('impact_analysis', ['symbol' => 'App\\Checkout']));
+            self::assertSame(5000, $bounds('impact_analysis', ['symbol' => 'App\\Checkout', 'by_file' => false]));
         } finally {
             $this->removeTempTree($root);
         }

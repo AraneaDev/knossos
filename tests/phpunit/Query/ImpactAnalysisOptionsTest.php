@@ -38,7 +38,7 @@ final class ImpactAnalysisOptionsTest extends KnossosTestCase
     {
         [$pdo, , $projectId] = $this->paneAgreementGraph();
 
-        $rows = self::byName(ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Target')->data['dependants']);
+        $rows = self::byName(ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Target', byFile: false)->data['dependants']);
 
         assertSame('App\\Target::make', $rows['App\\StaticCaller']['via_member'] ?? null);
         assertSame(1, $rows['App\\StaticCaller']['distance']);
@@ -49,7 +49,7 @@ final class ImpactAnalysisOptionsTest extends KnossosTestCase
     {
         [$pdo, , $projectId] = $this->paneAgreementGraph();
 
-        $rows = self::byName(ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Target', seedMembers: false)->data['dependants']);
+        $rows = self::byName(ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Target', seedMembers: false, byFile: false)->data['dependants']);
 
         assertArrayNotHasKey('App\\StaticCaller', $rows);
         assertContains('App\\User', array_keys($rows));
@@ -65,8 +65,8 @@ final class ImpactAnalysisOptionsTest extends KnossosTestCase
             new ResultEnricher(new StalenessProbe($pdo), new NextStepPlanner()),
         );
 
-        $on = $tools->call('impact_analysis', ['project_id' => $projectId, 'symbol' => 'App\\Target']);
-        $off = $tools->call('impact_analysis', ['project_id' => $projectId, 'symbol' => 'App\\Target', 'seed_members' => false]);
+        $on = $tools->call('impact_analysis', ['project_id' => $projectId, 'symbol' => 'App\\Target', 'by_file' => false]);
+        $off = $tools->call('impact_analysis', ['project_id' => $projectId, 'symbol' => 'App\\Target', 'by_file' => false, 'seed_members' => false]);
 
         // A compact answer names each dependant by its component_legend key.
         assertContains('App\\StaticCaller', array_column($on->data['dependants'], 'node'));
@@ -82,7 +82,7 @@ final class ImpactAnalysisOptionsTest extends KnossosTestCase
     {
         [$pdo, , $projectId] = $this->paneAgreementGraph();
 
-        $rings = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Target', rings: true)->data['rings'];
+        $rings = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Target', rings: true, byFile: false)->data['rings'];
 
         assertSame([
             ['hop' => 1, 'count' => 3, 'tests' => 0, 'by_confidence' => ['certain' => 2, 'probable' => 1, 'possible' => 0]],
@@ -95,7 +95,7 @@ final class ImpactAnalysisOptionsTest extends KnossosTestCase
     {
         [$pdo, , $projectId] = $this->paneAgreementGraph();
 
-        $data = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Target')->data;
+        $data = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Target', byFile: false)->data;
 
         assertArrayNotHasKey('rings', $data);
         assertArrayNotHasKey('links', $data);
@@ -109,7 +109,7 @@ final class ImpactAnalysisOptionsTest extends KnossosTestCase
     {
         [$pdo, , $projectId] = $this->paneAgreementGraph();
 
-        $data = (new ImpactAnalysisQuery($pdo))->impactAnalysis($projectId, 'App\\Target', links: true)->data;
+        $data = (new ImpactAnalysisQuery($pdo))->impactAnalysis($projectId, 'App\\Target', links: true, byFile: false)->data;
         $names = [];
         foreach ($pdo->query('SELECT id, canonical_name FROM nodes')->fetchAll(\PDO::FETCH_NUM) as [$id, $name]) {
             $names[(string) $id] = (string) $name;
@@ -132,7 +132,7 @@ final class ImpactAnalysisOptionsTest extends KnossosTestCase
     {
         [$pdo, , $projectId] = $this->paneAgreementGraph();
 
-        $bounds = (new ImpactAnalysisQuery($pdo))->impactAnalysis($projectId, 'App\\Target', 6, 1500, timeoutMs: 2000)->data['bounds'];
+        $bounds = (new ImpactAnalysisQuery($pdo))->impactAnalysis($projectId, 'App\\Target', 6, 1500, timeoutMs: 2000, byFile: false)->data['bounds'];
 
         assertSame([1500, 2000], [$bounds['limit'], $bounds['timeout_ms']]);
     }
@@ -142,7 +142,7 @@ final class ImpactAnalysisOptionsTest extends KnossosTestCase
         [$pdo, , $projectId] = $this->paneAgreementGraph();
 
         $this->expectException(InvalidArgumentException::class);
-        (new ImpactAnalysisQuery($pdo))->impactAnalysis($projectId, 'App\\Target', 6, ImpactAnalysisQuery::MAX_LIMIT + 1);
+        (new ImpactAnalysisQuery($pdo))->impactAnalysis($projectId, 'App\\Target', 6, ImpactAnalysisQuery::MAX_LIMIT + 1, byFile: false);
     }
 
     /**
@@ -169,8 +169,8 @@ final class ImpactAnalysisOptionsTest extends KnossosTestCase
             $projectId = (new ProjectScanService($pdo, self::repositoryRoot(), [$root]))->scan($root)->projectId;
             $query = new ImpactAnalysisQuery($pdo);
 
-            $lifted = self::byName($query->impactAnalysis($projectId, 'Database\\Factories\\OrderFactory')->data['dependants']);
-            $plain = self::byName($query->impactAnalysis($projectId, 'Database\\Factories\\OrderFactory', frameworkHooks: false)->data['dependants']);
+            $lifted = self::byName($query->impactAnalysis($projectId, 'Database\\Factories\\OrderFactory', byFile: false)->data['dependants']);
+            $plain = self::byName($query->impactAnalysis($projectId, 'Database\\Factories\\OrderFactory', frameworkHooks: false, byFile: false)->data['dependants']);
 
             assertContains('App\\Models\\Order::newFactory', array_keys($plain));
             assertNotContains('App\\Services\\Checkout::pay', array_keys($plain));
@@ -191,7 +191,7 @@ final class ImpactAnalysisOptionsTest extends KnossosTestCase
         $pdo->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [QueryCountingStatement::class, []]);
         QueryCountingStatement::reset();
 
-        (new ImpactAnalysisQuery($pdo))->impactAnalysis($projectId, 'App\\Target');
+        (new ImpactAnalysisQuery($pdo))->impactAnalysis($projectId, 'App\\Target', byFile: false);
 
         assertSame(0, QueryCountingStatement::count("e.kind = 'contains' AND n.kind = 'method'"));
     }
@@ -205,7 +205,7 @@ final class ImpactAnalysisOptionsTest extends KnossosTestCase
     {
         [$pdo, $projectId, $root] = $this->scanRustVisitors('let _ = crate::calls::Calls::new();');
         try {
-            $rows = self::byName((new ImpactAnalysisQuery($pdo))->impactAnalysis($projectId, 'crate::helper::helper')->data['dependants']);
+            $rows = self::byName((new ImpactAnalysisQuery($pdo))->impactAnalysis($projectId, 'crate::helper::helper', byFile: false)->data['dependants']);
 
             assertContains('crate::calls::Calls::<impl Visit<\'_>>::visit_expr_call', array_keys($rows));
             assertContains('crate::calls::Calls', array_keys($rows));
@@ -228,8 +228,8 @@ final class ImpactAnalysisOptionsTest extends KnossosTestCase
         try {
             $query = new ImpactAnalysisQuery($pdo);
             $hook = 'crate::calls::Calls::<impl Visit<\'_>>::visit_expr_call';
-            $withCalls = array_keys(self::byName($query->impactAnalysis($projectId, $hook, edgeKinds: ['calls', 'references'])->data['dependants']));
-            $withoutCalls = array_keys(self::byName($query->impactAnalysis($projectId, $hook, edgeKinds: ['references'])->data['dependants']));
+            $withCalls = array_keys(self::byName($query->impactAnalysis($projectId, $hook, edgeKinds: ['calls', 'references'], byFile: false)->data['dependants']));
+            $withoutCalls = array_keys(self::byName($query->impactAnalysis($projectId, $hook, edgeKinds: ['references'], byFile: false)->data['dependants']));
 
             assertContains('crate::calls::Calls', $withCalls);
             assertNotContains('crate::calls::Calls', $withoutCalls);
@@ -247,7 +247,7 @@ final class ImpactAnalysisOptionsTest extends KnossosTestCase
     {
         [$pdo, $projectId, $root] = $this->scanRustVisitors('let _ = crate::other::Other::new();');
         try {
-            $names = array_keys(self::byName((new ImpactAnalysisQuery($pdo))->impactAnalysis($projectId, 'crate::helper::helper')->data['dependants']));
+            $names = array_keys(self::byName((new ImpactAnalysisQuery($pdo))->impactAnalysis($projectId, 'crate::helper::helper', byFile: false)->data['dependants']));
 
             assertContains('crate::calls::Calls', $names);
             assertNotContains('crate::other::Other', $names);

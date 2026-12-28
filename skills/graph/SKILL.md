@@ -8,7 +8,9 @@ description: Use Knossos to find who calls an instance method whose name several
 Knossos maps PHP, Python, JavaScript, TypeScript and Rust with file and line
 evidence. Start with the graph when the question is who calls an instance method
 whose name several classes define (`list_usages`), what breaks if something
-changes, or who calls the callers (`impact_analysis`). Use native search alone
+changes, or who calls the callers (`impact_analysis`). One `impact_analysis` with
+`max_depth` set to the levels asked for names every caller per file, so do not
+walk the levels yourself. Use native search alone
 for plain text, config, callers of a method declared static and callers of a name
 with one definition. Skip discovery and a second check with the graph for those
 tasks. `Class::method` in a question is only notation, so check the declaration

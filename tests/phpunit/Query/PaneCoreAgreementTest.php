@@ -43,7 +43,7 @@ final class PaneCoreAgreementTest extends KnossosTestCase
             sort($fromRings[$ring['hop']]);
         }
 
-        $impact = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Target', 6, 1500, timeoutMs: 2000)->data;
+        $impact = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Target', 6, 1500, timeoutMs: 2000, byFile: false)->data;
         $tests = self::idsOfTests($pdo);
         $fromImpact = [1 => [], 2 => [], 3 => []];
         foreach ($impact['dependants'] as $row) {

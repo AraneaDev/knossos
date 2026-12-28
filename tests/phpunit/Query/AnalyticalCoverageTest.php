@@ -79,7 +79,7 @@ final class AnalyticalCoverageTest extends KnossosTestCase
         $services = QueryServices::wire($pdo);
         $result = match ($name) {
             'explainFlow' => $services->flowQueries->explainFlow($project, $symbol, 'InvoiceService'),
-            'impactAnalysis' => $services->impactQueries->impactAnalysis($project, $symbol),
+            'impactAnalysis' => $services->impactQueries->impactAnalysis($project, $symbol, byFile: false),
             'dependencyCycles' => $services->cycleQueries->dependencyCycles($project, maxNodes: $resolved ? 10 : 1),
             default => $services->componentQueries->$name($project, $symbol),
         };
@@ -318,18 +318,18 @@ final class AnalyticalCoverageTest extends KnossosTestCase
             $services->componentQueries->inspectComponent($project, 'Ledger'),
             $services->componentQueries->listUsages($project, 'Ledger'),
             $services->flowQueries->explainFlow($project, 'Ledger', 'Checkout'),
-            $services->impactQueries->impactAnalysis($project, 'Ledger'),
+            $services->impactQueries->impactAnalysis($project, 'Ledger', byFile: false),
         ] as $result) {
             self::assertSame(['ambiguous_target'], $result->answer?->reasons);
         }
         $listing = $services->componentQueries->findComponent($project, 'Ledger', 1);
         self::assertTrue($listing->data['ambiguous']);
         self::assertSame('complete', $listing->answer?->state);
-        $walk = $services->impactQueries->impactAnalysis($project, 'Checkout', limit: 1);
+        $walk = $services->impactQueries->impactAnalysis($project, 'Checkout', limit: 1, byFile: false);
         self::assertSame('partial', $walk->answer?->state);
         self::assertSame(['result_limit'], $walk->answer->reasons);
         self::assertSame(['found' => 2, 'shown' => 1, 'more' => true], $walk->presentation['dependants']);
-        $horizon = $services->impactQueries->impactAnalysis($project, 'InvoiceService', maxDepth: 1);
+        $horizon = $services->impactQueries->impactAnalysis($project, 'InvoiceService', maxDepth: 1, byFile: false);
         self::assertSame(['depth_horizon'], $horizon->answer?->reasons);
         self::assertFalse($horizon->presentation['dependants']['more']);
     }

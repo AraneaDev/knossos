@@ -45,7 +45,7 @@ final class AnnotationSurfacingTest extends KnossosTestCase
     public function testImpactFlowFindFileAndInspectCarryTheNotesTheyName(): void
     {
         [$queries, $project] = $this->annotated();
-        assertSame(['user App\\Checkout', 'model App\\InvoiceService'], self::noted($queries->impactAnalysis($project, 'App\\InvoiceService')->data));
+        assertSame(['user App\\Checkout', 'model App\\InvoiceService'], self::noted($queries->impactAnalysis($project, 'App\\InvoiceService', byFile: false)->data));
         assertSame(['user App\\Checkout', 'model App\\InvoiceService'], self::noted($queries->explainFlow($project, 'App\\Checkout', 'App\\InvoiceService')->data));
         assertSame(['model App\\InvoiceService'], self::noted($queries->findComponent($project, 'InvoiceService')->data));
         // Inspecting Checkout names InvoiceService as what it calls, so its note comes along too.

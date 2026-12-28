@@ -78,7 +78,7 @@ final class PythonFrameworksTest extends KnossosTestCase
     {
         [$pdo, $projectId, $root] = $this->scanTempFixture('python-drf');
         try {
-            $dependants = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'app.actions.archive')->data['dependants'];
+            $dependants = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'app.actions.archive', byFile: false)->data['dependants'];
             $names = array_map(static fn(array $row): string => $row['node']['canonical_name'], $dependants);
 
             assertArrayContains('app.serializers.BulkSerializer::validate_method', $names);

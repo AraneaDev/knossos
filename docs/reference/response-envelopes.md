@@ -111,6 +111,14 @@ The minimal and standard profiles compress repeated data. Minimal inspection als
   has no legend entry, and a legend entry leaves out scanner ids and class members.
   `detailed` also uses this form for `list_usages` and `impact_analysis`. `full`
   keeps every field.
+- **Callers by file.** `impact_analysis` groups its dependants by default, in every
+  profile. `data.callers` has one row per file outside the tests, whose `callers`
+  map `name:line` to the distance. A label adds the edge kind or confidence when
+  it is not a certain call. `data.test_callers` counts the tests and names the
+  nearest files. The walk finishes the requested depth, so `limit` does not
+  apply, and `more_beyond_max_depth` says that dependants exist further out
+  without making the answer partial. `by_file: false` returns `data.dependants`,
+  one row per dependant with its edge.
 - **Boundary legend.** The same treatment for repeated boundary objects, into
   `data.boundary_legend`. Ids that _are_ tool inputs (`boundary_…`, snapshot
   ids) are preserved wherever they are the answer.

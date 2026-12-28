@@ -66,7 +66,7 @@ final readonly class ChangeImpactQueryService extends AbstractArchitectureQueryS
         $project = $this->project($projectId);
         $paths = [];
         $walk = $this->budget === null ? new ImpactAnalysisQuery($this->pdo, $this->clock, $budget) : $this->impactQueries;
-        $impact = $walk->impactAnalysis($projectId, $symbol, $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, paths: $paths);
+        $impact = $walk->impactAnalysis($projectId, $symbol, $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, paths: $paths, byFile: false);
         $target = $impact->data['target'] ?? null;
         if (!is_array($target)) {
             $unmatched = ($impact->data['candidates'] ?? null) === [];

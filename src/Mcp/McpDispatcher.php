@@ -42,7 +42,7 @@ final class McpDispatcher
     private const INSTRUCTIONS = <<<'TEXT'
         Knossos maps PHP, Python, JavaScript, TypeScript and Rust. It has already indexed who calls, uses and depends on what, with file and line evidence. Start with Knossos for these questions, instead of a series of greps:
         - Who calls an instance method whose name several classes define, such as get, run or handle: list_usages returns the call sites, already told apart by type.
-        - What breaks if this changes, or callers of callers: impact_analysis, with max_depth set to the levels asked for.
+        - What breaks if this changes, or callers of callers: one impact_analysis, with max_depth set to the levels asked for, names every caller per file. When answer.state is complete, do not repeat it level by level.
         - Plan a new file: creation_brief or suggest_location.
         - Trace a request or bug: find_component and explain_flow.
         - Review changes before pushing: review_diff or changed_files_impact.

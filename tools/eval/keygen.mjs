@@ -220,6 +220,7 @@ async function main(args) {
             workspace,
             values.query ?? task.subject,
             "--limit=100",
+            ...(command === "impact-analysis" ? ["--by-file=false"] : []),
             "--json",
         ],
         { env: await evalEnv(paths, { base: s.env }), maxBuffer: 1 << 26 },

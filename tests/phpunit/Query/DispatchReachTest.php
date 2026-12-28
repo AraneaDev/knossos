@@ -83,7 +83,7 @@ final class DispatchReachTest extends KnossosTestCase
     {
         [$pdo, $projectId, $root] = $this->overriding();
         try {
-            $impact = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Helper::shine')->data['dependants'];
+            $impact = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Helper::shine', byFile: false)->data['dependants'];
             $distances = array_column(array_map(static fn(array $d): array => ['name' => $d['node']['canonical_name'], 'distance' => $d['distance']], $impact), 'distance', 'name');
             assertSame(2, $distances['App\\Base::read'] ?? null);
             $listed = [];
@@ -166,7 +166,7 @@ final class DispatchReachTest extends KnossosTestCase
         [$pdo, $projectId, $root] = $this->dispatching();
         try {
             $queries = ArchitectureQueryService::forDatabase($pdo);
-            $fromRead = $queries->impactAnalysis($projectId, 'App\\Fancy::read')->data['dependants'];
+            $fromRead = $queries->impactAnalysis($projectId, 'App\\Fancy::read', byFile: false)->data['dependants'];
             $byName = array_column(array_map(static fn(array $d): array => ['name' => $d['node']['canonical_name'], 'd' => $d], $fromRead), 'd', 'name');
             assertSame(1, $byName['App\\Uses::run']['distance'] ?? null);
             // The hop names the edge it went by: the call into the interface's method.
@@ -174,7 +174,7 @@ final class DispatchReachTest extends KnossosTestCase
             // Which implementation runs is a guess: the hop is probable at best, whatever the call's own confidence.
             assertSame('probable', $byName['App\\Uses::run']['path_confidence']);
             assertNotContains('App\\Reads::read', array_keys($byName));
-            $fromHelper = $queries->impactAnalysis($projectId, 'App\\Helper::shine')->data['dependants'];
+            $fromHelper = $queries->impactAnalysis($projectId, 'App\\Helper::shine', byFile: false)->data['dependants'];
             $distances = array_column(array_map(static fn(array $d): array => ['name' => $d['node']['canonical_name'], 'distance' => $d['distance']], $fromHelper), 'distance', 'name');
             assertSame(2, $distances['App\\Uses::run'] ?? null);
         } finally {
@@ -287,7 +287,7 @@ final class DispatchReachTest extends KnossosTestCase
             'src/Core/Caller.php' => "final class Caller\n{\n    public function run(Factory \$factory): string\n    {\n        return \$factory->make()->shine();\n    }\n}",
         ]);
         try {
-            $dependants = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Helper')->data['dependants'];
+            $dependants = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Helper', byFile: false)->data['dependants'];
             $byName = array_column(array_map(static fn(array $d): array => ['name' => $d['node']['canonical_name'], 'd' => $d], $dependants), 'd', 'name');
             assertSame(1, $byName['App\\Caller::run']['distance'] ?? null);
             assertSame('App\\Helper::shine', $byName['App\\Caller::run']['via_member'] ?? null);
