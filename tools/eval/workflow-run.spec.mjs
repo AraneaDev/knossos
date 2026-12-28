@@ -1,7 +1,7 @@
 import { it, expect } from "vitest";
 import { verdict, exitCode, trials } from "./workflow-run.mjs";
 
-const original = "dc88ad0520c4c4a68ec74a63c42d58805d0d3d14";
+const original = "11bacc455ede70be91137dd6ccd304dbf4def2d9";
 const target = "App\\Price::cost";
 const suggestion = {
     caseId: target + ":suggested",

@@ -14,7 +14,7 @@
     "bulk-history": "58832d083a0881e23c39984b2027186b003039cdf63225d92b24e24c48fb4159"
   },
   "expectedFailures": {
-    "dc88ad0520c4c4a68ec74a63c42d58805d0d3d14": {
+    "11bacc455ede70be91137dd6ccd304dbf4def2d9": {
       "fan-in": ["deadline", "unresolved"],
       "bulk-history": ["deadline", "unresolved"],
       "trace": ["deadline", "unresolved", "App\\Price::cost:suggested"],

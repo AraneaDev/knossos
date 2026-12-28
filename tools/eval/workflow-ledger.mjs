@@ -11,7 +11,7 @@ const workflow = JSON.parse(
     await readFile(new URL("../../benchmarks/workflows.json", import.meta.url)),
 );
 
-export const ORIGINAL = "dc88ad0520c4c4a68ec74a63c42d58805d0d3d14";
+export const ORIGINAL = "11bacc455ede70be91137dd6ccd304dbf4def2d9";
 
 export function trialPlan(stage, models, candidate = null) {
     if (!["baseline", "candidate"].includes(stage))

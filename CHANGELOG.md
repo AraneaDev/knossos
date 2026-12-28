@@ -5,120 +5,120 @@
 
 ### Fixes
 
-* keep answers whole and leave simple lookups to native search ([#672](https://github.com/AraneaDev/knossos/issues/672)) ([30f7c87](https://github.com/AraneaDev/knossos/commit/30f7c87d731102a9a613cfea4210fb4505287684))
-* type PHP variables that hold a fallback or a call result ([#674](https://github.com/AraneaDev/knossos/issues/674)) ([98edd31](https://github.com/AraneaDev/knossos/commit/98edd31ad285f7b7cf514cb29dba8420f76c15a3))
+* keep answers whole and leave simple lookups to native search ([#672](https://github.com/AraneaDev/knossos/issues/672)) ([936257d](https://github.com/AraneaDev/knossos/commit/936257d3d05a9e73b4346004e8efc683364e0798))
+* type PHP variables that hold a fallback or a call result ([#674](https://github.com/AraneaDev/knossos/issues/674)) ([863694b](https://github.com/AraneaDev/knossos/commit/863694bb7fea88433ed51406fb8ab93c0df0b86e))
 
 ## [2.7.0](https://github.com/AraneaDev/knossos/compare/v2.6.0...v2.7.0) (2026-12-28)
 
 
 ### Features
 
-* say when to ask the graph, and type a variable assigned from ?? ([#670](https://github.com/AraneaDev/knossos/issues/670)) ([45313b3](https://github.com/AraneaDev/knossos/commit/45313b31996177357729111693ec749590970392))
+* say when to ask the graph, and type a variable assigned from ?? ([#670](https://github.com/AraneaDev/knossos/issues/670)) ([449becd](https://github.com/AraneaDev/knossos/commit/449becd477d34c814ae650eae7adafebe7fb8403))
 
 ## [2.6.0](https://github.com/AraneaDev/knossos/compare/v2.5.3...v2.6.0) (2026-12-27)
 
 
 ### Features
 
-* a Config tab and command to see and change a project's settings ([#668](https://github.com/AraneaDev/knossos/issues/668)) ([5f634ce](https://github.com/AraneaDev/knossos/commit/5f634ce10bc9a3ef2914f0734ee52319cc08b6b5))
+* a Config tab and command to see and change a project's settings ([#668](https://github.com/AraneaDev/knossos/issues/668)) ([2d21f60](https://github.com/AraneaDev/knossos/commit/2d21f6057103c5f802a7eec1c43747e65df53205))
 
 
 ### Fixes
 
-* **rust-worker:** end a re-export that a glob keeps leading back to ([#666](https://github.com/AraneaDev/knossos/issues/666)) ([c3d9e8f](https://github.com/AraneaDev/knossos/commit/c3d9e8ff3f09ffa51f657760d62468716eb3fc4f))
+* **rust-worker:** end a re-export that a glob keeps leading back to ([#666](https://github.com/AraneaDev/knossos/issues/666)) ([7fe560c](https://github.com/AraneaDev/knossos/commit/7fe560cbbc964bc9b4575954f027e53de55034c5))
 
 
 ### Refactoring
 
-* **rust-worker:** split the three largest types ([#665](https://github.com/AraneaDev/knossos/issues/665)) ([f1d7a53](https://github.com/AraneaDev/knossos/commit/f1d7a536ff214ae88e2d555a50bdc8590e09ce93))
+* **rust-worker:** split the three largest types ([#665](https://github.com/AraneaDev/knossos/issues/665)) ([1fb8cdb](https://github.com/AraneaDev/knossos/commit/1fb8cdb5e5e83aee67fe560b86997cc84657354b))
 
 ## [2.5.3](https://github.com/AraneaDev/knossos/compare/v2.5.2...v2.5.3) (2026-12-27)
 
 
 ### Fixes
 
-* correct the pane's counts and wording, and hint at a mistyped command ([#663](https://github.com/AraneaDev/knossos/issues/663)) ([24bd426](https://github.com/AraneaDev/knossos/commit/24bd4260215332348218d854ae9d0e95140f9674))
+* correct the pane's counts and wording, and hint at a mistyped command ([#663](https://github.com/AraneaDev/knossos/issues/663)) ([7714872](https://github.com/AraneaDev/knossos/commit/77148723dcebd7859156340edd4127cd371a40a5))
 
 ## [2.5.2](https://github.com/AraneaDev/knossos/compare/v2.5.1...v2.5.2) (2026-12-27)
 
 
 ### Fixes
 
-* a scan that had to wait is still the session's own ([#662](https://github.com/AraneaDev/knossos/issues/662)) ([ccdf99d](https://github.com/AraneaDev/knossos/commit/ccdf99dde49d317a899cea65194d0266fd590203))
-* ask for a turn's summary again once a late scan lands ([#660](https://github.com/AraneaDev/knossos/issues/660)) ([4208355](https://github.com/AraneaDev/knossos/commit/42083551a6da895812183fa87c02735a17d65bae))
+* a scan that had to wait is still the session's own ([#662](https://github.com/AraneaDev/knossos/issues/662)) ([d8934ae](https://github.com/AraneaDev/knossos/commit/d8934aea25f2d80e51e3ffbb1953372e9f97c5be))
+* ask for a turn's summary again once a late scan lands ([#660](https://github.com/AraneaDev/knossos/issues/660)) ([974629f](https://github.com/AraneaDev/knossos/commit/974629fc0becd136feac820474cb27b912f88d14))
 
 ## [2.5.1](https://github.com/AraneaDev/knossos/compare/v2.5.0...v2.5.1) (2026-12-26)
 
 
 ### Fixes
 
-* replace an outdated watcher and three smaller points after the shorter ids ([#658](https://github.com/AraneaDev/knossos/issues/658)) ([a0f3db6](https://github.com/AraneaDev/knossos/commit/a0f3db625f4b17060968ed5dc6939e720711c86f))
+* replace an outdated watcher and three smaller points after the shorter ids ([#658](https://github.com/AraneaDev/knossos/issues/658)) ([d4e7339](https://github.com/AraneaDev/knossos/commit/d4e733915311db2f85e56150be0f0cdda90a3c60))
 
 
 ### Performance
 
-* read the health check's graph in one pass ([#656](https://github.com/AraneaDev/knossos/issues/656)) ([0d27283](https://github.com/AraneaDev/knossos/commit/0d27283caf3b441a9613b0d78de9b956562e05f6))
+* read the health check's graph in one pass ([#656](https://github.com/AraneaDev/knossos/issues/656)) ([e2c7781](https://github.com/AraneaDev/knossos/commit/e2c77818ea9c66879b48372a992fee30f3ea9ba7))
 
 ## [2.5.0](https://github.com/AraneaDev/knossos/compare/v2.4.0...v2.5.0) (2026-12-26)
 
 
 ### Features
 
-* show what a session made worse and better ([#654](https://github.com/AraneaDev/knossos/issues/654)) ([e3ef97c](https://github.com/AraneaDev/knossos/commit/e3ef97ceda993d73e1b4078adbce77127f9c7048))
+* show what a session made worse and better ([#654](https://github.com/AraneaDev/knossos/issues/654)) ([3f8ccb6](https://github.com/AraneaDev/knossos/commit/3f8ccb6e4fce6f5fe951f834113887c7e6793608))
 
 
 ### Fixes
 
-* stop reading two kinds of shared names as a use ([#653](https://github.com/AraneaDev/knossos/issues/653)) ([18f6864](https://github.com/AraneaDev/knossos/commit/18f686441a1288647494a2bf680376b9b643aab0))
+* stop reading two kinds of shared names as a use ([#653](https://github.com/AraneaDev/knossos/issues/653)) ([b802310](https://github.com/AraneaDev/knossos/commit/b802310e2483968ddc026814c60862fa76186833))
 
 ## [2.4.0](https://github.com/AraneaDev/knossos/compare/v2.3.0...v2.4.0) (2026-12-26)
 
 
 ### Features
 
-* start a scan over when a file changes under it ([#651](https://github.com/AraneaDev/knossos/issues/651)) ([69f77e3](https://github.com/AraneaDev/knossos/commit/69f77e3a7eef3516f8f72cf880c1e058d9d49a68))
+* start a scan over when a file changes under it ([#651](https://github.com/AraneaDev/knossos/issues/651)) ([9559970](https://github.com/AraneaDev/knossos/commit/9559970492d4a20dc16186e7cc65ae739a593386))
 
 ## [2.3.0](https://github.com/AraneaDev/knossos/compare/v2.2.0...v2.3.0) (2026-12-26)
 
 
 ### Performance
 
-* shorten every id in the graph ([#650](https://github.com/AraneaDev/knossos/issues/650)) ([a3c3894](https://github.com/AraneaDev/knossos/commit/a3c3894de9229691ae70b965cb1930a0da55139e))
-* store the scan cache compressed and its reads once ([#648](https://github.com/AraneaDev/knossos/issues/648)) ([81677d0](https://github.com/AraneaDev/knossos/commit/81677d0a7078d8407c7f63d4ef0a06c3b048d33d))
+* shorten every id in the graph ([#650](https://github.com/AraneaDev/knossos/issues/650)) ([9811c7f](https://github.com/AraneaDev/knossos/commit/9811c7fcb1e7122970e426cfb1e17b417c6c49cc))
+* store the scan cache compressed and its reads once ([#648](https://github.com/AraneaDev/knossos/issues/648)) ([fe27d49](https://github.com/AraneaDev/knossos/commit/fe27d491da25b77ec28bccbd2cd9022fb29d2768))
 
 ## [2.2.0](https://github.com/AraneaDev/knossos/compare/v2.1.1...v2.2.0) (2026-12-26)
 
 
 ### Features
 
-* answer architecture_health and refresh the pane from the last read ([#642](https://github.com/AraneaDev/knossos/issues/642)) ([e93fa2b](https://github.com/AraneaDev/knossos/commit/e93fa2b2c3021ec25f9c336eff102742d444a5ec))
-* ask Claude about a whole list with one key ([#643](https://github.com/AraneaDev/knossos/issues/643)) ([72e7c44](https://github.com/AraneaDev/knossos/commit/72e7c440146419567e993b1119b2f10fdf5ce55c))
-* list the functions too long to follow ([#645](https://github.com/AraneaDev/knossos/issues/645)) ([6d67280](https://github.com/AraneaDev/knossos/commit/6d672803e50072762d16e1714a7bdb8777c383cb))
-* record a verdict on a whole list ([#644](https://github.com/AraneaDev/knossos/issues/644)) ([b49f413](https://github.com/AraneaDev/knossos/commit/b49f413e04ed40eab90b8cf9f1edfd2cef9eb9f3))
+* answer architecture_health and refresh the pane from the last read ([#642](https://github.com/AraneaDev/knossos/issues/642)) ([c70f867](https://github.com/AraneaDev/knossos/commit/c70f86728f7f9afdf0e840f7169142d4e5900e3b))
+* ask Claude about a whole list with one key ([#643](https://github.com/AraneaDev/knossos/issues/643)) ([cd88b9c](https://github.com/AraneaDev/knossos/commit/cd88b9c161851c3e029381232218e5e54389d411))
+* list the functions too long to follow ([#645](https://github.com/AraneaDev/knossos/issues/645)) ([0d90e3f](https://github.com/AraneaDev/knossos/commit/0d90e3f6bbae8448627ed38c72340583e7146854))
+* record a verdict on a whole list ([#644](https://github.com/AraneaDev/knossos/issues/644)) ([58edd38](https://github.com/AraneaDev/knossos/commit/58edd382e04469e871cc794ce03ca6c687ee9924))
 
 
 ### Fixes
 
-* fewer false alarms among dead code ([#646](https://github.com/AraneaDev/knossos/issues/646)) ([b0697e2](https://github.com/AraneaDev/knossos/commit/b0697e29b8425cd92cb2d0c8ab6983c4e8af1ddf))
+* fewer false alarms among dead code ([#646](https://github.com/AraneaDev/knossos/issues/646)) ([5c4efa0](https://github.com/AraneaDev/knossos/commit/5c4efa065a16efdb98d241c8491927aeb75a9415))
 
 ## [2.1.1](https://github.com/AraneaDev/knossos/compare/v2.1.0...v2.1.1) (2026-12-25)
 
 
 ### Fixes
 
-* list god classes when the dead-code search uses up the time ([#640](https://github.com/AraneaDev/knossos/issues/640)) ([31cdbbd](https://github.com/AraneaDev/knossos/commit/31cdbbd6d07557f70c9ddf8cb4e75369528f9682))
+* list god classes when the dead-code search uses up the time ([#640](https://github.com/AraneaDev/knossos/issues/640)) ([fb01aee](https://github.com/AraneaDev/knossos/commit/fb01aee50a61e4d16a1efb8d4f3d47b56235dbfc))
 
 ## [2.1.0](https://github.com/AraneaDev/knossos/compare/v2.0.0...v2.1.0) (2026-12-25)
 
 
 ### Features
 
-* find god classes and fail the gate on new ones ([#639](https://github.com/AraneaDev/knossos/issues/639)) ([0ad7813](https://github.com/AraneaDev/knossos/commit/0ad7813f926fb36cdf99f92dd359bc9eaf642228))
+* find god classes and fail the gate on new ones ([#639](https://github.com/AraneaDev/knossos/issues/639)) ([d4f5746](https://github.com/AraneaDev/knossos/commit/d4f5746baedafb7ea52235328486c5811cbefdbd))
 
 
 ### Fixes
 
-* a string that spells a name no longer closes a dependency cycle ([#637](https://github.com/AraneaDev/knossos/issues/637)) ([855b1ec](https://github.com/AraneaDev/knossos/commit/855b1eca2e3627562fa03e3dfe55f6217c817fe6))
+* a string that spells a name no longer closes a dependency cycle ([#637](https://github.com/AraneaDev/knossos/issues/637)) ([36e6b8a](https://github.com/AraneaDev/knossos/commit/36e6b8a0fcaf7d337c697c8fd96ae3d8e481bdb3))
 
 ## [2.0.0](https://github.com/AraneaDev/knossos/compare/v1.0.0...v2.0.0) (2026-12-25)
 
@@ -129,68 +129,68 @@
 
 ### Features
 
-* qualify analytical answers, index Git history and draw the pane in the house style ([#631](https://github.com/AraneaDev/knossos/issues/631)) ([906f054](https://github.com/AraneaDev/knossos/commit/906f054dc9beb541ce00f6a60c1ecc6fd80fa499))
+* qualify analytical answers, index Git history and draw the pane in the house style ([#631](https://github.com/AraneaDev/knossos/issues/631)) ([f6bb9db](https://github.com/AraneaDev/knossos/commit/f6bb9db786663ac9c986a7be0c1640670d899acb))
 
 ## [1.0.0](https://github.com/AraneaDev/knossos/compare/v0.67.1...v1.0.0) (2026-12-16)
 
 
 ### Fixes
 
-* **ci:** accept the Go CVEs of 2026-12-10 in the quality image ([#626](https://github.com/AraneaDev/knossos/issues/626)) ([3f07b57](https://github.com/AraneaDev/knossos/commit/3f07b57855d699d75a09a5fcf5fc29d61b750fb5))
-* **deps:** update vite to 8.4.4 for GHSA-p4f5-76q4-ffq7 ([#624](https://github.com/AraneaDev/knossos/issues/624)) ([99cf8ef](https://github.com/AraneaDev/knossos/commit/99cf8ef4866b62c347d712eb1d8aa3e0f0970c2f))
+* **ci:** accept the Go CVEs of 2026-12-10 in the quality image ([#626](https://github.com/AraneaDev/knossos/issues/626)) ([07e36c9](https://github.com/AraneaDev/knossos/commit/07e36c9690e084b0a7b94f2e7e46d04b8ae6ac36))
+* **deps:** update vite to 8.4.4 for GHSA-p4f5-76q4-ffq7 ([#624](https://github.com/AraneaDev/knossos/issues/624)) ([e51614f](https://github.com/AraneaDev/knossos/commit/e51614f370bc5a544b8f1df70049678f5c114263))
 
 
 ### Documentation
 
-* explain how to preview and verify a Knossos installation ([#620](https://github.com/AraneaDev/knossos/issues/620)) ([43e0e55](https://github.com/AraneaDev/knossos/commit/43e0e5523a19248737807bc1390bf381a863fea3))
+* explain how to preview and verify a Knossos installation ([#620](https://github.com/AraneaDev/knossos/issues/620)) ([bd92aee](https://github.com/AraneaDev/knossos/commit/bd92aee78ed2e4dccace7451e1ddf12fa774e2f8))
 
 ## [0.67.1](https://github.com/AraneaDev/knossos/compare/v0.67.0...v0.67.1) (2026-12-12)
 
 
 ### Fixes
 
-* show the watcher's first scan, and let a rescan wait for a scan that already runs ([#610](https://github.com/AraneaDev/knossos/issues/610)) ([809c760](https://github.com/AraneaDev/knossos/commit/809c7602fc7993d6c98f6cbaa74f01cca6915524))
+* show the watcher's first scan, and let a rescan wait for a scan that already runs ([#610](https://github.com/AraneaDev/knossos/issues/610)) ([aff3f58](https://github.com/AraneaDev/knossos/commit/aff3f5885df83e48debbfecf5a68157422639cfe))
 
 
 ### Performance
 
-* rescan only the Python files an edit can affect ([#613](https://github.com/AraneaDev/knossos/issues/613)) ([e1272dd](https://github.com/AraneaDev/knossos/commit/e1272dd566d868a3bf79bac3d223b4430073fea6))
-* scan a large Python project with several workers at once ([#612](https://github.com/AraneaDev/knossos/issues/612)) ([ac7ad63](https://github.com/AraneaDev/knossos/commit/ac7ad63a76d13230825b2e397b9cd00d45b06235))
+* rescan only the Python files an edit can affect ([#613](https://github.com/AraneaDev/knossos/issues/613)) ([03bac85](https://github.com/AraneaDev/knossos/commit/03bac858d677f0dab3191b0afdb44631ae217770))
+* scan a large Python project with several workers at once ([#612](https://github.com/AraneaDev/knossos/issues/612)) ([3d42727](https://github.com/AraneaDev/knossos/commit/3d4272747ece96d3260b7cfee41733b8a1ddebd3))
 
 ## [0.67.0](https://github.com/AraneaDev/knossos/compare/v0.66.1...v0.67.0) (2026-12-12)
 
 
 ### Features
 
-* open the pane on the last dashboard, and say where every read and scan is ([#608](https://github.com/AraneaDev/knossos/issues/608)) ([e94ab03](https://github.com/AraneaDev/knossos/commit/e94ab0389a01b1501a42d23c5ed7c8f604d8fa14))
+* open the pane on the last dashboard, and say where every read and scan is ([#608](https://github.com/AraneaDev/knossos/issues/608)) ([82d4c07](https://github.com/AraneaDev/knossos/commit/82d4c079f593d8d5d28d85b5f961faef13e06047))
 
 ## [0.66.1](https://github.com/AraneaDev/knossos/compare/v0.66.0...v0.66.1) (2026-12-12)
 
 
 ### Fixes
 
-* run the server's scans in their own process, and keep a release that is still in use ([#605](https://github.com/AraneaDev/knossos/issues/605)) ([d9dcfb7](https://github.com/AraneaDev/knossos/commit/d9dcfb70286fcb9db6c37a891496f77f94281e8d))
+* run the server's scans in their own process, and keep a release that is still in use ([#605](https://github.com/AraneaDev/knossos/issues/605)) ([7546edc](https://github.com/AraneaDev/knossos/commit/7546edcaa67d2661e6d3684d7affdc1918aa9d01))
 
 ## [0.66.0](https://github.com/AraneaDev/knossos/compare/v0.65.1...v0.66.0) (2026-12-11)
 
 
 ### Features
 
-* page dependency_cycles, say when a graph walk is incomplete, and fix eight false findings ([#603](https://github.com/AraneaDev/knossos/issues/603)) ([c2b9c68](https://github.com/AraneaDev/knossos/commit/c2b9c6833a090cedbabb4cd2146489de00fbde7d))
+* page dependency_cycles, say when a graph walk is incomplete, and fix eight false findings ([#603](https://github.com/AraneaDev/knossos/issues/603)) ([b772bd7](https://github.com/AraneaDev/knossos/commit/b772bd7c54bab606f71578b829d93456a370fd6a))
 
 ## [0.65.1](https://github.com/AraneaDev/knossos/compare/v0.65.0...v0.65.1) (2026-12-11)
 
 
 ### Performance
 
-* scan the languages side by side, and type-check each TypeScript program once ([#601](https://github.com/AraneaDev/knossos/issues/601)) ([8e8a314](https://github.com/AraneaDev/knossos/commit/8e8a3145fbbab9aae0959e8fbee17a6b62b118c9))
+* scan the languages side by side, and type-check each TypeScript program once ([#601](https://github.com/AraneaDev/knossos/issues/601)) ([243f3cf](https://github.com/AraneaDev/knossos/commit/243f3cfccce55e84028277a2ba094ac28b87c486))
 
 ## [0.65.0](https://github.com/AraneaDev/knossos/compare/v0.64.0...v0.65.0) (2026-12-11)
 
 
 ### Features
 
-* stream the pane's scan with progress, and never report a dropped language as ok ([#599](https://github.com/AraneaDev/knossos/issues/599)) ([2d21276](https://github.com/AraneaDev/knossos/commit/2d212766248cebd7a6cb5926979c8657cbcc711b))
+* stream the pane's scan with progress, and never report a dropped language as ok ([#599](https://github.com/AraneaDev/knossos/issues/599)) ([6ac01cf](https://github.com/AraneaDev/knossos/commit/6ac01cf629d304e07811e4288a788ba221df4d01))
 
 ## [0.64.0](https://github.com/AraneaDev/knossos/compare/v0.63.1...v0.64.0) (2026-12-11)
 
@@ -228,14 +228,14 @@
 * follow a flow from an interface or parent method into its implementations ([#288](https://github.com/AraneaDev/knossos/issues/288)) ([182ce42](https://github.com/AraneaDev/knossos/commit/182ce42a5979e809cd43802e8c194c2b0d4ed194))
 * follow a request from its caller through the route it resolves to ([#242](https://github.com/AraneaDev/knossos/issues/242)) ([78001dd](https://github.com/AraneaDev/knossos/commit/78001dde4090837bd50740f828be49af68f8e9ba))
 * follow Django include() and DRF routers to the full URL ([#291](https://github.com/AraneaDev/knossos/issues/291)) ([a30e1eb](https://github.com/AraneaDev/knossos/commit/a30e1eb015f2aec12524a4486cd5cc1fcc5fae00))
-* follow functions an object literal hands a factory that destructures and calls them ([3a8542e](https://github.com/AraneaDev/knossos/commit/3a8542e99bec2cb7f3ea7c9c6df62e2d9e12c39b))
+* follow functions an object literal hands a factory that destructures and calls them ([15cfd6b](https://github.com/AraneaDev/knossos/commit/15cfd6ba018ae9455b67e6b04e897b2a008bb592))
 * get agents to record what a Knossos answer missed ([#266](https://github.com/AraneaDev/knossos/issues/266)) ([dc799c3](https://github.com/AraneaDev/knossos/commit/dc799c3d11b3c9089f1d7b95bd3062ba5ccd17ba))
 * give a snapshot past the row cap a partial trend point of what it still counts ([#229](https://github.com/AraneaDev/knossos/issues/229)) ([16f55df](https://github.com/AraneaDev/knossos/commit/16f55dfbd6f04eb8dd965fe071bae01c727d39ab))
 * improve Laravel analysis and clarify candidate confidence in the pane ([#244](https://github.com/AraneaDev/knossos/issues/244)) ([854af84](https://github.com/AraneaDev/knossos/commit/854af842e8f5f1382cb46543e02e90fef5134ab3))
 * install and update Knossos from a release ([#497](https://github.com/AraneaDev/knossos/issues/497)) ([2cf3402](https://github.com/AraneaDev/knossos/commit/2cf34023b295eb9a46220c2afe167e33a043c181))
 * keep a model note another session wrote unless the write says to replace it ([#322](https://github.com/AraneaDev/knossos/issues/322)) ([b8ce2b9](https://github.com/AraneaDev/knossos/commit/b8ce2b944c6c8f2fd097bcf0b741c5ff7d97ee9e))
 * keep a Rust or Flask route with parameters as its template ([#290](https://github.com/AraneaDev/knossos/issues/290)) ([8d2010d](https://github.com/AraneaDev/knossos/commit/8d2010dfb54383ba4c3832a87eeb64a503cdcd5f))
-* keep the pane's dashboard read under its limit; reach plugin hooks, typed literals and helper-launched scripts in untested_code; Cargo example/test/bench mains ([#562](https://github.com/AraneaDev/knossos/issues/562)) ([c12d410](https://github.com/AraneaDev/knossos/commit/c12d4100f1cb4b6c1e72c52e29ed6e0057f19249))
+* keep the pane's dashboard read under its limit; reach plugin hooks, typed literals and helper-launched scripts in untested_code; Cargo example/test/bench mains ([#562](https://github.com/AraneaDev/knossos/issues/562)) ([7d39160](https://github.com/AraneaDev/knossos/commit/7d3916035e99002ddd4a3bad8c6e0a421dea6188))
 * knossos web serves the pane in a browser tab, for the project it runs in ([#361](https://github.com/AraneaDev/knossos/issues/361)) ([b3b2df0](https://github.com/AraneaDev/knossos/commit/b3b2df0861fd2cd4c4195e4185a77d2bbe71e50b))
 * let a note rest on a file no scan reads ([#273](https://github.com/AraneaDev/knossos/issues/273)) ([167e44f](https://github.com/AraneaDev/knossos/commit/167e44f7e0ac4e46a088e1f567d74d004dcf29b1))
 * let a project set its refresh budget, and cost a rescan from recent scans ([#307](https://github.com/AraneaDev/knossos/issues/307)) ([fe573ae](https://github.com/AraneaDev/knossos/commit/fe573ae56f60a3e1421b88de336c385a5f479ce0))
@@ -257,59 +257,59 @@
 * match relationships in a snapshot diff by what they join, not where ([#300](https://github.com/AraneaDev/knossos/issues/300)) ([72934f0](https://github.com/AraneaDev/knossos/commit/72934f0321f0af58da64e4388f51fc7a348ccf2b))
 * move a project's notes to a moved checkout ([#308](https://github.com/AraneaDev/knossos/issues/308)) ([7ca1fc8](https://github.com/AraneaDev/knossos/commit/7ca1fc8ee5270c6a8e988f55d852fbd37830a1ea))
 * name the file a member is declared in when its type lives elsewhere ([#305](https://github.com/AraneaDev/knossos/issues/305)) ([31fe1d4](https://github.com/AraneaDev/knossos/commit/31fe1d4e11fbbc0bbf65037754df782e006f4e68))
-* on-request test fidelity tools (phase 6) ([#533](https://github.com/AraneaDev/knossos/issues/533)) ([51205a3](https://github.com/AraneaDev/knossos/commit/51205a38975bfe8a161fb710fee5c9a2ac016a04))
-* one cycle definition for the gate and dependency_cycles with named new cycles; fix a Rust worker stack overflow on glob re-exports; type PHP foreach destructuring ([#560](https://github.com/AraneaDev/knossos/issues/560)) ([bdf1520](https://github.com/AraneaDev/knossos/commit/bdf15203286138c611d3ed40469a86fd0b322ee9))
+* on-request test fidelity tools (phase 6) ([#533](https://github.com/AraneaDev/knossos/issues/533)) ([1bbc9be](https://github.com/AraneaDev/knossos/commit/1bbc9bea7e64aa5f9c8f3a5d53438650142f880b))
+* one cycle definition for the gate and dependency_cycles with named new cycles; fix a Rust worker stack overflow on glob re-exports; type PHP foreach destructuring ([#560](https://github.com/AraneaDev/knossos/issues/560)) ([270fe40](https://github.com/AraneaDev/knossos/commit/270fe40524c91d856d2f5a394d9b3f323ea023fb))
 * one spacing and wording system for the pane ([#501](https://github.com/AraneaDev/knossos/issues/501)) ([9502ea8](https://github.com/AraneaDev/knossos/commit/9502ea8f61e06d48be3542fca992aa11bb9023c4))
 * open the pane in the terminal with bare knossos ([#437](https://github.com/AraneaDev/knossos/issues/437)) ([bfe4219](https://github.com/AraneaDev/knossos/commit/bfe42190b936b2a6a7044b747ff654a7097bb425))
-* **pane:** stay truthful without a live watcher ([#539](https://github.com/AraneaDev/knossos/issues/539)) ([713d9d8](https://github.com/AraneaDev/knossos/commit/713d9d8dd97580bde750f4159425edc7683cb853))
+* **pane:** stay truthful without a live watcher ([#539](https://github.com/AraneaDev/knossos/issues/539)) ([b29cedc](https://github.com/AraneaDev/knossos/commit/b29cedc7cc1bc3ad9ab723cd39afa0775d342101))
 * put the graph on screen in Claude Code, rename the project to Knossos, and rewrite the docs ([#135](https://github.com/AraneaDev/knossos/issues/135)) ([d0f7fb2](https://github.com/AraneaDev/knossos/commit/d0f7fb226201378c759f10c9664154c36159b4b2))
 * put the signature of a PHP function on its node ([#492](https://github.com/AraneaDev/knossos/issues/492)) ([5f335e7](https://github.com/AraneaDev/knossos/commit/5f335e75e5c877f83fd2db02522ef6d3f4caff1e))
 * put the signature of a Python function on its node ([#493](https://github.com/AraneaDev/knossos/issues/493)) ([ef427ea](https://github.com/AraneaDev/knossos/commit/ef427ea7147a5be30004e85aa2b24b18a92e2cd3))
 * put the signature of a Rust function on its node ([#495](https://github.com/AraneaDev/knossos/issues/495)) ([e0711d3](https://github.com/AraneaDev/knossos/commit/e0711d3fea38860012570fb01e57a833dd0a1cd2))
 * put the signature of a TypeScript function on its node ([#490](https://github.com/AraneaDev/knossos/issues/490)) ([16acc3c](https://github.com/AraneaDev/knossos/commit/16acc3c630a4778d6ab1781f66919121b95dc887))
-* **python-worker:** honour pytest's python_files when deciding which modules are tests and which files are test code ([82a23e4](https://github.com/AraneaDev/knossos/commit/82a23e45e95441e1d3ab7b0dc2046fee46d4b534))
-* **python-worker:** read pytest's pythonpath from every config file pytest reads, and follow conftest sys.path additions ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* **python-worker:** honour pytest's python_files when deciding which modules are tests and which files are test code ([39d54c3](https://github.com/AraneaDev/knossos/commit/39d54c3fa41fedcf1ae23906162e167a8b9f5432))
+* **python-worker:** read pytest's pythonpath from every config file pytest reads, and follow conftest sys.path additions ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
 * **query:** keep flow paths within one enricher profile ([#377](https://github.com/AraneaDev/knossos/issues/377)) ([5b0f231](https://github.com/AraneaDev/knossos/commit/5b0f2319c01add5bc5e2629d9dd84dc2411f9b6b))
-* **query:** read review_diff's impacted set with one walk so limit caps only the listed components, and add change.impacted_total ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
-* **query:** report how many cycles touch a review's change, when the cycle search finished ([82a23e4](https://github.com/AraneaDev/knossos/commit/82a23e45e95441e1d3ab7b0dc2046fee46d4b534))
-* **query:** report truncation_reasons on review_diff's change, policy and cycle sections and on changed_files_impact ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* **query:** read review_diff's impacted set with one walk so limit caps only the listed components, and add change.impacted_total ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
+* **query:** report how many cycles touch a review's change, when the cycle search finished ([39d54c3](https://github.com/AraneaDev/knossos/commit/39d54c3fa41fedcf1ae23906162e167a8b9f5432))
+* **query:** report truncation_reasons on review_diff's change, policy and cycle sections and on changed_files_impact ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
 * rank what matches most terms when no component matches them all ([#327](https://github.com/AraneaDev/knossos/issues/327)) ([5a00caf](https://github.com/AraneaDev/knossos/commit/5a00caf736d9d98c6af1c96872c93124fce368f3))
 * read jsconfig.json as a TypeScript program ([#230](https://github.com/AraneaDev/knossos/issues/230)) ([e2cda4e](https://github.com/AraneaDev/knossos/commit/e2cda4e4c54bfe75aacdfae748398fe8f38c6d5e))
 * read NestJS namespace-imported decorators and the global prefix ([#292](https://github.com/AraneaDev/knossos/issues/292)) ([a004dc4](https://github.com/AraneaDev/knossos/commit/a004dc422d8322fcd2dd31959ce9ac48c98e771f))
 * record a class asked for with Angular's inject() as an injection ([#488](https://github.com/AraneaDev/knossos/issues/488)) ([7ca87da](https://github.com/AraneaDev/knossos/commit/7ca87dad8c0d3c72c9759e79a2ce2c812eee6d13))
 * report tests that reach a change only through the wiring apart ([#289](https://github.com/AraneaDev/knossos/issues/289)) ([a62eeed](https://github.com/AraneaDev/knossos/commit/a62eeed0feb3ca976d08e50ded89af59e31d122c))
-* require FFI for native installs, with a portable FFI opener ([#538](https://github.com/AraneaDev/knossos/issues/538)) ([98d336e](https://github.com/AraneaDev/knossos/commit/98d336e21ce5b5b8e1163236bb409405ebeb14bc))
+* require FFI for native installs, with a portable FFI opener ([#538](https://github.com/AraneaDev/knossos/issues/538)) ([2dc0bb2](https://github.com/AraneaDev/knossos/commit/2dc0bb2bdc3b052d165ead2f7e35fd552635c8e7))
 * rescan only what a Python change reaches ([#163](https://github.com/AraneaDev/knossos/issues/163)) ([18be141](https://github.com/AraneaDev/knossos/commit/18be141c9eb836280a21d9aafe354600b86c046f))
 * rescan only what a Rust change reaches ([#164](https://github.com/AraneaDev/knossos/issues/164)) ([50fcb42](https://github.com/AraneaDev/knossos/commit/50fcb42c5d1615f8f2db4152f0aa0fc2a4240a82))
 * rescan only what a TypeScript change reaches ([#161](https://github.com/AraneaDev/knossos/issues/161)) ([969b32d](https://github.com/AraneaDev/knossos/commit/969b32d97494b141a56cd43932081441c41db0cf))
 * resolve imports through the module roots and extensions a webpack config declares ([#231](https://github.com/AraneaDev/knossos/issues/231)) ([0b1a4a7](https://github.com/AraneaDev/knossos/commit/0b1a4a7f7621978bc490aecff9ee33689aa7c618))
 * run Knossos from a container image with --mode=container ([#499](https://github.com/AraneaDev/knossos/issues/499)) ([7d2e684](https://github.com/AraneaDev/knossos/commit/7d2e684d41f0d7a68ee70d1a69a57883e63608c9))
-* Rust test fidelity (phase 5) ([#532](https://github.com/AraneaDev/knossos/issues/532)) ([6662378](https://github.com/AraneaDev/knossos/commit/666237854640c76b768b88625fa12fcd168caa28))
-* **rust-worker:** list serde-renamed fields under the keys serde reads, and hold closed Rust field lists to exact keys ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* Rust test fidelity (phase 5) ([#532](https://github.com/AraneaDev/knossos/issues/532)) ([2eec83c](https://github.com/AraneaDev/knossos/commit/2eec83c7d2cc6bc13e8cdb48ff196ccc5d1f25a1))
+* **rust-worker:** list serde-renamed fields under the keys serde reads, and hold closed Rust field lists to exact keys ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
 * say what a usage list covers, mark test call sites, and slim compact usage rows ([#256](https://github.com/AraneaDev/knossos/issues/256)) ([5ae7da9](https://github.com/AraneaDev/knossos/commit/5ae7da9a7cc4ca65ca931b71098997ce36f75830))
 * say why a scan failed, keep the reason, and retry a killed pane scan once ([#444](https://github.com/AraneaDev/knossos/issues/444)) ([4672a64](https://github.com/AraneaDev/knossos/commit/4672a644e09ef20ead46a00eb357b4666f81ece9))
-* scale omitted time budgets with the graph's size for the eight walk tools ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* scale omitted time budgets with the graph's size for the eight walk tools ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
 * **scan:** add external enrichers and represents links ([#374](https://github.com/AraneaDev/knossos/issues/374)) ([98cd054](https://github.com/AraneaDev/knossos/commit/98cd054f743fea23dbd58200227046cf2b1807c1))
-* **scan:** warm the pane's trend figures and review_diff's baseline gate figures after every scan, and cache the live trend point ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* **scan:** warm the pane's trend figures and review_diff's baseline gate figures after every scan, and cache the live trend point ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
 * **scan:** warn about framework hints with no effect and generate the worker constants ([#398](https://github.com/AraneaDev/knossos/issues/398)) ([8f493d6](https://github.com/AraneaDev/knossos/commit/8f493d60265770d87e802f3fd9a5081c24a0e8b6))
-* see calls in module-level macros and clap value parsers, and qualify macro-only modules as possibly dead ([#574](https://github.com/AraneaDev/knossos/issues/574)) ([96e9ad8](https://github.com/AraneaDev/knossos/commit/96e9ad8c434299611f3825734bf2d30de22c9ccc))
-* show dead code marked intentional or false positive beside the candidates ([#579](https://github.com/AraneaDev/knossos/issues/579)) ([0665056](https://github.com/AraneaDev/knossos/commit/06650564850a1b2b4180a2d156b987f7531dc943))
+* see calls in module-level macros and clap value parsers, and qualify macro-only modules as possibly dead ([#574](https://github.com/AraneaDev/knossos/issues/574)) ([fb07344](https://github.com/AraneaDev/knossos/commit/fb07344d25ef0759542ee29aa2189cc2ae3bf2c3))
+* show dead code marked intentional or false positive beside the candidates ([#579](https://github.com/AraneaDev/knossos/issues/579)) ([386866e](https://github.com/AraneaDev/knossos/commit/386866e25de6728edd38d3fdd84a7fb61179198e))
 * show how a function is called on its detail card in the pane ([#496](https://github.com/AraneaDev/knossos/issues/496)) ([d2d627c](https://github.com/AraneaDev/knossos/commit/d2d627c12e90b32729a4e98494b069274bd6650c))
 * show the cycles inside one type on the Cycles tab, counted apart ([#340](https://github.com/AraneaDev/knossos/issues/340)) ([f74d289](https://github.com/AraneaDev/knossos/commit/f74d289a7d2e74cc47a1b806827e4364ea993c3e))
 * start impact on a class from its members, and look six hops deep ([#304](https://github.com/AraneaDev/knossos/issues/304)) ([5b22e20](https://github.com/AraneaDev/knossos/commit/5b22e204ca219054df5be14b880c3a60fd85f530))
 * starting Knossos in a folder adds and scans it, and the pane opens per project ([#442](https://github.com/AraneaDev/knossos/issues/442)) ([318efd6](https://github.com/AraneaDev/knossos/commit/318efd6981f5edeeebe718c3a4f5ec71636a03b8))
-* steer agents to Knossos at the moment they decide how to look ([#592](https://github.com/AraneaDev/knossos/issues/592)) ([abebe68](https://github.com/AraneaDev/knossos/commit/abebe6802aaa401896ae58bb9bf3b6e78211e3d7))
+* steer agents to Knossos at the moment they decide how to look ([#592](https://github.com/AraneaDev/knossos/issues/592)) ([4df0df9](https://github.com/AraneaDev/knossos/commit/4df0df9dc6d74bc39d8ca54f085dae492a218d45))
 * support Laravel 13 and Livewire 4 ([#393](https://github.com/AraneaDev/knossos/issues/393)) ([e750fd3](https://github.com/AraneaDev/knossos/commit/e750fd32ccd9d84b6f4c7aefa94383d16bbd632d))
 * surface annotations where they apply, and mark a model's stale when its files change ([#262](https://github.com/AraneaDev/knossos/issues/262)) ([ee52b82](https://github.com/AraneaDev/knossos/commit/ee52b821e96f354780a0fd4c3aee66cb29972057))
-* surface test-fidelity findings in the gate, dashboard, brief and mod ([#529](https://github.com/AraneaDev/knossos/issues/529)) ([29a3694](https://github.com/AraneaDev/knossos/commit/29a369485c7092d8c827239f10fbd3bedf4c84e3))
+* surface test-fidelity findings in the gate, dashboard, brief and mod ([#529](https://github.com/AraneaDev/knossos/issues/529)) ([fbd9357](https://github.com/AraneaDev/knossos/commit/fbd9357728063c1354b3d07270454955218d6232))
 * teach agents to record what they had to dig for ([#263](https://github.com/AraneaDev/knossos/issues/263)) ([ba36aef](https://github.com/AraneaDev/knossos/commit/ba36aef73eb278ff769e60a38cb7da6c0ffe6a80))
 * tell a person's annotations from a model's, and let the person's win ([#261](https://github.com/AraneaDev/knossos/issues/261)) ([1b30121](https://github.com/AraneaDev/knossos/commit/1b301217c79b5ef4303afd7d61fe8a6ae1fe1659))
-* test fidelity for TypeScript (Momus/Nemesis checks in Knossos, phase 1) ([#528](https://github.com/AraneaDev/knossos/issues/528)) ([bf14e0c](https://github.com/AraneaDev/knossos/commit/bf14e0cca63ae2722cb977d45e345916128c71a5))
-* **test-fidelity:** PHP test facts and rules (phase 3) ([#530](https://github.com/AraneaDev/knossos/issues/530)) ([49809e4](https://github.com/AraneaDev/knossos/commit/49809e4de68a5c2854fe80b05501208544e1699a))
-* **test-fidelity:** Python test facts and rules (phase 4) ([#531](https://github.com/AraneaDev/knossos/issues/531)) ([f5fb4ae](https://github.com/AraneaDev/knossos/commit/f5fb4aee545744b688c53c977393b29bfd9c3933))
+* test fidelity for TypeScript (Momus/Nemesis checks in Knossos, phase 1) ([#528](https://github.com/AraneaDev/knossos/issues/528)) ([d9d7903](https://github.com/AraneaDev/knossos/commit/d9d7903dc2e34c00a0eea1b6347b3271b2838cef))
+* **test-fidelity:** PHP test facts and rules (phase 3) ([#530](https://github.com/AraneaDev/knossos/issues/530)) ([1715bbb](https://github.com/AraneaDev/knossos/commit/1715bbbe9440d9757f49fc8d5df469814d56cb1a))
+* **test-fidelity:** Python test facts and rules (phase 4) ([#531](https://github.com/AraneaDev/knossos/issues/531)) ([70ab712](https://github.com/AraneaDev/knossos/commit/70ab7128bf032bf9bf0e71e69e976ed7fe64b162))
 * treat the scripts an html page loads as entry points, resolved to one file or reported ([#365](https://github.com/AraneaDev/knossos/issues/365)) ([6c65a1d](https://github.com/AraneaDev/knossos/commit/6c65a1d0613453b62799547c6584caea0834723a))
 * tune the creation brief against a replay of real commits ([#484](https://github.com/AraneaDev/knossos/issues/484)) ([8480d96](https://github.com/AraneaDev/knossos/commit/8480d96b87766f6a53409bfb3e0307df836e7f71))
-* type PHP receivers from docblock lists and nullsafe calls; link trait implementations; split capped files and the Python collector ([#556](https://github.com/AraneaDev/knossos/issues/556)) ([8ce398b](https://github.com/AraneaDev/knossos/commit/8ce398b6c366119f9b930dbb43552e912f72bf12))
+* type PHP receivers from docblock lists and nullsafe calls; link trait implementations; split capped files and the Python collector ([#556](https://github.com/AraneaDev/knossos/issues/556)) ([ffe3867](https://github.com/AraneaDev/knossos/commit/ffe3867767e22b92190de689567994c01dfdec54))
 * **typescript:** infer untyped destructured arguments from call sites in other files ([#385](https://github.com/AraneaDev/knossos/issues/385)) ([4b15d50](https://github.com/AraneaDev/knossos/commit/4b15d503abc9d2c96fa91278f2f5d79e0c342488))
 * **typescript:** module-level function bindings as graph nodes ([#121](https://github.com/AraneaDev/knossos/issues/121)) ([c29bb43](https://github.com/AraneaDev/knossos/commit/c29bb43e87ccdc98a6ef6bf9845020b63f86e1c8))
 * warn in doctor when the Rust worker binary is stale ([#175](https://github.com/AraneaDev/knossos/issues/175)) ([4191dae](https://github.com/AraneaDev/knossos/commit/4191daec95da9b5c8a8e84e1620926b94ef2c465))
@@ -327,11 +327,11 @@
 * answer for a project file Knossos does not scan, and say a note makes it a component ([#324](https://github.com/AraneaDev/knossos/issues/324)) ([965bda7](https://github.com/AraneaDev/knossos/commit/965bda7bb5e6e522723d1b6c352f1fe4e86b7091))
 * budget the pane by the text the engine draws, not its tree serialized ([#342](https://github.com/AraneaDev/knossos/issues/342)) ([2f32a05](https://github.com/AraneaDev/knossos/commit/2f32a05e0cd8994348a03c8d981bd2a02d680499))
 * call a callable stored on self without inventing a method ([#281](https://github.com/AraneaDev/knossos/issues/281)) ([03c7446](https://github.com/AraneaDev/knossos/commit/03c7446971a9b2e376de3cf48db154d925d110a3))
-* **ci:** accept CVE-2026-140229 in npm's bundled tar until npm bundles tar 8 ([#578](https://github.com/AraneaDev/knossos/issues/578)) ([09c6869](https://github.com/AraneaDev/knossos/commit/09c686963076d3eb012a5f60cea95140304062aa))
-* **ci:** accept CVE-2026-140230 and CVE-2026-140231 in npm's bundled tar until npm bundles tar 8 ([#570](https://github.com/AraneaDev/knossos/issues/570)) ([d0f579f](https://github.com/AraneaDev/knossos/commit/d0f579f72ecf2552bc9b47b79ea6e95f785b7d42))
-* **ci:** accept CVE-2026-140252 in npm's bundled tar until an npm release bundles a fixed one ([#565](https://github.com/AraneaDev/knossos/issues/565)) ([bdd0559](https://github.com/AraneaDev/knossos/commit/bdd0559cc230fd96afc0b3d7b8f662cfcfe7cb89))
-* **ci:** clear the quality image findings that failed the v0.63.1 gate ([#597](https://github.com/AraneaDev/knossos/issues/597)) ([103403c](https://github.com/AraneaDev/knossos/commit/103403cacec5e0d3d0d81432d68465ada98d6818))
-* clear more Rust dead-code false positives: binary children, trait imports, cfg re-exports, _test.rs names ([#586](https://github.com/AraneaDev/knossos/issues/586)) ([7acbbc8](https://github.com/AraneaDev/knossos/commit/7acbbc8af37fddd9cb684fb549a4f17d2086b237))
+* **ci:** accept CVE-2026-140229 in npm's bundled tar until npm bundles tar 8 ([#578](https://github.com/AraneaDev/knossos/issues/578)) ([68ca16c](https://github.com/AraneaDev/knossos/commit/68ca16cda8bec15b7c6d9d99503b36244ae68c16))
+* **ci:** accept CVE-2026-140230 and CVE-2026-140231 in npm's bundled tar until npm bundles tar 8 ([#570](https://github.com/AraneaDev/knossos/issues/570)) ([d621529](https://github.com/AraneaDev/knossos/commit/d6215290ffc6dc3e9e8b3059c6381cd3645039f2))
+* **ci:** accept CVE-2026-140252 in npm's bundled tar until an npm release bundles a fixed one ([#565](https://github.com/AraneaDev/knossos/issues/565)) ([a341aec](https://github.com/AraneaDev/knossos/commit/a341aec757a35f19f5762937b602f25335fb08dd))
+* **ci:** clear the quality image findings that failed the v0.63.1 gate ([#597](https://github.com/AraneaDev/knossos/issues/597)) ([65bfc3f](https://github.com/AraneaDev/knossos/commit/65bfc3ff25448248b9648e21ec137219e99663ee))
+* clear more Rust dead-code false positives: binary children, trait imports, cfg re-exports, _test.rs names ([#586](https://github.com/AraneaDev/knossos/issues/586)) ([aad5021](https://github.com/AraneaDev/knossos/commit/aad5021af09ebdfc507f8f6bb71ea0bf4fd6bd3b))
 * clear the dead code Knossos reports on itself ([#339](https://github.com/AraneaDev/knossos/issues/339)) ([1f8dde4](https://github.com/AraneaDev/knossos/commit/1f8dde4f2a7f74c0d8d0b8fd2ae7c3af4a81406a))
 * close code execution through repository git config and project binaries ([#142](https://github.com/AraneaDev/knossos/issues/142)) ([788245d](https://github.com/AraneaDev/knossos/commit/788245db22fde6c3fb15993cc4fc2b1470120341))
 * close the minors left from the notes re-read ([#335](https://github.com/AraneaDev/knossos/issues/335)) ([3e6a0fa](https://github.com/AraneaDev/knossos/commit/3e6a0fa9cca91304c41bc0bc8691f6f3902ab901))
@@ -340,15 +340,15 @@
 * count a Celery signature as a probable dispatch, and follow a REST framework view to the validator that chose its field ([#251](https://github.com/AraneaDev/knossos/issues/251)) ([98caca9](https://github.com/AraneaDev/knossos/commit/98caca9e61e2e3420de88f533d2518c244adaf2a))
 * count handlers a framework invokes as conventions, and assign their roles only inside the framework ([#280](https://github.com/AraneaDev/knossos/issues/280)) ([61cc87c](https://github.com/AraneaDev/knossos/commit/61cc87cb7bd292a907820797d13f4b90cb4ccf49))
 * count inferred boundaries beside declared ones in the pane ([#506](https://github.com/AraneaDev/knossos/issues/506)) ([330f385](https://github.com/AraneaDev/knossos/commit/330f38500c00af8caabb71006d7c9b713542f72b))
-* credit magic methods, declarations, object literals and entry points in untested_code; type more Rust and PHP receivers; split three hotspots ([#558](https://github.com/AraneaDev/knossos/issues/558)) ([fe74612](https://github.com/AraneaDev/knossos/commit/fe746128f7b2f5a0fe2c397d2027c665866e87b8))
+* credit magic methods, declarations, object literals and entry points in untested_code; type more Rust and PHP receivers; split three hotspots ([#558](https://github.com/AraneaDev/knossos/issues/558)) ([ec6918e](https://github.com/AraneaDev/knossos/commit/ec6918e20bf7a9d9489eedfb293cbf5aca6e3da9))
 * dead-code false positives from main guards, union contracts and VitePress pages ([#391](https://github.com/AraneaDev/knossos/issues/391)) ([d661e8a](https://github.com/AraneaDev/knossos/commit/d661e8a329ef7890b4df02b8b9d9432e219dc502))
-* **deps:** bump serde_json to 1.0.157 in the Rust worker for RUSTSEC-2026-0649 ([#580](https://github.com/AraneaDev/knossos/issues/580)) ([6902d86](https://github.com/AraneaDev/knossos/commit/6902d86e4bdf136ba1abf59a42e810fad09e26d0))
+* **deps:** bump serde_json to 1.0.157 in the Rust worker for RUSTSEC-2026-0649 ([#580](https://github.com/AraneaDev/knossos/issues/580)) ([004625a](https://github.com/AraneaDev/knossos/commit/004625a1fec717a0b04129d11c7ca82770763919))
 * **deps:** move vite to 8.3.4 for the launch-editor advisories ([#380](https://github.com/AraneaDev/knossos/issues/380)) ([7003715](https://github.com/AraneaDev/knossos/commit/70037157764088f1832f5df70fc663fe06a12228))
 * **deps:** pin the php 8.5.12 image for the security release ([#387](https://github.com/AraneaDev/knossos/issues/387)) ([77838ce](https://github.com/AraneaDev/knossos/commit/77838cea4fce918860a616868b4c6cab7bdf5b85))
 * derive the lint lists, never skip a check silently, and make every report-only step assert its content ([#369](https://github.com/AraneaDev/knossos/issues/369)) ([6492fb2](https://github.com/AraneaDev/knossos/commit/6492fb22fd79cfd1d0c3d69c324e96b33db01385))
-* detection follow-ups (shell tests in impact, trait hooks in test reach, core-rule rebuilds, TS const scope, printed shell text, slug marks) ([#550](https://github.com/AraneaDev/knossos/issues/550)) ([bcd9a25](https://github.com/AraneaDev/knossos/commit/bcd9a25243f4d71041e3f733e5180ef55e52bade))
-* **discovery:** exclude Claude Code's .claude/worktrees; drop an unused method ([#541](https://github.com/AraneaDev/knossos/issues/541)) ([6d3226d](https://github.com/AraneaDev/knossos/commit/6d3226d6fdf9f76af6a9b7b45b8c737042eddc3f))
-* **docker:** bundle tar 7.5.24 into npm, and accept npm's tar findings only tar 8 fixes ([#567](https://github.com/AraneaDev/knossos/issues/567)) ([92253f3](https://github.com/AraneaDev/knossos/commit/92253f3a07781ace1945921d80b66966b07d3bb9))
+* detection follow-ups (shell tests in impact, trait hooks in test reach, core-rule rebuilds, TS const scope, printed shell text, slug marks) ([#550](https://github.com/AraneaDev/knossos/issues/550)) ([5f473c2](https://github.com/AraneaDev/knossos/commit/5f473c2ce9615a45e96b39a2f0125f6ab0a48f6f))
+* **discovery:** exclude Claude Code's .claude/worktrees; drop an unused method ([#541](https://github.com/AraneaDev/knossos/issues/541)) ([3e28975](https://github.com/AraneaDev/knossos/commit/3e28975161a2fd3182754777b3bc5f0129a4fb44))
+* **docker:** bundle tar 7.5.24 into npm, and accept npm's tar findings only tar 8 fixes ([#567](https://github.com/AraneaDev/knossos/issues/567)) ([8ae5289](https://github.com/AraneaDev/knossos/commit/8ae5289e652f1ca2f60cc282da2c53bcafec24ed))
 * drop the web page's unused close and name the hub's contract with the port ([#363](https://github.com/AraneaDev/knossos/issues/363)) ([b363d7b](https://github.com/AraneaDev/knossos/commit/b363d7ba2d83f12813c6561375beb1aebe727c9d))
 * drop three classes of false positives from TypeScript scans ([#420](https://github.com/AraneaDev/knossos/issues/420)) ([ff1c4ac](https://github.com/AraneaDev/knossos/commit/ff1c4ac4748aaffd34857a729d0f214b167ba1a8))
 * **eval:** report only the comparisons a run planned, and show time in seconds ([#257](https://github.com/AraneaDev/knossos/issues/257)) ([2c658e0](https://github.com/AraneaDev/knossos/commit/2c658e0eab5a87af08a1cf248ea76249bb89f048))
@@ -359,12 +359,12 @@
 * find every dependency cycle in a large graph ([#155](https://github.com/AraneaDev/knossos/issues/155)) ([3c00e2e](https://github.com/AraneaDev/knossos/commit/3c00e2ed3ea864c3b1c453753e10dcb0e2d01bdc))
 * findings from another dogfood cycle ([#125](https://github.com/AraneaDev/knossos/issues/125)) ([61b80e5](https://github.com/AraneaDev/knossos/commit/61b80e50d52ffd8407d917a9f80eae117e72c430))
 * findings from re-running Knossos over 53 repositories ([#123](https://github.com/AraneaDev/knossos/issues/123)) ([f049ba9](https://github.com/AraneaDev/knossos/commit/f049ba9faea6532d036aa0654709981c6b1adaec))
-* first scan that never says it failed, WAL growth and false positives on a large repo ([#595](https://github.com/AraneaDev/knossos/issues/595)) ([73a8e43](https://github.com/AraneaDev/knossos/commit/73a8e43b6bc5260b459aa8fc56548c98bca85f7d))
+* first scan that never says it failed, WAL growth and false positives on a large repo ([#595](https://github.com/AraneaDev/knossos/issues/595)) ([32b6885](https://github.com/AraneaDev/knossos/commit/32b6885f6d0d147106fffd0cca5face19b90dba2))
 * Fix CLI annotation option validation ([11438e0](https://github.com/AraneaDev/knossos/commit/11438e07f81fae264e936e21dfb8a054ae8ede52))
 * follow facade extern crate re-exports and inline paths, keep blanket impls, and stop guessing prelude names in Rust ([#253](https://github.com/AraneaDev/knossos/issues/253)) ([56f6d9d](https://github.com/AraneaDev/knossos/commit/56f6d9d9dbd1b1346fd0d8dcfbda6c91b2dc71fa))
 * follow PHP closure scopes, route groups and case-insensitive names ([#169](https://github.com/AraneaDev/knossos/issues/169)) ([caf94f9](https://github.com/AraneaDev/knossos/commit/caf94f9e37287de1bbad1ca12415bcfe2ba82e90))
 * four dead-code false positives found scanning a Rust + TypeScript project ([#405](https://github.com/AraneaDev/knossos/issues/405)) ([9d52aa3](https://github.com/AraneaDev/knossos/commit/9d52aa3a273475c4e9f0ab051fa189599a5d3993))
-* give dead-code marks a card of their own on the Issues tab ([#583](https://github.com/AraneaDev/knossos/issues/583)) ([5efe8cb](https://github.com/AraneaDev/knossos/commit/5efe8cbeb11ea414aee44786889c4cfe53a05f48))
+* give dead-code marks a card of their own on the Issues tab ([#583](https://github.com/AraneaDev/knossos/issues/583)) ([a820cc9](https://github.com/AraneaDev/knossos/commit/a820cc9178dab1eeca5c7b726e5f5f0c4ccd1617))
 * give each diagnostic its source and project path, mark a cut message, and say how many are not listed ([#224](https://github.com/AraneaDev/knossos/issues/224)) ([4fff877](https://github.com/AraneaDev/knossos/commit/4fff877b34d243f3b77793b781a2178f0e7ec63d))
 * give Rust modules and calls the ids the code means ([#167](https://github.com/AraneaDev/knossos/issues/167)) ([c5ee5ac](https://github.com/AraneaDev/knossos/commit/c5ee5ac7c822d5eee470c0bc1e72730efd25545a))
 * harden the container, CI and plugin tooling ([#145](https://github.com/AraneaDev/knossos/issues/145)) ([315526c](https://github.com/AraneaDev/knossos/commit/315526c026d08d2980c8003398120fa7afa410ec))
@@ -388,7 +388,7 @@
 * let a first scan wait for another writer's lease ([#277](https://github.com/AraneaDev/knossos/issues/277)) ([40bdc5b](https://github.com/AraneaDev/knossos/commit/40bdc5bc0824c0d5c4100e9fda146a58df81d0d9))
 * let a pane or tab that was away find its project's server again ([#510](https://github.com/AraneaDev/knossos/issues/510)) ([236c07a](https://github.com/AraneaDev/knossos/commit/236c07a2dc6202e5a0c8c9690478db2de20dda93))
 * let a snapshot past the row limit cost the trend its point, not the whole dashboard ([#227](https://github.com/AraneaDev/knossos/issues/227)) ([e41afa2](https://github.com/AraneaDev/knossos/commit/e41afa2efd26f926f74b724ab02a0878e2b50697))
-* let a test that launches a Rust binary reach what its main calls ([#590](https://github.com/AraneaDev/knossos/issues/590)) ([30f61bc](https://github.com/AraneaDev/knossos/commit/30f61bc4f7340df9c228909eec0f585fdcee7561))
+* let a test that launches a Rust binary reach what its main calls ([#590](https://github.com/AraneaDev/knossos/issues/590)) ([febb9e8](https://github.com/AraneaDev/knossos/commit/febb9e8d68b6b36fe9584b5aec018f083ec2521d))
 * let a turn's brief wait out a scan the watcher is running instead of failing ([#349](https://github.com/AraneaDev/knossos/issues/349)) ([c6da7a6](https://github.com/AraneaDev/knossos/commit/c6da7a6fad7becf5a5c24ec79f87e29207f8fd8f))
 * let a worker run without the core's rules leave out what a scan does ([#287](https://github.com/AraneaDev/knossos/issues/287)) ([9355f61](https://github.com/AraneaDev/knossos/commit/9355f616301110d0f448e01d30f6ce655424f01b))
 * let the editor command be set, and say how it failed and where to set another ([#223](https://github.com/AraneaDev/knossos/issues/223)) ([a6acfd4](https://github.com/AraneaDev/knossos/commit/a6acfd4016e1ad5f52f5d8da1e512f8477151d98))
@@ -401,7 +401,7 @@
 * m for a note sits in a detail's footer, where a long detail never scrolls it away ([#350](https://github.com/AraneaDev/knossos/issues/350)) ([5c2f23f](https://github.com/AraneaDev/knossos/commit/5c2f23fd8c7043c9da85694f462c869cd6c5070a))
 * make every read tool answer what its summary claims ([#177](https://github.com/AraneaDev/knossos/issues/177)) ([066eb32](https://github.com/AraneaDev/knossos/commit/066eb32789776910a3d80eea7ab3c34d9e814db6))
 * make the MCP transports and CLI keep their contracts ([#178](https://github.com/AraneaDev/knossos/issues/178)) ([20dc5e4](https://github.com/AraneaDev/knossos/commit/20dc5e4c3fa385b2191581a4c36870991f04c940))
-* make untested_code see the tests it missed (launch helpers, prefixes, shell vars, Rust visitors, spec roots) ([#549](https://github.com/AraneaDev/knossos/issues/549)) ([c1608c1](https://github.com/AraneaDev/knossos/commit/c1608c199120a70b3ba257a33855c22cdbe65d2b))
+* make untested_code see the tests it missed (launch helpers, prefixes, shell vars, Rust visitors, spec roots) ([#549](https://github.com/AraneaDev/knossos/issues/549)) ([5d5ff4c](https://github.com/AraneaDev/knossos/commit/5d5ff4c81f8eb270dbb80c9a7f14aa351072483e))
 * name a class from an uninstalled package by its import, not as unknown ([#489](https://github.com/AraneaDev/knossos/issues/489)) ([13a8cda](https://github.com/AraneaDev/knossos/commit/13a8cda08bf31c8976e40b3ec3562eb195d7dda6))
 * name a note on a file by its path, never by its extension ([#353](https://github.com/AraneaDev/knossos/issues/353)) ([418e253](https://github.com/AraneaDev/knossos/commit/418e25308e94b3ec79abf91a347ccb81aa94b4a5))
 * name each side of a boundary coupling as the pane names it, and say where each is declared ([#225](https://github.com/AraneaDev/knossos/issues/225)) ([96dc68e](https://github.com/AraneaDev/knossos/commit/96dc68e81daeeace54d0029cb378de89d36a5519))
@@ -411,22 +411,22 @@
 * never cut a flow path or a cycle short under max_chars ([#278](https://github.com/AraneaDev/knossos/issues/278)) ([7056f2b](https://github.com/AraneaDev/knossos/commit/7056f2bc9cdf97c4d50319470900c113d5ce20ba))
 * notice a stale or reinstalled plugin in the eval, whatever its version ([#284](https://github.com/AraneaDev/knossos/issues/284)) ([92ea79c](https://github.com/AraneaDev/knossos/commit/92ea79ceaf4fa097fdf3b7e38fbc4bd3fd28759b))
 * one bad input no longer drops a language ([#151](https://github.com/AraneaDev/knossos/issues/151)) ([dfc7311](https://github.com/AraneaDev/knossos/commit/dfc73117a61e29ec30446ddb1d754e12e27f649f))
-* open items after 0.52.5 (AnalysisHash layering, impact through Rust trait hooks, continued shell echo) ([#552](https://github.com/AraneaDev/knossos/issues/552)) ([a1c262d](https://github.com/AraneaDev/knossos/commit/a1c262dffebcc2393e5bf8a248924bc21e0d76c2))
+* open items after 0.52.5 (AnalysisHash layering, impact through Rust trait hooks, continued shell echo) ([#552](https://github.com/AraneaDev/knossos/issues/552)) ([6b6c65a](https://github.com/AraneaDev/knossos/commit/6b6c65ab750770d928e2b3dbe5162bdfd13ae512))
 * order scans started in the same second by when they were made, not by their ids ([#219](https://github.com/AraneaDev/knossos/issues/219)) ([64be1a0](https://github.com/AraneaDev/knossos/commit/64be1a06da50617fe28fc5e6e98dba1663affb68))
 * pane notes export/import, and a digits-only path in the drift probe ([#449](https://github.com/AraneaDev/knossos/issues/449)) ([c6a3666](https://github.com/AraneaDev/knossos/commit/c6a366688fa969cb80e2f22d430864d324acdca5))
 * **pane:** allow and scan a new project from the pane ([#400](https://github.com/AraneaDev/knossos/issues/400)) ([be2b884](https://github.com/AraneaDev/knossos/commit/be2b8844681535dae1f2e75bda8a0bca0fa6e409))
 * put project_id in every suggested next step ([#315](https://github.com/AraneaDev/knossos/issues/315)) ([2f13ef8](https://github.com/AraneaDev/knossos/commit/2f13ef8e08beb7205b797ba5fac58e6596646f90))
 * **python:** type a receiver by a return annotation, a model manager lookup and a with target ([#269](https://github.com/AraneaDev/knossos/issues/269)) ([882bf17](https://github.com/AraneaDev/knossos/commit/882bf1731a99f184ae94ba430a9aff38397c11f0))
-* **query:** bound changed_files_impact by its deadline ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
-* **query:** bound review_diff's quality gate by its budget, with a timeout_ms default of 15000 and a maximum of 30000 ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* **query:** bound changed_files_impact by its deadline ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
+* **query:** bound review_diff's quality gate by its budget, with a timeout_ms default of 15000 and a maximum of 30000 ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
 * **query:** demote methods of object literals handed to unseen code ([#119](https://github.com/AraneaDev/knossos/issues/119)) ([16206d9](https://github.com/AraneaDev/knossos/commit/16206d9036ca35ae531249035cf6b560e0a9dcb1))
 * **query:** find dead-code candidates over the whole project ([#117](https://github.com/AraneaDev/knossos/issues/117)) ([95c14d9](https://github.com/AraneaDev/knossos/commit/95c14d9db8f605b0be3fc3e16ebedc122db7c855))
-* **query:** leave test code out of the pane's over-budget functions ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* **query:** leave test code out of the pane's over-budget functions ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
 * raise the query edge cap and check every cycle a change touches ([#329](https://github.com/AraneaDev/knossos/issues/329)) ([1f89979](https://github.com/AraneaDev/knossos/commit/1f89979597681e0cce60ec7585d907c6d258b8f0))
 * raise the snapshot byte cap above what the row cap allows ([#268](https://github.com/AraneaDev/knossos/issues/268)) ([d78f84e](https://github.com/AraneaDev/knossos/commit/d78f84ed257e8041dcc6f5f75e2dfb72a1625a66))
 * read a class property holding a function as a method, so the calls in its body are its own ([#252](https://github.com/AraneaDev/knossos/issues/252)) ([0ae8f71](https://github.com/AraneaDev/knossos/commit/0ae8f718c1126c57bce9f5e5a4433ff104941da3))
 * read a name a Python function binds as its own local ([#188](https://github.com/AraneaDev/knossos/issues/188)) ([789881b](https://github.com/AraneaDev/knossos/commit/789881bb0bf6fe6bccf2d7b628818e334076947d))
-* read select! arms, serde-named methods and module paths past a shared name in Rust ([#585](https://github.com/AraneaDev/knossos/issues/585)) ([0a2c44a](https://github.com/AraneaDev/knossos/commit/0a2c44a7ee32836a0d90271d529a19d50e3e07a8))
+* read select! arms, serde-named methods and module paths past a shared name in Rust ([#585](https://github.com/AraneaDev/knossos/issues/585)) ([4f74826](https://github.com/AraneaDev/knossos/commit/4f748268c9a020a661b19d2136691f7637534616))
 * read the webpack config a package script names, and the base config it requires ([#239](https://github.com/AraneaDev/knossos/issues/239)) ([1e6f9f5](https://github.com/AraneaDev/knossos/commit/1e6f9f543661b1f94572eb97d8bab4a2ce7d3ba2))
 * read Vue, Svelte and Astro components, and the false positives dogfooding found ([#113](https://github.com/AraneaDev/knossos/issues/113)) ([867294b](https://github.com/AraneaDev/knossos/commit/867294be42c4c209cb861f3f3a40ec1ba1f29179))
 * read whole-tree git listings under a 64 MB ceiling and warn when the scanned tree cannot be listed ([#473](https://github.com/AraneaDev/knossos/issues/473)) ([f113977](https://github.com/AraneaDev/knossos/commit/f113977de005b99ef5914d13acd7be4d0d9047e2))
@@ -456,15 +456,15 @@
 * take over a scan lease whose process is gone ([#233](https://github.com/AraneaDev/knossos/issues/233)) ([23e8f76](https://github.com/AraneaDev/knossos/commit/23e8f763c859d5ebc9b31e86fe8ca421cfb90e7b))
 * take the no-change shortcut on projects with boundaries in knossos.json ([#445](https://github.com/AraneaDev/knossos/issues/445)) ([a2f62ba](https://github.com/AraneaDev/knossos/commit/a2f62ba00fe1e736493143938f75b75e03fcceb2))
 * take the terminal's background when it answers late, and shoot the last three screenshots again ([#517](https://github.com/AraneaDev/knossos/issues/517)) ([916ded7](https://github.com/AraneaDev/knossos/commit/916ded77389e60ced223bee1ddf98fcf9a70e776))
-* test-fidelity gap sweep before Momus/Nemesis retire ([#534](https://github.com/AraneaDev/knossos/issues/534)) ([e14aad7](https://github.com/AraneaDev/knossos/commit/e14aad73f16c90056145499259ef792636719c2f))
-* **test-fidelity:** close the gaps a self-audit found in Python, PHP and TypeScript ([#543](https://github.com/AraneaDev/knossos/issues/543)) ([11f248b](https://github.com/AraneaDev/knossos/commit/11f248b1779bdfa727bc920cd8f5c6b732bb5424))
-* **test-fidelity:** close the gaps the Momus/Nemesis side-by-side found ([#536](https://github.com/AraneaDev/knossos/issues/536)) ([6282cb4](https://github.com/AraneaDev/knossos/commit/6282cb41c6255d147643578a378393b6ae42aef3))
-* **test-fidelity:** count every class a PHP test names; one dependency per Python package import ([#545](https://github.com/AraneaDev/knossos/issues/545)) ([3e01d0d](https://github.com/AraneaDev/knossos/commit/3e01d0da9eda55c6675220cea87286fcd0750cc9))
-* **test-fidelity:** say when no type of a packaged language declares deserialisable fields ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* test-fidelity gap sweep before Momus/Nemesis retire ([#534](https://github.com/AraneaDev/knossos/issues/534)) ([79bb8ab](https://github.com/AraneaDev/knossos/commit/79bb8abf7a8ba05fcc2f84ff35eb50933d54a3f3))
+* **test-fidelity:** close the gaps a self-audit found in Python, PHP and TypeScript ([#543](https://github.com/AraneaDev/knossos/issues/543)) ([d6e4faf](https://github.com/AraneaDev/knossos/commit/d6e4faf12374dfadfca3a8d343f99d452bd8b52a))
+* **test-fidelity:** close the gaps the Momus/Nemesis side-by-side found ([#536](https://github.com/AraneaDev/knossos/issues/536)) ([0aa850b](https://github.com/AraneaDev/knossos/commit/0aa850b5c0a4642cc6dcc3fe494e3c9285eefca5))
+* **test-fidelity:** count every class a PHP test names; one dependency per Python package import ([#545](https://github.com/AraneaDev/knossos/issues/545)) ([9995228](https://github.com/AraneaDev/knossos/commit/99952289975e142b79cce857fe6eb6969a83ab2f))
+* **test-fidelity:** say when no type of a packaged language declares deserialisable fields ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
 * the Python scanner follows a visitor's dispatch, a test's path-loaded fixture and a class's __init__ ([#348](https://github.com/AraneaDev/knossos/issues/348)) ([c26af05](https://github.com/AraneaDev/knossos/commit/c26af053669e3892f27ff566e570407e97d7cc86))
 * the remaining false positives from the dead-code sample ([#129](https://github.com/AraneaDev/knossos/issues/129)) ([32c31b3](https://github.com/AraneaDev/knossos/commit/32c31b337b256bbe671b66c2e51edaa9f4c23b9c))
 * three correctness bugs from an outside performance report ([#410](https://github.com/AraneaDev/knossos/issues/410)) ([e4d34ee](https://github.com/AraneaDev/knossos/commit/e4d34ee1aa8da06b711c17c3cf0997f6bfb7f806))
-* **tools:** leave import preludes and block comments out of duplicate detection ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* **tools:** leave import preludes and block comments out of duplicate detection ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
 * **tools:** retry a rate-limited link and warn rather than fail on a persistent 429 ([#138](https://github.com/AraneaDev/knossos/issues/138)) ([aa003f5](https://github.com/AraneaDev/knossos/commit/aa003f56fffad0dce60cb13763458df3b1278ebb))
 * treat Python imports under TYPE_CHECKING as type-only ([#197](https://github.com/AraneaDev/knossos/issues/197)) ([87d619e](https://github.com/AraneaDev/knossos/commit/87d619ee0bd72f866b492d96a5c8f843cf2afc88))
 * trim notes after evidence and legends, not with them ([#326](https://github.com/AraneaDev/knossos/issues/326)) ([edfc290](https://github.com/AraneaDev/knossos/commit/edfc290cee4d33ac85eef8eda3dbbe5021864b62))
@@ -494,9 +494,9 @@
 * decode a node's attributes once and look up convention roles by key in dead-code classification ([#416](https://github.com/AraneaDev/knossos/issues/416)) ([7940f52](https://github.com/AraneaDev/knossos/commit/7940f52ceb5404daff8475a62674b351276ce6f5))
 * leave nodes, edges, classifications and memberships on the scan that wrote them ([#477](https://github.com/AraneaDev/knossos/issues/477)) ([03ac2db](https://github.com/AraneaDev/knossos/commit/03ac2db03bdde74fd05a3b570a79d0e6ecf37ed9))
 * let a query-time knossos.json edit reuse every cached file ([#302](https://github.com/AraneaDev/knossos/issues/302)) ([b6bc3fc](https://github.com/AraneaDev/knossos/commit/b6bc3fc17f64e95eedc719476b716cf4b2989a6c))
-* **query:** read suggest_location's members by boundary and share max_members fairly ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
-* **query:** stream only the edges architecture policies can match in check_architecture ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
-* quick wins for the session brief, SQLite and the PHP workers ([#587](https://github.com/AraneaDev/knossos/issues/587)) ([bc56cf1](https://github.com/AraneaDev/knossos/commit/bc56cf18900698449422fb70c5cd159aa89c9aea))
+* **query:** read suggest_location's members by boundary and share max_members fairly ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
+* **query:** stream only the edges architecture policies can match in check_architecture ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
+* quick wins for the session brief, SQLite and the PHP workers ([#587](https://github.com/AraneaDev/knossos/issues/587)) ([8a05d04](https://github.com/AraneaDev/knossos/commit/8a05d04e292210e327e405d4d658d63b088e4c4e))
 * rank and cut the file fan-in before reading its dependents' boundaries ([#221](https://github.com/AraneaDev/knossos/issues/221)) ([2e46345](https://github.com/AraneaDev/knossos/commit/2e4634502e4b770e44502e71f441f02c4eb2aa3f))
 * read degrees and boundaries only for the nodes that stay dead-code candidates ([#418](https://github.com/AraneaDev/knossos/issues/418)) ([6305b56](https://github.com/AraneaDev/knossos/commit/6305b5652a13aa3eaf20fee08aa6f15f22d94c58))
 * read file_context's edges and nodes from the file out, not from the whole project ([#426](https://github.com/AraneaDev/knossos/issues/426)) ([82530b3](https://github.com/AraneaDev/knossos/commit/82530b3b639e6f1ac61af8bc2f8923a04ac5d20d))
@@ -518,9 +518,9 @@
 * move the scan ledger and scan target into Scan ([#206](https://github.com/AraneaDev/knossos/issues/206)) ([303f3f5](https://github.com/AraneaDev/knossos/commit/303f3f5873a2602c72e973dae8ac0f224d6bdf2e))
 * remove three items Knossos reports dead in its own code ([#463](https://github.com/AraneaDev/knossos/issues/463)) ([a0bd75f](https://github.com/AraneaDev/knossos/commit/a0bd75fa570ed728713aa78acad8e82e6ebc8cb7))
 * second decompose pass with migration lock, CommonJS inference and one error-code table ([#388](https://github.com/AraneaDev/knossos/issues/388)) ([4bd4917](https://github.com/AraneaDev/knossos/commit/4bd491765d51185cd73d0316c539533e7c39d471))
-* split over-budget functions and lower the maintainability budgets to complexity 28, lines 127 and 0 duplicates ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* split over-budget functions and lower the maintainability budgets to complexity 28, lines 127 and 0 duplicates ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
 * split ProjectDiscoverer into a walker, readers and resolvers ([#185](https://github.com/AraneaDev/knossos/issues/185)) ([ad0840f](https://github.com/AraneaDev/knossos/commit/ad0840fbe5e558ab63a01683b0c1e5c09c0707a2))
-* split the complexity hotspots (TS collector, PHP FactCollector, ShellManifest) and fold duplicates ([#554](https://github.com/AraneaDev/knossos/issues/554)) ([748a0e7](https://github.com/AraneaDev/knossos/commit/748a0e7fa1f1409fffd5fa618ad21d1f12d017aa))
+* split the complexity hotspots (TS collector, PHP FactCollector, ShellManifest) and fold duplicates ([#554](https://github.com/AraneaDev/knossos/issues/554)) ([75e9d35](https://github.com/AraneaDev/knossos/commit/75e9d3564377dd18748f9dc61bccc05cb2d293c9))
 * split the dead-code inheritance graph, diagram export, tree walk and annotation writes ([#199](https://github.com/AraneaDev/knossos/issues/199)) ([24c54cd](https://github.com/AraneaDev/knossos/commit/24c54cd2cd3524846419a5f1a293189389ace786))
 * split the PHP worker's fact collector ([#196](https://github.com/AraneaDev/knossos/issues/196)) ([9d490ac](https://github.com/AraneaDev/knossos/commit/9d490ac13c8cdedd824dbb520e067dc8b4ab65c1))
 * split the Python worker into a package ([#192](https://github.com/AraneaDev/knossos/issues/192)) ([ccab5bd](https://github.com/AraneaDev/knossos/commit/ccab5bdbfda63b006757e65ba666c73b8dcdca98))
@@ -528,116 +528,116 @@
 * split the Rust worker's visitor and server into modules ([#191](https://github.com/AraneaDev/knossos/issues/191)) ([5d3ae75](https://github.com/AraneaDev/knossos/commit/5d3ae755dc49fd8fb75b7ad8a66b60a3c8b0e36a))
 * split the topology and catalog query services ([#189](https://github.com/AraneaDev/knossos/issues/189)) ([a550468](https://github.com/AraneaDev/knossos/commit/a55046857493a9e4d4ffef9037097ce1278ced96))
 * split the TypeScript scanner into modules ([#190](https://github.com/AraneaDev/knossos/issues/190)) ([8bee6f4](https://github.com/AraneaDev/knossos/commit/8bee6f406313026c6bef482945f30ffb344c74aa))
-* **test-fidelity:** drop TestFidelityAnalysis::analyze, a test-only wrapper of report() ([#547](https://github.com/AraneaDev/knossos/issues/547)) ([d9527f7](https://github.com/AraneaDev/knossos/commit/d9527f75df694353dad9fe3fbd2be3caf3ae1f14))
+* **test-fidelity:** drop TestFidelityAnalysis::analyze, a test-only wrapper of report() ([#547](https://github.com/AraneaDev/knossos/issues/547)) ([159450c](https://github.com/AraneaDev/knossos/commit/159450cda7a590a159aa921a6c0277478b12ee00))
 
 ## [0.63.1](https://github.com/AraneaDev/knossos/compare/v0.63.0...v0.63.1) (2026-12-11)
 
 
 ### Fixes
 
-* first scan that never says it failed, WAL growth and false positives on a large repo ([#595](https://github.com/AraneaDev/knossos/issues/595)) ([73a8e43](https://github.com/AraneaDev/knossos/commit/73a8e43b6bc5260b459aa8fc56548c98bca85f7d))
+* first scan that never says it failed, WAL growth and false positives on a large repo ([#595](https://github.com/AraneaDev/knossos/issues/595)) ([32b6885](https://github.com/AraneaDev/knossos/commit/32b6885f6d0d147106fffd0cca5face19b90dba2))
 
 ## [0.63.0](https://github.com/AraneaDev/knossos/compare/v0.62.3...v0.63.0) (2026-12-08)
 
 
 ### Features
 
-* steer agents to Knossos at the moment they decide how to look ([#592](https://github.com/AraneaDev/knossos/issues/592)) ([abebe68](https://github.com/AraneaDev/knossos/commit/abebe6802aaa401896ae58bb9bf3b6e78211e3d7))
+* steer agents to Knossos at the moment they decide how to look ([#592](https://github.com/AraneaDev/knossos/issues/592)) ([4df0df9](https://github.com/AraneaDev/knossos/commit/4df0df9dc6d74bc39d8ca54f085dae492a218d45))
 
 ## [0.62.3](https://github.com/AraneaDev/knossos/compare/v0.62.2...v0.62.3) (2026-12-08)
 
 
 ### Fixes
 
-* let a test that launches a Rust binary reach what its main calls ([#590](https://github.com/AraneaDev/knossos/issues/590)) ([30f61bc](https://github.com/AraneaDev/knossos/commit/30f61bc4f7340df9c228909eec0f585fdcee7561))
+* let a test that launches a Rust binary reach what its main calls ([#590](https://github.com/AraneaDev/knossos/issues/590)) ([febb9e8](https://github.com/AraneaDev/knossos/commit/febb9e8d68b6b36fe9584b5aec018f083ec2521d))
 
 ## [0.62.2](https://github.com/AraneaDev/knossos/compare/v0.62.1...v0.62.2) (2026-12-07)
 
 
 ### Performance
 
-* quick wins for the session brief, SQLite and the PHP workers ([#587](https://github.com/AraneaDev/knossos/issues/587)) ([bc56cf1](https://github.com/AraneaDev/knossos/commit/bc56cf18900698449422fb70c5cd159aa89c9aea))
+* quick wins for the session brief, SQLite and the PHP workers ([#587](https://github.com/AraneaDev/knossos/issues/587)) ([8a05d04](https://github.com/AraneaDev/knossos/commit/8a05d04e292210e327e405d4d658d63b088e4c4e))
 
 ## [0.62.1](https://github.com/AraneaDev/knossos/compare/v0.62.0...v0.62.1) (2026-12-07)
 
 
 ### Fixes
 
-* clear more Rust dead-code false positives: binary children, trait imports, cfg re-exports, _test.rs names ([#586](https://github.com/AraneaDev/knossos/issues/586)) ([7acbbc8](https://github.com/AraneaDev/knossos/commit/7acbbc8af37fddd9cb684fb549a4f17d2086b237))
-* give dead-code marks a card of their own on the Issues tab ([#583](https://github.com/AraneaDev/knossos/issues/583)) ([5efe8cb](https://github.com/AraneaDev/knossos/commit/5efe8cbeb11ea414aee44786889c4cfe53a05f48))
-* read select! arms, serde-named methods and module paths past a shared name in Rust ([#585](https://github.com/AraneaDev/knossos/issues/585)) ([0a2c44a](https://github.com/AraneaDev/knossos/commit/0a2c44a7ee32836a0d90271d529a19d50e3e07a8))
+* clear more Rust dead-code false positives: binary children, trait imports, cfg re-exports, _test.rs names ([#586](https://github.com/AraneaDev/knossos/issues/586)) ([aad5021](https://github.com/AraneaDev/knossos/commit/aad5021af09ebdfc507f8f6bb71ea0bf4fd6bd3b))
+* give dead-code marks a card of their own on the Issues tab ([#583](https://github.com/AraneaDev/knossos/issues/583)) ([a820cc9](https://github.com/AraneaDev/knossos/commit/a820cc9178dab1eeca5c7b726e5f5f0c4ccd1617))
+* read select! arms, serde-named methods and module paths past a shared name in Rust ([#585](https://github.com/AraneaDev/knossos/issues/585)) ([4f74826](https://github.com/AraneaDev/knossos/commit/4f748268c9a020a661b19d2136691f7637534616))
 
 ## [0.62.0](https://github.com/AraneaDev/knossos/compare/v0.61.0...v0.62.0) (2026-12-07)
 
 
 ### Features
 
-* show dead code marked intentional or false positive beside the candidates ([#579](https://github.com/AraneaDev/knossos/issues/579)) ([0665056](https://github.com/AraneaDev/knossos/commit/06650564850a1b2b4180a2d156b987f7531dc943))
+* show dead code marked intentional or false positive beside the candidates ([#579](https://github.com/AraneaDev/knossos/issues/579)) ([386866e](https://github.com/AraneaDev/knossos/commit/386866e25de6728edd38d3fdd84a7fb61179198e))
 
 
 ### Fixes
 
-* **deps:** bump serde_json to 1.0.157 in the Rust worker for RUSTSEC-2026-0649 ([#580](https://github.com/AraneaDev/knossos/issues/580)) ([6902d86](https://github.com/AraneaDev/knossos/commit/6902d86e4bdf136ba1abf59a42e810fad09e26d0))
+* **deps:** bump serde_json to 1.0.157 in the Rust worker for RUSTSEC-2026-0649 ([#580](https://github.com/AraneaDev/knossos/issues/580)) ([004625a](https://github.com/AraneaDev/knossos/commit/004625a1fec717a0b04129d11c7ca82770763919))
 
 ## [0.61.0](https://github.com/AraneaDev/knossos/compare/v0.60.0...v0.61.0) (2026-12-06)
 
 
 ### Features
 
-* follow functions an object literal hands a factory that destructures and calls them ([3a8542e](https://github.com/AraneaDev/knossos/commit/3a8542e99bec2cb7f3ea7c9c6df62e2d9e12c39b))
+* follow functions an object literal hands a factory that destructures and calls them ([15cfd6b](https://github.com/AraneaDev/knossos/commit/15cfd6ba018ae9455b67e6b04e897b2a008bb592))
 
 
 ### Fixes
 
-* **ci:** accept CVE-2026-140229 in npm's bundled tar until npm bundles tar 8 ([#578](https://github.com/AraneaDev/knossos/issues/578)) ([09c6869](https://github.com/AraneaDev/knossos/commit/09c686963076d3eb012a5f60cea95140304062aa))
+* **ci:** accept CVE-2026-140229 in npm's bundled tar until npm bundles tar 8 ([#578](https://github.com/AraneaDev/knossos/issues/578)) ([68ca16c](https://github.com/AraneaDev/knossos/commit/68ca16cda8bec15b7c6d9d99503b36244ae68c16))
 
 ## [0.60.0](https://github.com/AraneaDev/knossos/compare/v0.59.0...v0.60.0) (2026-12-05)
 
 
 ### Features
 
-* see calls in module-level macros and clap value parsers, and qualify macro-only modules as possibly dead ([#574](https://github.com/AraneaDev/knossos/issues/574)) ([96e9ad8](https://github.com/AraneaDev/knossos/commit/96e9ad8c434299611f3825734bf2d30de22c9ccc))
+* see calls in module-level macros and clap value parsers, and qualify macro-only modules as possibly dead ([#574](https://github.com/AraneaDev/knossos/issues/574)) ([fb07344](https://github.com/AraneaDev/knossos/commit/fb07344d25ef0759542ee29aa2189cc2ae3bf2c3))
 
 ## [0.59.0](https://github.com/AraneaDev/knossos/compare/v0.58.0...v0.59.0) (2026-12-03)
 
 
 ### Features
 
-* **python-worker:** honour pytest's python_files when deciding which modules are tests and which files are test code ([82a23e4](https://github.com/AraneaDev/knossos/commit/82a23e45e95441e1d3ab7b0dc2046fee46d4b534))
-* **query:** report how many cycles touch a review's change, when the cycle search finished ([82a23e4](https://github.com/AraneaDev/knossos/commit/82a23e45e95441e1d3ab7b0dc2046fee46d4b534))
+* **python-worker:** honour pytest's python_files when deciding which modules are tests and which files are test code ([39d54c3](https://github.com/AraneaDev/knossos/commit/39d54c3fa41fedcf1ae23906162e167a8b9f5432))
+* **query:** report how many cycles touch a review's change, when the cycle search finished ([39d54c3](https://github.com/AraneaDev/knossos/commit/39d54c3fa41fedcf1ae23906162e167a8b9f5432))
 
 ## [0.58.0](https://github.com/AraneaDev/knossos/compare/v0.57.0...v0.58.0) (2026-12-03)
 
 
 ### Features
 
-* **python-worker:** read pytest's pythonpath from every config file pytest reads, and follow conftest sys.path additions ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
-* **query:** read review_diff's impacted set with one walk so limit caps only the listed components, and add change.impacted_total ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
-* **query:** report truncation_reasons on review_diff's change, policy and cycle sections and on changed_files_impact ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
-* **rust-worker:** list serde-renamed fields under the keys serde reads, and hold closed Rust field lists to exact keys ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
-* scale omitted time budgets with the graph's size for the eight walk tools ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
-* **scan:** warm the pane's trend figures and review_diff's baseline gate figures after every scan, and cache the live trend point ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* **python-worker:** read pytest's pythonpath from every config file pytest reads, and follow conftest sys.path additions ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
+* **query:** read review_diff's impacted set with one walk so limit caps only the listed components, and add change.impacted_total ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
+* **query:** report truncation_reasons on review_diff's change, policy and cycle sections and on changed_files_impact ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
+* **rust-worker:** list serde-renamed fields under the keys serde reads, and hold closed Rust field lists to exact keys ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
+* scale omitted time budgets with the graph's size for the eight walk tools ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
+* **scan:** warm the pane's trend figures and review_diff's baseline gate figures after every scan, and cache the live trend point ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
 
 
 ### Fixes
 
-* **ci:** accept CVE-2026-140230 and CVE-2026-140231 in npm's bundled tar until npm bundles tar 8 ([#570](https://github.com/AraneaDev/knossos/issues/570)) ([d0f579f](https://github.com/AraneaDev/knossos/commit/d0f579f72ecf2552bc9b47b79ea6e95f785b7d42))
-* **query:** bound changed_files_impact by its deadline ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
-* **query:** bound review_diff's quality gate by its budget, with a timeout_ms default of 15000 and a maximum of 30000 ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
-* **query:** leave test code out of the pane's over-budget functions ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
-* **test-fidelity:** say when no type of a packaged language declares deserialisable fields ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
-* **tools:** leave import preludes and block comments out of duplicate detection ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* **ci:** accept CVE-2026-140230 and CVE-2026-140231 in npm's bundled tar until npm bundles tar 8 ([#570](https://github.com/AraneaDev/knossos/issues/570)) ([d621529](https://github.com/AraneaDev/knossos/commit/d6215290ffc6dc3e9e8b3059c6381cd3645039f2))
+* **query:** bound changed_files_impact by its deadline ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
+* **query:** bound review_diff's quality gate by its budget, with a timeout_ms default of 15000 and a maximum of 30000 ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
+* **query:** leave test code out of the pane's over-budget functions ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
+* **test-fidelity:** say when no type of a packaged language declares deserialisable fields ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
+* **tools:** leave import preludes and block comments out of duplicate detection ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
 
 
 ### Performance
 
-* **query:** read suggest_location's members by boundary and share max_members fairly ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
-* **query:** stream only the edges architecture policies can match in check_architecture ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* **query:** read suggest_location's members by boundary and share max_members fairly ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
+* **query:** stream only the edges architecture policies can match in check_architecture ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
 
 
 ### Refactoring
 
-* split over-budget functions and lower the maintainability budgets to complexity 28, lines 127 and 0 duplicates ([7160334](https://github.com/AraneaDev/knossos/commit/716033475701b8fdd013901f72db14e47a24e3f7))
+* split over-budget functions and lower the maintainability budgets to complexity 28, lines 127 and 0 duplicates ([3d05ee5](https://github.com/AraneaDev/knossos/commit/3d05ee5fafcbbe6fdb2c4cdc6d66d0e3078b7e56))
 
 ## [0.57.0](https://github.com/AraneaDev/knossos/compare/v0.56.0...v0.57.0) (2026-12-02)
 
@@ -681,7 +681,7 @@
 * install and update Knossos from a release ([#497](https://github.com/AraneaDev/knossos/issues/497)) ([2cf3402](https://github.com/AraneaDev/knossos/commit/2cf34023b295eb9a46220c2afe167e33a043c181))
 * keep a model note another session wrote unless the write says to replace it ([#322](https://github.com/AraneaDev/knossos/issues/322)) ([b8ce2b9](https://github.com/AraneaDev/knossos/commit/b8ce2b944c6c8f2fd097bcf0b741c5ff7d97ee9e))
 * keep a Rust or Flask route with parameters as its template ([#290](https://github.com/AraneaDev/knossos/issues/290)) ([8d2010d](https://github.com/AraneaDev/knossos/commit/8d2010dfb54383ba4c3832a87eeb64a503cdcd5f))
-* keep the pane's dashboard read under its limit; reach plugin hooks, typed literals and helper-launched scripts in untested_code; Cargo example/test/bench mains ([#562](https://github.com/AraneaDev/knossos/issues/562)) ([c12d410](https://github.com/AraneaDev/knossos/commit/c12d4100f1cb4b6c1e72c52e29ed6e0057f19249))
+* keep the pane's dashboard read under its limit; reach plugin hooks, typed literals and helper-launched scripts in untested_code; Cargo example/test/bench mains ([#562](https://github.com/AraneaDev/knossos/issues/562)) ([7d39160](https://github.com/AraneaDev/knossos/commit/7d3916035e99002ddd4a3bad8c6e0a421dea6188))
 * knossos web serves the pane in a browser tab, for the project it runs in ([#361](https://github.com/AraneaDev/knossos/issues/361)) ([b3b2df0](https://github.com/AraneaDev/knossos/commit/b3b2df0861fd2cd4c4195e4185a77d2bbe71e50b))
 * let a note rest on a file no scan reads ([#273](https://github.com/AraneaDev/knossos/issues/273)) ([167e44f](https://github.com/AraneaDev/knossos/commit/167e44f7e0ac4e46a088e1f567d74d004dcf29b1))
 * let a project set its refresh budget, and cost a rescan from recent scans ([#307](https://github.com/AraneaDev/knossos/issues/307)) ([fe573ae](https://github.com/AraneaDev/knossos/commit/fe573ae56f60a3e1421b88de336c385a5f479ce0))
@@ -703,11 +703,11 @@
 * match relationships in a snapshot diff by what they join, not where ([#300](https://github.com/AraneaDev/knossos/issues/300)) ([72934f0](https://github.com/AraneaDev/knossos/commit/72934f0321f0af58da64e4388f51fc7a348ccf2b))
 * move a project's notes to a moved checkout ([#308](https://github.com/AraneaDev/knossos/issues/308)) ([7ca1fc8](https://github.com/AraneaDev/knossos/commit/7ca1fc8ee5270c6a8e988f55d852fbd37830a1ea))
 * name the file a member is declared in when its type lives elsewhere ([#305](https://github.com/AraneaDev/knossos/issues/305)) ([31fe1d4](https://github.com/AraneaDev/knossos/commit/31fe1d4e11fbbc0bbf65037754df782e006f4e68))
-* on-request test fidelity tools (phase 6) ([#533](https://github.com/AraneaDev/knossos/issues/533)) ([51205a3](https://github.com/AraneaDev/knossos/commit/51205a38975bfe8a161fb710fee5c9a2ac016a04))
-* one cycle definition for the gate and dependency_cycles with named new cycles; fix a Rust worker stack overflow on glob re-exports; type PHP foreach destructuring ([#560](https://github.com/AraneaDev/knossos/issues/560)) ([bdf1520](https://github.com/AraneaDev/knossos/commit/bdf15203286138c611d3ed40469a86fd0b322ee9))
+* on-request test fidelity tools (phase 6) ([#533](https://github.com/AraneaDev/knossos/issues/533)) ([1bbc9be](https://github.com/AraneaDev/knossos/commit/1bbc9bea7e64aa5f9c8f3a5d53438650142f880b))
+* one cycle definition for the gate and dependency_cycles with named new cycles; fix a Rust worker stack overflow on glob re-exports; type PHP foreach destructuring ([#560](https://github.com/AraneaDev/knossos/issues/560)) ([270fe40](https://github.com/AraneaDev/knossos/commit/270fe40524c91d856d2f5a394d9b3f323ea023fb))
 * one spacing and wording system for the pane ([#501](https://github.com/AraneaDev/knossos/issues/501)) ([9502ea8](https://github.com/AraneaDev/knossos/commit/9502ea8f61e06d48be3542fca992aa11bb9023c4))
 * open the pane in the terminal with bare knossos ([#437](https://github.com/AraneaDev/knossos/issues/437)) ([bfe4219](https://github.com/AraneaDev/knossos/commit/bfe42190b936b2a6a7044b747ff654a7097bb425))
-* **pane:** stay truthful without a live watcher ([#539](https://github.com/AraneaDev/knossos/issues/539)) ([713d9d8](https://github.com/AraneaDev/knossos/commit/713d9d8dd97580bde750f4159425edc7683cb853))
+* **pane:** stay truthful without a live watcher ([#539](https://github.com/AraneaDev/knossos/issues/539)) ([b29cedc](https://github.com/AraneaDev/knossos/commit/b29cedc7cc1bc3ad9ab723cd39afa0775d342101))
 * put the graph on screen in Claude Code, rename the project to Knossos, and rewrite the docs ([#135](https://github.com/AraneaDev/knossos/issues/135)) ([d0f7fb2](https://github.com/AraneaDev/knossos/commit/d0f7fb226201378c759f10c9664154c36159b4b2))
 * put the signature of a PHP function on its node ([#492](https://github.com/AraneaDev/knossos/issues/492)) ([5f335e7](https://github.com/AraneaDev/knossos/commit/5f335e75e5c877f83fd2db02522ef6d3f4caff1e))
 * put the signature of a Python function on its node ([#493](https://github.com/AraneaDev/knossos/issues/493)) ([ef427ea](https://github.com/AraneaDev/knossos/commit/ef427ea7147a5be30004e85aa2b24b18a92e2cd3))
@@ -721,13 +721,13 @@
 * read NestJS namespace-imported decorators and the global prefix ([#292](https://github.com/AraneaDev/knossos/issues/292)) ([a004dc4](https://github.com/AraneaDev/knossos/commit/a004dc422d8322fcd2dd31959ce9ac48c98e771f))
 * record a class asked for with Angular's inject() as an injection ([#488](https://github.com/AraneaDev/knossos/issues/488)) ([7ca87da](https://github.com/AraneaDev/knossos/commit/7ca87dad8c0d3c72c9759e79a2ce2c812eee6d13))
 * report tests that reach a change only through the wiring apart ([#289](https://github.com/AraneaDev/knossos/issues/289)) ([a62eeed](https://github.com/AraneaDev/knossos/commit/a62eeed0feb3ca976d08e50ded89af59e31d122c))
-* require FFI for native installs, with a portable FFI opener ([#538](https://github.com/AraneaDev/knossos/issues/538)) ([98d336e](https://github.com/AraneaDev/knossos/commit/98d336e21ce5b5b8e1163236bb409405ebeb14bc))
+* require FFI for native installs, with a portable FFI opener ([#538](https://github.com/AraneaDev/knossos/issues/538)) ([2dc0bb2](https://github.com/AraneaDev/knossos/commit/2dc0bb2bdc3b052d165ead2f7e35fd552635c8e7))
 * rescan only what a Python change reaches ([#163](https://github.com/AraneaDev/knossos/issues/163)) ([18be141](https://github.com/AraneaDev/knossos/commit/18be141c9eb836280a21d9aafe354600b86c046f))
 * rescan only what a Rust change reaches ([#164](https://github.com/AraneaDev/knossos/issues/164)) ([50fcb42](https://github.com/AraneaDev/knossos/commit/50fcb42c5d1615f8f2db4152f0aa0fc2a4240a82))
 * rescan only what a TypeScript change reaches ([#161](https://github.com/AraneaDev/knossos/issues/161)) ([969b32d](https://github.com/AraneaDev/knossos/commit/969b32d97494b141a56cd43932081441c41db0cf))
 * resolve imports through the module roots and extensions a webpack config declares ([#231](https://github.com/AraneaDev/knossos/issues/231)) ([0b1a4a7](https://github.com/AraneaDev/knossos/commit/0b1a4a7f7621978bc490aecff9ee33689aa7c618))
 * run Knossos from a container image with --mode=container ([#499](https://github.com/AraneaDev/knossos/issues/499)) ([7d2e684](https://github.com/AraneaDev/knossos/commit/7d2e684d41f0d7a68ee70d1a69a57883e63608c9))
-* Rust test fidelity (phase 5) ([#532](https://github.com/AraneaDev/knossos/issues/532)) ([6662378](https://github.com/AraneaDev/knossos/commit/666237854640c76b768b88625fa12fcd168caa28))
+* Rust test fidelity (phase 5) ([#532](https://github.com/AraneaDev/knossos/issues/532)) ([2eec83c](https://github.com/AraneaDev/knossos/commit/2eec83c7d2cc6bc13e8cdb48ff196ccc5d1f25a1))
 * say what a usage list covers, mark test call sites, and slim compact usage rows ([#256](https://github.com/AraneaDev/knossos/issues/256)) ([5ae7da9](https://github.com/AraneaDev/knossos/commit/5ae7da9a7cc4ca65ca931b71098997ce36f75830))
 * say why a scan failed, keep the reason, and retry a killed pane scan once ([#444](https://github.com/AraneaDev/knossos/issues/444)) ([4672a64](https://github.com/AraneaDev/knossos/commit/4672a644e09ef20ead46a00eb357b4666f81ece9))
 * **scan:** add external enrichers and represents links ([#374](https://github.com/AraneaDev/knossos/issues/374)) ([98cd054](https://github.com/AraneaDev/knossos/commit/98cd054f743fea23dbd58200227046cf2b1807c1))
@@ -739,15 +739,15 @@
 * starting Knossos in a folder adds and scans it, and the pane opens per project ([#442](https://github.com/AraneaDev/knossos/issues/442)) ([318efd6](https://github.com/AraneaDev/knossos/commit/318efd6981f5edeeebe718c3a4f5ec71636a03b8))
 * support Laravel 13 and Livewire 4 ([#393](https://github.com/AraneaDev/knossos/issues/393)) ([e750fd3](https://github.com/AraneaDev/knossos/commit/e750fd32ccd9d84b6f4c7aefa94383d16bbd632d))
 * surface annotations where they apply, and mark a model's stale when its files change ([#262](https://github.com/AraneaDev/knossos/issues/262)) ([ee52b82](https://github.com/AraneaDev/knossos/commit/ee52b821e96f354780a0fd4c3aee66cb29972057))
-* surface test-fidelity findings in the gate, dashboard, brief and mod ([#529](https://github.com/AraneaDev/knossos/issues/529)) ([29a3694](https://github.com/AraneaDev/knossos/commit/29a369485c7092d8c827239f10fbd3bedf4c84e3))
+* surface test-fidelity findings in the gate, dashboard, brief and mod ([#529](https://github.com/AraneaDev/knossos/issues/529)) ([fbd9357](https://github.com/AraneaDev/knossos/commit/fbd9357728063c1354b3d07270454955218d6232))
 * teach agents to record what they had to dig for ([#263](https://github.com/AraneaDev/knossos/issues/263)) ([ba36aef](https://github.com/AraneaDev/knossos/commit/ba36aef73eb278ff769e60a38cb7da6c0ffe6a80))
 * tell a person's annotations from a model's, and let the person's win ([#261](https://github.com/AraneaDev/knossos/issues/261)) ([1b30121](https://github.com/AraneaDev/knossos/commit/1b301217c79b5ef4303afd7d61fe8a6ae1fe1659))
-* test fidelity for TypeScript (Momus/Nemesis checks in Knossos, phase 1) ([#528](https://github.com/AraneaDev/knossos/issues/528)) ([bf14e0c](https://github.com/AraneaDev/knossos/commit/bf14e0cca63ae2722cb977d45e345916128c71a5))
-* **test-fidelity:** PHP test facts and rules (phase 3) ([#530](https://github.com/AraneaDev/knossos/issues/530)) ([49809e4](https://github.com/AraneaDev/knossos/commit/49809e4de68a5c2854fe80b05501208544e1699a))
-* **test-fidelity:** Python test facts and rules (phase 4) ([#531](https://github.com/AraneaDev/knossos/issues/531)) ([f5fb4ae](https://github.com/AraneaDev/knossos/commit/f5fb4aee545744b688c53c977393b29bfd9c3933))
+* test fidelity for TypeScript (Momus/Nemesis checks in Knossos, phase 1) ([#528](https://github.com/AraneaDev/knossos/issues/528)) ([d9d7903](https://github.com/AraneaDev/knossos/commit/d9d7903dc2e34c00a0eea1b6347b3271b2838cef))
+* **test-fidelity:** PHP test facts and rules (phase 3) ([#530](https://github.com/AraneaDev/knossos/issues/530)) ([1715bbb](https://github.com/AraneaDev/knossos/commit/1715bbbe9440d9757f49fc8d5df469814d56cb1a))
+* **test-fidelity:** Python test facts and rules (phase 4) ([#531](https://github.com/AraneaDev/knossos/issues/531)) ([70ab712](https://github.com/AraneaDev/knossos/commit/70ab7128bf032bf9bf0e71e69e976ed7fe64b162))
 * treat the scripts an html page loads as entry points, resolved to one file or reported ([#365](https://github.com/AraneaDev/knossos/issues/365)) ([6c65a1d](https://github.com/AraneaDev/knossos/commit/6c65a1d0613453b62799547c6584caea0834723a))
 * tune the creation brief against a replay of real commits ([#484](https://github.com/AraneaDev/knossos/issues/484)) ([8480d96](https://github.com/AraneaDev/knossos/commit/8480d96b87766f6a53409bfb3e0307df836e7f71))
-* type PHP receivers from docblock lists and nullsafe calls; link trait implementations; split capped files and the Python collector ([#556](https://github.com/AraneaDev/knossos/issues/556)) ([8ce398b](https://github.com/AraneaDev/knossos/commit/8ce398b6c366119f9b930dbb43552e912f72bf12))
+* type PHP receivers from docblock lists and nullsafe calls; link trait implementations; split capped files and the Python collector ([#556](https://github.com/AraneaDev/knossos/issues/556)) ([ffe3867](https://github.com/AraneaDev/knossos/commit/ffe3867767e22b92190de689567994c01dfdec54))
 * **typescript:** infer untyped destructured arguments from call sites in other files ([#385](https://github.com/AraneaDev/knossos/issues/385)) ([4b15d50](https://github.com/AraneaDev/knossos/commit/4b15d503abc9d2c96fa91278f2f5d79e0c342488))
 * **typescript:** module-level function bindings as graph nodes ([#121](https://github.com/AraneaDev/knossos/issues/121)) ([c29bb43](https://github.com/AraneaDev/knossos/commit/c29bb43e87ccdc98a6ef6bf9845020b63f86e1c8))
 * warn in doctor when the Rust worker binary is stale ([#175](https://github.com/AraneaDev/knossos/issues/175)) ([4191dae](https://github.com/AraneaDev/knossos/commit/4191daec95da9b5c8a8e84e1620926b94ef2c465))
@@ -766,7 +766,7 @@
 * answer for a project file Knossos does not scan, and say a note makes it a component ([#324](https://github.com/AraneaDev/knossos/issues/324)) ([965bda7](https://github.com/AraneaDev/knossos/commit/965bda7bb5e6e522723d1b6c352f1fe4e86b7091))
 * budget the pane by the text the engine draws, not its tree serialized ([#342](https://github.com/AraneaDev/knossos/issues/342)) ([2f32a05](https://github.com/AraneaDev/knossos/commit/2f32a05e0cd8994348a03c8d981bd2a02d680499))
 * call a callable stored on self without inventing a method ([#281](https://github.com/AraneaDev/knossos/issues/281)) ([03c7446](https://github.com/AraneaDev/knossos/commit/03c7446971a9b2e376de3cf48db154d925d110a3))
-* **ci:** accept CVE-2026-140252 in npm's bundled tar until an npm release bundles a fixed one ([#565](https://github.com/AraneaDev/knossos/issues/565)) ([bdd0559](https://github.com/AraneaDev/knossos/commit/bdd0559cc230fd96afc0b3d7b8f662cfcfe7cb89))
+* **ci:** accept CVE-2026-140252 in npm's bundled tar until an npm release bundles a fixed one ([#565](https://github.com/AraneaDev/knossos/issues/565)) ([a341aec](https://github.com/AraneaDev/knossos/commit/a341aec757a35f19f5762937b602f25335fb08dd))
 * clear the dead code Knossos reports on itself ([#339](https://github.com/AraneaDev/knossos/issues/339)) ([1f8dde4](https://github.com/AraneaDev/knossos/commit/1f8dde4f2a7f74c0d8d0b8fd2ae7c3af4a81406a))
 * **cli:** refuse to create a roots store inside the granted directory ([2b78a9a](https://github.com/AraneaDev/knossos/commit/2b78a9a008f322c3490e696c4ee8aed3751b06d2))
 * close code execution through repository git config and project binaries ([#142](https://github.com/AraneaDev/knossos/issues/142)) ([788245d](https://github.com/AraneaDev/knossos/commit/788245db22fde6c3fb15993cc4fc2b1470120341))
@@ -777,14 +777,14 @@
 * count a Celery signature as a probable dispatch, and follow a REST framework view to the validator that chose its field ([#251](https://github.com/AraneaDev/knossos/issues/251)) ([98caca9](https://github.com/AraneaDev/knossos/commit/98caca9e61e2e3420de88f533d2518c244adaf2a))
 * count handlers a framework invokes as conventions, and assign their roles only inside the framework ([#280](https://github.com/AraneaDev/knossos/issues/280)) ([61cc87c](https://github.com/AraneaDev/knossos/commit/61cc87cb7bd292a907820797d13f4b90cb4ccf49))
 * count inferred boundaries beside declared ones in the pane ([#506](https://github.com/AraneaDev/knossos/issues/506)) ([330f385](https://github.com/AraneaDev/knossos/commit/330f38500c00af8caabb71006d7c9b713542f72b))
-* credit magic methods, declarations, object literals and entry points in untested_code; type more Rust and PHP receivers; split three hotspots ([#558](https://github.com/AraneaDev/knossos/issues/558)) ([fe74612](https://github.com/AraneaDev/knossos/commit/fe746128f7b2f5a0fe2c397d2027c665866e87b8))
+* credit magic methods, declarations, object literals and entry points in untested_code; type more Rust and PHP receivers; split three hotspots ([#558](https://github.com/AraneaDev/knossos/issues/558)) ([ec6918e](https://github.com/AraneaDev/knossos/commit/ec6918e20bf7a9d9489eedfb293cbf5aca6e3da9))
 * dead-code false positives from main guards, union contracts and VitePress pages ([#391](https://github.com/AraneaDev/knossos/issues/391)) ([d661e8a](https://github.com/AraneaDev/knossos/commit/d661e8a329ef7890b4df02b8b9d9432e219dc502))
 * **deps:** move vite to 8.3.4 for the launch-editor advisories ([#380](https://github.com/AraneaDev/knossos/issues/380)) ([7003715](https://github.com/AraneaDev/knossos/commit/70037157764088f1832f5df70fc663fe06a12228))
 * **deps:** pin the php 8.5.12 image for the security release ([#387](https://github.com/AraneaDev/knossos/issues/387)) ([77838ce](https://github.com/AraneaDev/knossos/commit/77838cea4fce918860a616868b4c6cab7bdf5b85))
 * derive the lint lists, never skip a check silently, and make every report-only step assert its content ([#369](https://github.com/AraneaDev/knossos/issues/369)) ([6492fb2](https://github.com/AraneaDev/knossos/commit/6492fb22fd79cfd1d0c3d69c324e96b33db01385))
-* detection follow-ups (shell tests in impact, trait hooks in test reach, core-rule rebuilds, TS const scope, printed shell text, slug marks) ([#550](https://github.com/AraneaDev/knossos/issues/550)) ([bcd9a25](https://github.com/AraneaDev/knossos/commit/bcd9a25243f4d71041e3f733e5180ef55e52bade))
-* **discovery:** exclude Claude Code's .claude/worktrees; drop an unused method ([#541](https://github.com/AraneaDev/knossos/issues/541)) ([6d3226d](https://github.com/AraneaDev/knossos/commit/6d3226d6fdf9f76af6a9b7b45b8c737042eddc3f))
-* **docker:** bundle tar 7.5.24 into npm, and accept npm's tar findings only tar 8 fixes ([#567](https://github.com/AraneaDev/knossos/issues/567)) ([92253f3](https://github.com/AraneaDev/knossos/commit/92253f3a07781ace1945921d80b66966b07d3bb9))
+* detection follow-ups (shell tests in impact, trait hooks in test reach, core-rule rebuilds, TS const scope, printed shell text, slug marks) ([#550](https://github.com/AraneaDev/knossos/issues/550)) ([5f473c2](https://github.com/AraneaDev/knossos/commit/5f473c2ce9615a45e96b39a2f0125f6ab0a48f6f))
+* **discovery:** exclude Claude Code's .claude/worktrees; drop an unused method ([#541](https://github.com/AraneaDev/knossos/issues/541)) ([3e28975](https://github.com/AraneaDev/knossos/commit/3e28975161a2fd3182754777b3bc5f0129a4fb44))
+* **docker:** bundle tar 7.5.24 into npm, and accept npm's tar findings only tar 8 fixes ([#567](https://github.com/AraneaDev/knossos/issues/567)) ([8ae5289](https://github.com/AraneaDev/knossos/commit/8ae5289e652f1ca2f60cc282da2c53bcafec24ed))
 * drop the web page's unused close and name the hub's contract with the port ([#363](https://github.com/AraneaDev/knossos/issues/363)) ([b363d7b](https://github.com/AraneaDev/knossos/commit/b363d7ba2d83f12813c6561375beb1aebe727c9d))
 * drop three classes of false positives from TypeScript scans ([#420](https://github.com/AraneaDev/knossos/issues/420)) ([ff1c4ac](https://github.com/AraneaDev/knossos/commit/ff1c4ac4748aaffd34857a729d0f214b167ba1a8))
 * **eval:** report only the comparisons a run planned, and show time in seconds ([#257](https://github.com/AraneaDev/knossos/issues/257)) ([2c658e0](https://github.com/AraneaDev/knossos/commit/2c658e0eab5a87af08a1cf248ea76249bb89f048))
@@ -839,7 +839,7 @@
 * m for a note sits in a detail's footer, where a long detail never scrolls it away ([#350](https://github.com/AraneaDev/knossos/issues/350)) ([5c2f23f](https://github.com/AraneaDev/knossos/commit/5c2f23fd8c7043c9da85694f462c869cd6c5070a))
 * make every read tool answer what its summary claims ([#177](https://github.com/AraneaDev/knossos/issues/177)) ([066eb32](https://github.com/AraneaDev/knossos/commit/066eb32789776910a3d80eea7ab3c34d9e814db6))
 * make the MCP transports and CLI keep their contracts ([#178](https://github.com/AraneaDev/knossos/issues/178)) ([20dc5e4](https://github.com/AraneaDev/knossos/commit/20dc5e4c3fa385b2191581a4c36870991f04c940))
-* make untested_code see the tests it missed (launch helpers, prefixes, shell vars, Rust visitors, spec roots) ([#549](https://github.com/AraneaDev/knossos/issues/549)) ([c1608c1](https://github.com/AraneaDev/knossos/commit/c1608c199120a70b3ba257a33855c22cdbe65d2b))
+* make untested_code see the tests it missed (launch helpers, prefixes, shell vars, Rust visitors, spec roots) ([#549](https://github.com/AraneaDev/knossos/issues/549)) ([5d5ff4c](https://github.com/AraneaDev/knossos/commit/5d5ff4c81f8eb270dbb80c9a7f14aa351072483e))
 * name a class from an uninstalled package by its import, not as unknown ([#489](https://github.com/AraneaDev/knossos/issues/489)) ([13a8cda](https://github.com/AraneaDev/knossos/commit/13a8cda08bf31c8976e40b3ec3562eb195d7dda6))
 * name a note on a file by its path, never by its extension ([#353](https://github.com/AraneaDev/knossos/issues/353)) ([418e253](https://github.com/AraneaDev/knossos/commit/418e25308e94b3ec79abf91a347ccb81aa94b4a5))
 * name each side of a boundary coupling as the pane names it, and say where each is declared ([#225](https://github.com/AraneaDev/knossos/issues/225)) ([96dc68e](https://github.com/AraneaDev/knossos/commit/96dc68e81daeeace54d0029cb378de89d36a5519))
@@ -849,7 +849,7 @@
 * never cut a flow path or a cycle short under max_chars ([#278](https://github.com/AraneaDev/knossos/issues/278)) ([7056f2b](https://github.com/AraneaDev/knossos/commit/7056f2bc9cdf97c4d50319470900c113d5ce20ba))
 * notice a stale or reinstalled plugin in the eval, whatever its version ([#284](https://github.com/AraneaDev/knossos/issues/284)) ([92ea79c](https://github.com/AraneaDev/knossos/commit/92ea79ceaf4fa097fdf3b7e38fbc4bd3fd28759b))
 * one bad input no longer drops a language ([#151](https://github.com/AraneaDev/knossos/issues/151)) ([dfc7311](https://github.com/AraneaDev/knossos/commit/dfc73117a61e29ec30446ddb1d754e12e27f649f))
-* open items after 0.52.5 (AnalysisHash layering, impact through Rust trait hooks, continued shell echo) ([#552](https://github.com/AraneaDev/knossos/issues/552)) ([a1c262d](https://github.com/AraneaDev/knossos/commit/a1c262dffebcc2393e5bf8a248924bc21e0d76c2))
+* open items after 0.52.5 (AnalysisHash layering, impact through Rust trait hooks, continued shell echo) ([#552](https://github.com/AraneaDev/knossos/issues/552)) ([6b6c65a](https://github.com/AraneaDev/knossos/commit/6b6c65ab750770d928e2b3dbe5162bdfd13ae512))
 * order scans started in the same second by when they were made, not by their ids ([#219](https://github.com/AraneaDev/knossos/issues/219)) ([64be1a0](https://github.com/AraneaDev/knossos/commit/64be1a06da50617fe28fc5e6e98dba1663affb68))
 * pane notes export/import, and a digits-only path in the drift probe ([#449](https://github.com/AraneaDev/knossos/issues/449)) ([c6a3666](https://github.com/AraneaDev/knossos/commit/c6a366688fa969cb80e2f22d430864d324acdca5))
 * **pane:** allow and scan a new project from the pane ([#400](https://github.com/AraneaDev/knossos/issues/400)) ([be2b884](https://github.com/AraneaDev/knossos/commit/be2b8844681535dae1f2e75bda8a0bca0fa6e409))
@@ -896,10 +896,10 @@
 * take over a scan lease whose process is gone ([#233](https://github.com/AraneaDev/knossos/issues/233)) ([23e8f76](https://github.com/AraneaDev/knossos/commit/23e8f763c859d5ebc9b31e86fe8ca421cfb90e7b))
 * take the no-change shortcut on projects with boundaries in knossos.json ([#445](https://github.com/AraneaDev/knossos/issues/445)) ([a2f62ba](https://github.com/AraneaDev/knossos/commit/a2f62ba00fe1e736493143938f75b75e03fcceb2))
 * take the terminal's background when it answers late, and shoot the last three screenshots again ([#517](https://github.com/AraneaDev/knossos/issues/517)) ([916ded7](https://github.com/AraneaDev/knossos/commit/916ded77389e60ced223bee1ddf98fcf9a70e776))
-* test-fidelity gap sweep before Momus/Nemesis retire ([#534](https://github.com/AraneaDev/knossos/issues/534)) ([e14aad7](https://github.com/AraneaDev/knossos/commit/e14aad73f16c90056145499259ef792636719c2f))
-* **test-fidelity:** close the gaps a self-audit found in Python, PHP and TypeScript ([#543](https://github.com/AraneaDev/knossos/issues/543)) ([11f248b](https://github.com/AraneaDev/knossos/commit/11f248b1779bdfa727bc920cd8f5c6b732bb5424))
-* **test-fidelity:** close the gaps the Momus/Nemesis side-by-side found ([#536](https://github.com/AraneaDev/knossos/issues/536)) ([6282cb4](https://github.com/AraneaDev/knossos/commit/6282cb41c6255d147643578a378393b6ae42aef3))
-* **test-fidelity:** count every class a PHP test names; one dependency per Python package import ([#545](https://github.com/AraneaDev/knossos/issues/545)) ([3e01d0d](https://github.com/AraneaDev/knossos/commit/3e01d0da9eda55c6675220cea87286fcd0750cc9))
+* test-fidelity gap sweep before Momus/Nemesis retire ([#534](https://github.com/AraneaDev/knossos/issues/534)) ([79bb8ab](https://github.com/AraneaDev/knossos/commit/79bb8abf7a8ba05fcc2f84ff35eb50933d54a3f3))
+* **test-fidelity:** close the gaps a self-audit found in Python, PHP and TypeScript ([#543](https://github.com/AraneaDev/knossos/issues/543)) ([d6e4faf](https://github.com/AraneaDev/knossos/commit/d6e4faf12374dfadfca3a8d343f99d452bd8b52a))
+* **test-fidelity:** close the gaps the Momus/Nemesis side-by-side found ([#536](https://github.com/AraneaDev/knossos/issues/536)) ([0aa850b](https://github.com/AraneaDev/knossos/commit/0aa850b5c0a4642cc6dcc3fe494e3c9285eefca5))
+* **test-fidelity:** count every class a PHP test names; one dependency per Python package import ([#545](https://github.com/AraneaDev/knossos/issues/545)) ([9995228](https://github.com/AraneaDev/knossos/commit/99952289975e142b79cce857fe6eb6969a83ab2f))
 * the Python scanner follows a visitor's dispatch, a test's path-loaded fixture and a class's __init__ ([#348](https://github.com/AraneaDev/knossos/issues/348)) ([c26af05](https://github.com/AraneaDev/knossos/commit/c26af053669e3892f27ff566e570407e97d7cc86))
 * the remaining false positives from the dead-code sample ([#129](https://github.com/AraneaDev/knossos/issues/129)) ([32c31b3](https://github.com/AraneaDev/knossos/commit/32c31b337b256bbe671b66c2e51edaa9f4c23b9c))
 * three correctness bugs from an outside performance report ([#410](https://github.com/AraneaDev/knossos/issues/410)) ([e4d34ee](https://github.com/AraneaDev/knossos/commit/e4d34ee1aa8da06b711c17c3cf0997f6bfb7f806))
@@ -958,7 +958,7 @@
 * remove three items Knossos reports dead in its own code ([#463](https://github.com/AraneaDev/knossos/issues/463)) ([a0bd75f](https://github.com/AraneaDev/knossos/commit/a0bd75fa570ed728713aa78acad8e82e6ebc8cb7))
 * second decompose pass with migration lock, CommonJS inference and one error-code table ([#388](https://github.com/AraneaDev/knossos/issues/388)) ([4bd4917](https://github.com/AraneaDev/knossos/commit/4bd491765d51185cd73d0316c539533e7c39d471))
 * split ProjectDiscoverer into a walker, readers and resolvers ([#185](https://github.com/AraneaDev/knossos/issues/185)) ([ad0840f](https://github.com/AraneaDev/knossos/commit/ad0840fbe5e558ab63a01683b0c1e5c09c0707a2))
-* split the complexity hotspots (TS collector, PHP FactCollector, ShellManifest) and fold duplicates ([#554](https://github.com/AraneaDev/knossos/issues/554)) ([748a0e7](https://github.com/AraneaDev/knossos/commit/748a0e7fa1f1409fffd5fa618ad21d1f12d017aa))
+* split the complexity hotspots (TS collector, PHP FactCollector, ShellManifest) and fold duplicates ([#554](https://github.com/AraneaDev/knossos/issues/554)) ([75e9d35](https://github.com/AraneaDev/knossos/commit/75e9d3564377dd18748f9dc61bccc05cb2d293c9))
 * split the dead-code inheritance graph, diagram export, tree walk and annotation writes ([#199](https://github.com/AraneaDev/knossos/issues/199)) ([24c54cd](https://github.com/AraneaDev/knossos/commit/24c54cd2cd3524846419a5f1a293189389ace786))
 * split the PHP worker's fact collector ([#196](https://github.com/AraneaDev/knossos/issues/196)) ([9d490ac](https://github.com/AraneaDev/knossos/commit/9d490ac13c8cdedd824dbb520e067dc8b4ab65c1))
 * split the Python worker into a package ([#192](https://github.com/AraneaDev/knossos/issues/192)) ([ccab5bd](https://github.com/AraneaDev/knossos/commit/ccab5bdbfda63b006757e65ba666c73b8dcdca98))
@@ -966,7 +966,7 @@
 * split the Rust worker's visitor and server into modules ([#191](https://github.com/AraneaDev/knossos/issues/191)) ([5d3ae75](https://github.com/AraneaDev/knossos/commit/5d3ae755dc49fd8fb75b7ad8a66b60a3c8b0e36a))
 * split the topology and catalog query services ([#189](https://github.com/AraneaDev/knossos/issues/189)) ([a550468](https://github.com/AraneaDev/knossos/commit/a55046857493a9e4d4ffef9037097ce1278ced96))
 * split the TypeScript scanner into modules ([#190](https://github.com/AraneaDev/knossos/issues/190)) ([8bee6f4](https://github.com/AraneaDev/knossos/commit/8bee6f406313026c6bef482945f30ffb344c74aa))
-* **test-fidelity:** drop TestFidelityAnalysis::analyze, a test-only wrapper of report() ([#547](https://github.com/AraneaDev/knossos/issues/547)) ([d9527f7](https://github.com/AraneaDev/knossos/commit/d9527f75df694353dad9fe3fbd2be3caf3ae1f14))
+* **test-fidelity:** drop TestFidelityAnalysis::analyze, a test-only wrapper of report() ([#547](https://github.com/AraneaDev/knossos/issues/547)) ([159450c](https://github.com/AraneaDev/knossos/commit/159450cda7a590a159aa921a6c0277478b12ee00))
 
 ## [0.56.0](https://github.com/AraneaDev/knossos/compare/v0.55.0...v0.56.0) (2026-12-02)
 
@@ -1010,7 +1010,7 @@
 * install and update Knossos from a release ([#497](https://github.com/AraneaDev/knossos/issues/497)) ([2cf3402](https://github.com/AraneaDev/knossos/commit/2cf34023b295eb9a46220c2afe167e33a043c181))
 * keep a model note another session wrote unless the write says to replace it ([#322](https://github.com/AraneaDev/knossos/issues/322)) ([b8ce2b9](https://github.com/AraneaDev/knossos/commit/b8ce2b944c6c8f2fd097bcf0b741c5ff7d97ee9e))
 * keep a Rust or Flask route with parameters as its template ([#290](https://github.com/AraneaDev/knossos/issues/290)) ([8d2010d](https://github.com/AraneaDev/knossos/commit/8d2010dfb54383ba4c3832a87eeb64a503cdcd5f))
-* keep the pane's dashboard read under its limit; reach plugin hooks, typed literals and helper-launched scripts in untested_code; Cargo example/test/bench mains ([#562](https://github.com/AraneaDev/knossos/issues/562)) ([c12d410](https://github.com/AraneaDev/knossos/commit/c12d4100f1cb4b6c1e72c52e29ed6e0057f19249))
+* keep the pane's dashboard read under its limit; reach plugin hooks, typed literals and helper-launched scripts in untested_code; Cargo example/test/bench mains ([#562](https://github.com/AraneaDev/knossos/issues/562)) ([7d39160](https://github.com/AraneaDev/knossos/commit/7d3916035e99002ddd4a3bad8c6e0a421dea6188))
 * knossos web serves the pane in a browser tab, for the project it runs in ([#361](https://github.com/AraneaDev/knossos/issues/361)) ([b3b2df0](https://github.com/AraneaDev/knossos/commit/b3b2df0861fd2cd4c4195e4185a77d2bbe71e50b))
 * let a note rest on a file no scan reads ([#273](https://github.com/AraneaDev/knossos/issues/273)) ([167e44f](https://github.com/AraneaDev/knossos/commit/167e44f7e0ac4e46a088e1f567d74d004dcf29b1))
 * let a project set its refresh budget, and cost a rescan from recent scans ([#307](https://github.com/AraneaDev/knossos/issues/307)) ([fe573ae](https://github.com/AraneaDev/knossos/commit/fe573ae56f60a3e1421b88de336c385a5f479ce0))
@@ -1032,11 +1032,11 @@
 * match relationships in a snapshot diff by what they join, not where ([#300](https://github.com/AraneaDev/knossos/issues/300)) ([72934f0](https://github.com/AraneaDev/knossos/commit/72934f0321f0af58da64e4388f51fc7a348ccf2b))
 * move a project's notes to a moved checkout ([#308](https://github.com/AraneaDev/knossos/issues/308)) ([7ca1fc8](https://github.com/AraneaDev/knossos/commit/7ca1fc8ee5270c6a8e988f55d852fbd37830a1ea))
 * name the file a member is declared in when its type lives elsewhere ([#305](https://github.com/AraneaDev/knossos/issues/305)) ([31fe1d4](https://github.com/AraneaDev/knossos/commit/31fe1d4e11fbbc0bbf65037754df782e006f4e68))
-* on-request test fidelity tools (phase 6) ([#533](https://github.com/AraneaDev/knossos/issues/533)) ([51205a3](https://github.com/AraneaDev/knossos/commit/51205a38975bfe8a161fb710fee5c9a2ac016a04))
-* one cycle definition for the gate and dependency_cycles with named new cycles; fix a Rust worker stack overflow on glob re-exports; type PHP foreach destructuring ([#560](https://github.com/AraneaDev/knossos/issues/560)) ([bdf1520](https://github.com/AraneaDev/knossos/commit/bdf15203286138c611d3ed40469a86fd0b322ee9))
+* on-request test fidelity tools (phase 6) ([#533](https://github.com/AraneaDev/knossos/issues/533)) ([1bbc9be](https://github.com/AraneaDev/knossos/commit/1bbc9bea7e64aa5f9c8f3a5d53438650142f880b))
+* one cycle definition for the gate and dependency_cycles with named new cycles; fix a Rust worker stack overflow on glob re-exports; type PHP foreach destructuring ([#560](https://github.com/AraneaDev/knossos/issues/560)) ([270fe40](https://github.com/AraneaDev/knossos/commit/270fe40524c91d856d2f5a394d9b3f323ea023fb))
 * one spacing and wording system for the pane ([#501](https://github.com/AraneaDev/knossos/issues/501)) ([9502ea8](https://github.com/AraneaDev/knossos/commit/9502ea8f61e06d48be3542fca992aa11bb9023c4))
 * open the pane in the terminal with bare knossos ([#437](https://github.com/AraneaDev/knossos/issues/437)) ([bfe4219](https://github.com/AraneaDev/knossos/commit/bfe42190b936b2a6a7044b747ff654a7097bb425))
-* **pane:** stay truthful without a live watcher ([#539](https://github.com/AraneaDev/knossos/issues/539)) ([713d9d8](https://github.com/AraneaDev/knossos/commit/713d9d8dd97580bde750f4159425edc7683cb853))
+* **pane:** stay truthful without a live watcher ([#539](https://github.com/AraneaDev/knossos/issues/539)) ([b29cedc](https://github.com/AraneaDev/knossos/commit/b29cedc7cc1bc3ad9ab723cd39afa0775d342101))
 * put the graph on screen in Claude Code, rename the project to Knossos, and rewrite the docs ([#135](https://github.com/AraneaDev/knossos/issues/135)) ([d0f7fb2](https://github.com/AraneaDev/knossos/commit/d0f7fb226201378c759f10c9664154c36159b4b2))
 * put the signature of a PHP function on its node ([#492](https://github.com/AraneaDev/knossos/issues/492)) ([5f335e7](https://github.com/AraneaDev/knossos/commit/5f335e75e5c877f83fd2db02522ef6d3f4caff1e))
 * put the signature of a Python function on its node ([#493](https://github.com/AraneaDev/knossos/issues/493)) ([ef427ea](https://github.com/AraneaDev/knossos/commit/ef427ea7147a5be30004e85aa2b24b18a92e2cd3))
@@ -1050,13 +1050,13 @@
 * read NestJS namespace-imported decorators and the global prefix ([#292](https://github.com/AraneaDev/knossos/issues/292)) ([a004dc4](https://github.com/AraneaDev/knossos/commit/a004dc422d8322fcd2dd31959ce9ac48c98e771f))
 * record a class asked for with Angular's inject() as an injection ([#488](https://github.com/AraneaDev/knossos/issues/488)) ([7ca87da](https://github.com/AraneaDev/knossos/commit/7ca87dad8c0d3c72c9759e79a2ce2c812eee6d13))
 * report tests that reach a change only through the wiring apart ([#289](https://github.com/AraneaDev/knossos/issues/289)) ([a62eeed](https://github.com/AraneaDev/knossos/commit/a62eeed0feb3ca976d08e50ded89af59e31d122c))
-* require FFI for native installs, with a portable FFI opener ([#538](https://github.com/AraneaDev/knossos/issues/538)) ([98d336e](https://github.com/AraneaDev/knossos/commit/98d336e21ce5b5b8e1163236bb409405ebeb14bc))
+* require FFI for native installs, with a portable FFI opener ([#538](https://github.com/AraneaDev/knossos/issues/538)) ([2dc0bb2](https://github.com/AraneaDev/knossos/commit/2dc0bb2bdc3b052d165ead2f7e35fd552635c8e7))
 * rescan only what a Python change reaches ([#163](https://github.com/AraneaDev/knossos/issues/163)) ([18be141](https://github.com/AraneaDev/knossos/commit/18be141c9eb836280a21d9aafe354600b86c046f))
 * rescan only what a Rust change reaches ([#164](https://github.com/AraneaDev/knossos/issues/164)) ([50fcb42](https://github.com/AraneaDev/knossos/commit/50fcb42c5d1615f8f2db4152f0aa0fc2a4240a82))
 * rescan only what a TypeScript change reaches ([#161](https://github.com/AraneaDev/knossos/issues/161)) ([969b32d](https://github.com/AraneaDev/knossos/commit/969b32d97494b141a56cd43932081441c41db0cf))
 * resolve imports through the module roots and extensions a webpack config declares ([#231](https://github.com/AraneaDev/knossos/issues/231)) ([0b1a4a7](https://github.com/AraneaDev/knossos/commit/0b1a4a7f7621978bc490aecff9ee33689aa7c618))
 * run Knossos from a container image with --mode=container ([#499](https://github.com/AraneaDev/knossos/issues/499)) ([7d2e684](https://github.com/AraneaDev/knossos/commit/7d2e684d41f0d7a68ee70d1a69a57883e63608c9))
-* Rust test fidelity (phase 5) ([#532](https://github.com/AraneaDev/knossos/issues/532)) ([6662378](https://github.com/AraneaDev/knossos/commit/666237854640c76b768b88625fa12fcd168caa28))
+* Rust test fidelity (phase 5) ([#532](https://github.com/AraneaDev/knossos/issues/532)) ([2eec83c](https://github.com/AraneaDev/knossos/commit/2eec83c7d2cc6bc13e8cdb48ff196ccc5d1f25a1))
 * say what a usage list covers, mark test call sites, and slim compact usage rows ([#256](https://github.com/AraneaDev/knossos/issues/256)) ([5ae7da9](https://github.com/AraneaDev/knossos/commit/5ae7da9a7cc4ca65ca931b71098997ce36f75830))
 * say why a scan failed, keep the reason, and retry a killed pane scan once ([#444](https://github.com/AraneaDev/knossos/issues/444)) ([4672a64](https://github.com/AraneaDev/knossos/commit/4672a644e09ef20ead46a00eb357b4666f81ece9))
 * **scan:** add external enrichers and represents links ([#374](https://github.com/AraneaDev/knossos/issues/374)) ([98cd054](https://github.com/AraneaDev/knossos/commit/98cd054f743fea23dbd58200227046cf2b1807c1))
@@ -1068,15 +1068,15 @@
 * starting Knossos in a folder adds and scans it, and the pane opens per project ([#442](https://github.com/AraneaDev/knossos/issues/442)) ([318efd6](https://github.com/AraneaDev/knossos/commit/318efd6981f5edeeebe718c3a4f5ec71636a03b8))
 * support Laravel 13 and Livewire 4 ([#393](https://github.com/AraneaDev/knossos/issues/393)) ([e750fd3](https://github.com/AraneaDev/knossos/commit/e750fd32ccd9d84b6f4c7aefa94383d16bbd632d))
 * surface annotations where they apply, and mark a model's stale when its files change ([#262](https://github.com/AraneaDev/knossos/issues/262)) ([ee52b82](https://github.com/AraneaDev/knossos/commit/ee52b821e96f354780a0fd4c3aee66cb29972057))
-* surface test-fidelity findings in the gate, dashboard, brief and mod ([#529](https://github.com/AraneaDev/knossos/issues/529)) ([29a3694](https://github.com/AraneaDev/knossos/commit/29a369485c7092d8c827239f10fbd3bedf4c84e3))
+* surface test-fidelity findings in the gate, dashboard, brief and mod ([#529](https://github.com/AraneaDev/knossos/issues/529)) ([fbd9357](https://github.com/AraneaDev/knossos/commit/fbd9357728063c1354b3d07270454955218d6232))
 * teach agents to record what they had to dig for ([#263](https://github.com/AraneaDev/knossos/issues/263)) ([ba36aef](https://github.com/AraneaDev/knossos/commit/ba36aef73eb278ff769e60a38cb7da6c0ffe6a80))
 * tell a person's annotations from a model's, and let the person's win ([#261](https://github.com/AraneaDev/knossos/issues/261)) ([1b30121](https://github.com/AraneaDev/knossos/commit/1b301217c79b5ef4303afd7d61fe8a6ae1fe1659))
-* test fidelity for TypeScript (Momus/Nemesis checks in Knossos, phase 1) ([#528](https://github.com/AraneaDev/knossos/issues/528)) ([bf14e0c](https://github.com/AraneaDev/knossos/commit/bf14e0cca63ae2722cb977d45e345916128c71a5))
-* **test-fidelity:** PHP test facts and rules (phase 3) ([#530](https://github.com/AraneaDev/knossos/issues/530)) ([49809e4](https://github.com/AraneaDev/knossos/commit/49809e4de68a5c2854fe80b05501208544e1699a))
-* **test-fidelity:** Python test facts and rules (phase 4) ([#531](https://github.com/AraneaDev/knossos/issues/531)) ([f5fb4ae](https://github.com/AraneaDev/knossos/commit/f5fb4aee545744b688c53c977393b29bfd9c3933))
+* test fidelity for TypeScript (Momus/Nemesis checks in Knossos, phase 1) ([#528](https://github.com/AraneaDev/knossos/issues/528)) ([d9d7903](https://github.com/AraneaDev/knossos/commit/d9d7903dc2e34c00a0eea1b6347b3271b2838cef))
+* **test-fidelity:** PHP test facts and rules (phase 3) ([#530](https://github.com/AraneaDev/knossos/issues/530)) ([1715bbb](https://github.com/AraneaDev/knossos/commit/1715bbbe9440d9757f49fc8d5df469814d56cb1a))
+* **test-fidelity:** Python test facts and rules (phase 4) ([#531](https://github.com/AraneaDev/knossos/issues/531)) ([70ab712](https://github.com/AraneaDev/knossos/commit/70ab7128bf032bf9bf0e71e69e976ed7fe64b162))
 * treat the scripts an html page loads as entry points, resolved to one file or reported ([#365](https://github.com/AraneaDev/knossos/issues/365)) ([6c65a1d](https://github.com/AraneaDev/knossos/commit/6c65a1d0613453b62799547c6584caea0834723a))
 * tune the creation brief against a replay of real commits ([#484](https://github.com/AraneaDev/knossos/issues/484)) ([8480d96](https://github.com/AraneaDev/knossos/commit/8480d96b87766f6a53409bfb3e0307df836e7f71))
-* type PHP receivers from docblock lists and nullsafe calls; link trait implementations; split capped files and the Python collector ([#556](https://github.com/AraneaDev/knossos/issues/556)) ([8ce398b](https://github.com/AraneaDev/knossos/commit/8ce398b6c366119f9b930dbb43552e912f72bf12))
+* type PHP receivers from docblock lists and nullsafe calls; link trait implementations; split capped files and the Python collector ([#556](https://github.com/AraneaDev/knossos/issues/556)) ([ffe3867](https://github.com/AraneaDev/knossos/commit/ffe3867767e22b92190de689567994c01dfdec54))
 * **typescript:** infer untyped destructured arguments from call sites in other files ([#385](https://github.com/AraneaDev/knossos/issues/385)) ([4b15d50](https://github.com/AraneaDev/knossos/commit/4b15d503abc9d2c96fa91278f2f5d79e0c342488))
 * **typescript:** module-level function bindings as graph nodes ([#121](https://github.com/AraneaDev/knossos/issues/121)) ([c29bb43](https://github.com/AraneaDev/knossos/commit/c29bb43e87ccdc98a6ef6bf9845020b63f86e1c8))
 * warn in doctor when the Rust worker binary is stale ([#175](https://github.com/AraneaDev/knossos/issues/175)) ([4191dae](https://github.com/AraneaDev/knossos/commit/4191daec95da9b5c8a8e84e1620926b94ef2c465))
@@ -1095,7 +1095,7 @@
 * answer for a project file Knossos does not scan, and say a note makes it a component ([#324](https://github.com/AraneaDev/knossos/issues/324)) ([965bda7](https://github.com/AraneaDev/knossos/commit/965bda7bb5e6e522723d1b6c352f1fe4e86b7091))
 * budget the pane by the text the engine draws, not its tree serialized ([#342](https://github.com/AraneaDev/knossos/issues/342)) ([2f32a05](https://github.com/AraneaDev/knossos/commit/2f32a05e0cd8994348a03c8d981bd2a02d680499))
 * call a callable stored on self without inventing a method ([#281](https://github.com/AraneaDev/knossos/issues/281)) ([03c7446](https://github.com/AraneaDev/knossos/commit/03c7446971a9b2e376de3cf48db154d925d110a3))
-* **ci:** accept CVE-2026-140252 in npm's bundled tar until an npm release bundles a fixed one ([#565](https://github.com/AraneaDev/knossos/issues/565)) ([bdd0559](https://github.com/AraneaDev/knossos/commit/bdd0559cc230fd96afc0b3d7b8f662cfcfe7cb89))
+* **ci:** accept CVE-2026-140252 in npm's bundled tar until an npm release bundles a fixed one ([#565](https://github.com/AraneaDev/knossos/issues/565)) ([a341aec](https://github.com/AraneaDev/knossos/commit/a341aec757a35f19f5762937b602f25335fb08dd))
 * clear the dead code Knossos reports on itself ([#339](https://github.com/AraneaDev/knossos/issues/339)) ([1f8dde4](https://github.com/AraneaDev/knossos/commit/1f8dde4f2a7f74c0d8d0b8fd2ae7c3af4a81406a))
 * **cli:** refuse to create a roots store inside the granted directory ([2b78a9a](https://github.com/AraneaDev/knossos/commit/2b78a9a008f322c3490e696c4ee8aed3751b06d2))
 * close code execution through repository git config and project binaries ([#142](https://github.com/AraneaDev/knossos/issues/142)) ([788245d](https://github.com/AraneaDev/knossos/commit/788245db22fde6c3fb15993cc4fc2b1470120341))
@@ -1106,13 +1106,13 @@
 * count a Celery signature as a probable dispatch, and follow a REST framework view to the validator that chose its field ([#251](https://github.com/AraneaDev/knossos/issues/251)) ([98caca9](https://github.com/AraneaDev/knossos/commit/98caca9e61e2e3420de88f533d2518c244adaf2a))
 * count handlers a framework invokes as conventions, and assign their roles only inside the framework ([#280](https://github.com/AraneaDev/knossos/issues/280)) ([61cc87c](https://github.com/AraneaDev/knossos/commit/61cc87cb7bd292a907820797d13f4b90cb4ccf49))
 * count inferred boundaries beside declared ones in the pane ([#506](https://github.com/AraneaDev/knossos/issues/506)) ([330f385](https://github.com/AraneaDev/knossos/commit/330f38500c00af8caabb71006d7c9b713542f72b))
-* credit magic methods, declarations, object literals and entry points in untested_code; type more Rust and PHP receivers; split three hotspots ([#558](https://github.com/AraneaDev/knossos/issues/558)) ([fe74612](https://github.com/AraneaDev/knossos/commit/fe746128f7b2f5a0fe2c397d2027c665866e87b8))
+* credit magic methods, declarations, object literals and entry points in untested_code; type more Rust and PHP receivers; split three hotspots ([#558](https://github.com/AraneaDev/knossos/issues/558)) ([ec6918e](https://github.com/AraneaDev/knossos/commit/ec6918e20bf7a9d9489eedfb293cbf5aca6e3da9))
 * dead-code false positives from main guards, union contracts and VitePress pages ([#391](https://github.com/AraneaDev/knossos/issues/391)) ([d661e8a](https://github.com/AraneaDev/knossos/commit/d661e8a329ef7890b4df02b8b9d9432e219dc502))
 * **deps:** move vite to 8.3.4 for the launch-editor advisories ([#380](https://github.com/AraneaDev/knossos/issues/380)) ([7003715](https://github.com/AraneaDev/knossos/commit/70037157764088f1832f5df70fc663fe06a12228))
 * **deps:** pin the php 8.5.12 image for the security release ([#387](https://github.com/AraneaDev/knossos/issues/387)) ([77838ce](https://github.com/AraneaDev/knossos/commit/77838cea4fce918860a616868b4c6cab7bdf5b85))
 * derive the lint lists, never skip a check silently, and make every report-only step assert its content ([#369](https://github.com/AraneaDev/knossos/issues/369)) ([6492fb2](https://github.com/AraneaDev/knossos/commit/6492fb22fd79cfd1d0c3d69c324e96b33db01385))
-* detection follow-ups (shell tests in impact, trait hooks in test reach, core-rule rebuilds, TS const scope, printed shell text, slug marks) ([#550](https://github.com/AraneaDev/knossos/issues/550)) ([bcd9a25](https://github.com/AraneaDev/knossos/commit/bcd9a25243f4d71041e3f733e5180ef55e52bade))
-* **discovery:** exclude Claude Code's .claude/worktrees; drop an unused method ([#541](https://github.com/AraneaDev/knossos/issues/541)) ([6d3226d](https://github.com/AraneaDev/knossos/commit/6d3226d6fdf9f76af6a9b7b45b8c737042eddc3f))
+* detection follow-ups (shell tests in impact, trait hooks in test reach, core-rule rebuilds, TS const scope, printed shell text, slug marks) ([#550](https://github.com/AraneaDev/knossos/issues/550)) ([5f473c2](https://github.com/AraneaDev/knossos/commit/5f473c2ce9615a45e96b39a2f0125f6ab0a48f6f))
+* **discovery:** exclude Claude Code's .claude/worktrees; drop an unused method ([#541](https://github.com/AraneaDev/knossos/issues/541)) ([3e28975](https://github.com/AraneaDev/knossos/commit/3e28975161a2fd3182754777b3bc5f0129a4fb44))
 * drop the web page's unused close and name the hub's contract with the port ([#363](https://github.com/AraneaDev/knossos/issues/363)) ([b363d7b](https://github.com/AraneaDev/knossos/commit/b363d7ba2d83f12813c6561375beb1aebe727c9d))
 * drop three classes of false positives from TypeScript scans ([#420](https://github.com/AraneaDev/knossos/issues/420)) ([ff1c4ac](https://github.com/AraneaDev/knossos/commit/ff1c4ac4748aaffd34857a729d0f214b167ba1a8))
 * **eval:** report only the comparisons a run planned, and show time in seconds ([#257](https://github.com/AraneaDev/knossos/issues/257)) ([2c658e0](https://github.com/AraneaDev/knossos/commit/2c658e0eab5a87af08a1cf248ea76249bb89f048))
@@ -1168,7 +1168,7 @@
 * m for a note sits in a detail's footer, where a long detail never scrolls it away ([#350](https://github.com/AraneaDev/knossos/issues/350)) ([5c2f23f](https://github.com/AraneaDev/knossos/commit/5c2f23fd8c7043c9da85694f462c869cd6c5070a))
 * make every read tool answer what its summary claims ([#177](https://github.com/AraneaDev/knossos/issues/177)) ([066eb32](https://github.com/AraneaDev/knossos/commit/066eb32789776910a3d80eea7ab3c34d9e814db6))
 * make the MCP transports and CLI keep their contracts ([#178](https://github.com/AraneaDev/knossos/issues/178)) ([20dc5e4](https://github.com/AraneaDev/knossos/commit/20dc5e4c3fa385b2191581a4c36870991f04c940))
-* make untested_code see the tests it missed (launch helpers, prefixes, shell vars, Rust visitors, spec roots) ([#549](https://github.com/AraneaDev/knossos/issues/549)) ([c1608c1](https://github.com/AraneaDev/knossos/commit/c1608c199120a70b3ba257a33855c22cdbe65d2b))
+* make untested_code see the tests it missed (launch helpers, prefixes, shell vars, Rust visitors, spec roots) ([#549](https://github.com/AraneaDev/knossos/issues/549)) ([5d5ff4c](https://github.com/AraneaDev/knossos/commit/5d5ff4c81f8eb270dbb80c9a7f14aa351072483e))
 * name a class from an uninstalled package by its import, not as unknown ([#489](https://github.com/AraneaDev/knossos/issues/489)) ([13a8cda](https://github.com/AraneaDev/knossos/commit/13a8cda08bf31c8976e40b3ec3562eb195d7dda6))
 * name a note on a file by its path, never by its extension ([#353](https://github.com/AraneaDev/knossos/issues/353)) ([418e253](https://github.com/AraneaDev/knossos/commit/418e25308e94b3ec79abf91a347ccb81aa94b4a5))
 * name each side of a boundary coupling as the pane names it, and say where each is declared ([#225](https://github.com/AraneaDev/knossos/issues/225)) ([96dc68e](https://github.com/AraneaDev/knossos/commit/96dc68e81daeeace54d0029cb378de89d36a5519))
@@ -1178,7 +1178,7 @@
 * never cut a flow path or a cycle short under max_chars ([#278](https://github.com/AraneaDev/knossos/issues/278)) ([7056f2b](https://github.com/AraneaDev/knossos/commit/7056f2bc9cdf97c4d50319470900c113d5ce20ba))
 * notice a stale or reinstalled plugin in the eval, whatever its version ([#284](https://github.com/AraneaDev/knossos/issues/284)) ([92ea79c](https://github.com/AraneaDev/knossos/commit/92ea79ceaf4fa097fdf3b7e38fbc4bd3fd28759b))
 * one bad input no longer drops a language ([#151](https://github.com/AraneaDev/knossos/issues/151)) ([dfc7311](https://github.com/AraneaDev/knossos/commit/dfc73117a61e29ec30446ddb1d754e12e27f649f))
-* open items after 0.52.5 (AnalysisHash layering, impact through Rust trait hooks, continued shell echo) ([#552](https://github.com/AraneaDev/knossos/issues/552)) ([a1c262d](https://github.com/AraneaDev/knossos/commit/a1c262dffebcc2393e5bf8a248924bc21e0d76c2))
+* open items after 0.52.5 (AnalysisHash layering, impact through Rust trait hooks, continued shell echo) ([#552](https://github.com/AraneaDev/knossos/issues/552)) ([6b6c65a](https://github.com/AraneaDev/knossos/commit/6b6c65ab750770d928e2b3dbe5162bdfd13ae512))
 * order scans started in the same second by when they were made, not by their ids ([#219](https://github.com/AraneaDev/knossos/issues/219)) ([64be1a0](https://github.com/AraneaDev/knossos/commit/64be1a06da50617fe28fc5e6e98dba1663affb68))
 * pane notes export/import, and a digits-only path in the drift probe ([#449](https://github.com/AraneaDev/knossos/issues/449)) ([c6a3666](https://github.com/AraneaDev/knossos/commit/c6a366688fa969cb80e2f22d430864d324acdca5))
 * **pane:** allow and scan a new project from the pane ([#400](https://github.com/AraneaDev/knossos/issues/400)) ([be2b884](https://github.com/AraneaDev/knossos/commit/be2b8844681535dae1f2e75bda8a0bca0fa6e409))
@@ -1225,10 +1225,10 @@
 * take over a scan lease whose process is gone ([#233](https://github.com/AraneaDev/knossos/issues/233)) ([23e8f76](https://github.com/AraneaDev/knossos/commit/23e8f763c859d5ebc9b31e86fe8ca421cfb90e7b))
 * take the no-change shortcut on projects with boundaries in knossos.json ([#445](https://github.com/AraneaDev/knossos/issues/445)) ([a2f62ba](https://github.com/AraneaDev/knossos/commit/a2f62ba00fe1e736493143938f75b75e03fcceb2))
 * take the terminal's background when it answers late, and shoot the last three screenshots again ([#517](https://github.com/AraneaDev/knossos/issues/517)) ([916ded7](https://github.com/AraneaDev/knossos/commit/916ded77389e60ced223bee1ddf98fcf9a70e776))
-* test-fidelity gap sweep before Momus/Nemesis retire ([#534](https://github.com/AraneaDev/knossos/issues/534)) ([e14aad7](https://github.com/AraneaDev/knossos/commit/e14aad73f16c90056145499259ef792636719c2f))
-* **test-fidelity:** close the gaps a self-audit found in Python, PHP and TypeScript ([#543](https://github.com/AraneaDev/knossos/issues/543)) ([11f248b](https://github.com/AraneaDev/knossos/commit/11f248b1779bdfa727bc920cd8f5c6b732bb5424))
-* **test-fidelity:** close the gaps the Momus/Nemesis side-by-side found ([#536](https://github.com/AraneaDev/knossos/issues/536)) ([6282cb4](https://github.com/AraneaDev/knossos/commit/6282cb41c6255d147643578a378393b6ae42aef3))
-* **test-fidelity:** count every class a PHP test names; one dependency per Python package import ([#545](https://github.com/AraneaDev/knossos/issues/545)) ([3e01d0d](https://github.com/AraneaDev/knossos/commit/3e01d0da9eda55c6675220cea87286fcd0750cc9))
+* test-fidelity gap sweep before Momus/Nemesis retire ([#534](https://github.com/AraneaDev/knossos/issues/534)) ([79bb8ab](https://github.com/AraneaDev/knossos/commit/79bb8abf7a8ba05fcc2f84ff35eb50933d54a3f3))
+* **test-fidelity:** close the gaps a self-audit found in Python, PHP and TypeScript ([#543](https://github.com/AraneaDev/knossos/issues/543)) ([d6e4faf](https://github.com/AraneaDev/knossos/commit/d6e4faf12374dfadfca3a8d343f99d452bd8b52a))
+* **test-fidelity:** close the gaps the Momus/Nemesis side-by-side found ([#536](https://github.com/AraneaDev/knossos/issues/536)) ([0aa850b](https://github.com/AraneaDev/knossos/commit/0aa850b5c0a4642cc6dcc3fe494e3c9285eefca5))
+* **test-fidelity:** count every class a PHP test names; one dependency per Python package import ([#545](https://github.com/AraneaDev/knossos/issues/545)) ([9995228](https://github.com/AraneaDev/knossos/commit/99952289975e142b79cce857fe6eb6969a83ab2f))
 * the Python scanner follows a visitor's dispatch, a test's path-loaded fixture and a class's __init__ ([#348](https://github.com/AraneaDev/knossos/issues/348)) ([c26af05](https://github.com/AraneaDev/knossos/commit/c26af053669e3892f27ff566e570407e97d7cc86))
 * the remaining false positives from the dead-code sample ([#129](https://github.com/AraneaDev/knossos/issues/129)) ([32c31b3](https://github.com/AraneaDev/knossos/commit/32c31b337b256bbe671b66c2e51edaa9f4c23b9c))
 * three correctness bugs from an outside performance report ([#410](https://github.com/AraneaDev/knossos/issues/410)) ([e4d34ee](https://github.com/AraneaDev/knossos/commit/e4d34ee1aa8da06b711c17c3cf0997f6bfb7f806))
@@ -1287,7 +1287,7 @@
 * remove three items Knossos reports dead in its own code ([#463](https://github.com/AraneaDev/knossos/issues/463)) ([a0bd75f](https://github.com/AraneaDev/knossos/commit/a0bd75fa570ed728713aa78acad8e82e6ebc8cb7))
 * second decompose pass with migration lock, CommonJS inference and one error-code table ([#388](https://github.com/AraneaDev/knossos/issues/388)) ([4bd4917](https://github.com/AraneaDev/knossos/commit/4bd491765d51185cd73d0316c539533e7c39d471))
 * split ProjectDiscoverer into a walker, readers and resolvers ([#185](https://github.com/AraneaDev/knossos/issues/185)) ([ad0840f](https://github.com/AraneaDev/knossos/commit/ad0840fbe5e558ab63a01683b0c1e5c09c0707a2))
-* split the complexity hotspots (TS collector, PHP FactCollector, ShellManifest) and fold duplicates ([#554](https://github.com/AraneaDev/knossos/issues/554)) ([748a0e7](https://github.com/AraneaDev/knossos/commit/748a0e7fa1f1409fffd5fa618ad21d1f12d017aa))
+* split the complexity hotspots (TS collector, PHP FactCollector, ShellManifest) and fold duplicates ([#554](https://github.com/AraneaDev/knossos/issues/554)) ([75e9d35](https://github.com/AraneaDev/knossos/commit/75e9d3564377dd18748f9dc61bccc05cb2d293c9))
 * split the dead-code inheritance graph, diagram export, tree walk and annotation writes ([#199](https://github.com/AraneaDev/knossos/issues/199)) ([24c54cd](https://github.com/AraneaDev/knossos/commit/24c54cd2cd3524846419a5f1a293189389ace786))
 * split the PHP worker's fact collector ([#196](https://github.com/AraneaDev/knossos/issues/196)) ([9d490ac](https://github.com/AraneaDev/knossos/commit/9d490ac13c8cdedd824dbb520e067dc8b4ab65c1))
 * split the Python worker into a package ([#192](https://github.com/AraneaDev/knossos/issues/192)) ([ccab5bd](https://github.com/AraneaDev/knossos/commit/ccab5bdbfda63b006757e65ba666c73b8dcdca98))
@@ -1295,7 +1295,7 @@
 * split the Rust worker's visitor and server into modules ([#191](https://github.com/AraneaDev/knossos/issues/191)) ([5d3ae75](https://github.com/AraneaDev/knossos/commit/5d3ae755dc49fd8fb75b7ad8a66b60a3c8b0e36a))
 * split the topology and catalog query services ([#189](https://github.com/AraneaDev/knossos/issues/189)) ([a550468](https://github.com/AraneaDev/knossos/commit/a55046857493a9e4d4ffef9037097ce1278ced96))
 * split the TypeScript scanner into modules ([#190](https://github.com/AraneaDev/knossos/issues/190)) ([8bee6f4](https://github.com/AraneaDev/knossos/commit/8bee6f406313026c6bef482945f30ffb344c74aa))
-* **test-fidelity:** drop TestFidelityAnalysis::analyze, a test-only wrapper of report() ([#547](https://github.com/AraneaDev/knossos/issues/547)) ([d9527f7](https://github.com/AraneaDev/knossos/commit/d9527f75df694353dad9fe3fbd2be3caf3ae1f14))
+* **test-fidelity:** drop TestFidelityAnalysis::analyze, a test-only wrapper of report() ([#547](https://github.com/AraneaDev/knossos/issues/547)) ([159450c](https://github.com/AraneaDev/knossos/commit/159450cda7a590a159aa921a6c0277478b12ee00))
 
 ## [0.55.0](https://github.com/AraneaDev/knossos/compare/v0.54.0...v0.55.0) (2026-12-02)
 
@@ -1339,7 +1339,7 @@
 * install and update Knossos from a release ([#497](https://github.com/AraneaDev/knossos/issues/497)) ([2cf3402](https://github.com/AraneaDev/knossos/commit/2cf34023b295eb9a46220c2afe167e33a043c181))
 * keep a model note another session wrote unless the write says to replace it ([#322](https://github.com/AraneaDev/knossos/issues/322)) ([b8ce2b9](https://github.com/AraneaDev/knossos/commit/b8ce2b944c6c8f2fd097bcf0b741c5ff7d97ee9e))
 * keep a Rust or Flask route with parameters as its template ([#290](https://github.com/AraneaDev/knossos/issues/290)) ([8d2010d](https://github.com/AraneaDev/knossos/commit/8d2010dfb54383ba4c3832a87eeb64a503cdcd5f))
-* keep the pane's dashboard read under its limit; reach plugin hooks, typed literals and helper-launched scripts in untested_code; Cargo example/test/bench mains ([#562](https://github.com/AraneaDev/knossos/issues/562)) ([c12d410](https://github.com/AraneaDev/knossos/commit/c12d4100f1cb4b6c1e72c52e29ed6e0057f19249))
+* keep the pane's dashboard read under its limit; reach plugin hooks, typed literals and helper-launched scripts in untested_code; Cargo example/test/bench mains ([#562](https://github.com/AraneaDev/knossos/issues/562)) ([7d39160](https://github.com/AraneaDev/knossos/commit/7d3916035e99002ddd4a3bad8c6e0a421dea6188))
 * knossos web serves the pane in a browser tab, for the project it runs in ([#361](https://github.com/AraneaDev/knossos/issues/361)) ([b3b2df0](https://github.com/AraneaDev/knossos/commit/b3b2df0861fd2cd4c4195e4185a77d2bbe71e50b))
 * let a note rest on a file no scan reads ([#273](https://github.com/AraneaDev/knossos/issues/273)) ([167e44f](https://github.com/AraneaDev/knossos/commit/167e44f7e0ac4e46a088e1f567d74d004dcf29b1))
 * let a project set its refresh budget, and cost a rescan from recent scans ([#307](https://github.com/AraneaDev/knossos/issues/307)) ([fe573ae](https://github.com/AraneaDev/knossos/commit/fe573ae56f60a3e1421b88de336c385a5f479ce0))
@@ -1361,11 +1361,11 @@
 * match relationships in a snapshot diff by what they join, not where ([#300](https://github.com/AraneaDev/knossos/issues/300)) ([72934f0](https://github.com/AraneaDev/knossos/commit/72934f0321f0af58da64e4388f51fc7a348ccf2b))
 * move a project's notes to a moved checkout ([#308](https://github.com/AraneaDev/knossos/issues/308)) ([7ca1fc8](https://github.com/AraneaDev/knossos/commit/7ca1fc8ee5270c6a8e988f55d852fbd37830a1ea))
 * name the file a member is declared in when its type lives elsewhere ([#305](https://github.com/AraneaDev/knossos/issues/305)) ([31fe1d4](https://github.com/AraneaDev/knossos/commit/31fe1d4e11fbbc0bbf65037754df782e006f4e68))
-* on-request test fidelity tools (phase 6) ([#533](https://github.com/AraneaDev/knossos/issues/533)) ([51205a3](https://github.com/AraneaDev/knossos/commit/51205a38975bfe8a161fb710fee5c9a2ac016a04))
-* one cycle definition for the gate and dependency_cycles with named new cycles; fix a Rust worker stack overflow on glob re-exports; type PHP foreach destructuring ([#560](https://github.com/AraneaDev/knossos/issues/560)) ([bdf1520](https://github.com/AraneaDev/knossos/commit/bdf15203286138c611d3ed40469a86fd0b322ee9))
+* on-request test fidelity tools (phase 6) ([#533](https://github.com/AraneaDev/knossos/issues/533)) ([1bbc9be](https://github.com/AraneaDev/knossos/commit/1bbc9bea7e64aa5f9c8f3a5d53438650142f880b))
+* one cycle definition for the gate and dependency_cycles with named new cycles; fix a Rust worker stack overflow on glob re-exports; type PHP foreach destructuring ([#560](https://github.com/AraneaDev/knossos/issues/560)) ([270fe40](https://github.com/AraneaDev/knossos/commit/270fe40524c91d856d2f5a394d9b3f323ea023fb))
 * one spacing and wording system for the pane ([#501](https://github.com/AraneaDev/knossos/issues/501)) ([9502ea8](https://github.com/AraneaDev/knossos/commit/9502ea8f61e06d48be3542fca992aa11bb9023c4))
 * open the pane in the terminal with bare knossos ([#437](https://github.com/AraneaDev/knossos/issues/437)) ([bfe4219](https://github.com/AraneaDev/knossos/commit/bfe42190b936b2a6a7044b747ff654a7097bb425))
-* **pane:** stay truthful without a live watcher ([#539](https://github.com/AraneaDev/knossos/issues/539)) ([713d9d8](https://github.com/AraneaDev/knossos/commit/713d9d8dd97580bde750f4159425edc7683cb853))
+* **pane:** stay truthful without a live watcher ([#539](https://github.com/AraneaDev/knossos/issues/539)) ([b29cedc](https://github.com/AraneaDev/knossos/commit/b29cedc7cc1bc3ad9ab723cd39afa0775d342101))
 * put the graph on screen in Claude Code, rename the project to Knossos, and rewrite the docs ([#135](https://github.com/AraneaDev/knossos/issues/135)) ([d0f7fb2](https://github.com/AraneaDev/knossos/commit/d0f7fb226201378c759f10c9664154c36159b4b2))
 * put the signature of a PHP function on its node ([#492](https://github.com/AraneaDev/knossos/issues/492)) ([5f335e7](https://github.com/AraneaDev/knossos/commit/5f335e75e5c877f83fd2db02522ef6d3f4caff1e))
 * put the signature of a Python function on its node ([#493](https://github.com/AraneaDev/knossos/issues/493)) ([ef427ea](https://github.com/AraneaDev/knossos/commit/ef427ea7147a5be30004e85aa2b24b18a92e2cd3))
@@ -1379,13 +1379,13 @@
 * read NestJS namespace-imported decorators and the global prefix ([#292](https://github.com/AraneaDev/knossos/issues/292)) ([a004dc4](https://github.com/AraneaDev/knossos/commit/a004dc422d8322fcd2dd31959ce9ac48c98e771f))
 * record a class asked for with Angular's inject() as an injection ([#488](https://github.com/AraneaDev/knossos/issues/488)) ([7ca87da](https://github.com/AraneaDev/knossos/commit/7ca87dad8c0d3c72c9759e79a2ce2c812eee6d13))
 * report tests that reach a change only through the wiring apart ([#289](https://github.com/AraneaDev/knossos/issues/289)) ([a62eeed](https://github.com/AraneaDev/knossos/commit/a62eeed0feb3ca976d08e50ded89af59e31d122c))
-* require FFI for native installs, with a portable FFI opener ([#538](https://github.com/AraneaDev/knossos/issues/538)) ([98d336e](https://github.com/AraneaDev/knossos/commit/98d336e21ce5b5b8e1163236bb409405ebeb14bc))
+* require FFI for native installs, with a portable FFI opener ([#538](https://github.com/AraneaDev/knossos/issues/538)) ([2dc0bb2](https://github.com/AraneaDev/knossos/commit/2dc0bb2bdc3b052d165ead2f7e35fd552635c8e7))
 * rescan only what a Python change reaches ([#163](https://github.com/AraneaDev/knossos/issues/163)) ([18be141](https://github.com/AraneaDev/knossos/commit/18be141c9eb836280a21d9aafe354600b86c046f))
 * rescan only what a Rust change reaches ([#164](https://github.com/AraneaDev/knossos/issues/164)) ([50fcb42](https://github.com/AraneaDev/knossos/commit/50fcb42c5d1615f8f2db4152f0aa0fc2a4240a82))
 * rescan only what a TypeScript change reaches ([#161](https://github.com/AraneaDev/knossos/issues/161)) ([969b32d](https://github.com/AraneaDev/knossos/commit/969b32d97494b141a56cd43932081441c41db0cf))
 * resolve imports through the module roots and extensions a webpack config declares ([#231](https://github.com/AraneaDev/knossos/issues/231)) ([0b1a4a7](https://github.com/AraneaDev/knossos/commit/0b1a4a7f7621978bc490aecff9ee33689aa7c618))
 * run Knossos from a container image with --mode=container ([#499](https://github.com/AraneaDev/knossos/issues/499)) ([7d2e684](https://github.com/AraneaDev/knossos/commit/7d2e684d41f0d7a68ee70d1a69a57883e63608c9))
-* Rust test fidelity (phase 5) ([#532](https://github.com/AraneaDev/knossos/issues/532)) ([6662378](https://github.com/AraneaDev/knossos/commit/666237854640c76b768b88625fa12fcd168caa28))
+* Rust test fidelity (phase 5) ([#532](https://github.com/AraneaDev/knossos/issues/532)) ([2eec83c](https://github.com/AraneaDev/knossos/commit/2eec83c7d2cc6bc13e8cdb48ff196ccc5d1f25a1))
 * say what a usage list covers, mark test call sites, and slim compact usage rows ([#256](https://github.com/AraneaDev/knossos/issues/256)) ([5ae7da9](https://github.com/AraneaDev/knossos/commit/5ae7da9a7cc4ca65ca931b71098997ce36f75830))
 * say why a scan failed, keep the reason, and retry a killed pane scan once ([#444](https://github.com/AraneaDev/knossos/issues/444)) ([4672a64](https://github.com/AraneaDev/knossos/commit/4672a644e09ef20ead46a00eb357b4666f81ece9))
 * **scan:** add external enrichers and represents links ([#374](https://github.com/AraneaDev/knossos/issues/374)) ([98cd054](https://github.com/AraneaDev/knossos/commit/98cd054f743fea23dbd58200227046cf2b1807c1))
@@ -1397,15 +1397,15 @@
 * starting Knossos in a folder adds and scans it, and the pane opens per project ([#442](https://github.com/AraneaDev/knossos/issues/442)) ([318efd6](https://github.com/AraneaDev/knossos/commit/318efd6981f5edeeebe718c3a4f5ec71636a03b8))
 * support Laravel 13 and Livewire 4 ([#393](https://github.com/AraneaDev/knossos/issues/393)) ([e750fd3](https://github.com/AraneaDev/knossos/commit/e750fd32ccd9d84b6f4c7aefa94383d16bbd632d))
 * surface annotations where they apply, and mark a model's stale when its files change ([#262](https://github.com/AraneaDev/knossos/issues/262)) ([ee52b82](https://github.com/AraneaDev/knossos/commit/ee52b821e96f354780a0fd4c3aee66cb29972057))
-* surface test-fidelity findings in the gate, dashboard, brief and mod ([#529](https://github.com/AraneaDev/knossos/issues/529)) ([29a3694](https://github.com/AraneaDev/knossos/commit/29a369485c7092d8c827239f10fbd3bedf4c84e3))
+* surface test-fidelity findings in the gate, dashboard, brief and mod ([#529](https://github.com/AraneaDev/knossos/issues/529)) ([fbd9357](https://github.com/AraneaDev/knossos/commit/fbd9357728063c1354b3d07270454955218d6232))
 * teach agents to record what they had to dig for ([#263](https://github.com/AraneaDev/knossos/issues/263)) ([ba36aef](https://github.com/AraneaDev/knossos/commit/ba36aef73eb278ff769e60a38cb7da6c0ffe6a80))
 * tell a person's annotations from a model's, and let the person's win ([#261](https://github.com/AraneaDev/knossos/issues/261)) ([1b30121](https://github.com/AraneaDev/knossos/commit/1b301217c79b5ef4303afd7d61fe8a6ae1fe1659))
-* test fidelity for TypeScript (Momus/Nemesis checks in Knossos, phase 1) ([#528](https://github.com/AraneaDev/knossos/issues/528)) ([bf14e0c](https://github.com/AraneaDev/knossos/commit/bf14e0cca63ae2722cb977d45e345916128c71a5))
-* **test-fidelity:** PHP test facts and rules (phase 3) ([#530](https://github.com/AraneaDev/knossos/issues/530)) ([49809e4](https://github.com/AraneaDev/knossos/commit/49809e4de68a5c2854fe80b05501208544e1699a))
-* **test-fidelity:** Python test facts and rules (phase 4) ([#531](https://github.com/AraneaDev/knossos/issues/531)) ([f5fb4ae](https://github.com/AraneaDev/knossos/commit/f5fb4aee545744b688c53c977393b29bfd9c3933))
+* test fidelity for TypeScript (Momus/Nemesis checks in Knossos, phase 1) ([#528](https://github.com/AraneaDev/knossos/issues/528)) ([d9d7903](https://github.com/AraneaDev/knossos/commit/d9d7903dc2e34c00a0eea1b6347b3271b2838cef))
+* **test-fidelity:** PHP test facts and rules (phase 3) ([#530](https://github.com/AraneaDev/knossos/issues/530)) ([1715bbb](https://github.com/AraneaDev/knossos/commit/1715bbbe9440d9757f49fc8d5df469814d56cb1a))
+* **test-fidelity:** Python test facts and rules (phase 4) ([#531](https://github.com/AraneaDev/knossos/issues/531)) ([70ab712](https://github.com/AraneaDev/knossos/commit/70ab7128bf032bf9bf0e71e69e976ed7fe64b162))
 * treat the scripts an html page loads as entry points, resolved to one file or reported ([#365](https://github.com/AraneaDev/knossos/issues/365)) ([6c65a1d](https://github.com/AraneaDev/knossos/commit/6c65a1d0613453b62799547c6584caea0834723a))
 * tune the creation brief against a replay of real commits ([#484](https://github.com/AraneaDev/knossos/issues/484)) ([8480d96](https://github.com/AraneaDev/knossos/commit/8480d96b87766f6a53409bfb3e0307df836e7f71))
-* type PHP receivers from docblock lists and nullsafe calls; link trait implementations; split capped files and the Python collector ([#556](https://github.com/AraneaDev/knossos/issues/556)) ([8ce398b](https://github.com/AraneaDev/knossos/commit/8ce398b6c366119f9b930dbb43552e912f72bf12))
+* type PHP receivers from docblock lists and nullsafe calls; link trait implementations; split capped files and the Python collector ([#556](https://github.com/AraneaDev/knossos/issues/556)) ([ffe3867](https://github.com/AraneaDev/knossos/commit/ffe3867767e22b92190de689567994c01dfdec54))
 * **typescript:** infer untyped destructured arguments from call sites in other files ([#385](https://github.com/AraneaDev/knossos/issues/385)) ([4b15d50](https://github.com/AraneaDev/knossos/commit/4b15d503abc9d2c96fa91278f2f5d79e0c342488))
 * **typescript:** module-level function bindings as graph nodes ([#121](https://github.com/AraneaDev/knossos/issues/121)) ([c29bb43](https://github.com/AraneaDev/knossos/commit/c29bb43e87ccdc98a6ef6bf9845020b63f86e1c8))
 * warn in doctor when the Rust worker binary is stale ([#175](https://github.com/AraneaDev/knossos/issues/175)) ([4191dae](https://github.com/AraneaDev/knossos/commit/4191daec95da9b5c8a8e84e1620926b94ef2c465))
@@ -1434,13 +1434,13 @@
 * count a Celery signature as a probable dispatch, and follow a REST framework view to the validator that chose its field ([#251](https://github.com/AraneaDev/knossos/issues/251)) ([98caca9](https://github.com/AraneaDev/knossos/commit/98caca9e61e2e3420de88f533d2518c244adaf2a))
 * count handlers a framework invokes as conventions, and assign their roles only inside the framework ([#280](https://github.com/AraneaDev/knossos/issues/280)) ([61cc87c](https://github.com/AraneaDev/knossos/commit/61cc87cb7bd292a907820797d13f4b90cb4ccf49))
 * count inferred boundaries beside declared ones in the pane ([#506](https://github.com/AraneaDev/knossos/issues/506)) ([330f385](https://github.com/AraneaDev/knossos/commit/330f38500c00af8caabb71006d7c9b713542f72b))
-* credit magic methods, declarations, object literals and entry points in untested_code; type more Rust and PHP receivers; split three hotspots ([#558](https://github.com/AraneaDev/knossos/issues/558)) ([fe74612](https://github.com/AraneaDev/knossos/commit/fe746128f7b2f5a0fe2c397d2027c665866e87b8))
+* credit magic methods, declarations, object literals and entry points in untested_code; type more Rust and PHP receivers; split three hotspots ([#558](https://github.com/AraneaDev/knossos/issues/558)) ([ec6918e](https://github.com/AraneaDev/knossos/commit/ec6918e20bf7a9d9489eedfb293cbf5aca6e3da9))
 * dead-code false positives from main guards, union contracts and VitePress pages ([#391](https://github.com/AraneaDev/knossos/issues/391)) ([d661e8a](https://github.com/AraneaDev/knossos/commit/d661e8a329ef7890b4df02b8b9d9432e219dc502))
 * **deps:** move vite to 8.3.4 for the launch-editor advisories ([#380](https://github.com/AraneaDev/knossos/issues/380)) ([7003715](https://github.com/AraneaDev/knossos/commit/70037157764088f1832f5df70fc663fe06a12228))
 * **deps:** pin the php 8.5.12 image for the security release ([#387](https://github.com/AraneaDev/knossos/issues/387)) ([77838ce](https://github.com/AraneaDev/knossos/commit/77838cea4fce918860a616868b4c6cab7bdf5b85))
 * derive the lint lists, never skip a check silently, and make every report-only step assert its content ([#369](https://github.com/AraneaDev/knossos/issues/369)) ([6492fb2](https://github.com/AraneaDev/knossos/commit/6492fb22fd79cfd1d0c3d69c324e96b33db01385))
-* detection follow-ups (shell tests in impact, trait hooks in test reach, core-rule rebuilds, TS const scope, printed shell text, slug marks) ([#550](https://github.com/AraneaDev/knossos/issues/550)) ([bcd9a25](https://github.com/AraneaDev/knossos/commit/bcd9a25243f4d71041e3f733e5180ef55e52bade))
-* **discovery:** exclude Claude Code's .claude/worktrees; drop an unused method ([#541](https://github.com/AraneaDev/knossos/issues/541)) ([6d3226d](https://github.com/AraneaDev/knossos/commit/6d3226d6fdf9f76af6a9b7b45b8c737042eddc3f))
+* detection follow-ups (shell tests in impact, trait hooks in test reach, core-rule rebuilds, TS const scope, printed shell text, slug marks) ([#550](https://github.com/AraneaDev/knossos/issues/550)) ([5f473c2](https://github.com/AraneaDev/knossos/commit/5f473c2ce9615a45e96b39a2f0125f6ab0a48f6f))
+* **discovery:** exclude Claude Code's .claude/worktrees; drop an unused method ([#541](https://github.com/AraneaDev/knossos/issues/541)) ([3e28975](https://github.com/AraneaDev/knossos/commit/3e28975161a2fd3182754777b3bc5f0129a4fb44))
 * drop the web page's unused close and name the hub's contract with the port ([#363](https://github.com/AraneaDev/knossos/issues/363)) ([b363d7b](https://github.com/AraneaDev/knossos/commit/b363d7ba2d83f12813c6561375beb1aebe727c9d))
 * drop three classes of false positives from TypeScript scans ([#420](https://github.com/AraneaDev/knossos/issues/420)) ([ff1c4ac](https://github.com/AraneaDev/knossos/commit/ff1c4ac4748aaffd34857a729d0f214b167ba1a8))
 * **eval:** report only the comparisons a run planned, and show time in seconds ([#257](https://github.com/AraneaDev/knossos/issues/257)) ([2c658e0](https://github.com/AraneaDev/knossos/commit/2c658e0eab5a87af08a1cf248ea76249bb89f048))
@@ -1496,7 +1496,7 @@
 * m for a note sits in a detail's footer, where a long detail never scrolls it away ([#350](https://github.com/AraneaDev/knossos/issues/350)) ([5c2f23f](https://github.com/AraneaDev/knossos/commit/5c2f23fd8c7043c9da85694f462c869cd6c5070a))
 * make every read tool answer what its summary claims ([#177](https://github.com/AraneaDev/knossos/issues/177)) ([066eb32](https://github.com/AraneaDev/knossos/commit/066eb32789776910a3d80eea7ab3c34d9e814db6))
 * make the MCP transports and CLI keep their contracts ([#178](https://github.com/AraneaDev/knossos/issues/178)) ([20dc5e4](https://github.com/AraneaDev/knossos/commit/20dc5e4c3fa385b2191581a4c36870991f04c940))
-* make untested_code see the tests it missed (launch helpers, prefixes, shell vars, Rust visitors, spec roots) ([#549](https://github.com/AraneaDev/knossos/issues/549)) ([c1608c1](https://github.com/AraneaDev/knossos/commit/c1608c199120a70b3ba257a33855c22cdbe65d2b))
+* make untested_code see the tests it missed (launch helpers, prefixes, shell vars, Rust visitors, spec roots) ([#549](https://github.com/AraneaDev/knossos/issues/549)) ([5d5ff4c](https://github.com/AraneaDev/knossos/commit/5d5ff4c81f8eb270dbb80c9a7f14aa351072483e))
 * name a class from an uninstalled package by its import, not as unknown ([#489](https://github.com/AraneaDev/knossos/issues/489)) ([13a8cda](https://github.com/AraneaDev/knossos/commit/13a8cda08bf31c8976e40b3ec3562eb195d7dda6))
 * name a note on a file by its path, never by its extension ([#353](https://github.com/AraneaDev/knossos/issues/353)) ([418e253](https://github.com/AraneaDev/knossos/commit/418e25308e94b3ec79abf91a347ccb81aa94b4a5))
 * name each side of a boundary coupling as the pane names it, and say where each is declared ([#225](https://github.com/AraneaDev/knossos/issues/225)) ([96dc68e](https://github.com/AraneaDev/knossos/commit/96dc68e81daeeace54d0029cb378de89d36a5519))
@@ -1506,7 +1506,7 @@
 * never cut a flow path or a cycle short under max_chars ([#278](https://github.com/AraneaDev/knossos/issues/278)) ([7056f2b](https://github.com/AraneaDev/knossos/commit/7056f2bc9cdf97c4d50319470900c113d5ce20ba))
 * notice a stale or reinstalled plugin in the eval, whatever its version ([#284](https://github.com/AraneaDev/knossos/issues/284)) ([92ea79c](https://github.com/AraneaDev/knossos/commit/92ea79ceaf4fa097fdf3b7e38fbc4bd3fd28759b))
 * one bad input no longer drops a language ([#151](https://github.com/AraneaDev/knossos/issues/151)) ([dfc7311](https://github.com/AraneaDev/knossos/commit/dfc73117a61e29ec30446ddb1d754e12e27f649f))
-* open items after 0.52.5 (AnalysisHash layering, impact through Rust trait hooks, continued shell echo) ([#552](https://github.com/AraneaDev/knossos/issues/552)) ([a1c262d](https://github.com/AraneaDev/knossos/commit/a1c262dffebcc2393e5bf8a248924bc21e0d76c2))
+* open items after 0.52.5 (AnalysisHash layering, impact through Rust trait hooks, continued shell echo) ([#552](https://github.com/AraneaDev/knossos/issues/552)) ([6b6c65a](https://github.com/AraneaDev/knossos/commit/6b6c65ab750770d928e2b3dbe5162bdfd13ae512))
 * order scans started in the same second by when they were made, not by their ids ([#219](https://github.com/AraneaDev/knossos/issues/219)) ([64be1a0](https://github.com/AraneaDev/knossos/commit/64be1a06da50617fe28fc5e6e98dba1663affb68))
 * pane notes export/import, and a digits-only path in the drift probe ([#449](https://github.com/AraneaDev/knossos/issues/449)) ([c6a3666](https://github.com/AraneaDev/knossos/commit/c6a366688fa969cb80e2f22d430864d324acdca5))
 * **pane:** allow and scan a new project from the pane ([#400](https://github.com/AraneaDev/knossos/issues/400)) ([be2b884](https://github.com/AraneaDev/knossos/commit/be2b8844681535dae1f2e75bda8a0bca0fa6e409))
@@ -1553,10 +1553,10 @@
 * take over a scan lease whose process is gone ([#233](https://github.com/AraneaDev/knossos/issues/233)) ([23e8f76](https://github.com/AraneaDev/knossos/commit/23e8f763c859d5ebc9b31e86fe8ca421cfb90e7b))
 * take the no-change shortcut on projects with boundaries in knossos.json ([#445](https://github.com/AraneaDev/knossos/issues/445)) ([a2f62ba](https://github.com/AraneaDev/knossos/commit/a2f62ba00fe1e736493143938f75b75e03fcceb2))
 * take the terminal's background when it answers late, and shoot the last three screenshots again ([#517](https://github.com/AraneaDev/knossos/issues/517)) ([916ded7](https://github.com/AraneaDev/knossos/commit/916ded77389e60ced223bee1ddf98fcf9a70e776))
-* test-fidelity gap sweep before Momus/Nemesis retire ([#534](https://github.com/AraneaDev/knossos/issues/534)) ([e14aad7](https://github.com/AraneaDev/knossos/commit/e14aad73f16c90056145499259ef792636719c2f))
-* **test-fidelity:** close the gaps a self-audit found in Python, PHP and TypeScript ([#543](https://github.com/AraneaDev/knossos/issues/543)) ([11f248b](https://github.com/AraneaDev/knossos/commit/11f248b1779bdfa727bc920cd8f5c6b732bb5424))
-* **test-fidelity:** close the gaps the Momus/Nemesis side-by-side found ([#536](https://github.com/AraneaDev/knossos/issues/536)) ([6282cb4](https://github.com/AraneaDev/knossos/commit/6282cb41c6255d147643578a378393b6ae42aef3))
-* **test-fidelity:** count every class a PHP test names; one dependency per Python package import ([#545](https://github.com/AraneaDev/knossos/issues/545)) ([3e01d0d](https://github.com/AraneaDev/knossos/commit/3e01d0da9eda55c6675220cea87286fcd0750cc9))
+* test-fidelity gap sweep before Momus/Nemesis retire ([#534](https://github.com/AraneaDev/knossos/issues/534)) ([79bb8ab](https://github.com/AraneaDev/knossos/commit/79bb8abf7a8ba05fcc2f84ff35eb50933d54a3f3))
+* **test-fidelity:** close the gaps a self-audit found in Python, PHP and TypeScript ([#543](https://github.com/AraneaDev/knossos/issues/543)) ([d6e4faf](https://github.com/AraneaDev/knossos/commit/d6e4faf12374dfadfca3a8d343f99d452bd8b52a))
+* **test-fidelity:** close the gaps the Momus/Nemesis side-by-side found ([#536](https://github.com/AraneaDev/knossos/issues/536)) ([0aa850b](https://github.com/AraneaDev/knossos/commit/0aa850b5c0a4642cc6dcc3fe494e3c9285eefca5))
+* **test-fidelity:** count every class a PHP test names; one dependency per Python package import ([#545](https://github.com/AraneaDev/knossos/issues/545)) ([9995228](https://github.com/AraneaDev/knossos/commit/99952289975e142b79cce857fe6eb6969a83ab2f))
 * the Python scanner follows a visitor's dispatch, a test's path-loaded fixture and a class's __init__ ([#348](https://github.com/AraneaDev/knossos/issues/348)) ([c26af05](https://github.com/AraneaDev/knossos/commit/c26af053669e3892f27ff566e570407e97d7cc86))
 * the remaining false positives from the dead-code sample ([#129](https://github.com/AraneaDev/knossos/issues/129)) ([32c31b3](https://github.com/AraneaDev/knossos/commit/32c31b337b256bbe671b66c2e51edaa9f4c23b9c))
 * three correctness bugs from an outside performance report ([#410](https://github.com/AraneaDev/knossos/issues/410)) ([e4d34ee](https://github.com/AraneaDev/knossos/commit/e4d34ee1aa8da06b711c17c3cf0997f6bfb7f806))
@@ -1615,7 +1615,7 @@
 * remove three items Knossos reports dead in its own code ([#463](https://github.com/AraneaDev/knossos/issues/463)) ([a0bd75f](https://github.com/AraneaDev/knossos/commit/a0bd75fa570ed728713aa78acad8e82e6ebc8cb7))
 * second decompose pass with migration lock, CommonJS inference and one error-code table ([#388](https://github.com/AraneaDev/knossos/issues/388)) ([4bd4917](https://github.com/AraneaDev/knossos/commit/4bd491765d51185cd73d0316c539533e7c39d471))
 * split ProjectDiscoverer into a walker, readers and resolvers ([#185](https://github.com/AraneaDev/knossos/issues/185)) ([ad0840f](https://github.com/AraneaDev/knossos/commit/ad0840fbe5e558ab63a01683b0c1e5c09c0707a2))
-* split the complexity hotspots (TS collector, PHP FactCollector, ShellManifest) and fold duplicates ([#554](https://github.com/AraneaDev/knossos/issues/554)) ([748a0e7](https://github.com/AraneaDev/knossos/commit/748a0e7fa1f1409fffd5fa618ad21d1f12d017aa))
+* split the complexity hotspots (TS collector, PHP FactCollector, ShellManifest) and fold duplicates ([#554](https://github.com/AraneaDev/knossos/issues/554)) ([75e9d35](https://github.com/AraneaDev/knossos/commit/75e9d3564377dd18748f9dc61bccc05cb2d293c9))
 * split the dead-code inheritance graph, diagram export, tree walk and annotation writes ([#199](https://github.com/AraneaDev/knossos/issues/199)) ([24c54cd](https://github.com/AraneaDev/knossos/commit/24c54cd2cd3524846419a5f1a293189389ace786))
 * split the PHP worker's fact collector ([#196](https://github.com/AraneaDev/knossos/issues/196)) ([9d490ac](https://github.com/AraneaDev/knossos/commit/9d490ac13c8cdedd824dbb520e067dc8b4ab65c1))
 * split the Python worker into a package ([#192](https://github.com/AraneaDev/knossos/issues/192)) ([ccab5bd](https://github.com/AraneaDev/knossos/commit/ccab5bdbfda63b006757e65ba666c73b8dcdca98))
@@ -1623,108 +1623,108 @@
 * split the Rust worker's visitor and server into modules ([#191](https://github.com/AraneaDev/knossos/issues/191)) ([5d3ae75](https://github.com/AraneaDev/knossos/commit/5d3ae755dc49fd8fb75b7ad8a66b60a3c8b0e36a))
 * split the topology and catalog query services ([#189](https://github.com/AraneaDev/knossos/issues/189)) ([a550468](https://github.com/AraneaDev/knossos/commit/a55046857493a9e4d4ffef9037097ce1278ced96))
 * split the TypeScript scanner into modules ([#190](https://github.com/AraneaDev/knossos/issues/190)) ([8bee6f4](https://github.com/AraneaDev/knossos/commit/8bee6f406313026c6bef482945f30ffb344c74aa))
-* **test-fidelity:** drop TestFidelityAnalysis::analyze, a test-only wrapper of report() ([#547](https://github.com/AraneaDev/knossos/issues/547)) ([d9527f7](https://github.com/AraneaDev/knossos/commit/d9527f75df694353dad9fe3fbd2be3caf3ae1f14))
+* **test-fidelity:** drop TestFidelityAnalysis::analyze, a test-only wrapper of report() ([#547](https://github.com/AraneaDev/knossos/issues/547)) ([159450c](https://github.com/AraneaDev/knossos/commit/159450cda7a590a159aa921a6c0277478b12ee00))
 
 ## [0.54.0](https://github.com/AraneaDev/knossos/compare/v0.53.1...v0.54.0) (2026-12-01)
 
 
 ### Features
 
-* one cycle definition for the gate and dependency_cycles with named new cycles; fix a Rust worker stack overflow on glob re-exports; type PHP foreach destructuring ([#560](https://github.com/AraneaDev/knossos/issues/560)) ([bdf1520](https://github.com/AraneaDev/knossos/commit/bdf15203286138c611d3ed40469a86fd0b322ee9))
+* one cycle definition for the gate and dependency_cycles with named new cycles; fix a Rust worker stack overflow on glob re-exports; type PHP foreach destructuring ([#560](https://github.com/AraneaDev/knossos/issues/560)) ([270fe40](https://github.com/AraneaDev/knossos/commit/270fe40524c91d856d2f5a394d9b3f323ea023fb))
 
 ## [0.53.1](https://github.com/AraneaDev/knossos/compare/v0.53.0...v0.53.1) (2026-12-01)
 
 
 ### Fixes
 
-* credit magic methods, declarations, object literals and entry points in untested_code; type more Rust and PHP receivers; split three hotspots ([#558](https://github.com/AraneaDev/knossos/issues/558)) ([fe74612](https://github.com/AraneaDev/knossos/commit/fe746128f7b2f5a0fe2c397d2027c665866e87b8))
+* credit magic methods, declarations, object literals and entry points in untested_code; type more Rust and PHP receivers; split three hotspots ([#558](https://github.com/AraneaDev/knossos/issues/558)) ([ec6918e](https://github.com/AraneaDev/knossos/commit/ec6918e20bf7a9d9489eedfb293cbf5aca6e3da9))
 
 ## [0.53.0](https://github.com/AraneaDev/knossos/compare/v0.52.7...v0.53.0) (2026-11-30)
 
 
 ### Features
 
-* type PHP receivers from docblock lists and nullsafe calls; link trait implementations; split capped files and the Python collector ([#556](https://github.com/AraneaDev/knossos/issues/556)) ([8ce398b](https://github.com/AraneaDev/knossos/commit/8ce398b6c366119f9b930dbb43552e912f72bf12))
+* type PHP receivers from docblock lists and nullsafe calls; link trait implementations; split capped files and the Python collector ([#556](https://github.com/AraneaDev/knossos/issues/556)) ([ffe3867](https://github.com/AraneaDev/knossos/commit/ffe3867767e22b92190de689567994c01dfdec54))
 
 ## [0.52.7](https://github.com/AraneaDev/knossos/compare/v0.52.6...v0.52.7) (2026-11-30)
 
 
 ### Refactoring
 
-* split the complexity hotspots (TS collector, PHP FactCollector, ShellManifest) and fold duplicates ([#554](https://github.com/AraneaDev/knossos/issues/554)) ([748a0e7](https://github.com/AraneaDev/knossos/commit/748a0e7fa1f1409fffd5fa618ad21d1f12d017aa))
+* split the complexity hotspots (TS collector, PHP FactCollector, ShellManifest) and fold duplicates ([#554](https://github.com/AraneaDev/knossos/issues/554)) ([75e9d35](https://github.com/AraneaDev/knossos/commit/75e9d3564377dd18748f9dc61bccc05cb2d293c9))
 
 ## [0.52.6](https://github.com/AraneaDev/knossos/compare/v0.52.5...v0.52.6) (2026-11-30)
 
 
 ### Fixes
 
-* open items after 0.52.5 (AnalysisHash layering, impact through Rust trait hooks, continued shell echo) ([#552](https://github.com/AraneaDev/knossos/issues/552)) ([a1c262d](https://github.com/AraneaDev/knossos/commit/a1c262dffebcc2393e5bf8a248924bc21e0d76c2))
+* open items after 0.52.5 (AnalysisHash layering, impact through Rust trait hooks, continued shell echo) ([#552](https://github.com/AraneaDev/knossos/issues/552)) ([6b6c65a](https://github.com/AraneaDev/knossos/commit/6b6c65ab750770d928e2b3dbe5162bdfd13ae512))
 
 ## [0.52.5](https://github.com/AraneaDev/knossos/compare/v0.52.4...v0.52.5) (2026-11-30)
 
 
 ### Fixes
 
-* detection follow-ups (shell tests in impact, trait hooks in test reach, core-rule rebuilds, TS const scope, printed shell text, slug marks) ([#550](https://github.com/AraneaDev/knossos/issues/550)) ([bcd9a25](https://github.com/AraneaDev/knossos/commit/bcd9a25243f4d71041e3f733e5180ef55e52bade))
+* detection follow-ups (shell tests in impact, trait hooks in test reach, core-rule rebuilds, TS const scope, printed shell text, slug marks) ([#550](https://github.com/AraneaDev/knossos/issues/550)) ([5f473c2](https://github.com/AraneaDev/knossos/commit/5f473c2ce9615a45e96b39a2f0125f6ab0a48f6f))
 
 ## [0.52.4](https://github.com/AraneaDev/knossos/compare/v0.52.3...v0.52.4) (2026-11-30)
 
 
 ### Fixes
 
-* make untested_code see the tests it missed (launch helpers, prefixes, shell vars, Rust visitors, spec roots) ([#549](https://github.com/AraneaDev/knossos/issues/549)) ([c1608c1](https://github.com/AraneaDev/knossos/commit/c1608c199120a70b3ba257a33855c22cdbe65d2b))
+* make untested_code see the tests it missed (launch helpers, prefixes, shell vars, Rust visitors, spec roots) ([#549](https://github.com/AraneaDev/knossos/issues/549)) ([5d5ff4c](https://github.com/AraneaDev/knossos/commit/5d5ff4c81f8eb270dbb80c9a7f14aa351072483e))
 
 
 ### Refactoring
 
-* **test-fidelity:** drop TestFidelityAnalysis::analyze, a test-only wrapper of report() ([#547](https://github.com/AraneaDev/knossos/issues/547)) ([d9527f7](https://github.com/AraneaDev/knossos/commit/d9527f75df694353dad9fe3fbd2be3caf3ae1f14))
+* **test-fidelity:** drop TestFidelityAnalysis::analyze, a test-only wrapper of report() ([#547](https://github.com/AraneaDev/knossos/issues/547)) ([159450c](https://github.com/AraneaDev/knossos/commit/159450cda7a590a159aa921a6c0277478b12ee00))
 
 ## [0.52.3](https://github.com/AraneaDev/knossos/compare/v0.52.2...v0.52.3) (2026-11-29)
 
 
 ### Fixes
 
-* **test-fidelity:** count every class a PHP test names; one dependency per Python package import ([#545](https://github.com/AraneaDev/knossos/issues/545)) ([3e01d0d](https://github.com/AraneaDev/knossos/commit/3e01d0da9eda55c6675220cea87286fcd0750cc9))
+* **test-fidelity:** count every class a PHP test names; one dependency per Python package import ([#545](https://github.com/AraneaDev/knossos/issues/545)) ([9995228](https://github.com/AraneaDev/knossos/commit/99952289975e142b79cce857fe6eb6969a83ab2f))
 
 ## [0.52.2](https://github.com/AraneaDev/knossos/compare/v0.52.1...v0.52.2) (2026-11-29)
 
 
 ### Fixes
 
-* **test-fidelity:** close the gaps a self-audit found in Python, PHP and TypeScript ([#543](https://github.com/AraneaDev/knossos/issues/543)) ([11f248b](https://github.com/AraneaDev/knossos/commit/11f248b1779bdfa727bc920cd8f5c6b732bb5424))
+* **test-fidelity:** close the gaps a self-audit found in Python, PHP and TypeScript ([#543](https://github.com/AraneaDev/knossos/issues/543)) ([d6e4faf](https://github.com/AraneaDev/knossos/commit/d6e4faf12374dfadfca3a8d343f99d452bd8b52a))
 
 ## [0.52.1](https://github.com/AraneaDev/knossos/compare/v0.52.0...v0.52.1) (2026-11-29)
 
 
 ### Fixes
 
-* **discovery:** exclude Claude Code's .claude/worktrees; drop an unused method ([#541](https://github.com/AraneaDev/knossos/issues/541)) ([6d3226d](https://github.com/AraneaDev/knossos/commit/6d3226d6fdf9f76af6a9b7b45b8c737042eddc3f))
+* **discovery:** exclude Claude Code's .claude/worktrees; drop an unused method ([#541](https://github.com/AraneaDev/knossos/issues/541)) ([3e28975](https://github.com/AraneaDev/knossos/commit/3e28975161a2fd3182754777b3bc5f0129a4fb44))
 
 ## [0.52.0](https://github.com/AraneaDev/knossos/compare/v0.51.0...v0.52.0) (2026-11-29)
 
 
 ### Features
 
-* **pane:** stay truthful without a live watcher ([#539](https://github.com/AraneaDev/knossos/issues/539)) ([713d9d8](https://github.com/AraneaDev/knossos/commit/713d9d8dd97580bde750f4159425edc7683cb853))
+* **pane:** stay truthful without a live watcher ([#539](https://github.com/AraneaDev/knossos/issues/539)) ([b29cedc](https://github.com/AraneaDev/knossos/commit/b29cedc7cc1bc3ad9ab723cd39afa0775d342101))
 
 ## [0.51.0](https://github.com/AraneaDev/knossos/compare/v0.50.1...v0.51.0) (2026-11-29)
 
 
 ### Features
 
-* on-request test fidelity tools (phase 6) ([#533](https://github.com/AraneaDev/knossos/issues/533)) ([51205a3](https://github.com/AraneaDev/knossos/commit/51205a38975bfe8a161fb710fee5c9a2ac016a04))
-* require FFI for native installs, with a portable FFI opener ([#538](https://github.com/AraneaDev/knossos/issues/538)) ([98d336e](https://github.com/AraneaDev/knossos/commit/98d336e21ce5b5b8e1163236bb409405ebeb14bc))
-* Rust test fidelity (phase 5) ([#532](https://github.com/AraneaDev/knossos/issues/532)) ([6662378](https://github.com/AraneaDev/knossos/commit/666237854640c76b768b88625fa12fcd168caa28))
-* surface test-fidelity findings in the gate, dashboard, brief and mod ([#529](https://github.com/AraneaDev/knossos/issues/529)) ([29a3694](https://github.com/AraneaDev/knossos/commit/29a369485c7092d8c827239f10fbd3bedf4c84e3))
-* test fidelity for TypeScript (Momus/Nemesis checks in Knossos, phase 1) ([#528](https://github.com/AraneaDev/knossos/issues/528)) ([bf14e0c](https://github.com/AraneaDev/knossos/commit/bf14e0cca63ae2722cb977d45e345916128c71a5))
-* **test-fidelity:** PHP test facts and rules (phase 3) ([#530](https://github.com/AraneaDev/knossos/issues/530)) ([49809e4](https://github.com/AraneaDev/knossos/commit/49809e4de68a5c2854fe80b05501208544e1699a))
-* **test-fidelity:** Python test facts and rules (phase 4) ([#531](https://github.com/AraneaDev/knossos/issues/531)) ([f5fb4ae](https://github.com/AraneaDev/knossos/commit/f5fb4aee545744b688c53c977393b29bfd9c3933))
+* on-request test fidelity tools (phase 6) ([#533](https://github.com/AraneaDev/knossos/issues/533)) ([1bbc9be](https://github.com/AraneaDev/knossos/commit/1bbc9bea7e64aa5f9c8f3a5d53438650142f880b))
+* require FFI for native installs, with a portable FFI opener ([#538](https://github.com/AraneaDev/knossos/issues/538)) ([2dc0bb2](https://github.com/AraneaDev/knossos/commit/2dc0bb2bdc3b052d165ead2f7e35fd552635c8e7))
+* Rust test fidelity (phase 5) ([#532](https://github.com/AraneaDev/knossos/issues/532)) ([2eec83c](https://github.com/AraneaDev/knossos/commit/2eec83c7d2cc6bc13e8cdb48ff196ccc5d1f25a1))
+* surface test-fidelity findings in the gate, dashboard, brief and mod ([#529](https://github.com/AraneaDev/knossos/issues/529)) ([fbd9357](https://github.com/AraneaDev/knossos/commit/fbd9357728063c1354b3d07270454955218d6232))
+* test fidelity for TypeScript (Momus/Nemesis checks in Knossos, phase 1) ([#528](https://github.com/AraneaDev/knossos/issues/528)) ([d9d7903](https://github.com/AraneaDev/knossos/commit/d9d7903dc2e34c00a0eea1b6347b3271b2838cef))
+* **test-fidelity:** PHP test facts and rules (phase 3) ([#530](https://github.com/AraneaDev/knossos/issues/530)) ([1715bbb](https://github.com/AraneaDev/knossos/commit/1715bbbe9440d9757f49fc8d5df469814d56cb1a))
+* **test-fidelity:** Python test facts and rules (phase 4) ([#531](https://github.com/AraneaDev/knossos/issues/531)) ([70ab712](https://github.com/AraneaDev/knossos/commit/70ab7128bf032bf9bf0e71e69e976ed7fe64b162))
 
 
 ### Fixes
 
-* test-fidelity gap sweep before Momus/Nemesis retire ([#534](https://github.com/AraneaDev/knossos/issues/534)) ([e14aad7](https://github.com/AraneaDev/knossos/commit/e14aad73f16c90056145499259ef792636719c2f))
-* **test-fidelity:** close the gaps the Momus/Nemesis side-by-side found ([#536](https://github.com/AraneaDev/knossos/issues/536)) ([6282cb4](https://github.com/AraneaDev/knossos/commit/6282cb41c6255d147643578a378393b6ae42aef3))
+* test-fidelity gap sweep before Momus/Nemesis retire ([#534](https://github.com/AraneaDev/knossos/issues/534)) ([79bb8ab](https://github.com/AraneaDev/knossos/commit/79bb8abf7a8ba05fcc2f84ff35eb50933d54a3f3))
+* **test-fidelity:** close the gaps the Momus/Nemesis side-by-side found ([#536](https://github.com/AraneaDev/knossos/issues/536)) ([0aa850b](https://github.com/AraneaDev/knossos/commit/0aa850b5c0a4642cc6dcc3fe494e3c9285eefca5))
 
 ## [0.50.1](https://github.com/AraneaDev/knossos/compare/v0.50.0...v0.50.1) (2026-11-16)
 

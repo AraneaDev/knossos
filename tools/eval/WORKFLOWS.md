@@ -5,7 +5,7 @@ Use a local machine with Node 24+, Git, PHP 8.3+ and SQLite. Install the project
 ```sh
 RUN=$(mktemp -d)
 ORIGINAL="$RUN/original-tree"
-git worktree add --detach "$ORIGINAL" dc88ad0520c4c4a68ec74a63c42d58805d0d3d14
+git worktree add --detach "$ORIGINAL" 11bacc455ede70be91137dd6ccd304dbf4def2d9
 (cd "$ORIGINAL" && composer install)
 ```
 
@@ -87,7 +87,7 @@ Prepare two private JSON files alongside the evidence. Use copies of the origina
 
 Add the following evidence to the same run. Use the private corpus and paired driver procedures below. Keep all original inputs accessible, including the clean Git snapshots, run configurations, reviews, answer keys and transcripts. Recompute the entire candidate evidence set whenever the implementation tip changes.
 
-- Set `checks.json` field `optimizationBaseline` to `5dd769446ef2c6aba4e6700184be249b9d26375d`. The workflow and repository comparisons still use `baseline` at `dc88ad0520c4c4a68ec74a63c42d58805d0d3d14`.
+- Set `checks.json` field `optimizationBaseline` to `5dd769446ef2c6aba4e6700184be249b9d26375d`. The workflow and repository comparisons still use `baseline` at `11bacc455ede70be91137dd6ccd304dbf4def2d9`.
 - Include each file below in `digests`. Copy the frozen `workload.json` and `comparison.json` into `frozen/`. Repeat repository validation on the final candidate and place those two new reports in `final/`. Each validated workload has its own `preOptimization`, respectively the optimization baseline and the final candidate. The checker rebuilds both comparisons, checks the same manifest, keys, five targets and 33 cases, and verifies answer and scan parity.
 - Compare the optimization baseline to the final candidate twice using the **frozen** workload bytes. Copy each driver's `summary.json` into its own directory, `timing/` for `801804399ae3e1492b7dcb4f0193223966cb1e5e` and `resources/` for `9ab941c14be9e44fb5b9efc4b39306aa0f9c22c0`. Under each directory include `baseline-N/` and `candidate-N/` for N from 1 through 3. Each must contain `samples.json`, `seeded.json`, `pagination.json` and every `target-ID.json`. Use regular files. The checker verifies each block's environment hash and compares settings across blocks, allowing driver instrumentation and transient cgroup names to differ while requiring matching quotas.
 - Set `performanceReviews` in `checks.json` to an array. Include exactly one object per summary row flagged `regression`, including diagnostic timings. Give the `block` (`timing` or `resources`), exact `scenario`, that summary's SHA-256 in `report`, an `investigation`, the `disposition` and a `reason`. Only `accepted` resolves a regression. The checker reproduces samples and summaries. Each seeded size and scenario must have the same corpus digest in the phase 0 benchmark, `cost.json` and every paired run in both blocks. Reviews cannot override missing memory measurements, changed answers or failed budgets.
