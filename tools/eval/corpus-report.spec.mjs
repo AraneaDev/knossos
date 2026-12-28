@@ -47,7 +47,12 @@ async function run(cases, analyzer, answer, prefix = "project") {
                     data === undefined
                         ? []
                         : [
-                              [tool, schema],
+                              [
+                                  tool,
+                                  tool === "impact_analysis"
+                                      ? { ...schema, by_file: true }
+                                      : schema,
+                              ],
                               ["find_component", schema],
                           ],
                 );

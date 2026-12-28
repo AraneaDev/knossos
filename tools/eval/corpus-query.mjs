@@ -40,7 +40,13 @@ export function cliQuery(ctx, tool, args) {
     const command = [tool.replaceAll("_", "-"), ctx.project];
     if (args.files) command.push(...args.files);
     else command.push(args.symbol ?? args.name ?? args.path ?? args.cursor);
-    for (const key of ["days", "max_depth", "limit", "response_profile"])
+    for (const key of [
+        "days",
+        "max_depth",
+        "limit",
+        "by_file",
+        "response_profile",
+    ])
         if (args[key] !== undefined)
             command.push("--" + key.replaceAll("_", "-") + "=" + args[key]);
     for (const kind of args.edge_kinds ?? [])
@@ -110,6 +116,8 @@ export function verifyDispatch(row, query) {
         return envelope;
     };
     const input = { ...query.args };
+    // The keys name single dependants, so ask for the rows behind the grouped answer.
+    if (query.tool === "impact_analysis") input.by_file = false;
     if (query.resolve) {
         for (const name of [query.resolve.name, query.resolve.path]) {
             const lookup = read("find_component", { name, limit: 100 });
@@ -286,6 +294,8 @@ export async function replayCase(ctx, query, send) {
             args.verbosity = "full";
         if (schema.refresh_if_stale && transport === "mcp")
             args.refresh_if_stale = false;
+        // The keys name single dependants, so ask for the rows behind the grouped answer.
+        if (schema.by_file) args.by_file = false;
         const step = { tool: name, args };
         row.calls.push(step);
         const before = performance.now();
