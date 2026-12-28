@@ -53,15 +53,19 @@ final readonly class ResultEnricher
      */
     public function enrich(ResultEnvelope $envelope, string $toolName, string $profile, ?int $maxBytes = null, ?StalenessSnapshot $probed = null, array $arguments = [], ?RequestBudget $budget = null, ?array $effective = null): ResultEnvelope
     {
-        $compact = in_array($profile, ['minimal', 'standard'], true);
+        $compact = LeanRows::wanted($toolName, $profile);
         if ($toolName === 'test_impact' && isset($envelope->ranked['test_files'])) {
             $envelope = TestRelevance::preview($envelope, $compact);
+        }
+        if ($compact) {
+            $envelope = LeanRows::withoutRepeatedEvidence($envelope, $toolName);
         }
         $total = $envelope->evidenceTotal();
         $base = $compact ? $this->compact(
             $toolName === 'dependency_cycles' ? self::namedCycles($envelope) : $envelope,
             $profile === 'minimal' && $toolName === 'test_impact',
         ) : $envelope;
+        $base = $compact ? LeanRows::apply($base, $toolName) : $base;
 
         if ($profile === 'minimal' && $toolName === 'inspect_component' && is_array($base->data['component'] ?? null)) {
             $data = $base->data;

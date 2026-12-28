@@ -6,7 +6,7 @@ This file is generated from `bin/knossos help`; edit the application help, not t
 Knossos architecture intelligence
 
 Analytical JSON results accept --response-profile=minimal|standard|detailed|full
-(2000, 6000 default, 16000, 100000 bytes) and --max-bytes=2000..100000 to
+(2000, 4000 default, 16000, 100000 bytes) and --max-bytes=2000..100000 to
 lower the ceiling. CLI --sarif always preserves the complete artifact.
 
 Usage:

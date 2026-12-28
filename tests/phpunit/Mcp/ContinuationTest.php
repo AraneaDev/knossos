@@ -163,7 +163,8 @@ final class ContinuationTest extends KnossosTestCase
         // Destroy the traversable graph but leave snapshot and file metadata intact.
         $this->pdo->exec('DELETE FROM edges');
         foreach ($queries as $page) {
-            $found = $page['data']['test_files'];
+            // The first page states ordinary values once; later pages carry them on each row.
+            $found = array_map(static fn(array $row): array => $row + $page['data']['row_defaults'], $page['data']['test_files']);
             self::assertLessThan(65, count($found));
             while (count($found) < 65) {
                 $cursor = $this->cursor($page);
@@ -180,7 +181,7 @@ final class ContinuationTest extends KnossosTestCase
                 self::assertLessThanOrEqual(2000, $replay->meta['result_bytes']);
                 array_push($found, ...$page['data']['rows']);
             }
-            self::assertSame($expected, $found);
+            self::assertEquals($expected, $found);
             self::assertNotContains('continue_result', array_column($page['actions'], 'tool'));
         }
     }

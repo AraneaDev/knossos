@@ -15,6 +15,7 @@ import {
 } from "./workflows.mjs";
 import { restrict } from "./trial-graph.mjs";
 import { compact } from "./compact-view.mjs";
+import { wholeRows } from "./rows.mjs";
 import { score } from "./workflow-score.mjs";
 
 const size = (x) => Buffer.byteLength(JSON.stringify(x));
@@ -56,7 +57,7 @@ async function solve(task, turn, query, read, files, history) {
     async function complete(tool, args) {
         const r = await query(tool, args);
         assert.equal(r.answer.state, "complete");
-        return r.data;
+        return wholeRows(r.data);
     }
     const { doubles } = await complete("verify_test_doubles", {
         symbol: "App\\Price",

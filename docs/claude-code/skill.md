@@ -11,7 +11,7 @@ description matches the question in front of it, so what arms it is the pointer
 line the brief always emits:
 
 ```text
-Ask Knossos first who calls a method whose name other classes share (list_usages) and what breaks when something changes (impact_analysis). Use native search for plain text and names only one class has. Verify partial results in source. See the `knossos:graph` skill.
+Ask Knossos first who calls an instance method whose name several classes define (list_usages) and what breaks when something changes (impact_analysis). Use native search alone for plain text, callers of a method declared static and names with one definition. Unsure which it is? Check the declaration, not the Class::method notation. Verify partial results in source. See the `knossos:graph` skill.
 ```
 
 The brief always prints that line, outside its character budget (see
@@ -31,9 +31,11 @@ Six shapes of question, each with the tool that answers it:
 | eyeball a diff for architectural risk        | `review_diff`                              |
 | work out what a class is and what it touches | `find_component`, then `inspect_component` |
 
-Start with the graph for the callers of a method whose name other classes
-share, for what breaks if something changes, and for callers of callers. Use
-native search for plain text, config and a name only one class has.
+Start with the graph for the callers of an instance method whose name several
+classes define, for what breaks if something changes, and for callers of callers.
+Use native search alone for plain text, config, callers of a method declared
+static and callers of a name with one definition. `Class::method` in a question
+is only notation, so check the declaration when unsure.
 
 Every project-scoped tool needs a `project_id`. The brief has already put one in
 context; `list_projects` returns it when the brief did not run.

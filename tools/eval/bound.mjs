@@ -6,6 +6,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { traceCallers } from "./dependency-trace.mjs";
 import { resolveSymbol } from "./corpus-query.mjs";
+import { wholeRows } from "./rows.mjs";
 import { connect, legacy } from "./probe-client.mjs";
 
 export const tool = {
@@ -139,7 +140,7 @@ export async function inspect(
                 skipped.map(([k, p]) => [k, p.found - p.shown]),
             );
         for (const w of r.warnings ?? []) warnings.add(w);
-        return r.data;
+        return wholeRows(r.data);
     }
     if (symbol) {
         const resolved = args.declaration
