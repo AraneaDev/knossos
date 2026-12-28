@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.8.0](https://github.com/AraneaDev/knossos/compare/v2.7.1...v2.8.0) (2026-12-28)
+
+
+### Features
+
+* name every caller per file in one impact answer ([#678](https://github.com/AraneaDev/knossos/issues/678)) ([3678185](https://github.com/AraneaDev/knossos/commit/3678185b02b2ed857586233dd347017075800ef4))
+
 ## [2.7.1](https://github.com/AraneaDev/knossos/compare/v2.7.0...v2.7.1) (2026-12-28)
 
 
