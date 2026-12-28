@@ -53,6 +53,7 @@ Session setup is optional. For Claude Code only,
 
 | About to                                       | Ask instead                                                |
 | ---------------------------------------------- | ---------------------------------------------------------- |
+| grep for callers of a name other classes share | `list_usages`, call sites already told apart by type       |
 | follow callers across two hops                 | `list_usages`, exact call sites with line numbers          |
 | guess what a change breaks                     | `impact_analysis`, dependants with confidence and evidence |
 | read several files to trace a request path     | `explain_flow`                                             |
