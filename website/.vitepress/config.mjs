@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitepress";
+import { toolsTitle } from "../kit/define-docs.mjs";
 import { llms, markdownOf } from "../kit/pages.mjs";
 import { REPOSITORY, repositoryLinks } from "./links.mjs";
 import {
@@ -237,7 +238,10 @@ export default defineConfig({
     ignoreDeadLinks: false,
     // Off: a shallow checkout would give every page the date of one commit.
     lastUpdated: false,
-    vite: { plugins: [resolveFromSite] },
+    vite: {
+        plugins: [resolveFromSite],
+        resolve: { alias: [toolsTitle] },
+    },
     sitemap: { hostname: SITE_URL },
     transformPageData: (pageData) => ({
         description: descriptionOf(pageData),
