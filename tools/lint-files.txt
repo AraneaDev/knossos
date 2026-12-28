@@ -2290,6 +2290,7 @@ js	website/check.mjs
 js	website/kit/define-docs.mjs
 js	website/kit/pages.mjs
 js	website/kit/theme.mjs
+js	website/kit/title.mjs
 js	workers/typescript/bin/worker.js
 js	workers/typescript/src/__tests__/ambient-declarations.test.js
 js	workers/typescript/src/__tests__/angular-inject.test.js
