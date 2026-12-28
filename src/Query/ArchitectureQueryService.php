@@ -126,8 +126,9 @@ final readonly class ArchitectureQueryService
         int $timeoutMs = 1000,
         bool $seedMembers = true,
         bool $rings = false,
+        bool $byFile = true,
     ): ResultEnvelope {
-        return $this->withNotes($this->services->impactQueries->impactAnalysis($projectId, $symbol, $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, seedMembers: $seedMembers, rings: $rings));
+        return $this->withNotes($this->services->impactQueries->impactAnalysis($projectId, $symbol, $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, seedMembers: $seedMembers, rings: $rings, byFile: $byFile));
     }
 
     /**

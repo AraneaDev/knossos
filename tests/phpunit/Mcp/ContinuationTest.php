@@ -357,7 +357,7 @@ final class ContinuationTest extends KnossosTestCase
 
     public function testStoppedWalkResumesOnlyItsObservedOverflow(): void
     {
-        $first = $this->tools->call('impact_analysis', ['project_id' => $this->id, 'symbol' => 'Demo', 'limit' => 2, 'refresh_if_stale' => false]);
+        $first = $this->tools->call('impact_analysis', ['project_id' => $this->id, 'symbol' => 'Demo', 'limit' => 2, 'by_file' => false, 'refresh_if_stale' => false]);
         self::assertSame('partial', $first->answer?->state);
         $cursor = $this->cursor($first->jsonSerialize(), 'dependants');
         $page = $this->tools->call('continue_result', ['project_id' => $this->id, 'cursor' => $cursor]);

@@ -74,7 +74,7 @@ final class ConstructorReachTest extends KnossosTestCase
     {
         [$pdo, $projectId, $root] = $this->constructing();
         try {
-            $dependants = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Helper::shine')->data['dependants'];
+            $dependants = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Helper::shine', byFile: false)->data['dependants'];
             $distances = array_column(array_map(static fn(array $d): array => ['name' => $d['node']['canonical_name'], 'distance' => $d['distance']], $dependants), 'distance', 'name');
             assertSame(1, $distances['App\\Collector::__construct'] ?? null);
             assertSame(2, $distances['App\\Runner::run'] ?? null);

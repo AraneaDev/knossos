@@ -188,14 +188,14 @@ final class NextStepPlannerTest extends KnossosTestCase
             new ResultEnricher(new StalenessProbe($pdo), $this->planner),
         );
         $scope = ['project_id' => $project, 'refresh_if_stale' => false];
-        $outer = $tools->call('impact_analysis', $scope + ['symbol' => 'Outer']);
+        $outer = $tools->call('impact_analysis', $scope + ['by_file' => false, 'symbol' => 'Outer']);
         self::assertSame('Outer.Inner.run', $outer->data['dependants'][0]['via_member']);
         $inspect = $outer->nextSteps[0];
         self::assertSame('inspect_component', $inspect['tool']);
         self::assertSame($ids['checkout'], $inspect['args']['component']);
         $tools->call($inspect['tool'], $inspect['args']);
 
-        $inner = $tools->call('impact_analysis', $scope + ['symbol' => 'Outer.Inner']);
+        $inner = $tools->call('impact_analysis', $scope + ['by_file' => false, 'symbol' => 'Outer.Inner']);
         $flow = $inner->nextSteps[0];
         self::assertSame('explain_flow', $flow['tool']);
         self::assertSame(StableId::symbol($project, 'php', 'class', 'Outer.Inner'), $flow['args']['to']);

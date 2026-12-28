@@ -179,9 +179,9 @@ final class EnrichedFactsExclusionTest extends KnossosTestCase
         assertSame(1, (int) $this->enriched->query("SELECT COUNT(*) FROM edges WHERE kind = 'extends' AND origin = 'enricher'")->fetchColumn());
 
         $answers = fn(PDO $pdo): array => [
-            $this->strip($this->query($pdo)->impactAnalysis($this->projectId, 'app.handlers.Orphan::handle')->data),
+            $this->strip($this->query($pdo)->impactAnalysis($this->projectId, 'app.handlers.Orphan::handle', byFile: false)->data),
             $this->strip($this->query($pdo)->explainFlow($this->projectId, 'app.handlers.Base::handle', 'app.handlers.Orphan::handle')->data),
-            $this->strip($this->query($pdo)->impactAnalysis($this->projectId, 'app.handlers.Base::handle')->data),
+            $this->strip($this->query($pdo)->impactAnalysis($this->projectId, 'app.handlers.Base::handle', byFile: false)->data),
         ];
 
         assertSame($answers($this->plain), $answers($this->enriched));

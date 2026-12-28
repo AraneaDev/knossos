@@ -279,7 +279,7 @@ final class LaunchedProcessTest extends KnossosTestCase
             ], $launched);
             // A path outside the project names nothing, and leaves nothing behind.
             assertSame('0', (string) $pdo->query("SELECT COUNT(*) FROM nodes WHERE canonical_name LIKE '%elsewhere%'")->fetchColumn());
-            $dependants = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'js/worker.js')->data['dependants'];
+            $dependants = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'js/worker.js', byFile: false)->data['dependants'];
             assertContains('App\\Workers::commands', array_map(static fn(array $d): string => $d['node']['canonical_name'], $dependants));
         } finally {
             unset($pdo);

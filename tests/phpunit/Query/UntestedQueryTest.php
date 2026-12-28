@@ -356,7 +356,7 @@ final class UntestedQueryTest extends KnossosTestCase
             $names = array_column($this->queries($pdo)->untested($projectId, granularity: 'components', limit: 100)->data['components'], 'canonical_name');
             self::assertNotContains('App\\Certain::confidence', $names);
 
-            $impact = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Certain::confidence');
+            $impact = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($projectId, 'App\\Certain::confidence', byFile: false);
             $dependants = array_map(static fn(array $row): string => $row['node']['canonical_name'], $impact->data['dependants']);
             self::assertContains('App\\Judge::judge', $dependants);
         } finally {

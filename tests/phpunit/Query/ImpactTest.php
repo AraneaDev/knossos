@@ -66,7 +66,7 @@ final class ImpactTest extends KnossosTestCase
         $repository->completeScan($ids['project'], $ids['scan']);
 
         $query = ArchitectureQueryService::forDatabase($pdo);
-        $impact = $query->impactAnalysis($ids['project'], $ids['invoice']);
+        $impact = $query->impactAnalysis($ids['project'], $ids['invoice'], byFile: false);
         $dependants = $impact->data['dependants'];
         assertSame(2, count($dependants));
         // Flat ranked/BFS-order list; each record carries the full node plus via/roles/boundaries.
@@ -80,13 +80,13 @@ final class ImpactTest extends KnossosTestCase
         assertSame('src/Checkout.php', $impact->evidence[0]['path']);
         assertContains('conservative static blast radius', $impact->warnings[0]);
 
-        $direct = $query->impactAnalysis($ids['project'], $ids['invoice'], maxDepth: 1);
+        $direct = $query->impactAnalysis($ids['project'], $ids['invoice'], maxDepth: 1, byFile: false);
         assertSame(1, count($direct->data['counts']['by_distance']));
-        $limited = $query->impactAnalysis($ids['project'], $ids['invoice'], limit: 1);
+        $limited = $query->impactAnalysis($ids['project'], $ids['invoice'], limit: 1, byFile: false);
         assertSame(true, $limited->truncated);
-        $filtered = $query->impactAnalysis($ids['project'], $ids['invoice'], edgeKinds: ['imports']);
+        $filtered = $query->impactAnalysis($ids['project'], $ids['invoice'], edgeKinds: ['imports'], byFile: false);
         assertSame([], $filtered->data['dependants']);
-        $ambiguous = $query->impactAnalysis($ids['project'], 'InvoiceService');
+        $ambiguous = $query->impactAnalysis($ids['project'], 'InvoiceService', byFile: false);
         assertSame(2, count($ambiguous->data['candidates']));
         // Ambiguous-candidate fallback's counts.by_confidence mirrors the
         // success path's stable shape rather than an empty list.
@@ -98,7 +98,7 @@ final class ImpactTest extends KnossosTestCase
             $time += 2_000_000;
             return $time;
         });
-        $timed = $timedQuery->impactAnalysis($ids['project'], $ids['invoice'], timeoutMs: 1);
+        $timed = $timedQuery->impactAnalysis($ids['project'], $ids['invoice'], timeoutMs: 1, byFile: false);
         assertSame(true, $timed->truncated);
         assertSame(0, $timed->data['bounds']['visited_states']);
         assertSame('time_limit', $timed->data['bounds']['truncation_reason']);
@@ -121,7 +121,7 @@ final class ImpactTest extends KnossosTestCase
         $repository->completeScan($ids['project'], $ids['scan']);
         $query = ArchitectureQueryService::forDatabase($pdo);
 
-        $missing = $query->impactAnalysis($ids['project'], 'NoSuchService');
+        $missing = $query->impactAnalysis($ids['project'], 'NoSuchService', byFile: false);
         assertSame([], $missing->data['candidates']);
         assertContains('No component matched "NoSuchService"', $missing->summary);
         assertSame([], array_values(array_filter(
@@ -130,7 +130,7 @@ final class ImpactTest extends KnossosTestCase
         )));
 
         // The ambiguous case keeps the advice that is actionable there.
-        $ambiguous = $query->impactAnalysis($ids['project'], 'InvoiceService');
+        $ambiguous = $query->impactAnalysis($ids['project'], 'InvoiceService', byFile: false);
         assertSame(2, count($ambiguous->data['candidates']));
         assertContains('ambiguous', $ambiguous->summary);
         assertArrayContains('Use a returned stable component ID to disambiguate the request.', $ambiguous->warnings);

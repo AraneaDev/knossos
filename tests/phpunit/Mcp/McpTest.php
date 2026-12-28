@@ -199,6 +199,7 @@ final class McpTest extends KnossosTestCase
         $tools = $this->fixtureTools($pdo);
         $scope = ['project_id' => $ids['project'], 'refresh_if_stale' => false];
         $impact = $tools->call('impact_analysis', $scope + [
+            'by_file' => false,
             'symbol' => $ids['invoice'], 'max_depth' => 2, 'timeout_ms' => 1200, 'min_confidence' => ' certain ',
             'edge_kinds' => [' calls '], 'rings' => true, 'limit' => 1,
         ]);
@@ -217,13 +218,15 @@ final class McpTest extends KnossosTestCase
         self::assertSame('src/Checkout.php', $flow->evidence[0]['path']);
         self::assertSame(12, $flow->evidence[0]['start_line']);
 
-        $unsupported = $tools->call('impact_analysis', $scope + ['symbol' => $ids['invoice'], 'edge_kinds' => ['references']]);
+        $unsupported = $tools->call('impact_analysis', $scope + [
+            'by_file' => false,'symbol' => $ids['invoice'], 'edge_kinds' => ['references']]);
         $inspect = $unsupported->nextSteps[0];
         self::assertSame('inspect_component', $inspect['tool']);
         self::assertEquals($scope + ['component' => $ids['checkout']], $inspect['args']);
         $detail = $tools->call($inspect['tool'], $inspect['args']);
         self::assertSame($ids['checkout'], $detail->data['component']['id']);
-        self::assertSame([], $tools->call('impact_analysis', $scope + ['symbol' => $ids['checkout']])->nextSteps);
+        self::assertSame([], $tools->call('impact_analysis', $scope + [
+            'by_file' => false,'symbol' => $ids['checkout']])->nextSteps);
     }
 
     #[Group('mcp')]
@@ -233,7 +236,7 @@ final class McpTest extends KnossosTestCase
         [$pdo, $repository, $ids] = $this->storeFixture();
         $repository->completeScan($ids['project'], $ids['scan']);
         $svc = $this->fixtureTools($pdo);
-        $env = $svc->call('impact_analysis', ['project_id' => $ids['project'], 'symbol' => 'InvoiceService'], new \Knossos\Cancellation\CancellationToken(static fn(): bool => false));
+        $env = $svc->call('impact_analysis', ['project_id' => $ids['project'], 'symbol' => 'InvoiceService', 'by_file' => false], new \Knossos\Cancellation\CancellationToken(static fn(): bool => false));
         $data = $env->jsonSerialize()['data'];
         assertSame(true, array_key_exists('dependants', $data));
         assertSame(true, array_key_exists('counts', $data));

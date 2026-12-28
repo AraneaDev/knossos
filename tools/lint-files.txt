@@ -316,6 +316,7 @@ php	src/Query/BoundaryCouplingsService.php
 php	src/Query/BoundaryLabels.php
 php	src/Query/BoundaryMatrix.php
 php	src/Query/BranchDiffService.php
+php	src/Query/CallersByFile.php
 php	src/Query/CandidateGraphFacts.php
 php	src/Query/ChangeImpactQueryService.php
 php	src/Query/ChangeImpactReport.php
@@ -1098,6 +1099,7 @@ php	tests/phpunit/Query/BoundaryTest.php
 php	tests/phpunit/Query/BranchComparisonIdentityTest.php
 php	tests/phpunit/Query/BranchComparisonViolationCountTest.php
 php	tests/phpunit/Query/BranchDiffServiceTest.php
+php	tests/phpunit/Query/CallersByFileTest.php
 php	tests/phpunit/Query/CandidateConfidenceSummaryTest.php
 php	tests/phpunit/Query/CandidateGraphFactsTest.php
 php	tests/phpunit/Query/ChangeImpactRankingTest.php

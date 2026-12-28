@@ -77,7 +77,7 @@ final readonly class GraphWalkToolDefinitions
             [
                 'name' => 'impact_analysis',
                 'title' => 'Impact analysis',
-                'description' => 'Before editing a symbol, find everything that depends on it. Answers \'what breaks if I change this?\' by following real static references, so it is more complete than grepping for callers.',
+                'description' => 'Before editing a symbol, find everything that depends on it. Answers \'what breaks if I change this?\' by following real static references, so it is more complete than grepping for callers. One call with max_depth names the callers of callers too, per file with line and distance.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -91,6 +91,7 @@ final readonly class GraphWalkToolDefinitions
                         'timeout_ms' => ToolCatalog::scaledTimeout(),
                         'seed_members' => ['type' => 'boolean', 'default' => true, 'description' => 'Start from a class\'s or module\'s members too, so a caller of a static method counts; each dependant found that way names the member as via_member.'],
                         'rings' => ['type' => 'boolean', 'default' => false, 'description' => 'Add rings: the dependants counted one hop out, two, and three or more, tests counted apart, by path confidence.'],
+                        'by_file' => ['type' => 'boolean', 'default' => true, 'description' => 'Keep the default to get every caller: all of them by name and line, grouped per file, tests counted, whatever limit says. False returns raw edge records, which are cut after about ten.'],
                     ],
                     'required' => ['project_id', 'symbol'],
                     'additionalProperties' => false,

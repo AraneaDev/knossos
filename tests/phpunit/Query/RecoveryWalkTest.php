@@ -46,7 +46,7 @@ final class RecoveryWalkTest extends KnossosTestCase
             $clock = static fn(): int => $reads->count === 0 ? 0 : 100_000_000;
             $queries = ArchitectureQueryService::forDatabase($pdo, $clock, historyIndex: new HistoryIndex(null, []))->services()->forRequest(RequestBudget::start(100, $clock));
             $result = match ($report) {
-                'rings' => $queries->impactAnalysis($project, $checkout, edgeKinds: ['calls'], minConfidence: 'probable', rings: true),
+                'rings' => $queries->impactAnalysis($project, $checkout, edgeKinds: ['calls'], minConfidence: 'probable', rings: true, byFile: false),
                 'tests' => $queries->services()->changeQueries->testImpact($project, ['src/Checkout.php'], edgeKinds: ['calls'], minConfidence: 'probable'),
                 'change' => $queries->services()->changeQueries->changeImpact($project, $checkout, 30, 50, 4, 10, ['calls'], 'probable', 100),
             };
@@ -110,7 +110,7 @@ final class RecoveryWalkTest extends KnossosTestCase
         $budget = RequestBudget::start(100, static fn(): int => 91_000_000, 0);
         $budget->charge('edges', $budget->allowance('edges') - 501);
         $queries = ArchitectureQueryService::forDatabase($pdo, static fn(): int => 91_000_000)->services()->forRequest($budget);
-        $queries->impactAnalysis($project, $checkout, edgeKinds: ['calls'], minConfidence: 'probable');
+        $queries->impactAnalysis($project, $checkout, edgeKinds: ['calls'], minConfidence: 'probable', byFile: false);
         self::assertSame(0, $budget->allowance('edges'));
     }
 
@@ -130,7 +130,7 @@ final class RecoveryWalkTest extends KnossosTestCase
         [$pdo, $project, , $checkout, $property] = $this->propertyGraph();
         $queries = ArchitectureQueryService::forDatabase($pdo);
         foreach ([[$checkout, 'certain', ['certain', 'certain']], [$property, 'probable', ['probable', 'probable']], [$property, 'certain', []]] as [$target, $minimum, $expected]) {
-            $result = $queries->impactAnalysis($project, $target, edgeKinds: ['calls'], minConfidence: $minimum);
+            $result = $queries->impactAnalysis($project, $target, edgeKinds: ['calls'], minConfidence: $minimum, byFile: false);
             self::assertSame($expected, array_column($result->data['dependants'], 'path_confidence'));
         }
     }
@@ -155,7 +155,7 @@ final class RecoveryWalkTest extends KnossosTestCase
         $pdo->prepare("UPDATE nodes SET kind='method', display_name='__construct' WHERE id=?")->execute([$constructor]);
         $pdo->prepare("UPDATE edges SET kind='references' WHERE target_id=? AND kind='constructs'")->execute([$constructor]);
         $pdo->prepare("UPDATE edges SET kind='constructs' WHERE target_id=? AND kind='calls'")->execute([$checkout]);
-        $impact = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($project, $constructor, maxDepth: 1, edgeKinds: ['constructs'], minConfidence: 'certain');
+        $impact = ArchitectureQueryService::forDatabase($pdo)->impactAnalysis($project, $constructor, maxDepth: 1, edgeKinds: ['constructs'], minConfidence: 'certain', byFile: false);
         self::assertSame(['certain'], array_column($impact->data['dependants'], 'path_confidence'));
         $result = (new TestReachSearch($pdo, static fn(): int => 0))->search($project, [$constructor], 4, ['constructs'], 3, 100);
         self::assertSame(['certain'], array_column($result['support'], 'path_confidence'));
@@ -232,7 +232,7 @@ final class RecoveryWalkTest extends KnossosTestCase
         $clock = static fn(): int => isset($reads->traitLookup) ? 100_000_000 : 0;
         $budget = RequestBudget::start(100, $clock);
         $result = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->forRequest($budget)
-            ->services()->impactQueries->impactAnalysis($project, $checkout, edgeKinds: ['calls'], minConfidence: 'probable');
+            ->services()->impactQueries->impactAnalysis($project, $checkout, edgeKinds: ['calls'], minConfidence: 'probable', byFile: false);
         self::assertSame('partial', $result->answer?->state);
         self::assertSame(['Direct'], array_column(array_column($result->data['dependants'], 'node'), 'display_name'));
         self::assertSame(1, $reads->count);
@@ -269,7 +269,7 @@ final class RecoveryWalkTest extends KnossosTestCase
             $clock = static fn(): int => $reads->count === 0 ? $initial : 100_000_000;
             $budget = RequestBudget::start(100, $clock, 0);
             $result = ArchitectureQueryService::forDatabase($pdo, $clock)->services()->forRequest($budget)
-                ->services()->impactQueries->impactAnalysis($project, $checkout, edgeKinds: ['calls'], minConfidence: 'probable');
+                ->services()->impactQueries->impactAnalysis($project, $checkout, edgeKinds: ['calls'], minConfidence: 'probable', byFile: false);
             self::assertSame('partial', $result->answer?->state);
             self::assertSame(['Direct'], array_column(array_column($result->data['dependants'], 'node'), 'display_name'));
             self::assertSame($initial === 0 ? null : 1, $result->data['recovery']['recovered_dependants'] ?? null);

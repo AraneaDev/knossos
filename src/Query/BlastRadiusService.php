@@ -84,7 +84,7 @@ final readonly class BlastRadiusService
         if ($target === null) {
             return ['status' => 'not-found'] + $envelope;
         }
-        $impact = (new ImpactAnalysisQuery($this->pdo))->impactAnalysis($id, (string) $target['id'], self::DEPTH, $this->dependents, timeoutMs: self::TIMEOUT_MS, rings: true, links: true);
+        $impact = (new ImpactAnalysisQuery($this->pdo))->impactAnalysis($id, (string) $target['id'], self::DEPTH, $this->dependents, timeoutMs: self::TIMEOUT_MS, rings: true, byFile: false, links: true);
         $hop = [];
         $confidence = [];
         $viaMember = [];

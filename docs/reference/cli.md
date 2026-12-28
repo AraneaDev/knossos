@@ -97,7 +97,7 @@ Usage:
                        [--response-profile=PROFILE] [--max-bytes=N]
   knossos impact-analysis <path|project-id> <symbol> [--max-depth=N] [--limit=N]
                           [--edge-kind=KIND] [--min-confidence=LEVEL] [--timeout-ms=N]
-                          [--seed-members=false] [--rings] [--json]
+                          [--seed-members=false] [--rings] [--by-file=false] [--json]
                           [--response-profile=PROFILE] [--max-bytes=N]
   knossos dependency-cycles <path|project-id> [--edge-kind=KIND] [--limit=N] [--offset=N]
                             [--min-confidence=LEVEL] [--max-nodes=N]

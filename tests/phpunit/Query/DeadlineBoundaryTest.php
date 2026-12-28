@@ -37,7 +37,7 @@ final class DeadlineBoundaryTest extends KnossosTestCase
         yield 'test_impact' => [static fn(ArchitectureQueryService $q, array $ids): ResultEnvelope => $q->services()->changeQueries->testImpact($ids['project'], ['src/Checkout.php'], timeoutMs: $timeout)];
         yield 'dependency_cycles' => [static fn(ArchitectureQueryService $q, array $ids): ResultEnvelope => $q->services()->cycleQueries->dependencyCycles($ids['project'], timeoutMs: $timeout)];
         yield 'explain_flow' => [static fn(ArchitectureQueryService $q, array $ids): ResultEnvelope => $q->explainFlow($ids['project'], 'App\\Checkout', 'App\\InvoiceService', timeoutMs: $timeout)];
-        yield 'impact_analysis' => [static fn(ArchitectureQueryService $q, array $ids): ResultEnvelope => $q->impactAnalysis($ids['project'], 'App\\InvoiceService', timeoutMs: $timeout)];
+        yield 'impact_analysis' => [static fn(ArchitectureQueryService $q, array $ids): ResultEnvelope => $q->impactAnalysis($ids['project'], 'App\\InvoiceService', timeoutMs: $timeout, byFile: false)];
         yield 'suggest_location' => [static fn(ArchitectureQueryService $q, array $ids): ResultEnvelope => $q->services()->locationQueries->suggestLocation($ids['project'], 'checkout invoice service', timeoutMs: $timeout)];
     }
 

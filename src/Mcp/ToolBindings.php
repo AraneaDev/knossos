@@ -456,7 +456,7 @@ final class ToolBindings
                     'project_id' => self::at('Usage: knossos impact-analysis <path|project-id> <symbol> [options]'),
                     'symbol' => self::at('An impact target is required.'),
                     'max_depth' => [], 'limit' => [], 'edge_kinds' => self::as('edge-kind'), 'min_confidence' => [],
-                    'timeout_ms' => [], 'seed_members' => [], 'rings' => [],
+                    'timeout_ms' => [], 'seed_members' => [], 'rings' => [], 'by_file' => [],
                 ],
             ],
             'dependency_cycles' => [

@@ -426,7 +426,7 @@ Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`
 
 ## `impact_analysis`
 
-Before editing a symbol, find everything that depends on it. Answers 'what breaks if I change this?' by following real static references, so it is more complete than grepping for callers.
+Before editing a symbol, find everything that depends on it. Answers 'what breaks if I change this?' by following real static references, so it is more complete than grepping for callers. One call with max_depth names the callers of callers too, per file with line and distance.
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
@@ -442,6 +442,7 @@ Before editing a symbol, find everything that depends on it. Answers 'what break
 | `timeout_ms` | integer | no | minimum=1; maximum=5000 | Omitted: the project's limits.walk_timeout_ms (at most 5000 here), else scales with the graph, 1000 ms plus 1 per 50 edges, at most 5000. |
 | `seed_members` | boolean | no | default=true | Start from a class's or module's members too, so a caller of a static method counts; each dependant found that way names the member as via_member. |
 | `rings` | boolean | no | default=false | Add rings: the dependants counted one hop out, two, and three or more, tests counted apart, by path confidence. |
+| `by_file` | boolean | no | default=true | Keep the default to get every caller: all of them by name and line, grouped per file, tests counted, whatever limit says. False returns raw edge records, which are cut after about ten. |
 
 Annotations: read-only `no`; destructive `no`; idempotent `yes`; open-world `no`.
 

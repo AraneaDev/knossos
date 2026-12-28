@@ -36,10 +36,11 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
      * @param array<string, string>|null $paths collect declaration paths for change ranking when requested
      * @param-out ?string $overflowId the additional observed dependant for deduplication across walks
      * @param bool $links add `links`: every edge the walk read, as `[source id, target id]`, rediscoveries included
+     * @param bool $byFile group the dependants by file ({@see CallersByFile}); false lists them one per row, up to $limit
      */
-    public function impactAnalysis(string $projectId, string $symbol, int $maxDepth = 6, int $limit = 100, array $edgeKinds = [], string $minConfidence = 'possible', int $timeoutMs = 1000, ?int $deadline = null, bool $seedMembers = true, bool $frameworkHooks = true, bool $rings = false, bool $links = false, ?string &$overflowId = null, ?array &$paths = null): ResultEnvelope
+    public function impactAnalysis(string $projectId, string $symbol, int $maxDepth = 6, int $limit = 100, array $edgeKinds = [], string $minConfidence = 'possible', int $timeoutMs = 1000, ?int $deadline = null, bool $seedMembers = true, bool $frameworkHooks = true, bool $rings = false, bool $links = false, ?string &$overflowId = null, ?array &$paths = null, bool $byFile = true): ResultEnvelope
     {
-        $walk = $this->impactWalk($projectId, $symbol, $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, $deadline, $seedMembers, $frameworkHooks, $rings, $links, $paths);
+        $walk = $this->impactWalk($projectId, $symbol, $maxDepth, $limit, $edgeKinds, $minConfidence, $timeoutMs, $deadline, $seedMembers, $frameworkHooks, $rings, $links, $paths, $byFile);
         $walk->next();
         [$result, $overflowId] = $walk->getReturn();
         return $result;
@@ -51,7 +52,7 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
      * @param array<string, string>|null $paths
      * @return Generator<int, null, void, array{ResultEnvelope, ?string}>
      */
-    public function impactWalk(string $projectId, string $symbol, int $maxDepth, int $limit, array $edgeKinds, string $minConfidence, int $timeoutMs, ?int $deadline, bool $seedMembers = true, bool $frameworkHooks = true, bool $rings = false, bool $links = false, ?array &$paths = null): Generator
+    public function impactWalk(string $projectId, string $symbol, int $maxDepth, int $limit, array $edgeKinds, string $minConfidence, int $timeoutMs, ?int $deadline, bool $seedMembers = true, bool $frameworkHooks = true, bool $rings = false, bool $links = false, ?array &$paths = null, bool $byFile = false): Generator
     {
         $overflowId = null;
         $project = $this->project($projectId);
@@ -76,6 +77,9 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
         // of each analysis resetting its own timeout.
         $deadline ??= $this->deadline($timeoutMs);
         $truncation = new Truncation();
+        // Grouped by file, a dependant costs a name instead of a row, so the
+        // walk finishes the depth it was asked for.
+        $limit = $byFile ? self::MAX_LIMIT : $limit;
         $search = yield from $this->searchDependants($projectId, [$target], $maxDepth, $limit, $edgeKinds, $confidenceRank[$minConfidence], $deadline, $truncation, $seedMembers, $frameworkHooks);
 
         if (count($search['dependants']) > $limit) {
@@ -94,7 +98,7 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
             $truncation,
             $overflow ?? null,
         );
-        if (!$rings && !$links && !isset($search['recovery'])) {
+        if (!$rings && !$links && !$byFile && !isset($search['recovery'])) {
             return [$envelope, $overflowId];
         }
         $data = $envelope->data;
@@ -108,7 +112,9 @@ final readonly class ImpactAnalysisQuery extends AbstractArchitectureQueryServic
             $data['links'] = $search['links'];
         }
 
-        return [$envelope->withData($data), $overflowId];
+        $envelope = $envelope->withData($data);
+
+        return [$byFile ? CallersByFile::present($envelope, $search['paths'], $search['tests']) : $envelope, $overflowId];
     }
 
     /**

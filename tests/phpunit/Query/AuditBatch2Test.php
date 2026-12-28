@@ -156,7 +156,7 @@ final class AuditBatch2Test extends KnossosTestCase
         $repository->completeScan($ids['project'], $ids['scan']);
 
         $query = ArchitectureQueryService::forDatabase($pdo);
-        $impact = $query->impactAnalysis($ids['project'], $hub, maxDepth: 1, limit: 100);
+        $impact = $query->impactAnalysis($ids['project'], $hub, maxDepth: 1, limit: 100, byFile: false);
         assertSame(1, count($impact->data['dependants']));
         assertSame(true, $impact->truncated);
         assertSame('per_node_edge_limit', $impact->data['bounds']['truncation_reason']);
@@ -184,7 +184,7 @@ final class AuditBatch2Test extends KnossosTestCase
         $repository->completeScan($ids['project'], $ids['scan']);
 
         $query = ArchitectureQueryService::forDatabase($pdo);
-        $impact = $query->impactAnalysis($ids['project'], $t, maxDepth: 3);
+        $impact = $query->impactAnalysis($ids['project'], $t, maxDepth: 3, byFile: false);
         $origin = null;
         foreach ($impact->data['dependants'] as $record) {
             if ($record['node']['canonical_name'] === 'App\\Origin') {
