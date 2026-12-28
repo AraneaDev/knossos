@@ -43,16 +43,12 @@ async function run(cases, analyzer, answer, prefix = "project") {
                     response_profile: true,
                     refresh_if_stale: true,
                 };
+                const byFile = tool === "impact_analysis" && { by_file: true };
                 const tools = new Map(
                     data === undefined
                         ? []
                         : [
-                              [
-                                  tool,
-                                  tool === "impact_analysis"
-                                      ? { ...schema, by_file: true }
-                                      : schema,
-                              ],
+                              [tool, { ...schema, ...byFile }],
                               ["find_component", schema],
                           ],
                 );
