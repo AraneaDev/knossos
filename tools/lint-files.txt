@@ -2184,6 +2184,8 @@ js	tools/eval/readiness.spec.mjs
 js	tools/eval/report.mjs
 js	tools/eval/report.spec.mjs
 js	tools/eval/rng.mjs
+js	tools/eval/rows.mjs
+js	tools/eval/rows.spec.mjs
 js	tools/eval/run.mjs
 js	tools/eval/run.spec.mjs
 js	tools/eval/selective.mjs

@@ -22,7 +22,7 @@ final class LeanRows
     private const LISTS = [
         'list_usages' => ['usages' => ['kind' => 'calls', 'confidence' => 'certain', 'test' => false, 'reason_code' => 'direct_reference']],
         'impact_analysis' => ['dependants' => self::DEPENDANT],
-        'change_impact' => ['static_impact.dependants' => self::DEPENDANT],
+        'change_impact' => ['static_impact.dependants' => self::DEPENDANT, 'risk_ranking' => ['path_confidence' => 'certain', 'reason_code' => 'risk']],
         'changed_files_impact' => ['impacted_components' => self::DEPENDANT, 'direct_components' => ['confidence' => 'certain']],
         'test_impact' => ['test_files' => ['path_confidence' => 'certain', 'reason_code' => 'structural', 'edge_kind' => 'calls']],
         'inspect_component' => ['component.outgoing' => ['confidence' => 'certain'], 'component.incoming' => ['confidence' => 'certain']],
@@ -107,24 +107,14 @@ final class LeanRows
         if ($toolName === 'suggest_location' && is_array($data['candidates'] ?? null)) {
             $data['candidates'] = array_map(self::candidate(...), $data['candidates']);
         }
-        if ($toolName === 'change_impact' && is_array($data['git'] ?? null)) {
-            $data['git'] = array_diff_key($data['git'], ['generation' => true, 'head' => true, 'cutoff' => true, 'reason' => true]);
+        if ($toolName === 'change_impact') {
+            $data = self::risk($data);
         }
         $stated = [];
         foreach (self::LISTS[$toolName] ?? [] as $list => $defaults) {
-            $rows = &$data;
-            foreach (explode('.', $list) as $key) {
-                if (!is_array($rows) || !isset($rows[$key])) {
-                    unset($rows);
-                    continue 2;
-                }
-                $rows = &$rows[$key];
-            }
-            if (is_array($rows) && $rows !== []) {
-                $rows = array_map(static fn(mixed $row): mixed => is_array($row) ? self::row($row, $defaults) : $row, $rows);
+            if (self::shorten($data, explode('.', $list), $defaults)) {
                 $stated[$list] = $defaults;
             }
-            unset($rows);
         }
         if ($stated !== []) {
             $data = ['row_defaults' => count(self::LISTS[$toolName]) === 1 ? reset($stated) : $stated] + $data;
@@ -137,6 +127,52 @@ final class LeanRows
         }
 
         return $data === $envelope->data ? $envelope : $envelope->withData($data);
+    }
+
+    /**
+     * The risk ranking keeps its formula and what it counted, not each weight
+     * worked out from them, nor the state of the history index.
+     *
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    private static function risk(array $data): array
+    {
+        $drop = [
+            'git' => ['generation' => true, 'head' => true, 'cutoff' => true, 'reason' => true],
+            'ordering' => ['order' => true, 'context_only' => true],
+        ];
+        foreach ($drop as $key => $fields) {
+            if (is_array($data[$key] ?? null)) {
+                $data[$key] = array_diff_key($data[$key], $fields);
+            }
+        }
+        if (is_array($data['risk_ranking'] ?? null)) {
+            $data['risk_ranking'] = array_map(static fn(mixed $row): mixed => is_array($row) ? array_diff_key($row, ['factors' => true]) : $row, $data['risk_ranking']);
+        }
+
+        return $data;
+    }
+
+    /**
+     * Shorten the rows of the list at this path; false when it holds none.
+     *
+     * @param array<array-key, mixed> $data
+     * @param list<string> $path
+     * @param array<string, mixed> $defaults
+     */
+    private static function shorten(array &$data, array $path, array $defaults): bool
+    {
+        $key = array_shift($path);
+        if (!is_array($data[$key] ?? null) || $data[$key] === []) {
+            return false;
+        }
+        if ($path !== []) {
+            return self::shorten($data[$key], $path, $defaults);
+        }
+        $data[$key] = array_map(static fn(mixed $row): mixed => is_array($row) ? self::row($row, $defaults) : $row, $data[$key]);
+
+        return true;
     }
 
     /**
