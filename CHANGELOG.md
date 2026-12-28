@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.7.1](https://github.com/AraneaDev/knossos/compare/v2.7.0...v2.7.1) (2026-12-28)
+
+
+### Fixes
+
+* keep answers whole and leave simple lookups to native search ([#672](https://github.com/AraneaDev/knossos/issues/672)) ([30f7c87](https://github.com/AraneaDev/knossos/commit/30f7c87d731102a9a613cfea4210fb4505287684))
+* type PHP variables that hold a fallback or a call result ([#674](https://github.com/AraneaDev/knossos/issues/674)) ([98edd31](https://github.com/AraneaDev/knossos/commit/98edd31ad285f7b7cf514cb29dba8420f76c15a3))
+
 ## [2.7.0](https://github.com/AraneaDev/knossos/compare/v2.6.0...v2.7.0) (2026-12-28)
 
 
