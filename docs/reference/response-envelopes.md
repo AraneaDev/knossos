@@ -75,9 +75,13 @@ filter `profile` (`--profile`) still determines which paths qualify.
 | Profile              | Ceiling in UTF-8 bytes | Content                             |
 | -------------------- | ---------------------: | ----------------------------------- |
 | `minimal`            |                   2000 | Decision, top evidence and recovery |
-| `standard` (default) |                   6000 | Short ranked lists and reasons      |
-| `detailed`           |                  16000 | Paths and supporting evidence       |
+| `standard` (default) |                   4000 | Short ranked lists and reasons      |
+| `detailed`           |                  16000 | More rows and supporting evidence   |
 | `full`               |                 100000 | Retained evidence within the cap    |
+
+The standard ceiling stays below 4096 bytes, because some clients cut a tool
+result above that and the agent then loses the list. Follow the
+`continue_result` action for more rows.
 
 Use `max_bytes` or `--max-bytes` from 2000 through 100000 to lower a ceiling.
 The ceiling applies to one compact JSON result. Transport framing, duplicate
@@ -97,6 +101,16 @@ The minimal and standard profiles compress repeated data. Minimal inspection als
   component with a name keeps the bare name, in the order the data lists them.
   Evidence keeps its `*_id` references and gains the legend key beside each one
   (`dependant_id` gains `dependant`).
+- **Lean rows.** The caller, dependant, test and relationship lists state the
+  ordinary value of a field once, in `data.row_defaults`, and a row carries a
+  field only when it differs. When a tool has more than one such list,
+  `row_defaults` is keyed by list. `end_line` is left out when it equals
+  `start_line`. `list_usages`, `impact_analysis`, `test_impact` and
+  `changed_files_impact` put path and line on the row and leave the evidence list
+  empty when every row has them. A component that is a method found with certainty
+  has no legend entry, and a legend entry leaves out scanner ids and class members.
+  `detailed` also uses this form for `list_usages` and `impact_analysis`. `full`
+  keeps every field.
 - **Boundary legend.** The same treatment for repeated boundary objects, into
   `data.boundary_legend`. Ids that _are_ tool inputs (`boundary_…`, snapshot
   ids) are preserved wherever they are the answer.

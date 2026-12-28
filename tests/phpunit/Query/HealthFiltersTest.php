@@ -481,7 +481,8 @@ final class HealthFiltersTest extends KnossosTestCase
             new \Knossos\Mcp\ResultEnricher(new \Knossos\Query\StalenessProbe($pdo), new \Knossos\Mcp\NextStepPlanner()),
         );
         $result = $tools->call('architecture_health', ['project_id' => $ids['project'], 'include_external' => true, 'include_tests' => true]);
-        assertSame(0, $result->data['bounds']['excluded_external_components']);
+        // A compact answer leaves out counters at zero.
+        assertSame(0, $result->data['bounds']['excluded_external_components'] ?? 0);
         assertThrows(fn() => $tools->call('architecture_health', ['project_id' => $ids['project'], 'include_tests' => 'yes']), \InvalidArgumentException::class);
     }
 

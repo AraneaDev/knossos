@@ -124,6 +124,29 @@ final readonly class ResultEnvelope implements JsonSerializable
         );
     }
 
+    /** A copy for an answer whose rows already carry the places the evidence list names. */
+    public function withoutEvidence(): self
+    {
+        return new self(
+            $this->projectId,
+            $this->snapshotId,
+            $this->summary,
+            $this->data,
+            [],
+            $this->warnings,
+            $this->truncated,
+            $this->staleness,
+            $this->nextSteps,
+            array_diff_key($this->meta ?? [], ['evidence_total' => true]) ?: null,
+            $this->answer,
+            array_diff_key($this->presentation, ['evidence' => true]),
+            $this->bounds,
+            $this->searchSummary,
+            array_diff_key($this->ranked, ['evidence' => true]),
+            $this->historyGeneration,
+        );
+    }
+
     /**
      * A copy with warnings appended, never replaced, so earlier qualifications survive.
      *

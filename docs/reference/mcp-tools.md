@@ -26,7 +26,7 @@ Find a project_id using path for the active allowed worktree. Omit path only for
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `limit` | integer | no | minimum=1; maximum=100; default=50 | none |
 | `offset` | integer | no | minimum=0; maximum=100000; default=0 | none |
@@ -58,7 +58,7 @@ See a project's scan history. Use to find an older snapshot id to diff against o
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -73,7 +73,7 @@ Compare added, removed and changed graph facts between two scans. Read presentat
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -89,7 +89,7 @@ Check architecture budgets against a baseline in CI. Use to fail a build on regr
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -107,7 +107,7 @@ See how architecture metrics moved over recent scans. Use for release notes or t
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -122,7 +122,7 @@ Read the next retained rows for one section of the original snapshot. Use a curs
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `project_id` | string | yes | minLength=1 | none |
 | `cursor` | string | yes | minLength=1 | none |
@@ -135,7 +135,7 @@ Locate a component by name when you are unsure of its exact canonical path, or b
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -150,7 +150,7 @@ Get the full dossier for one component (its roles, boundary, containment, relati
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -167,7 +167,7 @@ List every usage site of a symbol with file:line evidence: one row per occurrenc
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -185,7 +185,7 @@ Get a one-call overview of the codebase by language, node kind, and relationship
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -199,7 +199,7 @@ Render a compact markdown orientation brief (boundaries, entry points, key hubs)
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -212,7 +212,7 @@ Find the largest or longest files. Use to spot refactor targets without shelling
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -231,7 +231,7 @@ List the files, or the classes and functions, no test reaches through the graph:
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -250,7 +250,7 @@ What a file about to be created should look like: the boundary it lands in and w
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -264,7 +264,7 @@ List test doubles that no longer match the code they replace and assertions that
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -286,7 +286,7 @@ List the rules audit_tests reports, with each one's category, tier (scan or on_r
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 
 Annotations: read-only `yes`; destructive `no`; idempotent `yes`; open-world `no`.
@@ -297,7 +297,7 @@ List every test double of one class, interface or trait, each with its stored fi
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -311,7 +311,7 @@ Check the JSON and YAML fixture files under test and fixture directories against
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -327,7 +327,7 @@ Write a mock template of one class, interface or trait from its stored signature
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -344,7 +344,7 @@ Show indexed activity and related files with at least three eligible shared comm
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -360,7 +360,7 @@ One file's architectural context in one short answer: its boundary and the decla
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -374,7 +374,7 @@ The scan diagnostics of the active graph (compiler and worker errors, warnings, 
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -391,7 +391,7 @@ List durable annotations recorded on components, each with its author (user or m
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -408,7 +408,7 @@ Answer 'how does A reach B?' Traces evidence-backed static paths between two com
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -430,7 +430,7 @@ Before editing a symbol, find everything that depends on it. Answers 'what break
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -451,7 +451,7 @@ Find circular dependencies. Use before a refactor to see which modules are tangl
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -475,7 +475,7 @@ Rank the structural hotspots, hubs, god classes, and likely-dead code. Use to de
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -506,7 +506,7 @@ Verify declared boundary rules still hold. Use to confirm a change did not intro
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -524,7 +524,7 @@ Decide where new code for a feature belongs. Ranks existing boundaries by lexica
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -543,7 +543,7 @@ Blend static blast radius with recent Git churn to prioritize review. Use when y
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -564,7 +564,7 @@ Map changed files to the components they affect, to scope review or tests to wha
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -585,7 +585,7 @@ Map a change set to the test files that statically exercise it, ranked by distan
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -606,7 +606,7 @@ One-call architectural review of a change set: blast radius, boundary-policy vio
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -628,7 +628,7 @@ Assemble a bounded, task-shaped evidence bundle (summary + likely location + imp
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `project_id` | string | yes | minLength=1 | none |
 | `task_description` | string | no | maxLength=2000 | none |
@@ -644,7 +644,7 @@ Render the current graph as Mermaid or PlantUML source. Use to embed an up-to-da
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -664,7 +664,7 @@ List the architecture boundaries and sample members. Use to learn how the codeba
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |
@@ -680,7 +680,7 @@ Search components by name, attribute, role, or the text of a note on them, with 
 
 | Input | Type | Required | Constraints/default | Description |
 | --- | --- | --- | --- | --- |
-| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively. |
+| `response_profile` | string | no | default="standard"; enum=minimal, standard, detailed, full | Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes. |
 | `max_bytes` | integer | no | minimum=2000; maximum=100000 | Lower the profile ceiling for one UTF-8 result. |
 | `refresh_if_stale` | boolean | no | default=true | Rescan a stale graph first when it fits the latency budget. |
 | `project_id` | string | yes | minLength=1 | none |

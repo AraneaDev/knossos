@@ -75,7 +75,7 @@ final class PageRows
         }
         if (isset($row['node']['id'])) {
             $ranking = $name === 'impacted_components' ? self::relevance($row) : [];
-            return ['node' => self::descriptor($row['node'])] + $ranking + array_intersect_key($row, array_flip(['distance', 'path_confidence', 'roles', 'boundaries']));
+            return ['node' => self::descriptor($row['node'])] + $ranking + array_intersect_key($row, array_flip(['distance', 'path_confidence', 'path', 'start_line', 'roles', 'boundaries']));
         }
         if (isset($row['boundary']['id'], $row['score'])) {
             return ['boundary_id' => $row['boundary']['id'], 'name' => $row['boundary']['name'], 'score' => $row['score']] + self::relevance($row);

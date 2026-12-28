@@ -37,8 +37,12 @@ final class CompactCyclesTest extends KnossosTestCase
 
         $next = $data['pagination']['next_offset'];
         self::assertSame(count($data['cycles']), $next);
-        $tail = $this->tools($pdo)->call('dependency_cycles', ['project_id' => $project, 'refresh_if_stale' => false, 'offset' => $next])->data;
-        $data['cycles'] = [...$data['cycles'], ...$tail['cycles']];
+        while ($next !== null) {
+            $tail = $this->tools($pdo)->call('dependency_cycles', ['project_id' => $project, 'refresh_if_stale' => false, 'offset' => $next])->data;
+            self::assertNotSame([], $tail['cycles']);
+            $data['cycles'] = [...$data['cycles'], ...$tail['cycles']];
+            $next = $tail['pagination']['next_offset'];
+        }
         self::assertSame([61, 61, 61], array_column($data['cycles'], 'size'));
         foreach ($data['cycles'] as $cycle) {
             self::assertCount($cycle['size'], $cycle['members']);

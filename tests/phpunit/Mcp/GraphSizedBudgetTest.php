@@ -98,9 +98,10 @@ final class GraphSizedBudgetTest extends KnossosTestCase
             $expected = 1000 + intdiv($edges, in_array($definition['name'], ['dependency_cycles', 'check_architecture'], true) ? 25 : 50);
             // change_impact reports the impact walk it ran under static_impact, or under impact when the target did not resolve.
             $echoed = static function (array $extra) use ($tools, $definition, $arguments): mixed {
-                $data = $tools->call($definition['name'], [...$arguments, ...$extra, 'refresh_if_stale' => false])->data;
+                $result = $tools->call($definition['name'], [...$arguments, ...$extra, 'refresh_if_stale' => false]);
+                $data = $result->data;
 
-                return ($data['bounds'] ?? $data['static_impact']['bounds'] ?? $data['impact']['bounds'] ?? [])['timeout_ms'] ?? null;
+                return $result->bounds['timeout_ms'] ?? ($data['bounds'] ?? $data['static_impact']['bounds'] ?? $data['impact']['bounds'] ?? [])['timeout_ms'] ?? null;
             };
 
             self::assertSame($expected, $echoed([]), $definition['name'] . ' omitted');

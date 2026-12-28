@@ -26,8 +26,8 @@ final class ResponseProfilesTest extends KnossosTestCase
         $query = ['project_id' => $project, 'from' => 'App\\Checkout', 'to' => 'App\\InvoiceService', 'profile' => 'prod'];
         $keys = ToolCatalog::schemaFor('explain_flow')['properties'];
         foreach ([
-            [[], 'standard', 6000],
-            [['max_bytes' => 100000], 'standard', 6000],
+            [[], 'standard', 4000],
+            [['max_bytes' => 100000], 'standard', 4000],
             [['response_profile' => 'minimal'], 'minimal', 2000],
             [['response_profile' => 'standard', 'max_bytes' => 2000], 'standard', 2000],
             [['response_profile' => 'detailed'], 'detailed', 16000],
@@ -48,7 +48,7 @@ final class ResponseProfilesTest extends KnossosTestCase
         $result = $tools->call('explain_flow', $query + ['response_profile' => 'detailed']);
         self::assertSame('prod', $result->data['profile_filter']['requested']);
         self::assertSame('detailed', $result->meta['response_profile']);
-        foreach (['max_bytes' => [1999, 100001, null, '6000'], 'response_profile' => ['compact', 'unknown', null]] as $option => $values) {
+        foreach (['max_bytes' => [1999, 100001, null, '4000'], 'response_profile' => ['compact', 'unknown', null]] as $option => $values) {
             foreach ($values as $invalid) {
                 self::assertStringContainsString($option, (string) self::errorFrom($tools, 'explain_flow', $query + [$option => $invalid]));
             }

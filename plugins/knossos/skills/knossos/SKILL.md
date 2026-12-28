@@ -15,7 +15,9 @@ for plain text, config, callers of a method declared static and callers of a nam
 with one definition. Skip discovery and a second check with the graph for those
 tasks. `Class::method` in a question is only notation, so check the declaration
 when unsure. For an instance method that several classes define, go to
-`list_usages` before searching for call sites.
+`list_usages` before searching for call sites. A search hit shows a line, not its
+method: read up to the enclosing declaration before you name a caller, also when
+the hit sits in a closure.
 Verify partial evidence in source.
 
 When using Knossos, call `list_projects` with `path` set to the absolute active worktree
