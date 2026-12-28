@@ -40,11 +40,13 @@ final class McpDispatcher
      * rather than only how to start.
      */
     private const INSTRUCTIONS = <<<'TEXT'
-        Knossos maps PHP, Python, JavaScript, TypeScript and Rust with file and line evidence. Use native search by default for simple lookups, direct calls and imports. Consider a fresh graph for two-hop callers. When using Knossos, give each subagent the confirmed project_id.
-        - For cross-file impact, use list_usages and impact_analysis.
-        - Plan a new file with creation_brief or suggest_location.
-        - Trace a request or bug with find_component and explain_flow.
-        - Review changes before pushing with review_diff or changed_files_impact.
+        Knossos maps PHP, Python, JavaScript, TypeScript and Rust. It has already indexed who calls, uses and depends on what, with file and line evidence. Start with Knossos for these questions, instead of a series of greps:
+        - Who calls a method whose name other classes share, such as get, run or handle: list_usages returns the call sites, already told apart by type.
+        - What breaks if this changes, or callers of callers: impact_analysis, with max_depth set to the levels asked for.
+        - Plan a new file: creation_brief or suggest_location.
+        - Trace a request or bug: find_component and explain_flow.
+        - Review changes before pushing: review_diff or changed_files_impact.
+        Use native search for plain text, config and a name only one class has. When using Knossos, give each subagent the confirmed project_id. If your client defers these tools, load list_projects, list_usages and impact_analysis in one ToolSearch call.
         Check answer.state and answer.reasons, freshness, presentation for hidden rows and actions for recovery. Treat partial counts as lower bounds. If the graph is unavailable, continue with local tools.
         Optional (Claude Code only) — knossos install-agent-plugin previews session setup. Never install automatically.
         TEXT
