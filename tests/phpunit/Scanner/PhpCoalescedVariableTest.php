@@ -8,13 +8,14 @@ use Knossos\Tests\Phpunit\KnossosTestCase;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
- * `$service = $this->service ?? new Service()` holds whichever operand is set,
- * so the variable has a class exactly when both operands have that one.
+ * `$service = $this->service ?? new Service()` holds its left operand whenever
+ * that is set, so a call on it reaches the left operand's class even where the
+ * right one names another class or none.
  */
 #[Group('php-scanner')]
 final class PhpCoalescedVariableTest extends KnossosTestCase
 {
-    public function testAVariableIsTypedOnlyWhenBothOperandsShareOneClass(): void
+    public function testAVariableIsReadAsItsLeftOperandWhereTheOperandsDisagree(): void
     {
         require_once self::repositoryRoot() . '/workers/php/vendor/autoload.php';
         $root = self::scratchPath('knossos-stale-php-coalesced-variable');
@@ -39,6 +40,10 @@ final class PhpCoalescedVariableTest extends KnossosTestCase
                     $left->unknownLeft();
                     $right = $this->service ?? $unknown;
                     $right->unknownRight();
+                    $thrown = $this->service ?? throw new \LogicException();
+                    $thrown->thrownRight();
+                    $defaulted = $this->service ?? null;
+                    $defaulted?->nullRight();
                 }
             }
             PHP);
@@ -55,7 +60,14 @@ final class PhpCoalescedVariableTest extends KnossosTestCase
             }
         }
         ksort($calls);
-        // Both are local flow, so probable, and the other three receivers name no class.
-        self::assertSame(['php:method:App\Service::agreed' => 'probable', 'php:method:App\Service::copied' => 'probable'], $calls);
+        // All are local flow, so probable. A left operand of no known class leaves the variable untyped.
+        self::assertSame([
+            'php:method:App\Other::disagreed' => 'probable',
+            'php:method:App\Service::agreed' => 'probable',
+            'php:method:App\Service::copied' => 'probable',
+            'php:method:App\Service::nullRight' => 'probable',
+            'php:method:App\Service::thrownRight' => 'probable',
+            'php:method:App\Service::unknownRight' => 'probable',
+        ], $calls);
     }
 }

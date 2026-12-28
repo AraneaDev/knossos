@@ -344,7 +344,7 @@ final class ReferenceFacts
             return $this->variables->returnSource($receiver->name);
         }
 
-        return $receiver instanceof Expr\MethodCall || $receiver instanceof Expr\StaticCall
+        return $receiver instanceof Expr\MethodCall || $receiver instanceof Expr\NullsafeMethodCall || $receiver instanceof Expr\StaticCall
             ? $this->receivers->calleeReference($receiver, $this->scope->currentClass())
             : null;
     }
