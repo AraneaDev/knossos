@@ -11,7 +11,7 @@ description matches the question in front of it, so what arms it is the pointer
 line the brief always emits:
 
 ```text
-Use native search by default for direct calls, imports and simple lookups. For two-hop callers on a fresh index, consider list_usages. Verify partial results in source. See the `knossos:graph` skill.
+Ask Knossos first who calls a method whose name other classes share (list_usages) and what breaks when something changes (impact_analysis). Use native search for plain text and names only one class has. Verify partial results in source. See the `knossos:graph` skill.
 ```
 
 The brief always prints that line, outside its character budget (see
@@ -31,9 +31,9 @@ Six shapes of question, each with the tool that answers it:
 | eyeball a diff for architectural risk        | `review_diff`                              |
 | work out what a class is and what it touches | `find_component`, then `inspect_component` |
 
-Use native search for a direct caller or import. For a two-hop question,
-a fresh index can help trace callers across files. The remaining rows
-describe tools available when a graph workflow is requested.
+Start with the graph for the callers of a method whose name other classes
+share, for what breaks if something changes, and for callers of callers. Use
+native search for plain text, config and a name only one class has.
 
 Every project-scoped tool needs a `project_id`. The brief has already put one in
 context; `list_projects` returns it when the brief did not run.

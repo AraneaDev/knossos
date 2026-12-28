@@ -1,6 +1,6 @@
 ---
 name: knossos
-description: Use Knossos for two-hop caller chains or explicit graph tasks to check test doubles before a signature change, audit tests afterward, select tests, trace a request or bug, plan a new file, review a diff before pushing, or record architectural facts for later sessions. Graph results include file and line evidence.
+description: Use Knossos to find who calls a method whose name other classes share, what breaks if something changes, or callers of callers. Also to check test doubles before a signature change, audit tests afterward, select tests, trace a request or bug, plan a new file, review a diff before pushing, or record architectural facts for later sessions. Graph results include file and line evidence.
 ---
 
 <!-- Generated from skills/graph/SKILL.md by tools/skill-copies.php; edit that file, not this one. -->
@@ -8,9 +8,11 @@ description: Use Knossos for two-hop caller chains or explicit graph tasks to ch
 # Choosing when to use Knossos
 
 Knossos maps PHP, Python, JavaScript, TypeScript and Rust with file and line
-evidence. Use native search by default for direct callers, imports and simple
-lookups. Skip discovery for those tasks. Consider the graph for callers of
-callers on a fresh index. Verify partial evidence in source.
+evidence. Start with the graph when the question is who calls a method whose
+name other classes share (`list_usages`), what breaks if something changes, or
+who calls the callers (`impact_analysis`). Use native search for plain text,
+config and a name only one class has, and skip discovery for those tasks.
+Verify partial evidence in source.
 
 When using Knossos, call `list_projects` with `path` set to the absolute active worktree
 directory under an allowed root. Confirm an ancestor match. Ask which root to
@@ -53,6 +55,7 @@ Session setup is optional. For Claude Code only,
 
 | About to                                       | Ask instead                                                |
 | ---------------------------------------------- | ---------------------------------------------------------- |
+| grep for callers of a name other classes share | `list_usages`, call sites already told apart by type       |
 | follow callers across two hops                 | `list_usages`, exact call sites with line numbers          |
 | guess what a change breaks                     | `impact_analysis`, dependants with confidence and evidence |
 | read several files to trace a request path     | `explain_flow`                                             |

@@ -594,27 +594,27 @@ final class ReceiverTypeInference
     }
 
     /**
-     * The single class a ternary can yield, ignoring a null branch.
-     *
-     * Returns null when the branches disagree or when either names something
-     * this file cannot resolve: a receiver that might be one of two types is
-     * not a receiver this can attribute a call to.
+     * The single class a ternary or a `??` can yield, ignoring a null branch.
+     * Null when the branches disagree or when either names something this file
+     * cannot resolve: a receiver of one of two types has no one class.
      *
      * @param array{name: string, parent: ?string, properties: array<string, string>}|null $class
      */
     private function optionalType(Expr $expression, ?array $class): ?string
     {
-        if (!$expression instanceof Expr\Ternary) {
-            return null;
-        }
+        $branches = match (true) {
+            $expression instanceof Expr\Ternary => [$expression->if ?? $expression->cond, $expression->else],
+            $expression instanceof Expr\BinaryOp\Coalesce => [$expression->left, $expression->right],
+            default => [],
+        };
         $types = [];
-        foreach ([$expression->if ?? $expression->cond, $expression->else] as $branch) {
+        foreach ($branches as $branch) {
             if (OptionalValue::isNull($branch)) {
                 continue;
             }
             $type = $branch instanceof Expr\New_ && $branch->class instanceof Name
                 ? $this->resolvedClassNameIn($branch->class, $class)
-                : $this->returnedType($branch, $class);
+                : $this->returnedType($branch, $class) ?? $this->declaredReceiverType($branch, $class);
             if ($type === null) {
                 return null;
             }

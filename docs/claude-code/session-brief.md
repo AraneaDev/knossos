@@ -10,7 +10,7 @@ files changed since its scan:
 ```text
 STALE (2 files, 1m). Run scan_project path=/home/me/shop first.
 Knossos project_b003edea9a1368da547daaad (shop)
-Use native search by default for direct calls, imports and simple lookups. For two-hop callers on a fresh index, consider list_usages. Verify partial results in source. See the `knossos:graph` skill.
+Ask Knossos first who calls a method whose name other classes share (list_usages) and what breaks when something changes (impact_analysis). Use native search for plain text and names only one class has. Verify partial results in source. See the `knossos:graph` skill.
 Rules:
   app -x-> cli, tests
   cli --> only app
@@ -25,7 +25,7 @@ shows:
 ```text
 FRESH (scanned 3m ago).
 Knossos project_4e273d56974562dde33b8849 (shop)
-Use native search by default for direct calls, imports and simple lookups. For two-hop callers on a fresh index, consider list_usages. Verify partial results in source. See the `knossos:graph` skill.
+Ask Knossos first who calls a method whose name other classes share (list_usages) and what breaks when something changes (impact_analysis). Use native search for plain text and names only one class has. Verify partial results in source. See the `knossos:graph` skill.
 Hubs:
   run (method, degree 2)
   B (class, degree 2)
@@ -120,7 +120,7 @@ references and test code left out.
 **The pointer**, always the line after the verdict and identity:
 
 ```text
-Use native search by default for direct calls, imports and simple lookups. For two-hop callers on a fresh index, consider list_usages. Verify partial results in source. See the `knossos:graph` skill.
+Ask Knossos first who calls a method whose name other classes share (list_usages) and what breaks when something changes (impact_analysis). Use native search for plain text and names only one class has. Verify partial results in source. See the `knossos:graph` skill.
 ```
 
 The [routing skill](skill.md) describes the available tools. A client can skip
