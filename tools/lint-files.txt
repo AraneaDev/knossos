@@ -1481,6 +1481,7 @@ php	tests/phpunit/Scanner/PackagedWorkerConformanceTest.php
 php	tests/phpunit/Scanner/PhpAuditFixturesTest.php
 php	tests/phpunit/Scanner/PhpCallableReachTest.php
 php	tests/phpunit/Scanner/PhpClassPrefixInProcessTest.php
+php	tests/phpunit/Scanner/PhpCoalescedVariableTest.php
 php	tests/phpunit/Scanner/PhpCommandDispatchFactsTest.php
 php	tests/phpunit/Scanner/PhpDocumentedClassTest.php
 php	tests/phpunit/Scanner/PhpFieldsTest.php
