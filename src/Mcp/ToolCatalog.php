@@ -276,7 +276,7 @@ final readonly class ToolCatalog
             [
                 'name' => 'list_usages',
                 'title' => 'List usages',
-                'description' => 'List every usage site of a symbol with file:line evidence: one row per occurrence. Use instead of grepping for callers; where impact_analysis gives the transitive set, this gives the exact call sites.',
+                'description' => 'List every usage site of a symbol with file:line evidence: one row per occurrence. Use for an instance method whose name several classes define: it tells them apart by type. For a method declared static or a name with one definition, grep is enough. Where impact_analysis gives the transitive set, this gives the exact call sites.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
@@ -728,7 +728,7 @@ final readonly class ToolCatalog
             // for on every turn of every session: one clause each. The full
             // behaviour is in docs/reference/mcp-tools.md and in the result's
             // own meta (dropped_items, the staleness warning).
-            'response_profile' => ['type' => 'string', 'enum' => array_keys(ResponseOptions::CEILINGS), 'default' => ResponseOptions::DEFAULT_PROFILE, 'description' => 'Result ceilings in bytes: 2000, 6000, 16000, 100000 respectively.'],
+            'response_profile' => ['type' => 'string', 'enum' => array_keys(ResponseOptions::CEILINGS), 'default' => ResponseOptions::DEFAULT_PROFILE, 'description' => 'Leave this at standard: its rows already carry path and line, and continue_result pages on. Ceilings in bytes: 2000, 4000, 16000, 100000 respectively. Clients may cut a result over 4096 bytes.'],
             'max_bytes' => ['type' => 'integer', 'minimum' => ResponseOptions::CEILINGS['minimal'], 'maximum' => ResponseOptions::CEILINGS['full'], 'description' => 'Lower the profile ceiling for one UTF-8 result.'],
         ];
         if ($withRefresh) {

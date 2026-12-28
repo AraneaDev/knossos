@@ -171,13 +171,20 @@ final class ListUsagesTest extends KnossosTestCase
         );
         $result = $tools->call('list_usages', ['project_id' => $ids['project'], 'symbol' => 'App\\InvoiceService']);
         assertSame(1, count($result->data['usages']));
-        // Compact rows keep what a reader of the list uses; full keeps the bookkeeping too.
+        // A compact row names the ordinary values once, in row_defaults; full keeps the bookkeeping too.
         $row = $result->data['usages'][0];
-        assertSame(['kind', 'confidence', 'source', 'path', 'start_line', 'end_line', 'test', 'reason_code', 'occurrence_id'], array_keys($row));
+        assertSame(['kind' => 'calls', 'confidence' => 'certain', 'test' => false, 'reason_code' => 'direct_reference'], $result->data['row_defaults']);
+        foreach ($result->data['row_defaults'] as $key => $ordinary) {
+            assertSame(true, !array_key_exists($key, $row) || $row[$key] !== $ordinary, "{$key} repeats the default");
+        }
+        assertSame([], $result->evidence);
         $full = $tools->call('list_usages', ['project_id' => $ids['project'], 'symbol' => 'App\\InvoiceService', 'response_profile' => 'full'])->data['usages'][0];
         assertSame(true, isset($full['edge_id'], $full['origin']));
         assertSame([], $full['attributes']);
-        assertSame($full['edge_id'], $row['occurrence_id']);
+        assertSame([$full['source']['canonical_name'], $full['path'], $full['start_line']], [$row['source'], $row['path'], $row['start_line']]);
+        foreach (['kind', 'confidence', 'test', 'reason_code'] as $key) {
+            assertSame($full[$key], $row[$key] ?? $result->data['row_defaults'][$key]);
+        }
         assertThrows(fn() => $tools->call('list_usages', ['project_id' => $ids['project'], 'symbol' => 'X', 'limit' => 0]), InvalidArgumentException::class);
     }
 }

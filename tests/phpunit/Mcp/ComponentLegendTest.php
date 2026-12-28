@@ -233,7 +233,7 @@ final class ComponentLegendTest extends KnossosTestCase
     public function testCompactImpactAnalysisRewritesDependantIdToName(): void
     {
         // storeFixture() ships a real Checkout->InvoiceService `calls` edge, so
-        // impact_analysis('InvoiceService') yields a distance-1 dependant
+        // change_impact('InvoiceService') yields a distance-1 dependant
         // (Checkout) with edge-level evidence. In compact mode, ComponentLegend
         // hoists that dependant's node to a bare name string, so its evidence's
         // dependant_id stays (a name alone cannot address a component whose
@@ -248,13 +248,14 @@ final class ComponentLegendTest extends KnossosTestCase
             new ResultEnricher(new StalenessProbe($pdo), new NextStepPlanner()),
         );
         $env = $svc->call(
-            'impact_analysis',
+            'change_impact',
             ['project_id' => $ids['project'], 'symbol' => 'InvoiceService'],
             new CancellationToken(static fn(): bool => false),
         );
         $json = $env->jsonSerialize();
         $data = $json['data'];
-        $evidence = $json['evidence'];
+        // change_impact also cites Git history, which names no dependant.
+        $evidence = array_values(array_filter($json['evidence'], static fn(array $entry): bool => isset($entry['dependant_id'])));
 
         assertSame(true, count($evidence) > 0, 'Expected at least one evidence entry to exercise the rewrite.');
         assertSame(true, array_key_exists('component_legend', $data), 'component_legend missing from response data.');

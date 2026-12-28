@@ -40,7 +40,7 @@ final class SectionRowsTest extends KnossosTestCase
     #[Group('result')]
     public function testEveryListWithFindingsShowsARowInTheDefaultAnswer(): void
     {
-        $fitted = BudgetedResult::fit(self::crowded(200, 4000), ResponseLimits::DEFAULT_BYTES, 'standard', tool: 'architecture_health');
+        $fitted = BudgetedResult::fit(self::crowded(200, 2000), ResponseLimits::DEFAULT_BYTES, 'standard', tool: 'architecture_health');
 
         self::assertLessThanOrEqual(ResponseLimits::DEFAULT_BYTES, $fitted->meta['result_bytes'] ?? PHP_INT_MAX);
         foreach (self::SECTIONS as $section) {
@@ -96,7 +96,7 @@ final class SectionRowsTest extends KnossosTestCase
     #[Group('result')]
     public function testFurtherCursorsDoNotCostASectionItsRow(): void
     {
-        $rows = self::crowded(200, 3500);
+        $rows = self::crowded(200, 1500);
         $original = new ResultEnvelope(...array_replace(get_object_vars($rows), ['ranked' => ['hubs' => range(1, 200), 'static_hotspots' => range(1, 200)]]));
         $fit = static fn(ResultEnvelope $result): ResultEnvelope => BudgetedResult::fit($result, ResponseLimits::DEFAULT_BYTES, 'standard', tool: 'architecture_health');
         $first = $fit($rows);

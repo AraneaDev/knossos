@@ -171,6 +171,10 @@ final class ToolBoundsAgreementTest extends KnossosTestCase
         if ($value !== null) {
             $arguments[$key] = $value;
         }
+        // A given argument is repeated in the next steps, and at a tight cap those bytes can cost a row.
+        if ($key !== 'max_bytes' && isset($definition['inputSchema']['properties']['response_profile'])) {
+            $arguments['response_profile'] = 'full';
+        }
         try {
             $encoded = json_encode($tools->call($name, $arguments)->data, JSON_THROW_ON_ERROR);
         } catch (Throwable $error) {

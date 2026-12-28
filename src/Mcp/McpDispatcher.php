@@ -41,12 +41,12 @@ final class McpDispatcher
      */
     private const INSTRUCTIONS = <<<'TEXT'
         Knossos maps PHP, Python, JavaScript, TypeScript and Rust. It has already indexed who calls, uses and depends on what, with file and line evidence. Start with Knossos for these questions, instead of a series of greps:
-        - Who calls a method whose name other classes share, such as get, run or handle: list_usages returns the call sites, already told apart by type.
+        - Who calls an instance method whose name several classes define, such as get, run or handle: list_usages returns the call sites, already told apart by type.
         - What breaks if this changes, or callers of callers: impact_analysis, with max_depth set to the levels asked for.
         - Plan a new file: creation_brief or suggest_location.
         - Trace a request or bug: find_component and explain_flow.
         - Review changes before pushing: review_diff or changed_files_impact.
-        Use native search for plain text, config and a name only one class has. When using Knossos, give each subagent the confirmed project_id. If your client defers these tools, load list_projects, list_usages and impact_analysis in one ToolSearch call.
+        Use native search alone, without the graph as a second check, for plain text, config, callers of a method declared static and callers of a name with one definition. Class::method in a question is only notation, so check the declaration when unsure. For an instance method that several classes define, go to list_usages before searching for call sites. When using Knossos, give each subagent the confirmed project_id. If your client defers these tools, load list_projects, list_usages and impact_analysis in one ToolSearch call.
         Check answer.state and answer.reasons, freshness, presentation for hidden rows and actions for recovery. Treat partial counts as lower bounds. If the graph is unavailable, continue with local tools.
         Optional (Claude Code only) — knossos install-agent-plugin previews session setup. Never install automatically.
         TEXT

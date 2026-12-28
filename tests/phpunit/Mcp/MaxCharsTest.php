@@ -466,8 +466,9 @@ final class MaxCharsTest extends KnossosTestCase
         $usages = ['project_id' => $ids['project'], 'symbol' => 'App\\Checkout', 'limit' => 400];
         $result = $tools->call('list_usages', $usages);
 
-        assertSame(true, $result->meta['result_bytes'] <= 6000);
-        assertSame(6000, $result->meta['max_bytes']);
+        // Below the 4096 bytes at which some clients cut a tool result.
+        assertSame(true, $result->meta['result_bytes'] <= 4000);
+        assertSame(4000, $result->meta['max_bytes']);
         $wire = $result->jsonSerialize();
         assertSame('complete', $wire['answer']['state']);
         assertSame(['found' => 400, 'shown' => count($wire['data']['usages']), 'more' => true], $wire['presentation']['usages']);

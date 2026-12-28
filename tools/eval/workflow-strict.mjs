@@ -259,7 +259,7 @@ export function strictParity({ profiles, answers }) {
         before.data.doubles.map((d) => [d.file, d.members, d.valid]),
         [["tests/PriceMockTest.php", ["cost"], true]],
     );
-    assert.equal(impact.evidence[0].path, "tests/CartTest.php");
+    assert.equal(impact.data.test_files[0].path, "tests/CartTest.php");
     assert.deepEqual(
         page.data.rows.map((r) => r.path),
         shopTests.slice(1),
@@ -285,7 +285,7 @@ export function strictParity({ profiles, answers }) {
         assert.equal(response.project_id, project_id);
     for (const response of [selection, page, before, after])
         assert.deepEqual(response.actions, []);
-    const more = ["test_declarations", "evidence"];
+    const more = ["test_declarations"];
     const sections = ["test_files", "test_files_via_wiring", ...more];
     assert.equal(impact.actions.length, sections.length);
     sections.forEach((section, i) =>
@@ -304,7 +304,7 @@ export function strictParity({ profiles, answers }) {
         const files = partial
             ? ["src/Price.php", "src/NoSuchFile.php"]
             : ["src/NoSuchFile.php"];
-        assert.equal(response.actions.length, partial ? 4 : 1);
+        assert.equal(response.actions.length, partial ? 3 : 1);
         for (const [i, kind] of (partial
             ? ["input", "refresh"]
             : ["input"]

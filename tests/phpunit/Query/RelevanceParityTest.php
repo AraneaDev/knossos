@@ -247,7 +247,7 @@ final class RelevanceParityTest extends KnossosTestCase
             };
             $plain = json_decode($call('list-usages', $id, 'Invoice::total', '--limit=1', '--json'), true, flags: JSON_THROW_ON_ERROR);
             self::assertSame('Alpha/Printer.php', $plain['data']['usages'][0]['path']);
-            $first = json_decode($call('list-usages', $root, 'Invoice::total', '--limit=1', '--json'), true, flags: JSON_THROW_ON_ERROR);
+            $first = json_decode($call('list-usages', $root, 'Invoice::total', '--limit=1', '--response-profile=full', '--json'), true, flags: JSON_THROW_ON_ERROR);
             $row = $first['data']['usages'][0];
             self::assertSame('Zulu/Printer.php', $row['path']);
             $args = array_column($first['actions'], null, 'section')['usages']['args'];

@@ -384,8 +384,10 @@ final readonly class ArchitectureHealthQuery extends AbstractArchitectureQuerySe
             evidence: $evidence,
             warnings: [
                 'Hotspots are static structural signals, not change-frequency or defect predictions.',
-                'Dead-code results are candidates only; reflection, configuration, templates, registry arrays, callbacks, dispatch tables, and framework conventions may reference a component without a visible static edge.',
-                'Each candidate carries a reachability class: `unreferenced` means nothing references it at all, `test_only` means the only references come from test code. Components reached by convention — controllers, commands, entry points, config — are excluded rather than reported, and counted in bounds.excluded_convention_discovered.',
+                ...($found['total'] === 0 ? [] : [
+                    'Dead-code results are candidates only: reflection, configuration, templates, callbacks and framework conventions can use a component without a visible static edge.',
+                    '`unreferenced` means nothing references it, `test_only` means only tests do. Components found by convention are excluded and counted.',
+                ]),
             ],
             truncated: $truncation->any(),
             answer: $answer,

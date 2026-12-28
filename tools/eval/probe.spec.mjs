@@ -172,7 +172,7 @@ it("same answer across transport profiles", async () => {
             refresh_if_stale: false,
         },
     });
-    expect(answers.impact.evidence).toMatchObject([
+    expect(answers.impact.data.test_files).toMatchObject([
         { path: "tests/CartTest.php" },
     ]);
     expect(answers.page.data.rows).toHaveLength(3);

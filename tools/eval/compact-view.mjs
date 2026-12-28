@@ -1,3 +1,5 @@
+import { wholeRows } from "./rows.mjs";
+
 // Evaluation only. Keep the public MCP contract unchanged.
 import { Buffer } from "node:buffer";
 const size = (x) => Buffer.byteLength(JSON.stringify(x));
@@ -18,7 +20,7 @@ export function compact(name, r) {
         )
     )
         return r;
-    const d = r.data;
+    const d = wholeRows(r.data);
     if (!d) return r;
     let data;
     switch (name) {

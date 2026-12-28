@@ -1,15 +1,19 @@
 ---
 name: graph
-description: Use Knossos to find who calls a method whose name other classes share, what breaks if something changes, or callers of callers. Also to check test doubles before a signature change, audit tests afterward, select tests, trace a request or bug, plan a new file, review a diff before pushing, or record architectural facts for later sessions. Graph results include file and line evidence.
+description: Use Knossos to find who calls an instance method whose name several classes define, what breaks if something changes, or callers of callers. Also to check test doubles before a signature change, audit tests afterward, select tests, trace a request or bug, plan a new file, review a diff before pushing, or record architectural facts for later sessions. Graph results include file and line evidence.
 ---
 
 # Choosing when to use Knossos
 
 Knossos maps PHP, Python, JavaScript, TypeScript and Rust with file and line
-evidence. Start with the graph when the question is who calls a method whose
-name other classes share (`list_usages`), what breaks if something changes, or
-who calls the callers (`impact_analysis`). Use native search for plain text,
-config and a name only one class has, and skip discovery for those tasks.
+evidence. Start with the graph when the question is who calls an instance method
+whose name several classes define (`list_usages`), what breaks if something
+changes, or who calls the callers (`impact_analysis`). Use native search alone
+for plain text, config, callers of a method declared static and callers of a name
+with one definition. Skip discovery and a second check with the graph for those
+tasks. `Class::method` in a question is only notation, so check the declaration
+when unsure. For an instance method that several classes define, go to
+`list_usages` before searching for call sites.
 Verify partial evidence in source.
 
 When using Knossos, call `list_projects` with `path` set to the absolute active worktree
@@ -53,7 +57,7 @@ Session setup is optional. For Claude Code only,
 
 | About to                                       | Ask instead                                                |
 | ---------------------------------------------- | ---------------------------------------------------------- |
-| grep for callers of a name other classes share | `list_usages`, call sites already told apart by type       |
+| grep for callers of a shared instance method   | `list_usages`, call sites already told apart by type       |
 | follow callers across two hops                 | `list_usages`, exact call sites with line numbers          |
 | guess what a change breaks                     | `impact_analysis`, dependants with confidence and evidence |
 | read several files to trace a request path     | `explain_flow`                                             |

@@ -1464,7 +1464,7 @@ final class CommandsTest extends \Knossos\Tests\Phpunit\KnossosTestCase
                 } finally {
                     ob_end_clean();
                 }
-                $bounds = json_decode($printed, true, 512, JSON_THROW_ON_ERROR)['data']['bounds'];
+                $bounds = array_replace(...array_column([$answer = json_decode($printed, true, 512, JSON_THROW_ON_ERROR), $answer['data']], 'bounds'));
                 $expected = $defaults[str_replace('-', '_', $command)];
                 assertSame(true, is_int($expected), sprintf('%s must advertise a max_edges default.', $command));
                 assertSame($expected, $bounds['max_edges'], sprintf('%s without --max-edges must use the MCP default.', $command));
