@@ -69,7 +69,9 @@ final class LanguageBatchLanesTest extends KnossosTestCase
     {
         // Every request of more than one file is killed, whichever worker it
         // went to: each batch comes back as single files, none of them lost.
-        $run = $this->scan('per_file_sigterm', freeMb: 16_000, threshold: 1);
+        // Not at once: were the first one dead before the others had their
+        // turn, none of those would be started, which is right but not this test.
+        $run = $this->scan('per_file_sigterm_slow', freeMb: 16_000, threshold: 1);
 
         assertSame([], $run['result']->workerDiagnostics);
         assertCount(self::FILES, $run['result']->contributions);

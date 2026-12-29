@@ -17,7 +17,8 @@ name: Mutation
 # Four shards were sized to land near 1h30m each. The tree outgrew that: on
 # 2026-12-16 (run 49761967472) every shard took 5.5 hours or more, and shards
 # 2 and 3 were killed at the limit after more than 11,000 mutants each. Eight
-# shards bring each one back to roughly half the limit.
+# shards did not last either: on 2026-12-28 (run 52349218277) most took 3h15m to
+# 4h30m, and shard 1 was killed at the limit. Hence twelve.
 on:
   workflow_dispatch:
   schedule:
@@ -32,11 +33,11 @@ env:
   # shards, and the gate's completeness check all have to agree, and a mismatch
   # would silently drop a slice of src from the measurement.
   #
-  # Infection runs eight shards. At four, the 2026-11-02 run's slowest shard
-  # took 5h49m, and by 2026-12-16 two shards hit the 360-minute job limit,
-  # which is also the ceiling a GitHub-hosted runner allows, so raising
-  # timeout-minutes is not an option.
-  INFECTION_SHARD_COUNT: 8
+  # Infection runs twelve shards. At four, two shards hit the 360-minute job
+  # limit by 2026-12-16, and at eight one did on 2026-12-28. That limit is also
+  # the ceiling a GitHub-hosted runner allows, so raising timeout-minutes is
+  # not an option.
+  INFECTION_SHARD_COUNT: 12
   CARGO_MUTANTS_SHARD_COUNT: 4
 
 # One run per branch. A second push cancels the first, because whoever pushed
@@ -57,7 +58,7 @@ jobs:
       # leave the rest reported.
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build pinned quality image
