@@ -356,9 +356,14 @@ while (($line = fgets(STDIN)) !== false) {
             // SIGTERMs the largest process when memory runs low: the worker
             // is killed mid-request by a signal nobody on the Knossos side
             // sent. `_once` is killed on its first oversized request only.
-            if (($mode === 'per_file_sigterm' || $mode === 'per_file_sigterm_once')
+            // `_slow` is killed a moment after the request came in, so a host
+            // that is held up still starts its other workers first.
+            if (in_array($mode, ['per_file_sigterm', 'per_file_sigterm_once', 'per_file_sigterm_slow'], true)
                 && count($requested) > $threshold
-                && ($mode === 'per_file_sigterm' || !file_exists($pidFile . '.sigtermed'))) {
+                && ($mode !== 'per_file_sigterm_once' || !file_exists($pidFile . '.sigtermed'))) {
+                if ($mode === 'per_file_sigterm_slow') {
+                    usleep(300_000);
+                }
                 file_put_contents($pidFile . '.sigtermed', '1');
                 posix_kill(getmypid(), SIGTERM);
                 sleep(5);
