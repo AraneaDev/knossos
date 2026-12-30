@@ -21,12 +21,11 @@ name: Mutation
 # 4h30m, and shard 1 was killed at the limit. Twelve still lost shard 5 on
 # 2026-12-29 (run 52614456993), while the others took 1h35m to 3h.
 #
-# That was the stride, not the size. Files are dealt out by their place in the
-# sorted list, and a group of files whose mutants mostly run into the
-# per-mutant timeout (CargoManifest and YamlPaths among them) sits 24 places
-# apart. Any count that divides 24 puts the whole group in one shard, as eight
-# and twelve both did. Thirteen shares no factor with 24, so it spreads them.
-# Keep the count a prime above three when it has to grow again.
+# The size was not the problem, one file was. On 2026-12-30 (run 52669399441,
+# thirteen shards) src/Mcp/ToolCatalog.php held 1,113 mutants, 351 of which ran
+# into the per-mutant timeout. It took most of its shard's 5h54m, while no other
+# shard took more than 3h20m. More shards cannot split a file, so it has a shard
+# to itself, and the rest of src is dealt out over the other twelve.
 on:
   workflow_dispatch:
   schedule:
@@ -41,11 +40,13 @@ env:
   # shards, and the gate's completeness check all have to agree, and a mismatch
   # would silently drop a slice of src from the measurement.
   #
-  # Infection runs thirteen shards, a prime on purpose (see the top). At four,
-  # two shards hit the 360-minute job limit by 2026-12-16, and at eight and at
-  # twelve one did on 2026-12-28 and 2026-12-29. That limit is also the ceiling
-  # a GitHub-hosted runner allows, so raising timeout-minutes is not an option.
+  # Infection runs thirteen shards: twelve that share src, and a last one for
+  # the file below (see the top). A shard that reaches 360 minutes is lost, and
+  # that is also the ceiling a GitHub-hosted runner allows, so raising
+  # timeout-minutes is not an option.
   INFECTION_SHARD_COUNT: 13
+  # Moved or renamed, it leaves the last shard empty, which fails that shard.
+  INFECTION_OWN_SHARD: src/Mcp/ToolCatalog.php
   CARGO_MUTANTS_SHARD_COUNT: 4
 
 # One run per branch. A second push cancels the first, because whoever pushed
@@ -79,8 +80,9 @@ jobs:
           # Round-robin over the sorted file list rather than splitting by
           # directory: per-file mutant counts vary by an order of magnitude, and
           # contiguous slices put whole subsystems -- and their heaviest files --
-          # into one shard.
-          files=$(find src -name '*.php' | sort | awk -v s="$SHARD" -v n="$INFECTION_SHARD_COUNT" 'NR % n == s' | paste -sd,)
+          # into one shard. The last shard takes INFECTION_OWN_SHARD alone.
+          files=$(find src -name '*.php' | sort | awk -v s="$SHARD" -v n="$INFECTION_SHARD_COUNT" -v own="$INFECTION_OWN_SHARD" \
+            '$0 == own { if (s == n - 1) print; next } i++ % (n - 1) == s' | paste -sd,)
           if [ -z "$files" ]; then
             echo "Shard $SHARD matched no files -- the stride and the matrix disagree." >&2
             exit 1
