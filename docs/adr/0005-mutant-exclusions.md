@@ -62,7 +62,7 @@ The config's practice is right, written down here as a rule:
   which every scan test covers: `MillisecondsTest` kills each of them when
   applied by hand, yet none counts. Coverage attributes cannot narrow that,
   because the suite forbids them (`NoCoverageTargetAttributesTest`).
-  `tools/mutation-gate` refuses a run whose skipped or timed-out count moved
+  `tools/mutation-gate` refuses a run whose skipped count moved
   past its tolerance, so the gap cannot grow unseen, but it is a known gap.
 - A refactor that moves an excluded line fails the pin. Update the pin's
   `file:line` set in the same change, after you check the moved line still has

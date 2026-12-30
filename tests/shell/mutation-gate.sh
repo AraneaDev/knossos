@@ -1,9 +1,9 @@
 #!/bin/sh
 # tools/mutation-gate decides the sharded mutation run: every shard's log must
 # be there, MSI and covered MSI must each clear their own floor in the config,
-# and the tested, ignored, skipped and timed-out mutant counts must stay within
-# the population file's tolerance (the last two move the score without any
-# exclusion changing). Each case below breaks one of those on a copy of the
+# also when timed-out mutants do not count as detected, and the tested, ignored
+# and skipped mutant counts must stay within the population file's tolerance
+# (skipping moves the score without any exclusion changing). Each case below breaks one of those on a copy of the
 # fixture shards and expects the refusal to say which.
 set -u
 # shellcheck source=tests/shell/lib/scratch.sh
@@ -51,6 +51,7 @@ expect() {
 good=$(shards good)
 expect 'four shards above both floors and on the recorded population pass' 0 '' 'mutation-gate:' "$good"
 if grep -qF 'MSI: 84.21% (floor 80%)  Covered MSI: 88.89% (floor 85%)' "$work/out" \
+    && grep -qF 'Without timeouts: MSI 83.16%  Covered MSI 87.78% (same floors)' "$work/out" \
     && grep -qF 'Skipped: 100, 2.50% of all mutants, left out of both scores' "$work/out"; then
     printf 'ok   %s\n' 'and the pass prints both scores against both floors, and the skipped share'
 else
@@ -95,8 +96,15 @@ expect 'twice the skipped mutants is refused although MSI is unchanged' 1 \
 timed=$(shards timed)
 set_stat "$timed" timeOutCount 20
 set_stat "$timed" killedCount 770
-expect 'twice the timed-out mutants is refused although MSI is unchanged' 1 \
-    'timed_out mutants moved from 40 to 80, more than 10%' 'below' "$timed"
+expect 'twice the timed-out mutants passes: their number follows the runner' 0 '' 'mutation-gate:' "$timed"
+
+propped=$(shards propped)
+set_stat "$propped" timeOutCount 100
+set_stat "$propped" killedCount 690
+expect 'MSI that clears its floor only through timeouts is refused' 1 \
+    'without timed-out mutants, MSI 73.68% is below minMsi 80%' 'mutation-gate: MSI' "$propped"
+expect 'and so is covered MSI' 1 \
+    'without timed-out mutants, covered MSI 77.78% is below minCoveredMsi 85%' 'mutation-gate: covered MSI' "$propped"
 
 grown=$(shards grown)
 set_stat "$grown" totalMutantsCount 1200
@@ -122,7 +130,7 @@ printf '{"stats": {}}\n' > "$broken/mutation-shard-1.json"
 expect 'a shard log without its counts is refused' 1 'has no count for stats.totalMutantsCount' '' "$broken"
 
 printf '{"tested": 3800, "ignored": 100, "tolerance_percent": 10}\n' > "$work/thin-population.json"
-expect 'a population file without its skipped and timed-out counts is refused' 1 'must hold integer tested' '' "$good" '' "$work/thin-population.json"
+expect 'a population file without its skipped count is refused' 1 'must hold integer tested' '' "$good" '' "$work/thin-population.json"
 
 if [ "$failures" -gt 0 ]; then
     printf '%s mutation-gate case(s) failed\n' "$failures"
