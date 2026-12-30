@@ -160,8 +160,9 @@ jobs:
         # can plant each failure against it: a missing shard log, MSI below
         # minMsi, covered MSI below minCoveredMsi (both read from
         # infection.json5, so a local full run and this gate cannot drift
-        # apart), and a tested or ignored mutant count that moved past the
-        # tolerance in tools/mutation-population.json. The runner's own PHP is
+        # apart), either score below its floor once timed-out mutants do not
+        # count, and a tested, ignored or skipped mutant count that moved past
+        # the tolerance in tools/mutation-population.json. The runner's own PHP is
         # enough: the script needs no vendor directory.
         run: php tools/mutation-gate --shards=shards --expected="$INFECTION_SHARD_COUNT"
 
