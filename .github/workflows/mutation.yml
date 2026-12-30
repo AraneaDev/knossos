@@ -18,7 +18,15 @@ name: Mutation
 # 2026-12-16 (run 49761967472) every shard took 5.5 hours or more, and shards
 # 2 and 3 were killed at the limit after more than 11,000 mutants each. Eight
 # shards did not last either: on 2026-12-28 (run 52349218277) most took 3h15m to
-# 4h30m, and shard 1 was killed at the limit. Hence twelve.
+# 4h30m, and shard 1 was killed at the limit. Twelve still lost shard 5 on
+# 2026-12-29 (run 52614456993), while the others took 1h35m to 3h.
+#
+# That was the stride, not the size. Files are dealt out by their place in the
+# sorted list, and a group of files whose mutants mostly run into the
+# per-mutant timeout (CargoManifest and YamlPaths among them) sits 24 places
+# apart. Any count that divides 24 puts the whole group in one shard, as eight
+# and twelve both did. Thirteen shares no factor with 24, so it spreads them.
+# Keep the count a prime above three when it has to grow again.
 on:
   workflow_dispatch:
   schedule:
@@ -33,11 +41,11 @@ env:
   # shards, and the gate's completeness check all have to agree, and a mismatch
   # would silently drop a slice of src from the measurement.
   #
-  # Infection runs twelve shards. At four, two shards hit the 360-minute job
-  # limit by 2026-12-16, and at eight one did on 2026-12-28. That limit is also
-  # the ceiling a GitHub-hosted runner allows, so raising timeout-minutes is
-  # not an option.
-  INFECTION_SHARD_COUNT: 12
+  # Infection runs thirteen shards, a prime on purpose (see the top). At four,
+  # two shards hit the 360-minute job limit by 2026-12-16, and at eight and at
+  # twelve one did on 2026-12-28 and 2026-12-29. That limit is also the ceiling
+  # a GitHub-hosted runner allows, so raising timeout-minutes is not an option.
+  INFECTION_SHARD_COUNT: 13
   CARGO_MUTANTS_SHARD_COUNT: 4
 
 # One run per branch. A second push cancels the first, because whoever pushed
@@ -58,7 +66,7 @@ jobs:
       # leave the rest reported.
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build pinned quality image
